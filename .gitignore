@@ -1,0 +1,4 @@
+.gallery.pid
+.gallery.lock
+__pycache__/
+engine/build/
