@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+tools/package-linux
+unpack=$(mktemp -d "$TMPDIR/unpack.XXXXXXXX")
+tar -xzf "$TMPDIR/strata-linux-x86_64.tar.gz" -C "$unpack"
+(
+    cd "$unpack/strata"
+    sha256sum -c SHA256SUMS
+    ./headless --drive
+    ./headless --rally "$unpack/last.save"
+    grep -q '^8 ' "$unpack/last.save"
+    cp VERSION "$unpack/clean"
+    echo corrupt >> VERSION
+    if sha256sum -c --status SHA256SUMS; then exit 1; fi
+    mv "$unpack/clean" VERSION
+    sha256sum -c --status SHA256SUMS
+)
+export STRATA_TEST_RUNTIME="$unpack/strata/strata"
+tests/play

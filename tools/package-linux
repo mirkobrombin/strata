@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+test "$(uname -m)" = x86_64
+test -z "$(git status --porcelain -- engine tools docs/driving.md licenses)"
+commit=$(git rev-parse HEAD)
+export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
+build=$(mktemp -d "$TMPDIR/package.XXXXXXXX")
+target="$build/strata"
+output="$TMPDIR/strata-linux-x86_64.tar.gz"
+mkdir "$build/source" "$target"
+git archive "$commit" engine tools/cc tools/probe docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
+export TMPDIR="$build" TMP="$build" TEMP="$build"
+cd "$build/source"
+tools/probe --build-only
+mv "$build/devices" "$target/strata"
+foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$target/headless"
+cp docs/driving.md licenses/Foundation-MIT.txt "$target/"
+cd "$target"
+printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
+cat > README.txt <<'END'
+Valley road development build
+
+Run ./strata --play on x86_64 Linux with glibc 2.38 or newer, SDL2,
+a Wayland or X11 video backend and a Vulkan compute and present queue.
+Only Wayland has been tested. Run sha256sum -c SHA256SUMS to verify
+the extracted payload. No installation or editor is required.
+
+See driving.md for controls. Use ./headless --drive for a deterministic
+route test. ./headless --rally FILE replaces FILE with checkpoint data.
+The Vulkan and SDL2 shared libraries are supplied by the operating system.
+The Foundation runtime notice is in Foundation-MIT.txt.
+END
+sha256sum strata headless VERSION README.txt driving.md Foundation-MIT.txt > SHA256SUMS
+cd "$build"
+tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+    --mode='u+rwX,go+rX,go-w' -cf - strata | gzip -n > payload.tar.gz
+mv payload.tar.gz "$output"
+sha256sum "$output"
