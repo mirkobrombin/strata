@@ -24,6 +24,7 @@ fn renderScene(scene Scene) i32 {
 }
 
 fn Run(args [String]) i32 {
+    if len(args) == 2 && args[0] == "--automate" { return automate(args[1]) }
     if len(args) == 1 && args[0] == "--collapse" { return collapse() }
     if len(args) == 1 && args[0] == "--stack" { return stackStress() }
     if len(args) == 1 && args[0] == "--trunks" { return printTrunks() }

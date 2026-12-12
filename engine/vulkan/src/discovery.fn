@@ -53,6 +53,8 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--pinhole" { mode = 44 }
     if len(args) == 1 && args[0] == "--spray" { mode = 45 }
     if len(args) == 1 && args[0] == "--probe-study" { mode = 46 }
+    if len(args) == 1 && args[0] == "--sequence" { mode = 50 }
+    if len(args) == 1 && args[0] == "--sequence-hd" { mode = 51 }
     if len(args) == 1 && args[0] == "--premiere" { mode = 47 }
     if len(args) == 1 && args[0] == "--film-proof" { mode = 48 }
     if len(args) == 1 && args[0] == "--film-prints" { mode = 49 }

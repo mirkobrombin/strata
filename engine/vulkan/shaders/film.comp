@@ -5,7 +5,7 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,std430) buffer Surface { uint words[]; };
 layout(push_constant) uniform View {
     uvec2 size;
-    float time, samples;
+    float time, samples, brightness, zoom, travel, tint;
     layout(offset=92) uint op;
     uint source, aux, target;
 } v;
@@ -101,6 +101,9 @@ void camera(vec2 uv,out vec3 o,out vec3 d) {
         exposure=1.-smoothstep(28.4,31.1,t);
         lights=1.-smoothstep(29.5,30.96,t);
     }
+    exposure*=v.brightness;
+    lens*=v.zoom;
+    sweep+=v.travel;
     vec3 forward=normalize(target-o);
     vec3 right=normalize(cross(abs(forward.y)>.9999?vec3(0,0,1):vec3(0,1,0),forward));
     vec3 up=cross(forward,right);
@@ -156,7 +159,7 @@ vec3 finish(vec3 p,vec3 n,vec3 eye) {
     float x=abs(p.x),y=p.y,z=p.z;
     int id=int(coach(p).y);
     float arch=length(vec2(y+.337,abs(z)-1.35));
-    vec3 base=copper;
+    vec3 base=mix(copper,vec3(.034,.143,.282),v.tint);
     float metal=.41,rough=.228,ao=1.;
     vec3 emission=vec3(0);
     float side=x-waistWidth(z,y);

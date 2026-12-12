@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
+if [[ ${1:-} != --mux ]]; then
+    tools/probe --build-only
+    foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/headless"
+    foundationc build tools/score.fn --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/score"
+    "$out/score" >"$out/score.pcm"
+    python3 tests/sequence.py
+fi
+"$out/headless" --automate templates/cinema/azure.sequence <"$out/score.pcm" |
+    ffmpeg -y -v error -i "$out/preview.webm" -f s16le -ar 48000 -ac 2 -i - \
+        -map 0:v:0 -map 1:a:0 -c:v copy -c:a libopus -b:a 192k "$out/azure.webm"

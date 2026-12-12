@@ -1,0 +1,179 @@
+package strata.runtime
+
+import std.fs
+import std.parse
+import std.text
+
+struct Cue {
+    track i32
+    frame i32
+    value f64
+    curve i32
+}
+
+struct Sequence {
+    length i32
+    keys [32]Cue
+    count usize
+
+    fn insert(&self, key Cue) bool {
+        if self.count >= 32 || key.track < 0 || key.track > 6 || key.frame < 0 || key.frame >= self.length { return false }
+        if key.curve < 0 || key.curve > 2 || !(key.value >= -2.0 && key.value <= 767.0) { return false }
+        if key.track == 0 && key.value < 0.0 { return false }
+        if key.track == 1 && (key.value < 0.0 || key.value > 4.0) { return false }
+        if key.track == 2 && (key.value < 0.25 || key.value > 3.0) { return false }
+        if key.track == 3 && key.value > 2.0 { return false }
+        if (key.track == 4 || key.track == 5) && (key.value < 0.0 || key.value > 1.0) { return false }
+        if key.track == 6 && (key.curve != 0 || key.value < 1.0 || floorReal(key.value) != key.value) { return false }
+        var i usize = 0
+        while i < self.count {
+            const previous = self.keys[i]
+            if previous.track == key.track && previous.frame >= key.frame { return false }
+            i = i + 1
+        }
+        self.keys[self.count] = key
+        self.count = self.count + 1
+        true
+    }
+
+    fn sample(self, track i32, frame f64, fallback f64) f64 {
+        var i usize = 0
+        var left = Cue { track = track frame = 0 value = fallback curve = 0 }
+        while i < self.count {
+            const key = self.keys[i]
+            if key.track == track {
+                if f64.From(key.frame) > frame {
+                    if left.curve == 0 { return left.value }
+                    var u = (frame - f64.From(left.frame)) / f64.From(key.frame - left.frame)
+                    if left.curve == 2 { u = fade(u) }
+                    return lerp(left.value, key.value, u)
+                }
+                left = key
+            }
+            i = i + 1
+        }
+        left.value
+    }
+
+    fn Events(self, previous i32, current i32) u32 {
+        var bits u32 = 0
+        var i usize = 0
+        while i < self.count {
+            const key = self.keys[i]
+            if key.track == 6 && key.frame > previous && key.frame <= current {
+                const mask = u32.From(key.value) else { return 0 }
+                bits = bits | mask
+            }
+            i = i + 1
+        }
+        bits
+    }
+
+    fn Length(self) i32 { self.length }
+
+    fn At(self, frame f64) Option<Exposure> {
+        if !(frame >= 0.0 && frame < f64.From(self.length)) { return .None }
+        .Some(Exposure {
+            source = self.sample(0, frame, frame)
+            light = self.sample(1, frame, 1.0)
+            zoom = self.sample(2, frame, 1.0)
+            pan = self.sample(3, frame, 0.0)
+            paint = self.sample(4, frame, 0.0)
+            gain = self.sample(5, frame, 1.0)
+        })
+    }
+}
+
+struct Exposure {
+    source f64
+    light f64
+    zoom f64
+    pan f64
+    paint f64
+    gain f64
+
+    fn Parameters(self) [6]f64 {
+        [self.source / 24.0, self.light, self.zoom, self.pan, self.paint, self.gain]
+    }
+
+    fn Through(self, child Sequence) Option<Exposure> {
+        match child.At(self.source) {
+            None: .None
+            Some(inner): .Some(Exposure {
+                source = inner.source light = inner.light * self.light zoom = inner.zoom * self.zoom
+                pan = inner.pan + self.pan paint = lerp(inner.paint, 1.0, self.paint)
+                gain = inner.gain * self.gain
+            })
+        }
+    }
+}
+
+fn sequence(source String) Result<Sequence, DocumentError> {
+    if text.ByteLen(source) > 4096 { return .Err(.Invalid) }
+    var cursor = Cursor { pos = 0 }
+    const header = cursor.next(source, 32) else { return .Err(.Invalid) }
+    const frames = cursor.next(source, 10) else { return .Err(.Invalid) }
+    const length = parse.I32(frames) else { return .Err(.Invalid) }
+    if header != "strata.sequence/1" || length < 1 || length > 768 { return .Err(.Invalid) }
+    const k = Cue { track = 0 frame = 0 value = 0.0 curve = 0 }
+    var result = Sequence {
+        length = length count = 0
+        keys = [k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k]
+    }
+    while cursor.pos < text.ByteLen(source) {
+        const name = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const at = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const value = cursor.scalar(source) else { return .Err(.Invalid) }
+        const kind = cursor.next(source, 10) else { return .Err(.Invalid) }
+        const frame = parse.I32(at) else { return .Err(.Invalid) }
+        var track = -1
+        if name == "camera" { track = 0 }
+        if name == "exposure" { track = 1 }
+        if name == "zoom" { track = 2 }
+        if name == "sweep" { track = 3 }
+        if name == "paint" { track = 4 }
+        if name == "gain" { track = 5 }
+        if name == "event" { track = 6 }
+        var curve = -1
+        if kind == "hold" { curve = 0 }
+        if kind == "linear" { curve = 1 }
+        if kind == "ease" { curve = 2 }
+        const key = Cue { track = track frame = frame value = value curve = curve }
+        if !result.insert(key) { return .Err(.Invalid) }
+    }
+    .Ok(result)
+}
+
+fn LoadSequence(path String) Result<Sequence, DocumentError> {
+    const source = fs.ReadTextSync(path, 4096) else { return .Err(.Read) }
+    sequence(source)
+}
+
+extern c fn readAudioByte() i32 as getchar
+
+fn automate(path String) i32 {
+    const timeline = LoadSequence(path) else { return 1 }
+    var frame = 0
+    while frame < timeline.length {
+        const first = timeline.sample(5, f64.From(frame), 1.0)
+        const last = timeline.sample(5, f64.From(frame + 1) - 0.000001, 1.0)
+        var i = 0
+        while i < 2000 {
+            const gain = lerp(first, last, f64.From(i) / 2000.0)
+            var channel = 0
+            while channel < 2 {
+                const lo = readAudioByte()
+                const hi = readAudioByte()
+                if lo < 0 || hi < 0 { return 1 }
+                var sample = lo + 256 * hi
+                if sample >= 32768 { sample = sample - 65536 }
+                const value = i32.From(floorReal(f64.From(sample) * gain + 0.5)) else { return 1 }
+                if output(value & 255) < 0 || output((value >> 8) & 255) < 0 { return 1 }
+                channel = channel + 1
+            }
+            i = i + 1
+        }
+        frame = frame + 1
+    }
+    0
+}

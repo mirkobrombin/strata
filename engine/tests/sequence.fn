@@ -1,0 +1,41 @@
+package strata.runtime
+
+fn requireExposure(timeline Sequence, t f64) Exposure {
+    match timeline.At(t) {
+        Some(shot): shot
+        None: panic("missing shot")
+    }
+}
+
+test "timeline holds cuts and evaluates nested source frames without state" {
+    const parent = sequence("strata.sequence/1 8\ncamera 0 0 linear\ncamera 4 2 hold\ncamera 6 7 hold\nzoom 0 2 hold\n") else { panic("parent") }
+    const child = sequence("strata.sequence/1 8\ncamera 0 160 linear\ncamera 7 167 hold\nzoom 0 1.25 hold\npaint 0 0 ease\npaint 4 1 hold\n") else { panic("child") }
+    expect(requireExposure(parent, 6.0).source == 7.0)
+    expect(requireExposure(parent, 5.99).source == 2.0)
+    const outer = requireExposure(parent, 2.0)
+    const nested = match outer.Through(child) {
+        Some(value): value
+        None: panic("nested")
+    }
+    expect(nested.source == 161.0 && nested.zoom == 2.5)
+    expect(nested.paint > 0.0 && nested.paint < 0.25)
+    expect(match child.At(8.0) { None: true Some(value): false })
+    expect(match child.At(-1.0) { None: true Some(value): false })
+}
+
+test "timeline events fire once when stepping over cuts" {
+    const clip = sequence("strata.sequence/1 24\nevent 0 1 hold\nevent 3 2 hold\nevent 20 4 hold\n") else { panic("events") }
+    expect(clip.Events(-1, 0) == 1)
+    expect(clip.Events(0, 20) == 6)
+    expect(clip.Events(20, 20) == 0)
+    expect(clip.Events(20, 0) == 0)
+}
+
+test "malformed timelines fail before rendering" {
+    const bad = ["zoom 0 0 hold\n", "gain 0 -1 hold\n", "camera 4 1 hold\n", "event 0 0 hold\n", "paint 1 0 ease\npaint 1 1 hold\n", "camera 0 768 hold\n", "camera 0 1 stop\n"]
+    var i usize = 0
+    while i < len(bad) {
+        expect(match sequence("strata.sequence/1 4\n" + bad[i]) { Err(err): true Ok(item): false })
+        i = i + 1
+    }
+}
