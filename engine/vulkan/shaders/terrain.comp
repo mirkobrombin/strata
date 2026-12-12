@@ -73,7 +73,7 @@ float hit(vec3 eye, vec3 ray, float sea) {
     float prev = 0.0;
     for (int i=0; i<384; ++i) {
         vec3 p = eye+t*ray;
-        if (max(abs(p.x),abs(p.z)) >= 511.0 || p.y > 145.0) break;
+        if (abs(p.x) >= 511.0 || gridZ(p.z) <= 1.0 || gridZ(p.z) >= 1023.0 || p.y > 145.0) break;
         float gap = p.y-max(sea,ground(p.xz));
         if (gap < 0.0) {
             for (int j=0; j<8; ++j) {
