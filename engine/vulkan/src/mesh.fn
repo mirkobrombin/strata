@@ -1,20 +1,23 @@
 package strata.vulkan
 
-extern c fn checkBuffer(handle u64, offset u32) i32 as strata_check_buffer
+extern c fn checkBuffer(handle u64, offset u32, stride u32) i32 as strata_check_buffer
 extern c fn mappedWord(address u64, index u32) i32 as strata_word
 
-fn meshBytes() u32 {
-    if inputByte() != 66 || inputByte() != 86 || inputByte() != 72 || inputByte() != 49 { return 0 }
+fn meshBytes(&stride u32) u32 {
+    if inputByte() != 66 || inputByte() != 86 || inputByte() != 72 { return 0 }
+    const version = inputByte()
+    if version != 49 && version != 50 { return 0 }
+    if version == 50 { stride = 25 }
     const a = inputByte()
     const b = inputByte()
     const c = inputByte()
     if inputByte() != 0 || a < 0 || b < 0 || c < 0 { return 0 }
     const words = u32.From(a + 256 * b + 65536 * c) else { return 0 }
-    if words < 17 || words > 6553600 { return 0 }
+    if words < 17 || words > 10747904 { return 0 }
     words * 4
 }
 
-fn subtree(address u64, start u32, limit u32, depth u32) u32 {
+fn subtree(address u64, start u32, limit u32, depth u32, stride u32) u32 {
     if depth > 96 || start >= limit || limit - start < 17 { return 0 }
     const span = u32.From(mappedWord(address, start + 6)) else { return 0 }
     const count = u32.From(mappedWord(address, start + 7)) else { return 0 }
@@ -23,10 +26,10 @@ fn subtree(address u64, start u32, limit u32, depth u32) u32 {
     const child = start + 8
     var right u32 = 0
     if count == 0 {
-        right = subtree(address, child, end, depth + 1)
-        if right == 0 || subtree(address, right, end, depth + 1) != end { return 0 }
+        right = subtree(address, child, end, depth + 1, stride)
+        if right == 0 || subtree(address, right, end, depth + 1, stride) != end { return 0 }
     } else {
-        if span != 8 + count * 9 { return 0 }
+        if span != 8 + count * stride { return 0 }
     }
     var axis u32 = 0
     while axis < 3 {
@@ -38,7 +41,7 @@ fn subtree(address u64, start u32, limit u32, depth u32) u32 {
             if mappedWord(address, right + axis * 2) < low || mappedWord(address, right + axis * 2 + 1) > high { return 0 }
         } else {
             var i = child + axis
-            while i < end {
+            while i < child + count * 9 {
                 const value = mappedWord(address, i)
                 if value < low || value > high { return 0 }
                 i = i + 3
@@ -49,7 +52,7 @@ fn subtree(address u64, start u32, limit u32, depth u32) u32 {
     end
 }
 
-extern c fn Validate(address u64, length u32) i32 as strata_validate {
-    if length == 0 || subtree(address, 0, length, 0) != length { return -1 }
+extern c fn Validate(address u64, length u32, stride u32) i32 as strata_validate {
+    if length == 0 || subtree(address, 0, length, 0, stride) != length { return -1 }
     0
 }

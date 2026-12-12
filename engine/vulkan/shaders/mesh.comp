@@ -12,11 +12,22 @@ vec3 corner(uint i) {
     return vec3(ivec3(words[i],words[i+2],words[i+4]))/4096.0;
 }
 
-float trace(vec3 origin, vec3 ray, float nearest, out vec3 normal, bool shadow) {
+struct SurfaceHit {
+    vec3 face;
+    vec3 normal;
+    vec2 uv;
+    uint material;
+};
+
+vec2 uvAt(uint i) {
+    return vec2(ivec2(words[i],words[i+1]))/65536.0;
+}
+
+float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end = words.length();
     uint i = root;
-    normal = vec3(0);
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
     while (i < end) {
         vec3 a = (corner(i)-origin)*inv;
         vec3 b = (corner(i+1)-origin)*inv;
@@ -28,7 +39,9 @@ float trace(vec3 origin, vec3 ray, float nearest, out vec3 normal, bool shadow) 
             continue;
         }
         uint count = words[i+7];
+        uint next = i+words[i+6];
         i += 8;
+        uint attrs = i+count*9;
         for (uint j=0; j<count; j++,i+=9) {
             vec3 p = point(i), e = point(i+3)-p, f = point(i+6)-p;
             vec3 h = cross(ray,f);
@@ -44,9 +57,22 @@ float trace(vec3 origin, vec3 ray, float nearest, out vec3 normal, bool shadow) 
             if (t>0 && t<nearest) {
                 if (shadow) return t;
                 nearest = t;
-                normal = normalize(cross(e,f))*sign(det);
+                vec3 face = normalize(cross(e,f))*sign(det);
+                hit = SurfaceHit(face,face,vec2(0),0u);
+                if (attrs < next) {
+                    uint k = attrs+16*j;
+                    float w = 1-u-v;
+                    vec3 smoothN = w*point(k+2)+u*point(k+7)+v*point(k+12);
+                    if (dot(smoothN,smoothN)>1e-8) {
+                        hit.normal = normalize(smoothN);
+                        if (dot(hit.normal,face)<0) hit.normal *= -1;
+                    }
+                    hit.uv = w*uvAt(k)+u*uvAt(k+5)+v*uvAt(k+10);
+                    hit.material = words[k+15];
+                }
             }
         }
+        if (count != 0) i = next;
     }
     return nearest;
 }
@@ -60,17 +86,24 @@ vec3 render(vec2 uv) {
     vec3 eye = center-forward*scale*1.52;
     vec3 ray = normalize(forward*1.88+uv.x*right-uv.y*cross(forward,right));
     float plane = ray.y<0 ? (low.y-eye.y)/ray.y : 1e6;
-    vec3 n;
-    float t = trace(eye,ray,plane,n,false);
+    SurfaceHit hit;
+    float t = trace(eye,ray,plane,hit,false);
+    vec3 n = hit.normal;
     bool ground = t == plane;
     if (ground) n = vec3(0,1,0);
     vec3 p = eye+ray*t;
     vec3 sky = vec3(0.43,0.59,0.78);
     vec3 base = ground ? vec3(0.28,0.34,0.40) : vec3(0.77,0.43,0.21);
-    vec3 ignored;
+    if (!ground && hit.material != 0u) {
+        float key = float(hit.material%127u)/127.0;
+        base = 0.34+0.29*cos(6.283185*(key+vec3(0.0,0.33,0.66)));
+        float band = abs(fract(hit.uv.x*8.0+hit.uv.y*2.0)-0.5);
+        base = mix(base,vec3(0.95,0.72,0.31),1.0-smoothstep(0.022,0.036,band));
+    }
+    SurfaceHit ignored;
     float diffuse = max(dot(n,sun),0);
     float spec = pow(max(dot(n,normalize(sun-ray)),0),48);
-    if (diffuse>0 && trace(p+n*scale*0.00002,sun,2*scale,ignored,true)<2*scale)
+    if (diffuse>0 && trace(p+(ground?n:hit.face)*scale*0.00002,sun,2*scale,ignored,true)<2*scale)
         diffuse = 0;
     vec3 ambient = mix(vec3(0.08,0.045,0.03),sky*0.48,n.y*0.5+0.5);
     vec3 color = base*ambient + (base+spec*0.52)*diffuse*vec3(1.6,1.37,1.13);

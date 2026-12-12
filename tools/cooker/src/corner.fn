@@ -1,0 +1,64 @@
+package strata.importer
+
+import std.parse
+import std.text
+
+struct Corner {
+    position i32
+    uv i32
+    normal i32
+}
+
+fn blank() Corner {
+    Corner { position = -1 uv = -1 normal = -1 }
+}
+
+fn resolve(token String, count i32) Result<i32, i32> {
+    const raw = parse.I32(token) else { return .Err(1) }
+    if raw == 0 || raw > count || raw < -count { return .Err(1) }
+    if raw < 0 { return .Ok(count + raw) }
+    .Ok(raw - 1)
+}
+
+fn corner(token String, points i32, uv i32, normals i32) Result<Corner, i32> {
+    var result = blank()
+    const size = text.ByteLen(token)
+    const slash = match text.Find(token, "/") {
+        None: size
+        Some(index): index
+    }
+    const first = text.Slice(token, 0, slash) else { return .Err(1) }
+    const point = resolve(first, points) else { return .Err(1) }
+    result.position = point * 3
+    if slash == size { return .Ok(result) }
+    const tail = text.Slice(token, slash + 1, size) else { return .Err(1) }
+    const end = text.ByteLen(tail)
+    const second = match text.Find(tail, "/") {
+        None: end
+        Some(index): index
+    }
+    if second > 0 {
+        const part = text.Slice(tail, 0, second) else { return .Err(1) }
+        const index = resolve(part, uv) else { return .Err(1) }
+        result.uv = index * 2
+    }
+    if second < end {
+        const part = text.Slice(tail, second + 1, end) else { return .Err(1) }
+        const index = resolve(part, normals) else { return .Err(1) }
+        result.normal = index * 3
+    }
+    if result.uv < 0 && result.normal < 0 { return .Err(1) }
+    .Ok(result)
+}
+
+fn materialKey(name String) i32 {
+    var key u64 = 5381
+    var i u64 = 0
+    while i < text.ByteLen(name) {
+        const code = text.ByteAt(name, i) else { return 0 }
+        key = (key * 33 + code) % 2147483647
+        i = i + 1
+    }
+    const result = i32.From(key) else { return 0 }
+    result
+}

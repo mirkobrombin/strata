@@ -45,13 +45,14 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     var frameBytes u32 = 960 * 540 * 4
     if mode == 5 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
+    var stride u32 = 9
     const paged = mode == 5 || mode == 7 || mode == 8
     if mode >= 3 {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
     }
     if status == 0 {
-        if mode == 6 { extra = meshBytes() }
+        if mode == 6 { extra = meshBytes(&stride) }
         if mode == 6 && extra == 0 { status = -1 }
     }
     if status == 0 {
@@ -60,7 +61,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && extra != 0 && !paged {
         status = upload(handle, frameBytes, extra)
         if status == 0 && mode == 6 {
-            status = checkBuffer(handle, frameBytes)
+            status = checkBuffer(handle, frameBytes, stride)
             if inputByte() >= 0 { status = -1 }
         }
     }

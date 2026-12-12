@@ -2,7 +2,6 @@ package strata.importer
 
 import sinty.numeric
 import std.fs
-import std.parse
 import std.text
 
 extern c fn output(value i32) i32 as putchar
@@ -17,6 +16,12 @@ struct Mesh {
     points numeric.Numbers
     triangles numeric.Numbers
     nodes numeric.Numbers
+    uv numeric.Numbers
+    normals numeric.Numbers
+    attributes numeric.Numbers
+    material i32
+    extended bool
+
     fn build(&self, first i32, end i32) void {
         const node = self.nodes.Len()
         var axis = 0
@@ -43,8 +48,13 @@ struct Mesh {
         }
         const count = (end - first) / 9
         if count <= 4 {
-            self.nodes.Push2(f64.From(8 + end - first), f64.From(count))
+            var length = 8 + end - first
+            if self.extended { length = length + count * 16 }
+            self.nodes.Push2(f64.From(length), f64.From(count))
             self.nodes.AppendRange(self.triangles, first, end)
+            if self.extended {
+                self.nodes.AppendRange(self.attributes, first / 9 * 16, end / 9 * 16)
+            }
             return
         }
         self.nodes.Push2(0.0, 0.0)
@@ -60,6 +70,17 @@ struct Mesh {
                     self.triangles.Set(pivot + k, value)
                     k = k + 1
                 }
+                if self.extended && pivot != i {
+                    const a = i / 9 * 16
+                    const b = pivot / 9 * 16
+                    k = 0
+                    while k < 16 {
+                        const value = self.attributes.At(a + k)
+                        self.attributes.Set(a + k, self.attributes.At(b + k))
+                        self.attributes.Set(b + k, value)
+                        k = k + 1
+                    }
+                }
                 pivot = pivot + 9
             }
             i = i + 9
@@ -74,7 +95,9 @@ struct Mesh {
 
     fn emit(&self) bool {
         self.build(0, self.triangles.Len())
-        if !word(826824258) || !word(self.nodes.Len()) { return false }
+        var magic = 826824258
+        if self.extended { magic = 843601474 }
+        if !word(magic) || !word(self.nodes.Len()) { return false }
         var i = 0
         while i < self.nodes.Len() {
             const value = i32.From(self.nodes.At(i)) else { return false }
@@ -84,7 +107,27 @@ struct Mesh {
         true
     }
 
-    fn triangle(&self, a i32, b i32, c i32) bool {
+    fn pushCorner(&self, vertex Corner) void {
+        if vertex.uv < 0 {
+            self.attributes.Push2(0.0, 0.0)
+        } else {
+            self.attributes.AppendRange(self.uv, vertex.uv, vertex.uv + 2)
+        }
+        if vertex.normal < 0 {
+            self.attributes.Push2(0.0, 0.0)
+            self.attributes.Push(0.0)
+        } else {
+            self.attributes.AppendRange(self.normals, vertex.normal, vertex.normal + 3)
+        }
+    }
+
+    fn triangle(&self, first Corner, second Corner, third Corner) bool {
+        const a = first.position
+        const b = second.position
+        const c = third.position
+        if (first.uv < 0) != (second.uv < 0) || (first.uv < 0) != (third.uv < 0) { return false }
+        if (first.normal < 0) != (second.normal < 0) || (first.normal < 0) != (third.normal < 0) { return false }
+        if first.uv >= 0 || first.normal >= 0 || self.material != 0 { self.extended = true }
         if self.triangles.Len() >= 9 * 262144 { return false }
         var axis = 0
         var valid = false
@@ -98,6 +141,10 @@ struct Mesh {
             axis = axis + 1
         }
         if !valid { return false }
+        self.pushCorner(first)
+        self.pushCorner(second)
+        self.pushCorner(third)
+        self.attributes.Push(f64.From(self.material))
         self.triangles.AppendRange(self.points, a, a + 3)
         self.triangles.AppendRange(self.points, b, b + 3)
         self.triangles.AppendRange(self.points, c, c + 3)
@@ -107,9 +154,9 @@ struct Mesh {
     fn line(&self, source String, start u64, end u64) bool {
         var i = start
         var count = 0
-        var vertex = false
-        var a = 0
-        var b = 0
+        var kind = ""
+        var a = blank()
+        var b = blank()
         while i < end {
             const ch = text.ByteAt(source, i) else { return false }
             if ch == 35 { break }
@@ -127,30 +174,50 @@ struct Mesh {
             const token = text.Slice(source, begin, i) else { return false }
             if count == 0 {
                 if token == "o" || token == "g" || token == "s" { return true }
-                vertex = token == "v"
-                if !vertex && token != "f" { return false }
+                kind = text.Copy(token)
+                if kind != "v" && kind != "vt" && kind != "vn" && kind != "f" && kind != "usemtl" && kind != "mtllib" { return false }
             }
-            if count > 0 && vertex {
+            if count > 0 && (kind == "usemtl" || kind == "mtllib") {
+                if count > 1 { return false }
+                if kind == "usemtl" {
+                    self.material = materialKey(token)
+                    if self.material == 0 { return false }
+                }
+            }
+            if count > 0 && (kind == "v" || kind == "vt" || kind == "vn") {
                 const x = match numeric.TryParseDouble(token) {
                     Some(value): value
                     None: 10000.0
                 }
                 if !(x >= -8192.0 && x <= 8192.0) || count > 3 { return false }
-                self.points.Push(roundDown(x * 4096.0 + 0.5))
+                if kind == "v" { self.points.Push(roundDown(x * 4096.0 + 0.5)) }
+                if kind == "vt" { self.uv.Push(roundDown(x * 65536.0 + 0.5)) }
+                if kind == "vn" {
+                    self.normals.Push(x)
+                    if count == 3 {
+                        const at = self.normals.Len() - 3
+                        const nx = self.normals.At(at)
+                        const ny = self.normals.At(at + 1)
+                        const size = sqrt(nx * nx + ny * ny + x * x)
+                        if size < 1.0e-12 { return false }
+                        self.normals.Set(at, roundDown(nx / size * 32767.0 + 0.5))
+                        self.normals.Set(at + 1, roundDown(ny / size * 32767.0 + 0.5))
+                        self.normals.Set(at + 2, roundDown(x / size * 32767.0 + 0.5))
+                    }
+                }
             }
-            if count > 0 && !vertex {
-                const raw = parse.I32(token) else { return false }
-                const size = self.points.Len() / 3
-                if raw == 0 || raw > size || raw < -size || count > 4 { return false }
-                var index = raw - 1
-                if raw < 0 { index = size + raw }
-                if count == 1 { a = index * 3 }
-                if count >= 3 && !self.triangle(a, b, index * 3) { return false }
-                b = index * 3
+            if count > 0 && kind == "f" {
+                if count > 4 { return false }
+                const value = corner(token, self.points.Len() / 3, self.uv.Len() / 2, self.normals.Len() / 3) else { return false }
+                if count == 1 { a = value }
+                if count >= 3 && !self.triangle(a, b, value) { return false }
+                b = value
             }
             count = count + 1
         }
-        count == 0 || count == 4 || (!vertex && count == 5)
+        if kind == "vt" { return count == 3 }
+        if kind == "usemtl" || kind == "mtllib" { return count == 2 }
+        count == 0 || count == 4 || (kind == "f" && count == 5)
     }
 
     fn read(&self, source String) bool {
@@ -171,12 +238,14 @@ struct Mesh {
 
 fn main(args [String]) i32 {
     if len(args) != 1 { return 2 }
-    if args[0] == "--knot" {
-        knot()
+    if args[0] == "--knot" || args[0] == "--smooth" {
+        knot(args[0] == "--smooth")
         return 0
     }
     const source = fs.ReadTextSync(args[0], 16777216) else { return 3 }
-    var mesh = Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers() }
+    var mesh = Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers()
+        uv = numeric.NewNumbers() normals = numeric.NewNumbers() attributes = numeric.NewNumbers()
+        material = 0 extended = false }
     if !mesh.read(source) { return 4 }
     if !mesh.emit() { return 5 }
     0

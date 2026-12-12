@@ -267,19 +267,19 @@ int32_t strata_present(uint64_t handle) {
     return strata_swap(f->device, f->queue, f->commands, f->cmd, f->buffer, f->fence);
 }
 
-extern int32_t strata_validate(uint64_t address, uint32_t length);
+extern int32_t strata_validate(uint64_t address, uint32_t length, uint32_t stride);
 
 int32_t strata_word(uint64_t address, uint32_t index) {
     return ((const int32_t *)(uintptr_t)address)[index];
 }
 
-int32_t strata_check_buffer(uint64_t handle, uint32_t offset) {
+int32_t strata_check_buffer(uint64_t handle, uint32_t offset, uint32_t stride) {
     Frame *f = (Frame *)(uintptr_t)handle;
     if (offset >= f->size || offset % 4)
         return VK_ERROR_INITIALIZATION_FAILED;
     void *bytes;
     CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
-    int32_t result = strata_validate((uintptr_t)bytes + offset, (f->size - offset) / 4);
+    int32_t result = strata_validate((uintptr_t)bytes + offset, (f->size - offset) / 4, stride);
     vkUnmapMemory(f->device, f->memory);
     return result;
 }

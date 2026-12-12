@@ -6,7 +6,11 @@ extern c fn sin(angle f64) f64 as sin
 extern c fn cos(angle f64) f64 as cos
 extern c fn sqrt(value f64) f64 as sqrt
 
-fn knot() void {
+fn ref(index i32, uv i32) String {
+    format.I32(index) + "/" + format.I32(uv) + "/" + format.I32(index)
+}
+
+fn knot(smooth bool) void {
     const rings = 192
     const sides = 16
     const tau = 6.283185307179586
@@ -30,18 +34,39 @@ fn knot() void {
             const py = y + c * dx - s * dy * dz / h
             const pz = z + s * h
             print("v " + format.F64(px) + " " + format.F64(py) + " " + format.F64(pz))
+            if smooth {
+                print("vn " + format.F64((px - x) / 0.39) + " " + format.F64((py - y) / 0.39) + " " + format.F64((pz - z) / 0.39))
+            }
             j = j + 1
         }
         i = i + 1
     }
+    if smooth {
+        i = 0
+        while i <= rings {
+            var j = 0
+            while j <= sides {
+                print("vt " + format.F64(f64.From(i) / f64.From(rings)) + " " + format.F64(f64.From(j) / f64.From(sides)))
+                j = j + 1
+            }
+            i = i + 1
+        }
+    }
     i = 0
     while i < rings {
+        if smooth && i % 48 == 0 { print("usemtl Bronze") }
+        if smooth && i % 48 == 24 { print("usemtl Jade") }
         const a = i * sides + 1
         const b = (i + 1) % rings * sides + 1
         var j = 0
         while j < sides {
             const k = (j + 1) % sides
-            print("f " + format.I32(a + j) + " " + format.I32(a + k) + " " + format.I32(b + k) + " " + format.I32(b + j))
+            if smooth {
+                const uv = i * (sides + 1) + j + 1
+                print("f " + ref(a + j, uv) + " " + ref(a + k, uv + 1) + " " + ref(b + k, uv + sides + 2) + " " + ref(b + j, uv + sides + 1))
+            } else {
+                print("f " + format.I32(a + j) + " " + format.I32(a + k) + " " + format.I32(b + k) + " " + format.I32(b + j))
+            }
             j = j + 1
         }
         i = i + 1
