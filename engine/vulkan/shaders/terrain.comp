@@ -121,12 +121,93 @@ vec3 land(vec3 p) {
         shadow *= smoothstep(0.7,1.3,length(footprint/vec2(1.3,2.6)));
         color *= mix(0.32,1.0,smoothstep(0.55,1.1,length(footprint/vec2(1.3,2.6))));
     }
+    if (lane < 24.0) {
+        int cell = int(floor((p.z+12.0)/16.0));
+        float treeZ = float(cell*16);
+        float treeRow = gridZ(treeZ);
+        if (treeRow>=0.0 && treeRow<=1024.0) {
+            for (int side=0;side<2;++side) {
+                float treeX = roadCenter(int(treeRow))+float(2*side-1)*(6.5+0.5*float((cell+side)&3));
+                vec2 offset = vec2(treeX,treeZ)-p.xz;
+                float t = dot(offset,light.xz)/dot(light.xz,light.xz);
+                float width = length(offset-light.xz*t);
+                float height = 6.4+3.2*detail(vec2(cell,side));
+                float a = clamp(t*light.y/height,0.0,1.0);
+                float radius = height*min(0.24,0.48*(1.0-a))*smoothstep(0.0,0.18,a)+0.15;
+                if (t>=0.0 && t*light.y<height) shadow *= mix(0.1,1.0,smoothstep(radius-0.12,radius+0.12,width));
+            }
+        }
+    }
     vec3 irradiance = vec3(0.29,0.41,0.64)*(0.45+0.55*n.y)+vec3(3.2,2.4,1.5)*max(dot(n,light),0.0)*shadow;
     return color*irradiance*(0.52+0.82*grain);
 }
 
+float branch(vec3 p, vec3 ray, float bottom, float top, float radius, float taper, float closest) {
+    float base = radius-taper*(p.y-bottom);
+    float a = dot(ray.xz,ray.xz)-taper*taper*ray.y*ray.y;
+    float b = dot(p.xz,ray.xz)+base*taper*ray.y;
+    float c = dot(p.xz,p.xz)-base*base;
+    float disc = b*b-a*c;
+    if (disc<0.0 || abs(a)<1e-8) return closest;
+    float root = sqrt(disc);
+    vec2 t = (vec2(-root,root)-b)/a;
+    for (int k=0;k<2;k++) {
+        float y = p.y+ray.y*t[k];
+        if (t[k]>0.05 && y>=bottom && y<top) closest = min(closest,t[k]);
+    }
+    return closest;
+}
+
+bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
+    float limit = nearest < 0 ? 168.0 : min(nearest,168.0);
+    int cell = int(floor((eye.z+8.0)/16.0));
+    int stepZ = ray.z<0 ? -1 : 1;
+    bool found = false;
+    for (int j=0;j<12;++j,cell+=stepZ) {
+        float z = float(cell*16);
+        if (abs(z-eye.z)>abs(ray.z)*limit+8.0) break;
+        int line = int(gridZ(z));
+        if (line<0 || line>1024) continue;
+        float center = roadCenter(line);
+        for (int side=0;side<2;++side) {
+            float x = center+float(2*side-1)*(6.5+0.5*float((cell+side)&3));
+            vec2 delta = vec2(x,z)-eye.xz;
+            float along = clamp(dot(delta,ray.xz)/max(1e-8,dot(ray.xz,ray.xz)),0.0,limit);
+            vec2 lateral = delta-ray.xz*along;
+            if (dot(lateral,lateral)>6.25) continue;
+            float y = ground(vec2(x,z));
+            vec3 p = eye-vec3(x,y,z);
+            float h = 6.4+3.2*detail(vec2(cell,side));
+            float best = branch(p,ray,-0.25,4.0,0.25,0.0,limit);
+            int kind = -1;
+            for (int layer=0;layer<3;layer++) {
+                float bottom = (0.18+0.2*float(layer))*h;
+                float radius = (0.24-0.045*float(layer))*h;
+                float tip = bottom+0.42*h;
+                float hitT = branch(p,ray,bottom,tip,radius,radius/(tip-bottom),best);
+                if (hitT<best) { best=hitT; kind=layer; }
+            }
+            if (best>=limit) continue;
+            vec3 q = p+ray*best;
+            vec3 normal = normalize(vec3(q.x,kind<0 ? 0.0 : length(q.xz)*0.46,q.z));
+            vec3 bark = vec3(0.16,0.073,0.028);
+            vec3 green = mix(vec3(0.02,0.062,0.033),vec3(0.074,0.21,0.064),q.y/h);
+            vec3 albedo = kind<0 ? bark : green;
+            float grain = 0.72+0.52*smoothNoise(q.xz*5.0+q.y*2.7);
+            shade = albedo*grain*(vec3(0.32,0.39,0.53)+vec3(3.2,2.4,1.5)*max(0,dot(normal,light)));
+            shade = mix(shade,atmosphere(ray),smoothstep(100.0,168.0,best));
+            limit = best;
+            nearest = best;
+            found = true;
+        }
+    }
+    return found;
+}
+
 vec3 render(vec3 eye, vec3 ray) {
     float t = hit(eye,ray,water);
+    vec3 canopy;
+    bool tree = forest(eye,ray,t,canopy);
     if (view.state == 1 && abs(ray.z) > 0.0001) {
         float distanceToGate = (view.gateZ-eye.z)/ray.z;
         if (distanceToGate > 0.0 && (t < 0.0 || distanceToGate < t)) {
@@ -142,6 +223,7 @@ vec3 render(vec3 eye, vec3 ray) {
             }
         }
     }
+    if (tree) return canopy;
     if (t < 0.0) return atmosphere(ray);
     vec3 p = eye+ray*t;
     vec3 color;

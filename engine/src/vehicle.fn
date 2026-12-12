@@ -17,6 +17,8 @@ struct Vehicle {
     pitch f64
     roll f64
     contacts i32
+    obstacle u64
+    slip Vec3
 }
 
 fn startVehicle(z f64) Vehicle {
@@ -28,6 +30,8 @@ fn startVehicle(z f64) Vehicle {
         pitch = 0.0
         roll = 0.0
         contacts = 0
+        obstacle = 0
+        slip = vector(0.0, 0.0, 0.0)
     }
 }
 
@@ -91,7 +95,9 @@ fn vehicleTick(car Vehicle, input Controls, &cache TileCache) Result<Vehicle, Ti
     }
     next.position.x = car.position.x + sine(next.yaw) * next.speed * dt
     next.position.z = car.position.z + cosine(next.yaw) * next.speed * dt
-    .Ok(next)
+    next.position = add(next.position, scale(car.slip, dt))
+    next.slip = scale(car.slip, 1.0 - dt * 5.0)
+    roadside(car, next, cache.land)
 }
 
 fn followRoad(car Vehicle) Controls {

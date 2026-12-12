@@ -1,0 +1,80 @@
+package strata.runtime
+
+fn roadTree(land Terrain, row i32, side i32) Capsule {
+    const z = f64.From(row) * 16.0
+    const center = floorReal(roadX(z) * 1024.0 + 0.5) / 1024.0
+    const sign = f64.From(side * 2 - 1)
+    const x = center + sign * (6.5 + 0.5 * f64.From((row + side) & 3))
+    const y = land.Surface(x, z)
+    const id = u64.From(row + 100000000) else { panic("road cell out of range") }
+    const index = u64.From(side) else { panic("road side out of range") }
+    Capsule {
+        id = id * 2 + index + 1
+        layer = 1
+        start = vector(x, y, z)
+        end = vector(x, y + 4.0, z)
+        radius = 0.25
+    }
+}
+
+fn chassisSweep(car Vehicle, next Vehicle, trunk Capsule) SweepHit {
+    const start = vector(sine(car.yaw), 0.0, cosine(car.yaw))
+    const end = vector(sine(next.yaw), 0.0, cosine(next.yaw))
+    var best = noContact()
+    var i = -1
+    while i <= 1 {
+        const offset = f64.From(i) * 1.15
+        const a = add(car.position, scale(start, offset))
+        const b = add(next.position, scale(end, offset))
+        const hit = sweepSphere(a, add(b, scale(a, -1.0)), 0.96, trunk, 1)
+        if hit.time < best.time || (hit.time == best.time && hit.depth > best.depth) {
+            best = hit
+        }
+        i = i + 1
+    }
+    best
+}
+
+fn roadside(car Vehicle, predicted Vehicle, land Terrain) Result<Vehicle, TileError> {
+    var low = car.position.z
+    var high = predicted.position.z
+    if low > high {
+        low = predicted.position.z
+        high = car.position.z
+    }
+    if !(low >= -1000000000.0 && high <= 1000000000.0 && high - low <= 1024.0) {
+        return .Err(.Coordinate)
+    }
+    const first = i32.From(-floorReal((2.5 - low) / 16.0)) else { return .Err(.Coordinate) }
+    const last = i32.From(floorReal((high + 2.5) / 16.0)) else { return .Err(.Coordinate) }
+    var row = first
+    var best = noContact()
+    while row <= last {
+        const lateral = car.position.x - roadX(f64.From(row) * 16.0)
+        const travel = predicted.position.x - car.position.x
+        if lateral * lateral > 16.0 || travel * travel > 0.01 {
+            var side = 0
+            while side < 2 {
+                const trunk = roadTree(land, row, side)
+                const hit = chassisSweep(car, predicted, trunk)
+                if hit.time < best.time { best = hit }
+                side = side + 1
+            }
+        }
+        row = row + 1
+    }
+    var next = predicted
+    next.obstacle = best.id
+    if best.id != 0 {
+        const delta = add(predicted.position, scale(car.position, -1.0))
+        const impact = add(car.position, scale(delta, best.time))
+        const post = contactVelocity(scale(delta, 120.0), best.normal, 0.12, 0.24)
+        next.position = add(impact, scale(best.normal, best.depth + 0.001))
+        next.heave = post.y
+        const forward = vector(sine(next.yaw), 0.0, cosine(next.yaw))
+        next.speed = dot(post, forward)
+        if next.speed < 0.0 { next.speed = 0.0 }
+        next.slip = add(vector(post.x, 0.0, post.z), scale(forward, -next.speed))
+    }
+    .Ok(next)
+}

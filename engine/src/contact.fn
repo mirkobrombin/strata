@@ -1,0 +1,94 @@
+package strata.runtime
+
+struct Capsule {
+    id u64
+    layer u32
+    start Vec3
+    end Vec3
+    radius f64
+}
+
+struct SweepHit {
+    id u64
+    time f64
+    normal Vec3
+    depth f64
+}
+
+fn noContact() SweepHit {
+    SweepHit { id = 0 time = 2.0 normal = vector(0.0, 0.0, 0.0) depth = 0.0 }
+}
+
+fn firstRoot(offset Vec3, motion Vec3, radius f64) f64 {
+    const a = dot(motion, motion)
+    const b = dot(offset, motion)
+    const c = dot(offset, offset) - radius * radius
+    if a <= 0.0 || b >= 0.0 || c < 0.0 { return 2.0 }
+    const discriminant = b * b - a * c
+    if discriminant < 0.0 { return 2.0 }
+    c / (root(discriminant) - b)
+}
+
+fn sweepSphere(start Vec3, motion Vec3, radius f64, target Capsule, mask u32) SweepHit {
+    if target.id == 0 || (target.layer & mask) == 0 || !(target.radius > 0.0 && radius >= 0.0) {
+        return noContact()
+    }
+    const axis = add(target.end, scale(target.start, -1.0))
+    const offset = add(start, scale(target.start, -1.0))
+    const length = dot(axis, axis)
+    const size = radius + target.radius
+    var u = 0.0
+    var v = 0.0
+    if length > 0.0 {
+        u = dot(offset, axis) / length
+        v = dot(motion, axis) / length
+    }
+    const delta = add(offset, scale(axis, -saturate(u)))
+    const distance = root(dot(delta, delta))
+    if distance < size {
+        var normal = unit(delta)
+        if distance == 0.0 {
+            normal = unit(scale(motion, -1.0))
+            if dot(normal, normal) == 0.0 { normal = vector(1.0, 0.0, 0.0) }
+        }
+        return SweepHit { id = target.id time = 0.0 normal = normal depth = size - distance }
+    }
+    var t = firstRoot(offset, motion, size)
+    if length > 0.0 {
+        const cap = firstRoot(add(offset, scale(axis, -1.0)), motion, size)
+        if cap < t { t = cap }
+        const side = firstRoot(add(offset, scale(axis, -u)), add(motion, scale(axis, -v)), size)
+        const projection = u + side * v
+        if side < t && projection >= 0.0 && projection <= 1.0 { t = side }
+    }
+    if !(t >= 0.0 && t <= 1.0) { return noContact() }
+    const point = add(offset, scale(motion, t))
+    const normal = unit(add(point, scale(axis, -saturate(u + t * v))))
+    SweepHit { id = target.id time = t normal = normal depth = 0.0 }
+}
+
+fn closestContact(start Vec3, motion Vec3, radius f64, targets [Capsule], mask u32) SweepHit {
+    var best = noContact()
+    var i usize = 0
+    while i < len(targets) {
+        const result = sweepSphere(start, motion, radius, targets[i], mask)
+        if result.time < best.time || (result.time == best.time && result.id < best.id) {
+            best = result
+        }
+        i = i + 1
+    }
+    best
+}
+
+fn contactVelocity(velocity Vec3, normal Vec3, restitution f64, friction f64) Vec3 {
+    const approach = dot(velocity, normal)
+    if approach >= 0.0 { return velocity }
+    const tangent = add(velocity, scale(normal, -approach))
+    const speed = root(dot(tangent, tangent))
+    const bounce = -approach * saturate(restitution)
+    var factor = 0.0
+    if speed > 0.0 {
+        factor = saturate(1.0 - (bounce - approach) * friction / speed)
+    }
+    add(scale(tangent, factor), scale(normal, bounce))
+}

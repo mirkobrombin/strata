@@ -1,0 +1,53 @@
+package strata.runtime
+
+fn post(id u64) Capsule {
+    Capsule { id = id layer = 2 start = vector(0.0, -2.0, 0.0) end = vector(0.0, 2.0, 0.0) radius = 0.5 }
+}
+
+test "fast sweep hits cylinder and round caps with layer filtering" {
+    const targets = [post(9), post(4)]
+    const start = vector(-100.0, 0.0, 0.0)
+    const velocity = vector(200.0, 0.0, 0.0)
+    const hit = closestContact(start, velocity, 0.5, targets, 2)
+    expect(hit.time == 0.495 && hit.id == 4)
+    expect(closePoint(hit.normal, vector(-1.0, 0.0, 0.0)))
+    expect(closestContact(start, velocity, 0.5, targets, 1).id == 0)
+    const cap = sweepSphere(vector(0.0, 8.0, 0.0), vector(0.0, -10.0, 0.0), 0.5, targets[0], 2)
+    expect(cap.time == 0.5 && cap.normal.y == 1.0)
+}
+
+test "overlap resolves at time zero and separating tangency stays clear" {
+    var ball = post(2)
+    ball.end = ball.start
+    const motion = vector(1.0, 0.0, 0.0)
+    const hit = sweepSphere(vector(0.25, -2.0, 0.0), motion, 0.5, ball, 2)
+    expect(hit.depth == 0.75 && hit.normal.x == 1.0 && hit.time == 0.0)
+    expect(sweepSphere(vector(1.0, -2.0, 0.0), motion, 0.5, ball, 2).id == 0)
+    expect(sweepSphere(vector(-1.0, -2.0, 0.0), motion, 0.5, ball, 2).time == 0.0)
+}
+
+test "surface impulse preserves separating velocity and limits tangential drag" {
+    const normal = vector(0.0, 1.0, 0.0)
+    const incoming = vector(3.0, -4.0, 0.0)
+    const outgoing = contactVelocity(incoming, normal, 0.5, 0.25)
+    expect(closePoint(outgoing, vector(1.5, 2.0, 0.0)))
+    expect(closePoint(contactVelocity(outgoing, normal, 0.5, 1.0), outgoing))
+    expect(closePoint(contactVelocity(incoming, normal, 0.0, 2.0), vector(0.0, 0.0, 0.0)))
+}
+
+test "vehicle sweep catches a trunk between samples and leaves road center clear" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    const tree = roadTree(land, -2, 0)
+    var car = startVehicle(-38.0)
+    car.yaw = 0.0
+    car.position.x = tree.start.x
+    car.position.y = tree.start.y + 1.0
+    var next = car
+    next.position.z = -26.0
+    const stopped = roadside(car, next, land) else { panic("sweep") }
+    expect(stopped.obstacle == tree.id)
+    expect(stopped.yaw == car.yaw && stopped.slip.z < 0.0)
+    expect(stopped.position.z < -34.35 && stopped.position.z > -34.38)
+    const clear = roadside(startVehicle(-38.0), startVehicle(-26.0), land) else { panic("clear") }
+    expect(clear.obstacle == 0)
+}
