@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+export STRATA_PROFILE=1
+encode() {
+    "$out/devices" --premiere 2>"$out/premiere.log" |
+        ffmpeg -y -v error -f rawvideo -pix_fmt rgba -s 2560x1280 -framerate 24 -i - \
+        -vf "drawtext=fontfile=/usr/share/fonts/inter/Inter-SemiBold.ttf:text='Strata GT':fontsize=114:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:alpha='clip((t-30.5)*2,0,1)'" \
+        -c:v libvpx-vp9 -threads 4 -row-mt 1 -deadline realtime -cpu-used 4 -crf 13 -b:v 0 -pix_fmt yuv420p -g 48 "$out/silent.webm"
+}
+prints() {
+    "$out/devices" --film-prints 2>"$out/prints.log" |
+        ffmpeg -y -v error -f rawvideo -pix_fmt rgba -s 3840x1920 -i - -pix_fmt rgb24 "$out/gt%d.png"
+}
+case ${1:-all} in
+    encode) encode ;;
+    prints) prints ;;
+    all) tools/probe --build-only; encode; prints ;;
+    *) exit 2 ;;
+esac

@@ -10,6 +10,7 @@
 #include "canvas.h"
 #include "vault.h"
 #include "atrium.h"
+#include "film.h"
 
 typedef struct {
     uint32_t op, source, aux, target;
@@ -255,7 +256,7 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     static const struct { const uint32_t *code; size_t bytes; } programs[] = {
         {studio, sizeof(studio)}, {terrain, sizeof(terrain)}, {mesh, sizeof(mesh)},
-        {canvas, sizeof(canvas)}, {vault, sizeof(vault)}, {atrium, sizeof(atrium)}
+        {canvas, sizeof(canvas)}, {vault, sizeof(vault)}, {atrium, sizeof(atrium)}, {film, sizeof(film)}
     };
     if (mode < 0 || (size_t)mode >= sizeof(programs)/sizeof(programs[0]))
         return VK_ERROR_INITIALIZATION_FAILED;
