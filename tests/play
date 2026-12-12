@@ -1,0 +1,78 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+test -z "$(git status --porcelain -- engine tools tests/play)"
+commit=$(git rev-parse HEAD)
+dir=$(mktemp -d "$TMPDIR/play.XXXXXXXX")
+export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
+mkdir -m 700 "$dir/run" "$dir/config"
+touch "$dir/config/autostart"
+export XDG_RUNTIME_DIR="$dir/run" WLR_BACKENDS=headless WLR_RENDERER=gles2
+export SDL_VIDEODRIVER=wayland WLR_LIBINPUT_NO_DEVICES=1
+unset WAYLAND_DISPLAY DISPLAY
+labwc -C "$dir/config" >"$dir/lab.log" 2>&1 &
+compositor=$!
+trap 'kill -TERM "$compositor" 2>/dev/null || true' EXIT
+export WAYLAND_DISPLAY=wayland-0
+for i in {1..100}; do
+    [[ -S "$dir/run/wayland-0" ]] && break
+    sleep .05
+done
+test -S "$dir/run/wayland-0"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+export VK_LOADER_DEBUG=layer,error
+timeout 90 tools/play > "$dir/session.txt" 2> "$dir/driver.log" &
+game=$!
+for i in {1..600}; do
+    grep -q '^Swapchain ' "$dir/driver.log" && break
+    kill -0 "$game" || break
+    sleep .1
+done
+grep -q '^Swapchain ' "$dir/driver.log" || { tail "$dir/driver.log"; exit 1; }
+sleep .5
+grim "$dir/start.png"
+wlrctl toplevel maximize app_id:devices
+sleep .5
+grim "$dir/resize.png"
+wtype -P w -s 1600 -p w
+sleep .3
+grim "$dir/throttle.png"
+wtype -P space -s 1800 -p space
+grim "$dir/assist.png"
+wtype -k Escape
+wait "$game"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
+if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+test "$(grep '^Swapchain ' "$dir/driver.log" | sort -u | wc -l)" -ge 2
+if cmp -s "$dir/resize.png" "$dir/throttle.png"; then exit 1; fi
+python3 - "$commit" <<'PY'
+import datetime, json, os, re, shutil, sys, time
+from pathlib import Path
+w = Path(os.environ["TMPDIR"])
+commit = sys.argv[1]
+key = f'wayland-{commit[:8]}-{time.time_ns()}'
+summary = (w/'session.txt').read_text().strip()
+match = re.fullmatch(r'ticks=(\d+) frames=(\d+) z=(-?[\d.]+)',summary)
+if not match or float(match[3]) < -290.0 or int(match[2]) < 3:
+    sys.exit('Drive did not advance')
+lines = (w/'driver.log').read_text().splitlines()
+device = next(l.removeprefix('Dispatch device ') for l in lines if l.startswith('Dispatch device '))
+gpu = next(l for l in lines if l.startswith(device+' Vulkan '))
+sizes = [l for l in lines if l.startswith('Swapchain ')]
+folder = Path('evidence')/key
+folder.mkdir(parents=True)
+files = ['start.png','resize.png','throttle.png','assist.png','session.txt']
+for name in files:
+    shutil.copyfile(w/name,folder/name)
+record = dict(version=1,id=key,requirement_ids=['03.02','11.06'],category='Gameplay',
+    timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command='tests/play',
+    scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
+    artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, exit with Escape. '+summary,
+    limitations='Private headless labwc. One road section. No player progression or save data.')
+temp=folder/'manifest.partial'
+temp.write_text(json.dumps(record,indent=2)+'\n')
+temp.rename(folder/'manifest.json')
+print(key,summary)
+PY
