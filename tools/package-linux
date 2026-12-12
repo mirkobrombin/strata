@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 test "$(uname -m)" = x86_64
-test -z "$(git status --porcelain -- engine tools docs licenses)"
+test -z "$(git status --porcelain -- engine tools docs templates licenses)"
 commit=$(git rev-parse HEAD)
 export STRATA_RELEASE=1
 export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
@@ -11,12 +11,12 @@ build=$(mktemp -d "$TMPDIR/package.XXXXXXXX")
 target="$build/strata"
 game=${1:-strata}
 case $game in
-    strata|pulse) ;;
+    strata|pulse|relay) ;;
     *) exit 2 ;;
 esac
 output="$TMPDIR/$game-linux-x86_64.tar.gz"
 mkdir "$build/source" "$target"
-git archive "$commit" engine tools/cc tools/probe tools/pulse docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
+git archive "$commit" engine templates/relay tools/cc tools/probe tools/pulse docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
 export TMPDIR="$build" TMP="$build" TEMP="$build"
 cd "$build/source"
 tools/probe --build-only
@@ -25,6 +25,9 @@ foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link
 cp licenses/Foundation-MIT.txt "$target/"
 if [[ $game == pulse ]]; then
     cp tools/pulse docs/pulse.md "$target/"
+elif [[ $game == relay ]]; then
+    mkdir "$target/templates"
+    cp -R templates/relay "$target/templates/"
 else
     cp docs/driving.md "$target/"
 fi
@@ -32,6 +35,8 @@ cd "$target"
 printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
 if [[ $game == pulse ]]; then
     sha256sum strata headless VERSION pulse pulse.md Foundation-MIT.txt > SHA256SUMS
+elif [[ $game == relay ]]; then
+    sha256sum strata headless VERSION templates/relay/{README.md,level.txt,route.txt} Foundation-MIT.txt > SHA256SUMS
 else
 cat > README.txt <<'END'
 Valley road development build
