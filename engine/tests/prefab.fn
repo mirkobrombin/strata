@@ -1,0 +1,51 @@
+package strata.runtime
+
+fn sampleParts(offset f64) Part {
+    part(Node { id = 42 parent = 0 local = translation(vector(offset, 2.0, 3.0)) })
+}
+
+test "instance overrides survive serialization and parent edits" {
+    var parts = [sampleParts(5.5), sampleParts(0.0)]
+    parts[1].node.id = 7
+    parts[1].node.parent = 42
+    parts[1].replacement = .Some(translation(vector(2.0, 0.0, 0.0)))
+    const encoded = encodePrefab(parts) else { panic("encode") }
+    var staging = [blankPart(), blankPart()]
+    decodePrefab(encoded, &staging) else { panic("decode") }
+    const saved = encodePrefab(staging) else { panic("encode again") }
+    expect(encoded == saved)
+    var first = [blankPart().node, blankPart().node]
+    var second = [blankPart().node, blankPart().node]
+    expect(instantiate(staging, 1, &first))
+    staging[0].node.local.origin.x = 8.0
+    expect(instantiate(staging, 4294967295, &second))
+    expect(first[0].id != second[0].id)
+    const nodes = [first[0], first[1], second[0], second[1]]
+    var links = [unbound(), unbound(), unbound(), unbound()]
+    var poses = [emptyPose(), emptyPose(), emptyPose(), emptyPose()]
+    bindHierarchy(nodes, &links) else { panic("bind") }
+    propagate(nodes, links, &poses) else { panic("propagate") }
+    expect(poses[1].world.origin.x == 7.5)
+    expect(poses[3].world.origin.x == 10.0)
+    staging[1].replacement = .None
+    expect(instantiate(staging, 1, &first))
+    expect(first[1].local.origin.x == 0.0)
+    staging[1].node.id = 42
+    expect(!instantiate(staging, 1, &first))
+    expect(first[1].id == 4294967303)
+}
+
+fn badPrefab(source String) bool {
+    var staging = [blankPart()]
+    decodePrefab(source, &staging) else { return true }
+    false
+}
+
+test "prefab rejects dangling parents, invalid scalars and trailing records" {
+    const row = "1 0 0 0 1 0 0 0 1 0 0 0 "
+    expect(badPrefab("strata.prefab/2\n1 0 " + row + "base\n"))
+    expect(badPrefab("strata.prefab/1\n1 2 " + row + "base\n"))
+    expect(badPrefab("strata.prefab/1\n1 0 " + row + "override 1"))
+    expect(badPrefab("strata.prefab/1\n1 0 " + row + "base\n!"))
+    expect(badPrefab("strata.prefab/1\n1 0 1e99 0 0 0 1 0 0 0 1 0 0 0 base\n"))
+}

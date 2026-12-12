@@ -1,0 +1,220 @@
+package strata.runtime
+
+import std.format
+import std.fs
+import std.parse
+import std.text
+
+struct Part {
+    node Node
+    replacement Option<Affine>
+}
+
+fn part(node Node) Part {
+    Part { node = node replacement = .None }
+}
+
+fn blankPart() Part {
+    part(Node { id = 0 parent = 0 local = translation(vector(0.0, 0.0, 0.0)) })
+}
+
+fn coordinates(p Vec3) String {
+    format.F64(p.x) + " " + format.F64(p.y) + " " + format.F64(p.z) + " "
+}
+
+fn transformText(t Affine) String {
+    coordinates(t.x) + coordinates(t.y) + coordinates(t.z) + coordinates(t.origin)
+}
+
+fn boundedPoint(p Vec3) bool {
+    dot(p, p) <= 1.0e24
+}
+
+fn boundedTransform(t Affine) bool {
+    boundedPoint(t.x) && boundedPoint(t.y) && boundedPoint(t.z) && boundedPoint(t.origin)
+}
+
+fn validPart(item Part) bool {
+    const node = item.node
+    if node.id == 0 || node.id > 4294967295 || !boundedTransform(node.local) { return false }
+    match item.replacement {
+        None: true
+        Some(value): boundedTransform(value)
+    }
+}
+
+fn validParts(parts [Part]) bool {
+    if len(parts) == 0 || len(parts) > 4096 { return false }
+    var i usize = 0
+    while i < len(parts) {
+        const item = parts[i]
+        if !validPart(item) { return false }
+        const node = item.node
+        var found = node.parent == 0
+        var j usize = 0
+        while j < i {
+            if parts[j].node.id == node.id { return false }
+            if parts[j].node.id == node.parent { found = true }
+            j = j + 1
+        }
+        if !found { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn encodePrefab(parts [Part]) Result<String, DocumentError> {
+    if !validParts(parts) { return .Err(.Invalid) }
+    var out = text.NewBuilder()
+    const header = out.Write("strata.prefab/1\n") else { return .Err(.Invalid) }
+    if !header { return .Err(.Invalid) }
+    var i usize = 0
+    while i < len(parts) {
+        const item = parts[i]
+        const node = item.node
+        const suffix = match item.replacement {
+            None: "base\n"
+            Some(value): "override " + transformText(value) + "end\n"
+        }
+        const ok = out.Write(format.U64(node.id) + " " + format.U64(node.parent) + " " + transformText(node.local) + suffix) else { return .Err(.Invalid) }
+        if !ok { return .Err(.Invalid) }
+        i = i + 1
+    }
+    const result = out.Finish() else { return .Err(.Invalid) }
+    .Ok(result)
+}
+
+struct Cursor {
+    pos u64
+
+    fn next(&self, source String, delimiter u64) Result<String, DocumentError> {
+        const start = self.pos
+        while self.pos < text.ByteLen(source) && self.pos - start <= 64 {
+            const ch = text.ByteAt(source, self.pos) else { return .Err(.Invalid) }
+            self.pos = self.pos + 1
+            if ch == delimiter || (delimiter == 0 && (ch == 10 || ch == 32)) {
+                const token = text.Slice(source, start, self.pos - 1) else { return .Err(.Invalid) }
+                return .Ok(token)
+            }
+        }
+        .Err(.Invalid)
+    }
+
+    fn scalar(&self, source String) Result<f64, DocumentError> {
+        const token = self.next(source, 32) else { return .Err(.Invalid) }
+        const value = parse.F64(token) else { return .Err(.Invalid) }
+        .Ok(value)
+    }
+
+    fn point(&self, source String) Result<Vec3, DocumentError> {
+        const x = self.scalar(source) else { return .Err(.Invalid) }
+        const y = self.scalar(source) else { return .Err(.Invalid) }
+        const z = self.scalar(source) else { return .Err(.Invalid) }
+        .Ok(vector(x, y, z))
+    }
+
+    fn transform(&self, source String) Result<Affine, DocumentError> {
+        const x = self.point(source) else { return .Err(.Invalid) }
+        const y = self.point(source) else { return .Err(.Invalid) }
+        const z = self.point(source) else { return .Err(.Invalid) }
+        const p = self.point(source) else { return .Err(.Invalid) }
+        .Ok(Affine { x = x y = y z = z origin = p })
+    }
+}
+
+fn decodePrefab(source String, &staging [Part]) Result<void, DocumentError> {
+    if len(staging) == 0 || len(staging) > 4096 || text.ByteLen(source) > 4194304 { return .Err(.Invalid) }
+    var cursor = Cursor { pos = 0 }
+    const version = cursor.next(source, 10) else { return .Err(.Invalid) }
+    if version != "strata.prefab/1" { return .Err(.Invalid) }
+    var i usize = 0
+    while i < len(staging) {
+        const key = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const id = parse.U64(key) else { return .Err(.Invalid) }
+        const parentKey = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const parent = parse.U64(parentKey) else { return .Err(.Invalid) }
+        const local = cursor.transform(source) else { return .Err(.Invalid) }
+        var item = part(Node { id = id parent = parent local = local })
+        const mode = cursor.next(source, 0) else { return .Err(.Invalid) }
+        const delimiter = text.ByteAt(source, cursor.pos - 1) else { return .Err(.Invalid) }
+        if mode == "override" && delimiter == 32 {
+            const replacement = cursor.transform(source) else { return .Err(.Invalid) }
+            item.replacement = .Some(replacement)
+            const stop = cursor.next(source, 10) else { return .Err(.Invalid) }
+            if stop != "end" { return .Err(.Invalid) }
+        } else {
+            if mode != "base" || delimiter != 10 { return .Err(.Invalid) }
+        }
+        if !validPart(item) { return .Err(.Invalid) }
+        var found = parent == 0
+        var j usize = 0
+        while j < i {
+            if staging[j].node.id == id { return .Err(.Invalid) }
+            if staging[j].node.id == parent { found = true }
+            j = j + 1
+        }
+        if !found { return .Err(.Invalid) }
+        staging[i] = item
+        i = i + 1
+    }
+    if cursor.pos != text.ByteLen(source) { return .Err(.Invalid) }
+    .Ok
+}
+
+fn instantiate(parts [Part], instance u32, &nodes [Node]) bool {
+    if len(parts) != len(nodes) || instance == 0 { return false }
+    if !validParts(parts) { return false }
+    const prefix = u64.From(instance) * 4294967296
+    var i usize = 0
+    while i < len(parts) {
+        const item = parts[i]
+        var node = item.node
+        node.id = prefix + node.id
+        if node.parent != 0 { node.parent = prefix + node.parent }
+        node.local = match item.replacement {
+            None: node.local
+            Some(value): value
+        }
+        nodes[i] = node
+        i = i + 1
+    }
+    true
+}
+
+fn SavePrefab(path String, parts [Part]) bool {
+    const source = encodePrefab(parts) else { return false }
+    fs.WriteTextAtomic(path, source, 4194304) else { return false }
+    true
+}
+
+fn studioPrefab(path String, save bool) i32 {
+    var scene = studio(0.0, 0.0)
+    const origin = translation(vector(0.0, 0.0, 0.0))
+    var parts = [
+        part(Node { id = 100 parent = 0 local = origin }),
+        part(Node { id = 7 parent = 100 local = translation(scene.left.center) }),
+        part(Node { id = 5 parent = 100 local = translation(scene.right.center) })
+    ]
+    if save {
+        if SavePrefab(path, parts) { return 0 }
+        return 3
+    }
+    const source = fs.ReadTextSync(path, 4194304) else { return 3 }
+    decodePrefab(source, &parts) else { return 3 }
+    var nodes = [parts[0].node, parts[1].node, parts[2].node]
+    if !instantiate(parts, 1, &nodes) { return 3 }
+    var links = [unbound(), unbound(), unbound()]
+    var poses = [emptyPose(), emptyPose(), emptyPose()]
+    bindHierarchy(nodes, &links) else { return 3 }
+    propagate(nodes, links, &poses) else { return 3 }
+    var i usize = 0
+    while i < len(poses) {
+        const pos = poses[i].world.origin
+        const id = parts[i].node.id
+        if id != 100 && id != 7 && id != 5 { return 3 }
+        if id == 7 { scene.left.center = pos }
+        if id == 5 { scene.right.center = pos }
+        i = i + 1
+    }
+    renderScene(scene)
+}

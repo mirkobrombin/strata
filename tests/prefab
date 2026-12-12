@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+runtime="$TMPDIR/headless"
+file="$TMPDIR/studio.prefab"
+foundationc build engine/headless --backend c --native-link m --cc "$PWD/tools/cc" -o "$runtime"
+"$runtime" --save-prefab "$file"
+"$runtime" --prefab "$file" > "$TMPDIR/base.rgb"
+test "$(wc -c < "$TMPDIR/base.rgb")" = 1555200
+"$runtime" | cmp - "$TMPDIR/base.rgb"
+sed '1!{ /^7 /s/base$/override 1 0 0 0 1 0 0 0 1 -0.88 1.8 0.25 end/; }' "$file" > "$TMPDIR/variant.prefab"
+"$runtime" --prefab "$TMPDIR/variant.prefab" > "$TMPDIR/variant.rgb"
+printf 'strata.studio/1\njade=8\namber=0\n' > "$TMPDIR/equivalent.scene"
+"$runtime" --scene "$TMPDIR/equivalent.scene" | cmp - "$TMPDIR/variant.rgb"
+if cmp -s "$TMPDIR/base.rgb" "$TMPDIR/variant.rgb"; then exit 1; fi
+printf 'extra' >> "$file"
+if "$runtime" --prefab "$file" > "$TMPDIR/invalid.rgb"; then exit 1; fi
+test ! -s "$TMPDIR/invalid.rgb"
+sha256sum "$TMPDIR/base.rgb" "$TMPDIR/variant.rgb"
