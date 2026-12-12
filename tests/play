@@ -38,7 +38,7 @@ grim "$dir/resize.png"
 wtype -P w -s 1600 -p w
 sleep .3
 grim "$dir/throttle.png"
-wtype -P space -s 1800 -p space
+wtype -P space -s 6100 -p space
 grim "$dir/assist.png"
 wtype -k Escape
 wait "$game"
@@ -53,8 +53,8 @@ w = Path(os.environ["TMPDIR"])
 commit = sys.argv[1]
 key = f'wayland-{commit[:8]}-{time.time_ns()}'
 summary = (w/'session.txt').read_text().strip()
-match = re.fullmatch(r'ticks=(\d+) frames=(\d+) z=(-?[\d.]+)',summary)
-if not match or float(match[3]) < -290.0 or int(match[2]) < 3:
+match = re.fullmatch(r'ticks=(\d+) frames=(\d+) z=(-?[\d.]+) uploads=(\d+)',summary)
+if not match or float(match[3]) <= -256.0 or int(match[4]) < 73 or int(match[2]) < 3:
     sys.exit('Drive did not advance')
 lines = (w/'driver.log').read_text().splitlines()
 device = next(l.removeprefix('Dispatch device ') for l in lines if l.startswith('Dispatch device '))
@@ -70,7 +70,7 @@ record = dict(version=1,id=key,requirement_ids=['03.02','11.06'],category='Gamep
     commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command='tests/play',
     scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
     artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, exit with Escape. '+summary,
-    limitations='Private headless labwc. One road section. No player progression or save data.')
+    limitations='Private headless labwc. Longitudinal paging only. No player progression or save data.')
 temp=folder/'manifest.partial'
 temp.write_text(json.dumps(record,indent=2)+'\n')
 temp.rename(folder/'manifest.json')

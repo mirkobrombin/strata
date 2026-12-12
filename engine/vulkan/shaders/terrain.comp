@@ -1,13 +1,21 @@
 #version 450
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; } view;
+layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; } view;
 const vec3 light = normalize(vec3(0.75,0.42,0.48));
 const float water = 7.0;
 
 uint sampleWord(ivec2 cell) {
     uint index = uint(cell.y*1025+cell.x);
-    uint packed = words[words.length()-525313u + index/2];
+    uint base = words.length()-525313u;
+    if (view.paged != 0) {
+        ivec2 tile = min(cell/128,ivec2(7));
+        ivec2 local = cell-tile*128;
+        int slot = (tile.y+view.origin+9000)%9;
+        base = words.length()-72u*8321u+uint(slot*8+tile.x)*8321u;
+        index = uint(local.y*129+local.x);
+    }
+    uint packed = words[base + index/2];
     uint value = (packed >> ((index&1u)*16u)) & 65535u;
     return value;
 }
@@ -23,8 +31,12 @@ float roadCenter(int row) {
     return (float(bits)-524288.0)/1024.0;
 }
 
+float gridZ(float z) {
+    return z + (view.paged != 0 ? float(-view.origin*128) : 512.0);
+}
+
 float ground(vec2 pos) {
-    vec2 grid = clamp(pos+512.0,vec2(0),vec2(1023.999));
+    vec2 grid = clamp(vec2(pos.x+512.0,gridZ(pos.y)),vec2(0),vec2(1023.999));
     ivec2 cell = ivec2(grid);
     vec2 uv = fract(grid);
     return mix(mix(vertex(cell),vertex(cell+ivec2(1,0)),uv.x),
@@ -87,7 +99,7 @@ vec3 land(vec3 p) {
     vec3 color = mix(cliff,grass,smoothstep(0.62,0.86,n.y));
     color = mix(color,vec3(0.75,0.82,0.91),smoothstep(86.0,101.0,p.y+10.0*n.y+grain*5.0));
     color = mix(vec3(0.44,0.32,0.18),color,smoothstep(water+0.2,water+2.5,p.y));
-    float row = clamp(p.z+512.0,0.0,1023.999);
+    float row = clamp(gridZ(p.z),0.0,1023.999);
     float lane = abs(p.x-mix(roadCenter(int(row)),roadCenter(int(row)+1),fract(row)));
     float edge = smoothstep(3.55,3.7,lane)*(1.0-smoothstep(3.8,3.95,lane));
     float stripe = (1.0-smoothstep(0.045,0.12,lane))*step(0.45,fract(p.z/7.0));

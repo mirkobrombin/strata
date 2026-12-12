@@ -10,6 +10,8 @@ extern c fn displaySize(handle u64, &width u32, &height u32, &order i32) i32 as 
 
 fn play(handle u64) i32 {
     var game = runtime.NewDrive()
+    var ring = newRing()
+    if !ring.resident(handle, -7) { return -1 }
     var last = milliseconds()
     var accumulator u64 = 0
     var ticks u64 = 0
@@ -41,10 +43,12 @@ fn play(handle u64) i32 {
             ticks = ticks + 1
         }
         const pose = game.Pose()
-        if pose[2] > 470.0 || pose[2] < -480.0 || pose[0] < -480.0 || pose[0] > 480.0 {
+        if pose[2] > 100000.0 || pose[2] < -100000.0 || pose[0] < -480.0 || pose[0] > 480.0 {
             game = runtime.NewDrive()
             continue
         }
+        const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+        if !ring.resident(handle, row - 4) { return -1 }
         const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
         if status != 0 { return status }
         const shown = present(handle)
@@ -52,6 +56,6 @@ fn play(handle u64) i32 {
         if shown == 0 { frames = frames + 1 }
     }
     const pose = game.Pose()
-    print("ticks=" + format.U64(ticks) + " frames=" + format.U64(frames) + " z=" + format.F64(pose[2]))
+    print("ticks=" + format.U64(ticks) + " frames=" + format.U64(frames) + " z=" + format.F64(pose[2]) + " uploads=" + format.I32(ring.uploads))
     0
 }

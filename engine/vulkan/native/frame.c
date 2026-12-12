@@ -10,6 +10,16 @@
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
 
 typedef struct {
+    VkCommandPool pool;
+    VkCommandBuffer cmd;
+    VkFence fence;
+} Transfer;
+
+typedef struct {
+    Transfer transfers[2];
+    unsigned next;
+    int32_t origin, paged;
+    uint32_t staging[8321];
     VkPhysicalDevice physical;
     VkDevice device;
     VkQueue queue;
@@ -31,7 +41,7 @@ typedef struct {
 typedef struct {
     uint32_t width, height;
     float first, second, z, yaw, pitch, roll;
-    int32_t drive;
+    int32_t drive, origin, paged;
 } Parameters;
 
 int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
@@ -70,7 +80,7 @@ int32_t strata_storage(uint64_t handle, uint32_t size) {
     f->size = size;
     VkBufferCreateInfo buffer = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+        .size = size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
     };
     CHECK(vkCreateBuffer(f->device, &buffer, NULL, &f->buffer));
     VkMemoryRequirements needs;
@@ -185,7 +195,7 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     CHECK(vkBeginCommandBuffer(cmd, &begin));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
-    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive };
+    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged };
     vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
     vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
     VkMemoryBarrier barrier = {
@@ -220,6 +230,10 @@ void strata_close(uint64_t handle) {
     if (d) {
         vkDeviceWaitIdle(d);
         strata_release_swapchain(d);
+        for (int i = 0; i < 2; ++i) {
+            vkDestroyFence(d, f->transfers[i].fence, NULL);
+            vkDestroyCommandPool(d, f->transfers[i].pool, NULL);
+        }
         vkDestroyFence(d, f->fence, NULL);
         vkDestroyCommandPool(d, f->commands, NULL);
         vkDestroyPipeline(d, f->pipeline, NULL);
@@ -261,4 +275,64 @@ int32_t strata_check_buffer(uint64_t handle, uint32_t offset) {
     int32_t result = strata_validate((uintptr_t)bytes + offset, (f->size - offset) / 4);
     vkUnmapMemory(f->device, f->memory);
     return result;
+}
+
+uint8_t *strata_staging(uint64_t handle) {
+    return (uint8_t *)((Frame *)(uintptr_t)handle)->staging;
+}
+
+void strata_origin(uint64_t handle, int32_t row) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    f->origin = row;
+    f->paged = 1;
+}
+
+int32_t strata_transfer(uint64_t handle, uint32_t slot) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    const VkDeviceSize bytes = sizeof(f->staging);
+    if (slot >= 72 || f->size < bytes * 72 + f->output)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    Transfer *t = &f->transfers[f->next++ % 2];
+    if (!t->pool) {
+        VkCommandPoolCreateInfo pool = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+            .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
+            .queueFamilyIndex = f->family
+        };
+        CHECK(vkCreateCommandPool(f->device, &pool, NULL, &t->pool));
+        VkCommandBufferAllocateInfo alloc = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = t->pool, .commandBufferCount = 1
+        };
+        CHECK(vkAllocateCommandBuffers(f->device, &alloc, &t->cmd));
+        VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+        CHECK(vkCreateFence(f->device, &fence, NULL, &t->fence));
+    } else {
+        CHECK(vkWaitForFences(f->device, 1, &t->fence, VK_TRUE, UINT64_MAX));
+        CHECK(vkResetFences(f->device, 1, &t->fence));
+        CHECK(vkResetCommandPool(f->device, t->pool, 0));
+    }
+    VkCommandBufferBeginInfo begin = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+    };
+    CHECK(vkBeginCommandBuffer(t->cmd, &begin));
+    VkDeviceSize offset = f->size - bytes * (72 - slot);
+    vkCmdUpdateBuffer(t->cmd, f->buffer, offset, bytes, f->staging);
+    VkBufferMemoryBarrier barrier = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer = f->buffer, .offset = offset, .size = bytes
+    };
+    vkCmdPipelineBarrier(t->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0, 0, NULL, 1, &barrier, 0, NULL);
+    CHECK(vkEndCommandBuffer(t->cmd));
+    VkSubmitInfo submit = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &t->cmd
+    };
+    return vkQueueSubmit(f->queue, 1, &submit, t->fence);
 }

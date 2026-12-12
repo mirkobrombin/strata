@@ -1,0 +1,72 @@
+package strata.vulkan
+
+import strata.runtime
+
+extern c fn staging(handle u64) *u8 as strata_staging
+extern c fn transfer(handle u64, slot u32) i32 as strata_transfer
+extern c fn origin(handle u64, row i32) void as strata_origin
+extern c fn floorRow(x f64) f64 as floor
+
+struct Ring {
+    rows [9]i32
+    ready [9]i32
+    uploads i32
+
+    fn fill(&self, handle u64, row i32, budget i32) bool {
+        const slot = ((row % 9) + 9) % 9
+        const index = usize.From(slot) else { return false }
+        if self.rows[index] != row {
+            self.rows[index] = row
+            self.ready[index] = 0
+        }
+        var left = budget
+        while self.ready[index] < 8 && left > 0 {
+            const column = self.ready[index]
+            const page = runtime.TerrainPage(column - 4, row) else { return false }
+            const destination = u32.From(slot * 8 + column) else { return false }
+            // SAFETY: Each frame owns 33284 staging bytes until device teardown.
+            unsafe {
+                page.CopyToRaw(staging(handle), 33284) else { return false }
+            }
+            if transfer(handle, destination) != 0 { return false }
+            self.ready[index] = column + 1
+            self.uploads = self.uploads + 1
+            left = left - 1
+        }
+        true
+    }
+
+    fn resident(&self, handle u64, first i32) bool {
+        var row = first
+        while row < first + 8 {
+            if !self.fill(handle, row, 8) { return false }
+            row = row + 1
+        }
+        origin(handle, first)
+        self.fill(handle, row, 1)
+    }
+}
+
+fn newRing() Ring {
+    Ring {
+        rows = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+        ready = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+        uploads = 0
+    }
+}
+
+fn exercisePages(handle u64) i32 {
+    var ring = newRing()
+    var i = 0
+    while i < 8 {
+        if !ring.resident(handle, -4) { return -1 }
+        i = i + 1
+    }
+    if ring.uploads != 72 { return -1 }
+    if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 || readback(handle) != 0 { return -1 }
+    if !ring.resident(handle, -3) || ring.uploads != 73 { return -1 }
+    if !ring.resident(handle, -2) || ring.uploads != 81 { return -1 }
+    if !ring.resident(handle, -4) || ring.uploads != 97 { return -1 }
+    if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 { return -1 }
+    readback(handle)
+}

@@ -18,7 +18,7 @@ struct Tile {
         const lo = self.samples.At(2 * i) else { return .Err(.Storage) }
         const hi = self.samples.At(2 * i + 1) else { return .Err(.Storage) }
         const dm = i32.From(hi * 256 + lo) else { return .Err(.Storage) }
-        .Ok(f64.From(dm) / 10.0)
+        .Ok(f64.From(dm & 2047) / 10.0)
     }
 
     fn Surface(self, x f64, z f64) Result<f64, TileError> {
@@ -41,12 +41,16 @@ fn buildTile(land Terrain, x f64, z f64, stamp u64) Result<own Tile, TileError> 
     var data = builder
     var j = 0
     while j <= 128 {
+        const encoded = u64.From(floorReal(roadX((z + f64.From(j)) * land.spacing) * 1024.0 + 524288.5)) else { return .Err(.Coordinate) }
+        var center = encoded
         var i = 0
         while i <= 128 {
             const h = land.Elevation((x + f64.From(i)) * land.spacing, (z + f64.From(j)) * land.spacing)
             const value = u64.From(floorReal(h * 10.0 + 0.5)) else { return .Err(.Coordinate) }
+            if value > 2047 { return .Err(.Coordinate) }
             data.WriteByte(value % 256) else { return .Err(.Storage) }
-            data.WriteByte(value / 256) else { return .Err(.Storage) }
+            data.WriteByte(value / 256 + (center % 32) * 8) else { return .Err(.Storage) }
+            center = center / 32
             i = i + 1
         }
         j = j + 1
@@ -138,4 +142,11 @@ fn traverse() i32 {
     }
     print("queries=" + format.U64(cache.clock) + " loads=" + format.U64(cache.loads) + " evictions=" + format.U64(cache.evictions))
     0
+}
+
+fn TerrainPage(column i32, row i32) Result<own bytes.Bytes, TileError> {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    const page = buildTile(land, f64.From(column) * 128.0, f64.From(row) * 128.0, 1) else reason { return .Err(reason) }
+    const samples = page.samples.Copy() else { return .Err(.Storage) }
+    .Ok(samples)
 }
