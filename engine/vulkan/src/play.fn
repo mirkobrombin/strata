@@ -91,7 +91,7 @@ fn play(handle u64) i32 {
                     print("Checkpoint write failed")
                 }
             } else {
-                if !game.Advance(throttle, brake, steering, (keys & 16) != 0) { return -1 }
+                if !game.FreeDrive(throttle, brake, steering, (keys & 16) != 0) { return -1 }
             }
             if sound {
                 const state = game.Pose()
@@ -136,7 +136,9 @@ fn showCourse(handle u64, rally runtime.Rally, enabled bool, contacts i32, speed
     if enabled {
         state = rally.State()
     }
-    const rate = i32.From(floorRow(speed * 64.0 + 0.5)) else { return }
+    var forward = speed
+    if forward < 0.0 { forward = 0.0 }
+    const rate = i32.From(floorRow(forward * 64.0 + 0.5)) else { return }
     const wheels = rally.Gates() | (contacts << 4) | (rate << 6)
     course(handle, target[0], target[1], target[2], state, wheels, rally.Timer())
 }

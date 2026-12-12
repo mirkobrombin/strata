@@ -45,8 +45,10 @@ struct DriveMixer {
     }
 
     fn Control(&self, speed f64, x f64, z f64, yaw f64, obstacle u64, gates i32) void {
-        self.target = 31.0 + speed * 5.2
-        self.volume = saturate(speed / 22.0)
+        var magnitude = speed
+        if magnitude < 0.0 { magnitude = -magnitude }
+        self.target = 31.0 + magnitude * 5.2
+        self.volume = saturate(magnitude / 22.0)
         const row = floorReal((z + 8.0) / 16.0)
         const side = row - 2.0 * floorReal(row / 2.0)
         const offset = vector((2.0 * side - 1.0) * 7.0 + roadX(row * 16.0) - x, 0.0, row * 16.0 - z)

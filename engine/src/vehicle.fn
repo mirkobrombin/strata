@@ -112,15 +112,22 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     next.position.y = car.position.y + next.heave * dt
     const grip = 0.86 - 0.32 * saturate(wet)
     const steer = bounded(input.steer, 1.0) * 0.55
-    const torque = saturate(input.throttle) * 5.5
-    const resistance = grade * 9.81 + 0.16
-    const brake = saturate(input.brake) * 10.0 * saturate((car.speed / dt - resistance) / 10.0)
+    const reverse = car.speed < 0.0 || input.throttle < 0.0
+    var torque = saturate(input.throttle) * 5.5
+    var resistance = grade * 9.81 + 0.16
+    var brake = saturate(input.brake) * 10.0 * saturate((car.speed / dt - resistance) / 10.0)
+    if reverse {
+        resistance = grade * 9.81 - 0.16
+        torque = -3.4 * saturate(-input.throttle) * saturate(7.0 + car.speed)
+        brake = -saturate(input.brake) * 10.0 * saturate((resistance - car.speed / dt) / 10.0)
+    }
     const lead = axleForce(car.speed, car.drift + car.yawRate * 1.35, steer, grip * frontLoad,
         torque * 0.45 - brake * 0.59)
     const trail = axleForce(car.speed, car.drift - car.yawRate * 1.35, 0.0, grip * (load - frontLoad),
         torque * 0.55 - brake * 0.41)
     const lateral = lead.x + trail.x
     var acceleration = lead.z + trail.z - 0.006 * car.speed * car.speed
+    if reverse { acceleration = lead.z + trail.z + 0.006 * car.speed * car.speed }
     if contacts > 0 {
         acceleration = acceleration - resistance
     }
@@ -135,7 +142,11 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     const velocity = add(scale(heading, car.speed + acceleration * dt), scale(right, car.drift + lateral * dt))
     const nose = vector(sine(next.yaw), 0.0, cosine(next.yaw))
     next.speed = dot(velocity, nose)
-    if next.speed < 0.000000001 { next.speed = 0.0 }
+    if reverse {
+        if next.speed > -0.000000001 { next.speed = 0.0 }
+    } else {
+        if next.speed < 0.000000001 { next.speed = 0.0 }
+    }
     next.drift = dot(velocity, vector(nose.z, 0.0, -nose.x))
     next.position.x = car.position.x + (nose.x * next.speed + nose.z * next.drift) * dt
     next.position.z = car.position.z + (nose.z * next.speed - nose.x * next.drift) * dt
@@ -200,10 +211,32 @@ struct DrivingSession {
     cache own TileCache
     car Vehicle
     clock i32
+    stopped i32
 
     fn WeatherState(self) Weather { Sky(self.clock) }
 
+    fn FreeDrive(&self, throttle f64, brake f64, steering f64, assist bool) bool {
+        const backing = self.car.speed < 0.0
+        if assist || throttle > 0.0 || brake < 0.1 || self.car.speed > 0.01 {
+            self.stopped = 0
+        } else {
+            if self.stopped < 48 && self.car.contacts > 0 { self.stopped = self.stopped + 1 }
+        }
+        if backing {
+            if assist || throttle > 0.0 { return self.step(0.0, 1.0, steering, false) }
+            return self.step(-brake, 0.0, steering, false)
+        }
+        if self.stopped == 48 && self.car.speed == 0.0 {
+            return self.step(-brake, 0.0, steering, false)
+        }
+        self.Advance(throttle, brake, steering, assist)
+    }
+
     fn Advance(&self, throttle f64, brake f64, steering f64, assist bool) bool {
+        self.step(saturate(throttle), brake, steering, assist)
+    }
+
+    fn step(&self, throttle f64, brake f64, steering f64, assist bool) bool {
         var controls = Controls { throttle = throttle brake = brake steer = steering }
         if assist {
             controls = followRoad(self.car)
@@ -224,6 +257,7 @@ struct DrivingSession {
     }
 
     fn Recover(&self, &rally Rally) void {
+        self.stopped = 0
         self.car = startVehicle(rally.gateZ() - rally.spacing())
         if rally.gates < 8 {
             rally.missed = false
@@ -246,5 +280,5 @@ struct DrivingSession {
 }
 
 fn NewDrive() own DrivingSession {
-    own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) clock = 0 }
+    own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) clock = 0 stopped = 0 }
 }

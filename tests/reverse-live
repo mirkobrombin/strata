@@ -1,0 +1,44 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+runtime=${STRATA_TEST_RUNTIME:-$out/devices}
+source tests/compositor
+echo "$dir"
+export STRATA_PERFORMANCE=1
+timeout 90 "$runtime" --play >"$dir/out.log" 2>"$dir/driver.log" &
+game=$!
+for i in {1..500}; do
+    wlrctl toplevel find "app_id:${runtime##*/}" && break
+    kill -0 "$game"
+    sleep .1
+done
+wlrctl toplevel maximize "app_id:${runtime##*/}"
+for i in {1..150}; do
+    if [[ $(grep -c '^Swapchain ' "$dir/driver.log") -ge 2 ]]; then break; fi
+    kill -0 "$game"
+    sleep .1
+done
+sleep 1
+wtype -k r
+sleep .5
+grim "$dir/start.png"
+wtype -P s -s 3100 -p s
+grim "$dir/reverse.png"
+wtype -k Escape
+wait "$game"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
+if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+grep -q '^Audio lost controls=0' "$dir/driver.log"
+grep -E '^Audio delivered=[1-9][0-9]* missing=0 dropped=0' "$dir/driver.log"
+python3 - "$dir" <<'PY'
+from pathlib import Path
+import sys
+import re
+p = Path(sys.argv[1])
+summary = (p/"out.log").read_text()
+assert int(re.search(r"Temporal frames=(\d+)",summary)[1]) >= 10
+assert float(re.search(r" z=(-?[\d.]+)",summary)[1]) < -300
+assert (p/"start.png").read_bytes() != (p/"reverse.png").read_bytes()
+print(summary)
+PY

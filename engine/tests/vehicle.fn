@@ -89,3 +89,39 @@ test "rear wheel contact follows the loaded side in roll" {
     const right = vehicleTick(car, control, &cache) else { panic("right") }
     expect(left.rearContacts == 1 && right.rearContacts == 2)
 }
+
+test "free drive holds the brake before backing up and brakes again before forward drive" {
+    var game = NewDrive()
+    var tick = 0
+    while tick < 47 {
+        expect(game.FreeDrive(0.0, 1.0, 0.0, false))
+        expect(game.Speed() >= 0.0)
+        tick = tick + 1
+    }
+    while tick < 300 {
+        expect(game.FreeDrive(0.0, 1.0, 0.0, false))
+        tick = tick + 1
+    }
+    expect(game.Speed() < -4.0 && game.Pose()[2] < -299.0)
+    const start = game.Pose()[3]
+    expect(game.FreeDrive(0.0, 1.0, 0.7, false))
+    expect(game.Pose()[3] < start)
+    var stopped = false
+    while tick < 540 {
+        expect(game.FreeDrive(1.0, 0.0, 0.0, false))
+        if game.Speed() == 0.0 { stopped = true }
+        tick = tick + 1
+    }
+    expect(stopped && game.Speed() > 2.0)
+}
+
+test "holding brake in a race cannot engage reverse" {
+    var game = NewDrive()
+    var trial = NewRally()
+    var tick = 0
+    while tick < 240 {
+        expect(game.Race(&trial, 0.0, 1.0, 0.0, false))
+        expect(game.Speed() >= 0.0)
+        tick = tick + 1
+    }
+}
