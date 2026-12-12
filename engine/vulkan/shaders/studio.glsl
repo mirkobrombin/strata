@@ -4,6 +4,12 @@ Material decodeMaterial(uint code) {
     return Material(base,float((code>>21)&31u)/31.,max(.055,float((code>>26)&31u)/31.));
 }
 
+Material surfaceMaterial(SurfaceHit hit) {
+    Material m=decodeMaterial(hit.material);
+    if(hit.image!=0u) m.base*=sampleBase(hit.image,hit.uv,hit.footprint);
+    return m;
+}
+
 vec3 stripLight(vec3 d,float rough) {
     vec3 env=mix(vec3(.08,.064,.057),vec3(.39,.48,.64),smoothstep(-.4,.75,d.y));
     vec3 strip=abs(d-vec3(.15,.55,0));
@@ -28,7 +34,7 @@ vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,floa
             float t=traceClusters(origin,d,limit,hit,false,false);
             if(t<limit) {
                 if(view.op==6u) { sum+=vec3(1); continue; }
-                Material m=decodeMaterial(hit.material);
+                Material m=surfaceMaterial(hit);
                 vec3 normal=hit.normal;
                 vec3 F=mix(vec3(.04),m.base,m.metal);
                 light=m.base*(1.-m.metal)*mix(vec3(.14,.095,.07),vec3(.25,.35,.46),normal.y*.5+.5);

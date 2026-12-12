@@ -75,8 +75,9 @@ float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float near
                     }
                     hit.uv = w*uvAt(k)+u*uvAt(k+5)+v*uvAt(k+10);
                     hit.material = words[k+15];
-                    if((view.mode==0 || view.mode==3) && view.z==1.) {
-                        uint table = start+words[start+6];
+                    if(((view.mode==0 || view.mode==3) && view.z==1.) || (view.mode==6 && view.pitch==1.)) {
+                        uint tree = view.mode==6 ? root : start;
+                        uint table = tree+words[tree+6];
                         uint entry = table+1+2*hit.material;
                         hit.material = words[entry];
                         if(words[entry+1]!=0xffffffffu) {
@@ -85,6 +86,7 @@ float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float near
                             vec3 du = transpose(inverseBasis)*cross(ray,f);
                             vec3 dv = transpose(inverseBasis)*cross(e,ray);
                             float focal = view.mode==3 ? 1.72 : 1.88;
+                            if(view.mode==6) focal*=view.second;
                             hit.footprint = vec2(length(a.x*du+b.x*dv),length(a.y*du+b.y*dv))
                                 *t/(abs(det)*focal*float(view.size.y));
                         }
@@ -238,8 +240,7 @@ vec3 render(vec2 uv) {
         return mix(c,vec3(.022,.031,.048),smoothstep(.85,3.8,length(st)));
     }
     if(!ground && !ball && (hit.material&0x80000000u)!=0u) {
-        Material m=decodeMaterial(hit.material);
-        if(hit.image!=0u) m.base*=sampleBase(hit.image,hit.uv,hit.footprint);
+        Material m=surfaceMaterial(hit);
         vec3 albedo=m.base;
         float metal=m.metal,rough=m.rough;
         vec3 f0=mix(vec3(.04),m.base,m.metal);

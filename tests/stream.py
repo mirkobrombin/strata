@@ -1,13 +1,14 @@
 import hashlib
 import json
 import os
+import sys
 import struct
 import subprocess
 from pathlib import Path
 
 w = Path(os.environ["TMPDIR"])
 size = 1920*1080*4
-source = (w/"glaze.cl").read_bytes()
+source = (w/("enamel.cl" if sys.argv[1:] == ["enamel"] else "glaze.cl")).read_bytes()
 stats = (w/"stream-stats.raw").read_bytes()
 assert len(stats) == 9*256
 for mode in ("stream-stats", "stream-geometry"):

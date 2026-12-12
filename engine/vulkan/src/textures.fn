@@ -2,12 +2,12 @@ package strata.vulkan
 
 fn validateTextures(address u64, length u32) bool {
     const table = subtree(address, 0, length, 0, 25)
-    if table == 0 || table >= length { return false }
-    const parts = u32.From(mappedWord(address, table)) else { return false }
-    if parts == 0 || parts > 256 { return false }
-    const images = table + 1 + parts * 2
-    if images >= length { return false }
-    var cursor u32 = 0
+    if table == 0 || !validateImages(address, length, table) { return false }
+    validateMaterials(address, 0, table, fieldAt(address, table))
+}
+
+fn validateMaterials(address u64, start u32, table u32, parts u32) bool {
+    var cursor = start
     while cursor < table {
         const count = u32.From(mappedWord(address, cursor + 7)) else { return false }
         cursor = cursor + 8 + count * 9
@@ -19,7 +19,16 @@ fn validateTextures(address u64, length u32) bool {
             i = i + 1
         }
     }
-    cursor = images
+    cursor == table
+}
+
+fn validateImages(address u64, length u32, table u32) bool {
+    if table == 0 || table >= length { return false }
+    const parts = u32.From(mappedWord(address, table)) else { return false }
+    if parts == 0 || parts > 256 { return false }
+    const images = table + 1 + parts * 2
+    if images >= length { return false }
+    var cursor = images
     var referenced u32 = 0
     var chains u32 = 0
     while cursor < length {

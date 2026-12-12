@@ -1,13 +1,15 @@
 import json
 import os
+import sys
 import struct
 import subprocess
 from collections import Counter
 from pathlib import Path
 
 w = Path(os.environ["TMPDIR"])
-raw = (w/"glaze.cl").read_bytes()
-assert raw[:4] == b"BVH3"
+textured = sys.argv[1:] == ["enamel"]
+raw = (w/("enamel.cl" if textured else "glaze.cl")).read_bytes()
+assert raw[:4] == (b"BVH5" if textured else b"BVH3")
 a = memoryview(raw)[8:].cast("i")
 assert len(a) == struct.unpack_from("<I", raw, 4)[0]
 count = a[0]

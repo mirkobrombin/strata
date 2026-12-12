@@ -141,7 +141,6 @@ struct Mesh {
         }
         const textured = self.texels.Len() > 0
         if textured {
-            if clustered { return false }
             var part = 0
             var index = 15
             while part < self.materials.Len() {
@@ -169,7 +168,9 @@ struct Mesh {
         var size = self.nodes.Len()
         if clustered {
             magic = 860378690
+            if textured { magic = 893933122 }
             size = size + self.directory.Len() + 1
+            if size > 10747904 { return false }
         }
         if !word(&data, magic) || !word(&data, size) { return false }
         if clustered {

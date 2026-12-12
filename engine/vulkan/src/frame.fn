@@ -117,7 +117,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     if status == 0 {
         if mesh || deforming { extra = meshBytes(&stride) }
-        if (stride == 26) != clusters { status = -1 }
+        if (stride == 26 || stride == 28) != clusters { status = -1 }
         if stride == 27 && mode != 6 && mode != 9 && mode != 30 { status = -1 }
         if deforming && (extra != 67552 || stride != 25) { status = -1 }
         if mesh && extra == 0 { status = -1 }
@@ -156,7 +156,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && mode == 45 { status = sprayFrames(handle) }
     if status == 0 && (mode == 22 || mode == 52) { status = replayTrial(handle, 1920, 1080, mode == 52) }
     if status == 0 && mode == 10 { status = weatherFrames(handle) }
-    if status == 0 && clusters { status = clusterFrame(handle, mode) }
+    if status == 0 && clusters { status = clusterFrame(handle, mode, stride == 28) }
     if status == 0 && mode == 9 { status = instanceFrames(handle, frameBytes, stride == 27) }
     if status == 0 && deforming { status = deformFrames(handle, frameBytes, extra, mode - 7) }
     if status == 0 && !paged && !hdr && !canvas && !clusters && mode != 9 && !deforming {

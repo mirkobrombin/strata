@@ -103,9 +103,11 @@ fn streamGeometry(handle u64, mode i32) i32 {
     var stride u32 = 9
     const size = meshBytes(&stride)
     var host u64 = 0
-    if size == 0 || stride != 26 || archiveMesh(handle, size, &host) != 0 { return -1 }
-    if inputByte() >= 0 || !validateClusters(host, size / 4) { return -1 }
+    if size == 0 || (stride != 26 && stride != 28) || archiveMesh(handle, size, &host) != 0 { return -1 }
+    if inputByte() >= 0 || !validateClusters(host, size / 4, stride == 28) { return -1 }
     const root = fieldAt(host, 0) + 1
+    const table = root + fieldAt(host, root + 6)
+    const tail = size / 4 - table
     var base = size / 4
     var i u32 = 1
     while i < root {
@@ -128,17 +130,18 @@ fn streamGeometry(handle u64, mode i32) i32 {
         if frame == 0 {
             storeWord(dest, 0, root - 1)
             var index [1]u32 = [1]
-            if packTree(host, dest, root, root, root, &index) != base {
+            if packTree(host, dest, root, root, root, &index) != base - tail {
                 unmapCanvas(handle)
                 return -1
             }
+            if tail > 0 { copyWords(dest, base - tail, host, table, tail) }
         } else {
             pool.update(host, dest, root, base)
         }
         unmapCanvas(handle)
         var zoom = 1.0
         if frame >= 3 && frame < 6 { zoom = 3.2 }
-        if clusterView(handle, 5.0, zoom, mode, pool.uploads, pool.evictions) != 0 { return -1 }
+        if clusterView(handle, 5.0, zoom, mode, pool.uploads, pool.evictions, stride == 28) != 0 { return -1 }
         frame = frame + 1
     }
     0
