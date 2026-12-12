@@ -6,6 +6,13 @@ import std.parse
 import std.text
 import std.time
 
+fn reconcile(&current Arena, source String) bool {
+    const next = readArena(source) else { return false }
+    if current.Finished() || next.tick <= current.tick { return false }
+    current = next
+    true
+}
+
 struct ArenaPeer {
     socket own LocalSocket
     host u64
@@ -38,11 +45,7 @@ struct ArenaPeer {
                     self.Waiting = true
                     return true
                 }
-                const state = readArena(packet.payload) else { return true }
-                if state.tick >= self.pubState.tick {
-                    self.pubState = state
-                    self.Waiting = false
-                }
+                if reconcile(&self.pubState, packet.payload) { self.Waiting = false }
             }
         }
         true
