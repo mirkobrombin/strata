@@ -61,3 +61,18 @@ test "steering develops yaw momentum and a lateral velocity" {
     expect(first.yawRate > 0.0 && second.yawRate > first.yawRate)
     expect(first.drift != 0.0 && first.speed < car.speed)
 }
+
+test "full braking holds on a downhill grade after settling" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(-295.0)
+    const brake = Controls { throttle = 0.0 brake = 1.0 steer = 0.0 }
+    var tick = 0
+    while tick < 240 {
+        const updated = vehicleStep(car, brake, 1.0, &cache) else { panic("step") }
+        car = updated
+        tick = tick + 1
+    }
+    const held = vehicleStep(car, brake, 1.0, &cache) else { panic("hold") }
+    expect(held.contacts == 4 && held.speed == 0.0)
+    expect(held.position.z == car.position.z && held.position.x == car.position.x)
+}

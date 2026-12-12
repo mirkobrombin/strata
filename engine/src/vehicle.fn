@@ -17,6 +17,8 @@ struct Vehicle {
     speed f64
     heave f64
     pitch f64
+    pitchRate f64
+    rollRate f64
     roll f64
     contacts i32
     obstacle u64
@@ -29,6 +31,8 @@ fn startVehicle(z f64) Vehicle {
         yaw = angleOf(roadX(z + 0.5) - roadX(z - 0.5), 1.0)
         speed = 0.0 yawRate = 0.0 drift = 0.0
         heave = 0.0
+        pitchRate = 0.0
+        rollRate = 0.0
         pitch = 0.0
         roll = 0.0
         contacts = 0
@@ -79,15 +83,18 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     const across = [-0.8, 0.8, -0.8, 0.8]
     var load = 0.0
     var frontLoad = 0.0
+    var rollMoment = 0.0
     var contacts = 0
     var wheel usize = 0
     while wheel < 4 {
         const clearance = car.position.y + along[wheel] * car.pitch + across[wheel] * car.roll - heights[wheel]
         if clearance < 0.95 {
-            const spring = 49.05 * (0.95 - clearance) - 5.8 * (car.heave - grade * car.speed)
+            const rate = car.heave + along[wheel] * car.pitchRate + across[wheel] * car.rollRate
+            const spring = 49.05 * (0.95 - clearance) - 5.8 * (rate - grade * car.speed - bank * car.drift)
             if spring > 0.0 {
                 load = load + 0.25 * spring
                 if wheel < 2 { frontLoad = frontLoad + 0.25 * spring }
+                rollMoment = rollMoment + across[wheel] * 0.25 * spring
                 contacts = contacts + 1
             }
         }
@@ -100,7 +107,8 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     const grip = 0.86 - 0.32 * saturate(wet)
     const steer = bounded(input.steer, 1.0) * 0.55
     const torque = saturate(input.throttle) * 5.5
-    const brake = saturate(input.brake) * bounded(car.speed / dt, 10.0)
+    const resistance = grade * 9.81 + 0.16
+    const brake = saturate(input.brake) * 10.0 * saturate((car.speed / dt - resistance) / 10.0)
     const lead = axleForce(car.speed, car.drift + car.yawRate * 1.35, steer, grip * frontLoad,
         torque * 0.45 - brake * 0.59)
     const trail = axleForce(car.speed, car.drift - car.yawRate * 1.35, 0.0, grip * (load - frontLoad),
@@ -108,17 +116,20 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     const lateral = lead.x + trail.x
     var acceleration = lead.z + trail.z - 0.006 * car.speed * car.speed
     if contacts > 0 {
-        acceleration = acceleration - grade * 9.81 - 0.16
-        next.pitch = lerp(car.pitch, grade + acceleration * 0.005, 0.065)
-        next.roll = lerp(car.roll, bank + lateral * 0.009, 0.065)
+        acceleration = acceleration - resistance
     }
+    const pitchMoment = (2.0 * frontLoad - load) * 1.35 + (lead.z + trail.z) * 0.49
+    next.pitchRate = car.pitchRate + pitchMoment * dt / 1.65
+    next.rollRate = car.rollRate + (rollMoment + lateral * 0.49) * dt / 0.54
+    next.pitch = car.pitch + next.pitchRate * dt
+    next.roll = car.roll + next.rollRate * dt
     next.yawRate = car.yawRate + (lead.x - trail.x) * (1.35 / 1.82) * dt
     next.yaw = car.yaw + next.yawRate * dt
     const right = vector(heading.z, 0.0, -heading.x)
     const velocity = add(scale(heading, car.speed + acceleration * dt), scale(right, car.drift + lateral * dt))
     const nose = vector(sine(next.yaw), 0.0, cosine(next.yaw))
     next.speed = dot(velocity, nose)
-    if next.speed < 0.0 { next.speed = 0.0 }
+    if next.speed < 0.000000001 { next.speed = 0.0 }
     next.drift = dot(velocity, vector(nose.z, 0.0, -nose.x))
     next.position.x = car.position.x + (nose.x * next.speed + nose.z * next.drift) * dt
     next.position.z = car.position.z + (nose.z * next.speed - nose.x * next.drift) * dt

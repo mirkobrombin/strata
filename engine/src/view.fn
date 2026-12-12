@@ -31,6 +31,7 @@ fn Run(args [String]) i32 {
     if len(args) == 1 && args[0] == "--swim" { return swimmer() }
     if len(args) == 1 && args[0] == "--fabric" { return fabricStream() }
     if len(args) == 1 && args[0] == "--cradle" { return cradle() }
+    if len(args) == 1 && args[0] == "--handling" { return handling() }
     if len(args) == 1 && args[0] == "--drive-audio" { return driveAudio() }
     if len(args) == 1 && args[0] == "--vault-audio" { return vaultAudio() }
     if len(args) == 2 && args[0] == "--rally" { return runRally(args[1]) }

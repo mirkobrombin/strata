@@ -1,0 +1,39 @@
+package strata.runtime
+
+import std.format
+
+fn handlingRun(wet f64, turn f64) i32 {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(-295.0)
+    var tick = -240
+    var distance = 0.0
+    while tick < 600 {
+        if tick == 0 { car.speed = 16.0 }
+        var input = Controls { throttle = 0.0 brake = 1.0 steer = 0.0 }
+        if turn != 0.0 && tick >= 0 {
+            input.brake = 0.0
+            if tick < 36 { input.steer = turn }
+        }
+        const updated = vehicleStep(car, input, wet, &cache) else { return 1 }
+        if tick >= 0 {
+            const dx = updated.position.x - car.position.x
+            const dz = updated.position.z - car.position.z
+            distance = distance + root(dx * dx + dz * dz)
+            print(format.F64(wet) + "," + format.F64(turn) + "," + format.I32(tick + 1) + "," +
+                format.F64(distance) + "," + format.F64(updated.speed) + "," + format.F64(updated.drift) + "," +
+                format.F64(updated.yawRate) + "," + format.F64(updated.pitch) + "," + format.F64(updated.roll) + "," +
+                format.I32(updated.contacts))
+        }
+        car = updated
+        tick = tick + 1
+    }
+    0
+}
+
+fn handling() i32 {
+    print("wet,pulse,tick,meters,speed,drift,yawRate,pitch,roll,contacts")
+    for wet in [0.0, 1.0] {
+        if handlingRun(wet, 0.0) != 0 || handlingRun(wet, 0.16) != 0 { return 1 }
+    }
+    0
+}
