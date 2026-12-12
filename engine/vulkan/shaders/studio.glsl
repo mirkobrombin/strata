@@ -27,7 +27,8 @@ float secondary(vec3 origin,vec3 ray,float limit,out SurfaceHit hit,bool shadow)
 vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,float scale,float angle) {
     vec3 sum=vec3(0);
     float alpha=rough*rough;
-    for(int i=0;i<8;i++) {
+    int stride=preview()?4:1;
+    for(int i=preview()?sampleIndex:0;i<8;i+=stride) {
         vec2 xi=vec2((float(i)+.5)/8.,fract(float(i)*.618034+angle/(2.*pi)));
         vec3 h=microNormal(n,eye,alpha,xi);
         vec3 d=reflect(-eye,h);
@@ -54,5 +55,5 @@ vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,floa
         }
         if(view.op!=6u) sum+=light*weightGGX(f0,n,eye,d,h,alpha);
     }
-    return sum/8.;
+    return sum*(float(stride)/8.);
 }

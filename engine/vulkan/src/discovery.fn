@@ -22,6 +22,8 @@ extern c fn QueueScore(kind i32, flags u32, count u32) i32 as strata_queue {
 
 fn main(args [String]) i32 {
     var mode = 0
+    if len(args) == 1 && args[0] == "--scene-preview" { mode = 58 }
+    if len(args) == 1 && args[0] == "--motion-preview" { mode = 59 }
     if len(args) == 1 && args[0] == "--motion" { mode = 56 }
     if len(args) == 1 && args[0] == "--motion-ids" { mode = 57 }
     if len(args) == 1 && args[0] == "--scene" { mode = 54 }

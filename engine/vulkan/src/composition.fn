@@ -97,7 +97,7 @@ fn renderComposition(handle u64, mode i32) i32 {
     var motion Option<runtime.SceneMotion> = .None
     var i = 0
     var end = 1
-    if mode >= 56 {
+    if mode == 56 || mode == 57 || mode == 59 {
         const source = env.Get("STRATA_MOTION") else { return -1 }
         const clip = match source { None: "" Some(value): text.Copy(value) }
         const keys = runtime.LoadMotion(scene, clip) else { return -1 }
@@ -117,6 +117,7 @@ fn renderComposition(handle u64, mode i32) i32 {
     startProfile(handle, mode)
     var pick = 0.0
     if mode == 55 || mode == 57 { pick = 1.0 }
+    if mode == 58 || mode == 59 { pick = 2.0 }
     while i < end {
         match motion {
             None: {}

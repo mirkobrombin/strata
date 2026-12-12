@@ -79,7 +79,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     unsafe {
         status = openDevice(device, family, &handle)
     }
-    if mode >= 54 && mode <= 57 {
+    if mode >= 54 && mode <= 59 {
         if status == 0 { status = renderComposition(handle, mode) }
         closeDevice(handle)
         return status
