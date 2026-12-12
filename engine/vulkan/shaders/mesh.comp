@@ -3,7 +3,7 @@
 #include "lighting.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float first; float second; float z; float yaw; float pitch; float roll; int mode; } view;
+layout(push_constant) uniform View { uvec2 size; float first; float second; float z; float yaw; float pitch; float roll; int mode; layout(offset=92) uint op; } view;
 uint root;
 const vec3 keyLight = normalize(vec3(-0.75,0.94,-0.38));
 
@@ -27,7 +27,7 @@ vec2 uvAt(uint i) {
 
 float traceMesh(uint start, vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
-    uint end = words.length();
+    uint end = start+words[start+6];
     uint i = start;
     hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
     while (i < end) {
@@ -83,7 +83,9 @@ vec3 floats(uint i) {
     return uintBitsToFloat(uvec3(words[i],words[i+1],words[i+2]));
 }
 
+#include "clusters.glsl"
 float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
+    if(view.mode==6) return traceClusters(origin,ray,nearest,hit,shadow);
     if (view.mode != 3) return traceMesh(root,origin,ray,nearest,hit,shadow);
     hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
@@ -148,7 +150,7 @@ vec3 render(vec2 uv) {
     vec3 forward = normalize(vec3(-0.62,-0.42,1));
     vec3 right = normalize(cross(vec3(0,1,0),forward));
     vec3 eye = center-forward*scale*1.52;
-    vec3 ray = normalize(forward*1.88+uv.x*right-uv.y*cross(forward,right));
+    vec3 ray = normalize(forward*(view.mode==6?1.88*view.second:1.88)+uv.x*right-uv.y*cross(forward,right));
     if (view.mode == 3) {
         scale = 2.8;
         low.y = -0.52;
@@ -282,6 +284,11 @@ vec3 render(vec2 uv) {
 void main() {
     root=view.size.x*view.size.y;
     uvec2 pixel = gl_GlobalInvocationID.xy;
+    if(view.mode==6) {
+        root=directory+1+words[directory];
+        if(view.op==1) { selectCluster(pixel.y*256+pixel.x); return; }
+        if(view.op==3) { if(all(equal(pixel,uvec2(0)))) clusterStats(); return; }
+    }
     if (any(greaterThanEqual(pixel,view.size))) return;
     vec3 color = vec3(0);
     for (int i=0;i<4;i++) {

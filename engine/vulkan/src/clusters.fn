@@ -1,0 +1,82 @@
+package strata.vulkan
+
+fn containsBounds(address u64, node u32, child u32) bool {
+    var axis u32 = 0
+    while axis < 6 {
+        const low = mappedWord(address, node + axis)
+        const high = mappedWord(address, node + axis + 1)
+        if low < -33554432 || high > 33554432 || low > high ||
+            mappedWord(address, child + axis) < low || mappedWord(address, child + axis + 1) > high { return false }
+        axis = axis + 2
+    }
+    true
+}
+
+fn clusterGeometry(address u64, node u32, start u32, end u32, expected i32) bool {
+    if subtree(address, start, end, 0, 25) != end || !containsBounds(address, node, start) { return false }
+    var cursor = start
+    var total = 0
+    while cursor < end {
+        const n = mappedWord(address, cursor + 7)
+        total = total + n
+        const leaves = u32.From(n) else { return false }
+        cursor = cursor + 8 + leaves * 25
+    }
+    total == expected
+}
+
+fn verifyTree(address u64, root u32, node u32, limit u32, depth u32, &index [u32]) u32 {
+    if depth > 64 || node >= limit || limit - node < 8 { return 0 }
+    const size = u32.From(mappedWord(address, node + 6)) else { return 0 }
+    if size < 12 || size > limit - node { return 0 }
+    const end = node + size
+    const kind = mappedWord(address, node + 7)
+    if kind == 0 {
+        const right = verifyTree(address, root, node + 8, end, depth + 1, &index)
+        if right == 0 || verifyTree(address, root, right, end, depth + 1, &index) != end { return 0 }
+        if !containsBounds(address, node, node + 8) || !containsBounds(address, node, right) { return 0 }
+        return end
+    }
+    if kind != -1 || index[0] >= root { return 0 }
+    const relative = u32.From(mappedWord(address, index[0])) else { return 0 }
+    if relative != node - root { return 0 }
+    index[0] = index[0] + 1
+    const error = mappedWord(address, node + 8)
+    const fine = u32.From(mappedWord(address, node + 9)) else { return 0 }
+    const original = mappedWord(address, node + 10)
+    const reduced = mappedWord(address, node + 11)
+    if error < 0 || fine < 12 || fine >= size || original > 64 || reduced < 1 || reduced > original { return 0 }
+    if (reduced == original) != (fine == 12) { return 0 }
+    if fine > 12 && !clusterGeometry(address, node, node + 12, node + fine, reduced) { return 0 }
+    if !clusterGeometry(address, node, node + fine, end, original) { return 0 }
+    end
+}
+
+fn validateClusters(address u64, length u32) bool {
+    if length < 47 { return false }
+    const count = u32.From(mappedWord(address, 0)) else { return false }
+    if count == 0 || count > 32768 || count >= length { return false }
+    var index [1]u32 = [1]
+    const root = count + 1
+    verifyTree(address, root, root, length, 0, &index) == length && index[0] == root
+}
+
+fn clusterFrame(handle u64, mode i32) i32 {
+    var zoom = 1.0
+    if mode == 35 || mode == 36 { zoom = 3.2 }
+    var threshold = 0.0
+    if mode == 32 || mode >= 34 { threshold = 5.0 }
+    if mode == 33 { threshold = 1000000.0 }
+    var width u32 = 1920
+    var height u32 = 1080
+    var op u32 = 2
+    if mode == 34 || mode == 36 {
+        width = 8
+        height = 8
+        op = 3
+    }
+    if recordPass(handle, 1, 256, 128, 0, 0, 0) != 0 { return -1 }
+    if recordPass(handle, op, width, height, 0, 0, 0) != 0 { return -1 }
+    if dispatch(handle, width, height, threshold, zoom, 0.0, 0.0, 0.0, 0.0, 6) != 0 { return -1 }
+    readback(handle)
+}

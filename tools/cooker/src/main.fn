@@ -37,10 +37,11 @@ struct Mesh {
     uv numeric.Numbers
     normals numeric.Numbers
     attributes numeric.Numbers
+    directory numeric.Numbers
     material i32
     extended bool
 
-    fn build(&self, first i32, end i32) void {
+    fn build(&self, first i32, end i32, clustered bool) void {
         const node = self.nodes.Len()
         var axis = 0
         var split = 0
@@ -65,6 +66,25 @@ struct Mesh {
             axis = axis + 1
         }
         const count = (end - first) / 9
+        if clustered && count <= 64 {
+            self.directory.Push(f64.From(node))
+            var proxy = newMesh()
+            proxy.extended = true
+            const error = simplify(self, first, end, &proxy)
+            const reduced = proxy.triangles.Len() / 9
+            var fallback = count
+            if reduced > 0 && reduced < count {
+                fallback = reduced
+                proxy.build(0, proxy.triangles.Len(), false)
+            }
+            self.nodes.Push2(0.0, -1.0)
+            self.nodes.Push2(-roundDown(-error), f64.From(12 + proxy.nodes.Len()))
+            self.nodes.Push2(f64.From(count), f64.From(fallback))
+            if fallback != count { self.nodes.AppendRange(proxy.nodes, 0, proxy.nodes.Len()) }
+            self.build(first, end, false)
+            self.nodes.Set(node + 6, f64.From(self.nodes.Len() - node))
+            return
+        }
         if count <= 4 {
             var length = 8 + end - first
             if self.extended { length = length + count * 16 }
@@ -106,16 +126,34 @@ struct Mesh {
         if pivot - first < (end - first) / 8 || end - pivot < (end - first) / 8 {
             pivot = first + count / 2 * 9
         }
-        self.build(first, pivot)
-        self.build(pivot, end)
+        self.build(first, pivot, clustered)
+        self.build(pivot, end, clustered)
         self.nodes.Set(node + 6, f64.From(self.nodes.Len() - node))
     }
 
-    fn emit(&self, &data bytes.Builder) bool {
-        self.build(0, self.triangles.Len())
+    fn emit(&self, &data bytes.Builder, clustered bool) bool {
+        if clustered {
+            if self.triangles.Len() > 160000 * 9 { return false }
+            self.extended = true
+        }
+        self.build(0, self.triangles.Len(), clustered)
         var magic = 826824258
         if self.extended { magic = 843601474 }
-        if !word(&data, magic) || !word(&data, self.nodes.Len()) { return false }
+        var size = self.nodes.Len()
+        if clustered {
+            magic = 860378690
+            size = size + self.directory.Len() + 1
+        }
+        if !word(&data, magic) || !word(&data, size) { return false }
+        if clustered {
+            if !word(&data, self.directory.Len()) { return false }
+            var j = 0
+            while j < self.directory.Len() {
+                const relative = i32.From(self.directory.At(j)) else { return false }
+                if !word(&data, relative) { return false }
+                j = j + 1
+            }
+        }
         var i = 0
         while i < self.nodes.Len() {
             const value = i32.From(self.nodes.At(i)) else { return false }
@@ -261,6 +299,12 @@ struct Mesh {
 fn main(args [String]) i32 {
     if len(args) == 4 && args[0] == "--import" { return ingest(args[1], args[2], args[3]) }
     if len(args) == 3 && args[0] == "--read" { return restore(args[1], args[2]) }
+    if len(args) == 2 && args[0] == "--clusters" {
+        const input = fs.ReadBytesSync(args[1], 16777216) else { return 3 }
+        const blob = encode(input, true) else { return 4 }
+        if !stream(blob) { return 5 }
+        return 0
+    }
     if len(args) != 1 { return 2 }
     if args[0] == "--knot" || args[0] == "--smooth" {
         knot(args[0] == "--smooth")
@@ -273,9 +317,17 @@ fn main(args [String]) i32 {
 }
 
 fn cook(source bytes.Bytes) Result<own bytes.Bytes, bytes.Error> {
-    var mesh = Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers()
+    encode(source, false)
+}
+
+fn newMesh() Mesh {
+    Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers()
         uv = numeric.NewNumbers() normals = numeric.NewNumbers() attributes = numeric.NewNumbers()
-        material = 0 extended = false }
+        directory = numeric.NewNumbers() material = 0 extended = false }
+}
+
+fn encode(source bytes.Bytes, clustered bool) Result<own bytes.Bytes, bytes.Error> {
+    var mesh = newMesh()
     if isGLB(source) {
         if !readGLB(&mesh, source) { return .Err(.InvalidEncoding) }
     } else {
@@ -288,7 +340,7 @@ fn cook(source bytes.Bytes) Result<own bytes.Bytes, bytes.Error> {
     }
     const buffer = bytes.NewBuilder(50331648) else { return .Err(.TooLarge) }
     var data = buffer
-    if !mesh.emit(&data) { return .Err(.TooLarge) }
+    if !mesh.emit(&data, clustered) { return .Err(.TooLarge) }
     data.Finish()
 
 }

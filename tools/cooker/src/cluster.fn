@@ -1,0 +1,168 @@
+package strata.importer
+
+import sinty.numeric
+
+struct Point {
+    x f64
+    y f64
+    z f64
+}
+
+fn point(source numeric.Numbers, i i32) Point {
+    Point { x = source.At(i) y = source.At(i + 1) z = source.At(i + 2) }
+}
+
+fn minus(a Point, b Point) Point {
+    Point { x = a.x - b.x y = a.y - b.y z = a.z - b.z }
+}
+
+fn normal(a Point, b Point, c Point) Point {
+    const u = minus(b, a)
+    const v = minus(c, a)
+    Point { x = u.y * v.z - u.z * v.y y = u.z * v.x - u.x * v.z z = u.x * v.y - u.y * v.x }
+}
+
+fn dot(a Point, b Point) f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+fn equal(a Point, b Point) bool { a.x == b.x && a.y == b.y && a.z == b.z }
+
+fn nextCorner(i i32) i32 { i / 9 * 9 + (i + 3) % 9 }
+
+fn cornerOffset(i i32) i32 { i / 9 * 16 + (i % 9) / 3 * 5 }
+
+fn adjacent(ring numeric.Numbers, i i32) i32 {
+    const index = i32.From(ring.At(i)) else { panic("corner index") }
+    index
+}
+
+fn collapseTarget(mesh Mesh, ring numeric.Numbers) i32 {
+    if ring.Len() < 3 || ring.Len() > 16 { return -1 }
+    const first = adjacent(ring, 0)
+    const center = point(mesh.triangles, first)
+    var target = -1
+    var best = 1.0e30
+    var i = 0
+    while i < ring.Len() {
+        const a = adjacent(ring, i)
+        const b = nextCorner(a)
+        const v = point(mesh.triangles, b)
+        const delta = minus(v, center)
+        const length = dot(delta, delta)
+        if length < best {
+            target = b
+            best = length
+        }
+        var k = 0
+        while k < 5 {
+            if mesh.attributes.At(cornerOffset(a) + k) != mesh.attributes.At(cornerOffset(first) + k) { return -1 }
+            k = k + 1
+        }
+        if mesh.attributes.At(a / 9 * 16 + 15) != mesh.attributes.At(first / 9 * 16 + 15) { return -1 }
+        var j = 0
+        var opposite = 0
+        while j < ring.Len() {
+            const other = nextCorner(adjacent(ring, j))
+            if i != j && equal(v, point(mesh.triangles, other)) { return -1 }
+            if equal(v, point(mesh.triangles, nextCorner(other))) { opposite = opposite + 1 }
+            j = j + 1
+        }
+        if opposite != 1 { return -1 }
+        i = i + 1
+    }
+    var cursor = first
+    i = 0
+    while i < ring.Len() {
+        const end = point(mesh.triangles, nextCorner(nextCorner(cursor)))
+        var j = 0
+        while j < ring.Len() {
+            const candidate = adjacent(ring, j)
+            if equal(end, point(mesh.triangles, nextCorner(candidate))) {
+                cursor = candidate
+                break
+            }
+            j = j + 1
+        }
+        i = i + 1
+        if cursor == first && i != ring.Len() { return -1 }
+    }
+    const destination = point(mesh.triangles, target)
+    i = 0
+    while i < ring.Len() {
+        const b = nextCorner(adjacent(ring, i))
+        const v = point(mesh.triangles, b)
+        const w = point(mesh.triangles, nextCorner(b))
+        if !equal(v, destination) && !equal(w, destination) {
+            const before = normal(center, v, w)
+            const after = normal(destination, v, w)
+            const cosine = dot(before, after)
+            if cosine <= 0.0 || cosine * cosine < 0.94 * dot(before, before) * dot(after, after) { return -1 }
+        }
+        i = i + 1
+    }
+    target
+}
+
+fn simplify(mesh Mesh, first i32, end i32, &proxy Mesh) f64 {
+    var remap = numeric.NewNumbers()
+    var locked = numeric.NewNumbers()
+    var i = first
+    while i < end {
+        remap.Push(f64.From(i))
+        locked.Push(0.0)
+        i = i + 3
+    }
+    var ring = numeric.NewNumbers()
+    var error = 0.0
+    i = first
+    while i < end {
+        const center = point(mesh.triangles, i)
+        ring.Clear()
+        var j = first
+        var allowed = true
+        while j < end {
+            if equal(center, point(mesh.triangles, j)) {
+                if j < i || locked.At((j - first) / 3) != 0.0 {
+                    allowed = false
+                    break
+                }
+                ring.Push(f64.From(j))
+            }
+            j = j + 3
+        }
+        if allowed {
+            const target = collapseTarget(mesh, ring)
+            if target >= 0 {
+                const delta = minus(center, point(mesh.triangles, target))
+                const distance = sqrt(dot(delta, delta))
+                if distance > error { error = distance }
+                j = 0
+                while j < ring.Len() {
+                    const a = adjacent(ring, j)
+                    remap.Set((a - first) / 3, f64.From(target))
+                    locked.Set((nextCorner(a) - first) / 3, 1.0)
+                    locked.Set((nextCorner(nextCorner(a)) - first) / 3, 1.0)
+                    j = j + 1
+                }
+            }
+        }
+        i = i + 3
+    }
+    i = 0
+    while i < remap.Len() {
+        const a = point(mesh.triangles, adjacent(remap, i))
+        const b = point(mesh.triangles, adjacent(remap, i + 1))
+        const c = point(mesh.triangles, adjacent(remap, i + 2))
+        if !equal(a, b) && !equal(a, c) && !equal(b, c) {
+            var j = 0
+            while j < 3 {
+                const v = adjacent(remap, i + j)
+                proxy.triangles.AppendRange(mesh.triangles, v, v + 3)
+                proxy.attributes.AppendRange(mesh.attributes, cornerOffset(v), cornerOffset(v) + 5)
+                j = j + 1
+            }
+            proxy.attributes.Push(mesh.attributes.At((first / 9 + i / 3) * 16 + 15))
+        }
+        i = i + 3
+    }
+    error
+}

@@ -37,6 +37,12 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--play" { mode = 5 }
     if len(args) == 1 && args[0] == "--mesh" { mode = 6 }
     if len(args) == 1 && args[0] == "--mesh-hd" { mode = 30 }
+    if len(args) == 1 && args[0] == "--fine" { mode = 31 }
+    if len(args) == 1 && args[0] == "--adaptive" { mode = 32 }
+    if len(args) == 1 && args[0] == "--coarse" { mode = 33 }
+    if len(args) == 1 && args[0] == "--cluster-stats" { mode = 34 }
+    if len(args) == 1 && args[0] == "--cluster-close" { mode = 35 }
+    if len(args) == 1 && args[0] == "--close-stats" { mode = 36 }
     if len(args) == 1 && args[0] == "--pages" { mode = 7 }
     if len(args) == 1 && args[0] == "--trial" { mode = 8 }
     if len(args) == 1 && args[0] == "--trial-hd" { mode = 22 }
