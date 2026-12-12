@@ -3,7 +3,7 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,std430) buffer Surface { uint words[]; };
 layout(push_constant) uniform View {
     uvec2 size;
-    float frame, exposure, bloom;
+    float frame, exposure, bloom, focus, aperture;
     layout(offset=92) uint op;
     uint source, aux, target;
 } v;
@@ -209,6 +209,7 @@ void saveColor(uint base,ivec2 p,ivec2 size,vec3 c) {
 }
 #include "path.glsl"
 #include "tower.glsl"
+#include "lens.glsl"
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 full=ivec2(v.size), halfSize=full/2;
@@ -230,6 +231,7 @@ void main() {
         vec2 uv=(vec2(p)+sample2(vec2(p),1.)-.5*vec2(full))/float(full.y);
         vec3 o=vec3(-.72,1.47,-5.75);
         vec3 d=normalize(vec3(uv.x+.098,.012-uv.y,1.07));
+        if(v.focus>0.) portrait(uv,vec2(p),o,d);
         vec3 c=integrate(o,d,vec2(p));
         if(v.frame>0.) c=mix(loadColor(v.target,p,full),c,1./(v.frame+1.));
         saveColor(v.target,p,full,c);

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+tools/probe --build-only
+for mode in focus-ring focus-sky pinhole; do
+    "$TMPDIR/devices" --"$mode" >"$TMPDIR/$mode.raw" 2>"$TMPDIR/$mode.log"
+done
+python3 tests/lens.py

@@ -48,6 +48,9 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--reflections" { mode = 39 }
     if len(args) == 1 && args[0] == "--studio-light" { mode = 40 }
     if len(args) == 1 && args[0] == "--reflection-mask" { mode = 41 }
+    if len(args) == 1 && args[0] == "--focus-ring" { mode = 42 }
+    if len(args) == 1 && args[0] == "--focus-sky" { mode = 43 }
+    if len(args) == 1 && args[0] == "--pinhole" { mode = 44 }
     if len(args) == 1 && args[0] == "--pages" { mode = 7 }
     if len(args) == 1 && args[0] == "--trial" { mode = 8 }
     if len(args) == 1 && args[0] == "--trial-hd" { mode = 22 }

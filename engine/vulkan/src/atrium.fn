@@ -19,9 +19,16 @@ fn atriumFrames(handle u64, graph runtime.FrameGraph, mode i32) i32 {
     const hdr = graph.Offset(0)
     var indirect u32 = 0
     if mode == 26 { indirect = 1 }
-    if mode == 19 || mode == 20 {
+    if mode == 19 || mode == 20 || mode >= 42 {
         indirect = graph.Words()
         if recordPass(handle, 7, 1024, 512, 0, 0, indirect) != 0 { return -1 }
+    }
+    var focus = 0.0
+    var aperture = 0.0
+    if mode >= 42 {
+        focus = 8.0
+        if mode == 43 { focus = 1000.0 }
+        if mode != 44 { aperture = 0.085 / (2.0 * 1.4) }
     }
     var samples = 64
     var kernel u32 = 1
@@ -42,7 +49,7 @@ fn atriumFrames(handle u64, graph runtime.FrameGraph, mode i32) i32 {
             if recordPass(handle, 10, 1920, 1080, 0, indirect, hdr) != 0 { return -1 }
         }
         if !postprocess(handle, graph) { return -1 }
-        if dispatch(handle, 1920, 1080, f64.From(i), 0.72, 0.085, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
+        if dispatch(handle, 1920, 1080, f64.From(i), 0.72, 0.085, focus, aperture, 0.0, 1) != 0 { return -1 }
         i = i + 1
         if i == 1 || i == 8 || i == 64 || i == samples {
             if readback(handle) != 0 { return -1 }
