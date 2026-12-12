@@ -14,4 +14,5 @@ zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$head
 zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -idirafter "$sdl" -idirafter "$sdl/x86_64-linux-gnu" -c engine/vulkan/native/audio.c -o "$TMPDIR/audio.o"
 foundationc build engine/vulkan --native-link m --native "$TMPDIR/audio.o" --native "$TMPDIR/window.o" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" --backend c --cc "$PWD/tools/cc" \
     --native "$TMPDIR/discovery.o" --native "$TMPDIR/frame.o" --native "$loader" -o "$TMPDIR/devices"
+if [[ ${1:-} == --build-only ]]; then exit 0; fi
 "$TMPDIR/devices" "$@"
