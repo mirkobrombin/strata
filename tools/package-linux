@@ -16,7 +16,7 @@ case $game in
 esac
 output="$TMPDIR/$game-linux-x86_64.tar.gz"
 mkdir "$build/source" "$target"
-git archive "$commit" engine templates/relay tools/cc tools/probe tools/pulse docs/vault.md docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
+git archive "$commit" engine templates/relay tools/cc tools/probe tools/pulse tools/vault docs/vault.md docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
 export TMPDIR="$build" TMP="$build" TEMP="$build"
 cd "$build/source"
 tools/probe --build-only
@@ -26,7 +26,7 @@ cp licenses/Foundation-MIT.txt "$target/"
 if [[ $game == pulse ]]; then
     cp tools/pulse docs/pulse.md "$target/"
 elif [[ $game == vault ]]; then
-    cp docs/vault.md "$target/"
+    cp tools/vault docs/vault.md "$target/"
 elif [[ $game == relay ]]; then
     mkdir "$target/templates"
     cp -R templates/relay "$target/templates/"
@@ -38,7 +38,7 @@ printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
 if [[ $game == pulse ]]; then
     sha256sum strata headless VERSION pulse pulse.md Foundation-MIT.txt > SHA256SUMS
 elif [[ $game == vault ]]; then
-    sha256sum strata headless VERSION vault.md Foundation-MIT.txt > SHA256SUMS
+    sha256sum strata headless VERSION vault vault.md Foundation-MIT.txt > SHA256SUMS
 elif [[ $game == relay ]]; then
     sha256sum strata headless VERSION templates/relay/{README.md,level.txt,route.txt} Foundation-MIT.txt > SHA256SUMS
 else

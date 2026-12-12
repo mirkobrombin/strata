@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+tools/package-linux vault
+root=$(mktemp -d "$TMPDIR/restore.XXXXXXXX")
+tar -xzf "$TMPDIR/vault-linux-x86_64.tar.gz" -C "$root"
+(cd "$root/strata" && sha256sum -c SHA256SUMS)
+source tests/compositor
+export XDG_STATE_HOME="$dir/state"
+unset STRATA_VAULT_SAVE
+save="$XDG_STATE_HOME/strata/vault.save"
+for phase in enter resume; do
+    log="$dir/$phase.log"
+    timeout 25 "$root/strata/vault" >"$dir/$phase.txt" 2>"$log" &
+    game=$!
+    for i in {1..120}; do
+        grep -q '^Swapchain ' "$log" && break
+        sleep .05
+    done
+    sleep .8
+    wtype -k r
+    sleep .3
+    if [[ $phase == enter ]]; then
+        grim "$dir/start.png"
+        wtype -P w -P a -s 2130 -p w -p a
+        sleep .3
+        printf 'strata.vault/1\n1\n' | cmp - "$save"
+        cp "$save" "$dir/first.save"
+        grim "$dir/unlocked.png"
+    else
+        wtype -k l
+        sleep .4
+        grim "$dir/loaded.png"
+        echo invalid > "$save"
+        wtype -k l
+        sleep .35
+        grim "$dir/invalid.png"
+    fi
+    wtype -k Escape
+    wait "$game"
+    grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$log"
+    if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$log"; then exit 1; fi
+done
+grep -q 'Vault checkpoint unavailable' "$dir/resume.txt"
+python3 tests/vault_restore.py "$dir"
+echo "$dir"

@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+if [[ -z ${STRATA_VAULT_SAVE:-} ]]; then
+    base=${XDG_STATE_HOME:-$HOME/.local/state}/strata
+    mkdir -p "$base"
+    export STRATA_VAULT_SAVE="$base/vault.save"
+fi
+exec ./strata --vault

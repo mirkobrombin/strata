@@ -53,3 +53,22 @@ test "music and spatial effects can be isolated without resetting the mixer" {
     const silent = mixer.Mix()
     expect(silent[0] == 0 && silent[1] == 0)
 }
+
+test "Vault checkpoints rebuild the exact gate set without transient pursuit" {
+    const one = decodeVault("strata.vault/1\n1\n") else { panic("first") }
+    const two = decodeVault("strata.vault/1\n2\n") else { panic("second") }
+    expect(one.region.Floor(7, 6) && !one.region.Floor(7, 11))
+    expect(two.region.Floor(7, 6) && two.region.Floor(7, 11))
+    expect(one.hero.squared(center(4, 4)) == 0 && two.hero.squared(center(10, 9)) == 0)
+    expect(two.pulse == 0 && two.alert == 0 && !two.Won)
+    const bad = ["", "strata.vault/1\n0\n", "strata.vault/2\n1\n", "strata.vault/1\n2\nx"]
+    var i usize = 0
+    while i < len(bad) {
+        const rejected = match decodeVault(bad[i]) {
+            Ok(game): false
+            Err(reason): true
+        }
+        expect(rejected)
+        i = i + 1
+    }
+}
