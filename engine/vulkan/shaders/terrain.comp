@@ -158,30 +158,32 @@ vec2 species(int cell,int side) {
     return vec2(5.4+5.9*detail(key),.14+.112*detail(key+19.));
 }
 
+#include "verge.glsl"
+
 vec3 land(vec3 p) {
     vec2 d = vec2(0.65,0);
     vec3 n = normalize(vec3(ground(p.xz-d)-ground(p.xz+d),1.3,ground(p.xz-d.yx)-ground(p.xz+d.yx)));
     float grain = 0.65*smoothNoise(p.xz*1.25)+0.35*smoothNoise(p.xz*0.25);
-    vec3 grass = mix(vec3(0.064,0.13,0.035),vec3(0.36,0.32,0.085),smoothstep(8.0,75.0,p.y));
-    vec3 cliff = vec3(0.26,0.21,0.175)*(0.58+0.55*smoothNoise(p.xz*0.19+p.y*0.41)+0.25*grain);
-    vec2 strata=p.xz*vec2(.65,.91)+vec2(p.y*.38,p.y*2.);
-    float rock=fbm(strata*2.);
-    float blades=noise(p.xz*22.);
-    grass*=.34+grain*.57+.82*blades+.18*rock;
-    cliff*=.22+.92*rock+.23*noise(strata*11.);
-    vec3 color=mix(cliff,grass,smoothstep(.64,.89,n.y+.16*(rock-.5)));
-    color = mix(color,vec3(0.75,0.82,0.91),smoothstep(86.0,101.0,p.y+10.0*n.y+grain*5.0));
-    color = mix(vec3(0.44,0.32,0.18),color,smoothstep(water+0.2,water+2.5,p.y));
-    float row = clamp(gridZ(p.z),0.0,1023.999);
-    float lane = abs(p.x-mix(roadCenter(int(row)),roadCenter(int(row)+1),fract(row)));
-    float edge = smoothstep(3.55,3.7,lane)*(1.0-smoothstep(3.8,3.95,lane));
-    float stripe = (1.0-smoothstep(0.045,0.12,lane))*step(0.45,fract(p.z/7.0));
-    float aggregate=.61+.25*noise(p.xz*52.)+.16*noise(p.xz*4.3)+.12*noise(p.xz*.56);
-    float track=(abs(lane-1.94)-.84)*4.;
-    float wear=1.-.24*exp(-track*track);
-    vec3 asphalt=mix(vec3(.055,.058,.068)*aggregate*wear,vec3(.81,.77,.63),edge);
-    asphalt = mix(asphalt,vec3(0.92,0.56,0.12),stripe);
-    color = mix(asphalt,color,smoothstep(4.0,4.7,lane));
+    float lane=laneDistance(p.xz);
+    vec3 color=vec3(0);
+    if(lane>3.97) {
+        color=verge(p,lane,grain,n);
+        color=mix(color,vec3(.75,.82,.91),smoothstep(86.,101.,p.y+10.*n.y+grain*5.));
+        color=mix(vec3(.44,.32,.18),color,smoothstep(water+.2,water+2.5,p.y));
+    }
+    if(lane<4.64) {
+        float aggregate=.46+.39*noise(p.xz*52.)+.21*noise(p.xz*4.3)+.14*noise(p.xz*.56);
+        float edge=smoothstep(3.627,3.664,lane)*(1.-smoothstep(3.8,3.84,lane));
+        float stripe=(1.-smoothstep(.056,.087,lane))*step(.45,fract(p.z/7.));
+        float track=(abs(lane-1.94)-.84)*4.;
+        float wear=1.-.24*exp(-track*track);
+        vec3 asphalt=vec3(.078,.074,.073)*aggregate*wear;
+        float paint=smoothstep(.35,.76,aggregate);
+        asphalt=mix(asphalt,vec3(.65,.62,.56),edge*paint);
+        asphalt=mix(asphalt,vec3(.88,.52,.11),stripe*paint);
+        float vergeStart=4.07+.45*noise(p.xz*2.7);
+        color=mix(asphalt,color,smoothstep(vergeStart-.085,vergeStart+.095,lane));
+    }
     float shadow = 1.0;
     float s = 1.5;
     for (int k=0;k<36;++k) {
@@ -195,8 +197,16 @@ vec3 land(vec3 p) {
         vec2 delta = p.xz-vec2(view.x,view.z);
         vec2 forward = vec2(sin(view.yaw),cos(view.yaw));
         vec2 footprint = vec2(dot(delta,vec2(forward.y,-forward.x)),dot(delta,forward));
-        shadow *= smoothstep(0.7,1.3,length(footprint/vec2(1.3,2.6)));
-        color *= mix(0.32,1.0,smoothstep(0.55,1.1,length(footprint/vec2(1.3,2.6))));
+        vec2 wheels=(abs(footprint)-vec2(.846,1.35))/vec2(.24,.38);
+        vec2 chassis=max(abs(footprint)-vec2(.67,1.55),vec2(0));
+        float occlusion=(1.-.91*exp(-dot(wheels,wheels)))*(1.-.94*exp(-dot(chassis,chassis)*3.1));
+        color*=occlusion;
+        vec2 shadowDir=vec2(dot(light.xz,vec2(forward.y,-forward.x)),dot(light.xz,forward));
+        vec2 offset=shadowDir*.62/max(.21,light.y);
+        vec2 planar=footprint+offset;
+        float u=clamp(dot(planar,offset)/max(.001,dot(offset,offset)),0.,1.);
+        vec2 projected=max(abs(planar-offset*u)-vec2(.68,1.8),vec2(0));
+        shadow*=smoothstep(.06,.48,length(projected));
     }
     if (lane < 24.0) {
         int first=int(floor((p.z-12.)/16.));
@@ -221,7 +231,7 @@ vec3 land(vec3 p) {
             }
         }
     }
-    vec3 irradiance = vec3(0.29,0.41,0.64)*(0.45+0.55*n.y)*(0.11+0.89*daylight)+direct*max(dot(n,light),0.0)*shadow;
+    vec3 irradiance = vec3(.37,.45,.58)*(0.45+0.55*n.y)*(0.11+0.89*daylight)+direct*max(dot(n,light),0.0)*shadow;
     if (view.drive != 0 && dynamicSky) {
         vec2 delta = p.xz-vec2(view.x,view.z);
         vec2 forward = vec2(sin(view.yaw),cos(view.yaw));
@@ -347,7 +357,7 @@ vec3 render(vec3 eye, vec3 ray) {
             }
         }
     }
-    if (tree) return mix(canopy,vec3(0.28,0.33,0.41),view.rain*(1.0-exp(-t*0.012)));
+    if (tree) return mix(canopy,mix(atmosphere(ray),vec3(.28,.33,.41),view.rain),1.-exp(-t*(.0028+.009*view.rain)));
     if (t < 0.0) return atmosphere(ray);
     vec3 p = eye+ray*t;
     vec3 color;
@@ -375,14 +385,17 @@ vec3 render(vec3 eye, vec3 ray) {
                 float micro=(1.-smoothstep(7.,42.,t))*(1.-pool*.84);
                 normal.xz+=micro*.046*(vec2(noise(st*9.),noise(st*9.+29.))-.5);
                 normal=normalize(normal);
-                float film=view.wet*(1.-smoothstep(3.9,4.6,lane))*(.48+.52*pool);
+                vec2 axis=vec2(sin(view.yaw),cos(view.yaw));
+                vec2 delta=p.xz-vec2(view.x,view.z);
+                vec2 under=max(abs(vec2(dot(delta,vec2(axis.y,-axis.x)),dot(delta,axis)))-vec2(.67,1.53),vec2(0));
+                float film=(view.drive==0?1.:smoothstep(.12,.94,length(under)))*view.wet*(1.-smoothstep(3.9,4.6,lane))*(.48+.52*pool);
                 float F=.0204+.9796*pow(1.-clamp(-dot(ray,normal),0.,1.),5.);
                 color=mix(color,atmosphere(reflect(ray,normal)),film*F*.77);
             }
         }
     }
     if (view.rain>0.0) color = mix(color,vec3(0.28,0.33,0.41),view.rain*(1.0-exp(-t*0.012)));
-    return mix(color,atmosphere(ray),smoothstep(0.0,930.0,t)*0.98);
+    return mix(color,atmosphere(ray),1.-exp(-max(0.,t-7.)*(.0028-.0018*view.rain)));
 }
 
 float box(vec3 p, vec3 b) {
@@ -390,71 +403,7 @@ float box(vec3 p, vec3 b) {
     return length(max(d,0.0))+min(max(d.x,max(d.y,d.z)),0.0);
 }
 
-float vehicle(vec3 p) {
-    vec3 q=vec3(abs(p.x),p.y,p.z);
-    float chassis=box(p-vec3(0,-.013,.02),vec3(.832,.224,1.91))-.137;
-    vec3 top=p-vec3(0,.52,-.065);
-    float cabin=box(top,vec3(.744-.21*top.y,.274,1.241-.94*top.y))-.082;
-    float arch=length(vec2(p.y+.38,abs(p.z)-1.35));
-    chassis=max(chassis,min(.45-arch,q.x-.69));
-    float tire=max(abs(q.x-.875)-.119,arch-.344)-.035;
-    float bumper=box(p-vec3(0,-.236,-2.015),vec3(.886,.052,.061))-.036;
-    float trim=box(p-vec3(0,.304,-1.924),vec3(.897,.018,.105))-.024;
-    float mirror=box(q-vec3(1.007,.426,.637),vec3(.115,.046,.054))-.042;
-    return min(min(cabin,chassis),min(min(mirror,tire),min(bumper,trim)));
-}
-
-vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 reflection) {
-    float x=abs(p.x);
-    vec3 paint=vec3(.58,.066,.009);
-    vec3 black=vec3(.009,.012,.017);
-    vec3 trim=vec3(.25,.275,.293);
-    Material mat=Material(paint,.46,.24);
-    float arch=length(vec2(p.y+.38,abs(p.z)-1.35));
-    if(p.y<-.151 || (x>.78 && arch<.403)) {
-        mat=Material(black,.09,.63);
-        if(arch<.24 && x>.977) mat=Material(trim,.85,.27);
-        if(p.z<-2.08 && abs(p.y+.23)<.023 && x>.5) mat=Material(trim,.87,.31);
-    }
-    if(p.y>.365 && p.y<.803 && x<.85 && abs(p.z+.08)>.065) {
-        float frame=abs(p.z+.065)+.94*(p.y-.52);
-        bool window=frame>1.22 ? x<.706-.225*(p.y-.43) : frame<1.17;
-        mat=Material(window?vec3(.003,.012,.018):black,.06,window?.127:.31);
-    }
-    if(p.y>.852 && x<.52) mat=Material(vec3(.015,.02,.025),.24,.16);
-    if(p.y>.818 && x>.56) mat=Material(black,.45,.26);
-    if(p.z<-1.96 && p.y>-.135 && p.y<.228) {
-        if(p.y>.038 && p.y<.218) {
-            mat=Material(black,.31,.29);
-            float y=abs(p.y-.138-.032*smoothstep(.57,.86,x));
-            if(x>.438 && x<.896 && (abs(y-.035)<.011 || x>.863 && y<.04))
-                return vec3(3.8,.019,.004);
-            if(x<.097 && abs(x+abs(p.y-.136)*2.-.082)<.014) mat=Material(trim,.88,.18);
-        }
-        if(x<.274 && abs(p.y+.062)<.069) {
-            mat=Material(vec3(.51,.542,.562),.24,.43);
-            if(x>.04 && x<.207 && abs(p.y+.061)<.036 && fract(x*29.)>.49) mat.base=black;
-        }
-    }
-    if(p.z< -1.88 && p.y>.28) mat=Material(black,.54,.24);
-    vec3 f0=mix(vec3(.04),mat.base,mat.metal);
-    vec3 F=fresnel(f0,dot(-ray,n));
-    vec3 reflected=reflect(ray,n);
-    vec3 env=atmosphere(reflected);
-    if(p.y>.365 && p.y<.803 && p.z<-.48) {
-        env=reflection;
-        env*=1.-.41*smoothstep(.39,.49,abs(fract(p.y*18.)-.5));
-    } else {
-        env=mix(vec3(.048,.059,.046)*(.12+.88*daylight),env,smoothstep(.01,.23,reflected.y));
-    }
-    float coat=1.-smoothstep(.26,.65,mat.rough);
-    vec3 c=mat.base*(.027+.208*daylight)+microfacet(mat,n,-ray,light,f0,direct*2.35);
-    if(p.z< -1.96) {
-        float lamp=length(vec2(max(.42-x,0.),p.y-.133));
-        c+=vec3(.3,.004,.001)*exp(-17.*lamp);
-    }
-    return c+F*env*(.19+.57*coat);
-}
+#include "coachwork.glsl"
 
 float chase(vec3 ray,vec3 eye,vec3 center,mat3 basis,out vec3 local,out vec3 normal) {
     vec3 origin = transpose(basis)*(eye-center);
@@ -525,12 +474,12 @@ vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
     uint inputBase=start+2*count*((view.sequence+1)&1u);
     uint outputBase=start+2*count*(view.sequence&1u);
     vec3 forward=vec3(sin(view.prevYaw),0,cos(view.prevYaw));
-    vec3 prevEye=vec3(view.prevX,view.prevY,view.prevZ)-8.6*forward+vec3(0,3.45,0);
+    vec3 prevEye=vec3(view.prevX,view.prevY,view.prevZ)-7.75*forward+vec3(0,2.57,0);
     vec3 prevRay=eye+depth*ray-prevEye;
     float z=dot(prevRay,forward);
     if(view.sequence!=0 && z>.01) {
         vec2 pos=vec2(dot(prevRay,vec3(forward.z,0,-forward.x)),-prevRay.y)*(1.05/z);
-        vec2 prev=(pos-vec2(0,.28))*float(view.size.y)+.5*vec2(view.size)-.5;
+        vec2 prev=(pos-vec2(0,.178))*float(view.size.y)+.5*vec2(view.size)-.5;
         if(all(greaterThanEqual(prev,vec2(0))) && all(lessThan(prev,vec2(view.size)-1.))) {
             ivec2 q=ivec2(floor(prev));
             vec2 uv=fract(prev);
@@ -613,8 +562,8 @@ void main() {
     vec3 nose=normalize(forward+vec3(0,view.pitch,0));
     vec3 up=normalize(cross(nose,side+vec3(0,view.roll,0)));
     mat3 basis=mat3(cross(up,nose),up,nose);
-    vec3 eye=center-8.6*forward+vec3(0,3.45,0);
-    vec3 direction=1.05*forward+uv.x*side+vec3(0,-uv.y-.28,0);
+    vec3 eye=center-7.75*forward+vec3(0,2.57,0);
+    vec3 direction=1.05*forward+uv.x*side+vec3(0,-uv.y-.178,0);
     if(view.drive==0) {
         eye=vec3(-43,57,-300);
         direction=vec3(uv.x,-uv.y-.155,1.04);
@@ -626,7 +575,7 @@ void main() {
         rain=view.rain*(streak(uv,vec2(211.,12.),1.81,.135)+.58*streak(uv,vec2(351.,21.),1.16,.093));
     }
     bool car=view.drive!=0 && view.op!=1 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
-    int count=view.op==2 && car?2:1;
+    int count=car?2:1;
     vec3 rgb=vec3(0);
     float obstacle=10000.;
     for(int i=0;i<count;i++) {
@@ -640,7 +589,7 @@ void main() {
             rgb+=background+rain*vec3(.11,.14,.18);
             continue;
         }
-        bool glass=t>0. && local.y>.365 && local.y<.803 && local.z<-.48;
+        bool glass=t>0. && glazing(local)<-.025;
         vec3 c=vec3(0);
         if(t<0. || glass) {
             vec3 origin=glass?eye+ray*t+.018*n:eye;
