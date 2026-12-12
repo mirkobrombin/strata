@@ -48,7 +48,7 @@ void camera(vec2 uv,out vec3 o,out vec3 d) {
         lights=smoothstep(1.09,2.4,t);
     } else if(t<6.5) {
         float s=(t-3.5)/3.;
-        target=vec3(.49+.24*s,.143,-1.993);
+        target=vec3(.49+.24*s,.152,-1.993);
         o=target+orbit(.91-.63*s,.31-.29*s,1.67);
         lens=3.17;
         roll=-.153+.12*s;
@@ -56,15 +56,15 @@ void camera(vec2 uv,out vec3 o,out vec3 d) {
         exposure=.54;
     } else if(t<9.) {
         float s=(t-6.5)/2.5;
-        target=vec3(.944,-.29-.11*s,1.352);
+        target=vec3(.944,-.275-.099*s,1.352);
         o=target+orbit(1.13+.73*s,.16-.073*s,1.78+.22*s);
-        lens=2.69;
+        lens=2.06;
         roll=.12-.12*s;
         sweep=-1.2+2.34*s;
         exposure=1.1;
     } else if(t<12.) {
         float s=(t-9.)/3.;
-        target=vec3(.72-.22*s,.107,1.923);
+        target=vec3(.72-.22*s,-.081,1.963);
         o=target+orbit(2.01+.83*s,.47-.37*s,2.18);
         lens=3.91;
         sweep=-1.+2.*s;
@@ -114,7 +114,7 @@ float strip(float x,float width,float blur) {
 
 vec3 boxes(vec3 p,vec3 d,float r) {
     vec3 q=d+.084*p;
-    float spread=.024+r*r*.76;
+    float spread=.057+r*r*.91;
     vec3 light=vec3(.034,.042,.055)*(.28+.72*max(d.y,0.));
     float high=smoothstep(.08,.47,d.y);
     float key=strip(q.x-.37*sweep-.06*q.z,.129,spread)*high;
@@ -122,7 +122,7 @@ vec3 boxes(vec3 p,vec3 d,float r) {
     float rim=strip(q.y-.29-.068*sweep,.068,spread)*smoothstep(.41,.81,abs(q.x));
     float edge=strip(q.y-.13+.12*q.x,.017,spread)*smoothstep(.18,.73,abs(q.z));
     float bar=strip(q.x+.52-.26*sweep,.025,spread)*smoothstep(-.05,.26,q.y);
-    light+=vec3(5.,5.4,6.1)*key+vec3(3.9,4.4,5.4)*fill;
+    light+=vec3(3.2,3.55,4.2)*key+vec3(3.9,4.4,5.4)*fill;
     light+=vec3(4.,4.3,4.8)*rim+vec3(7.5,6.1,4.6)*edge;
     light+=vec3(5.,3.9,3.2)*bar;
     light+=room*vec3(.70,.74,.79)*smoothstep(-.28,.6,d.y);
@@ -137,7 +137,7 @@ vec3 lacquer(vec3 p,vec3 n,vec3 eye,vec3 base,float metal,float rough) {
     float rim=max(0.,dot(n,normalize(vec3(-.72,.44,.54))));
     float strength=.052+.49*top*top+.67*key+.52*rim+.17*room;
     float grain=hash(floor((p.xz+p.y*vec2(.55,.23))*1354.));
-    strength*=.62+.38*smoothstep(-.28,.25,p.y);
+    strength*=.49+.51*smoothstep(-.28,.25,p.y);
     strength*=.81+.19*cos(2.7*p.z+1.4*sweep);
     vec3 c=base*strength*(1.+.037*(grain-.5));
     vec3 f0=mix(vec3(.042),base,metal);
@@ -152,196 +152,136 @@ vec3 lacquer(vec3 p,vec3 n,vec3 eye,vec3 base,float metal,float rough) {
 
 float hair(float d,float w) {return 1.-smoothstep(w,w+.0017,abs(d));}
 
-vec3 alloy(vec3 p,vec3 n,vec3 eye) {
-    vec2 uv=vec2(p.z-sign(p.z)*1.35,p.y+.38);
-    float radius=length(uv);
-    float a=atan(uv.y,uv.x);
-    vec3 face=vec3(sign(p.x),0,0);
-    vec3 radial=vec3(0,uv.y,uv.x)/max(.001,radius);
-    vec3 tangent=vec3(0,-radial.z,radial.y);
-    if(radius>.292 || abs(p.x)<.938) {
-        float tread=fract(37.*a/pi+.46*sin(63.*p.x));
-        float ridges=hair(fract(abs(p.x)*24.)-.51,.061);
-        float rubber=.016+.004*noise(uv*385.);
-        rubber*=1.-.37*(1.-smoothstep(.02,.13,tread))-.22*ridges;
-        rubber+=.014*hair(radius-.327,.002);
-        rubber*=.67+.33*smoothstep(-.24,.13,uv.y);
-        rubber*=1.-.71*hair(fract(radius*231.)-.5,.083);
-        rubber+=.03*hair(radius-.302,.001);
-        return lacquer(p,n,eye,vec3(rubber),.0,.84)*.36+vec3(.003);
-    }
-    if(radius>.265) {
-        float bevel=clamp((radius-.282)*101.,-1.,1.);
-        vec3 normal=normalize(face+radial*bevel);
-        return lacquer(p,normal,eye,radius>.278?steel*.71:graphite,.89,.23);
-    }
-    float sector=(fract(a*5./(2.*pi)+.5+.13*radius)-.5)*2.*pi/5.;
-    float split=.054+.149*smoothstep(.067,.234,radius);
-    float edge=(abs(sector)-split)*radius;
-    float width=.009+.016*(1.-smoothstep(.069,.215,radius));
-    vec3 c=vec3(.006,.007,.008);
-    if(radius<.236) {
-        float brush=.74+.25*sin(2120.*radius)+.13*noise(uv*438.);
-        float holes=length(vec2((fract(a*14./pi)-.5)*.043,abs(radius-.202)-.012));
-        c=vec3(.084,.082,.08)*brush*smoothstep(.003,.005,holes);
-        float caliper=length(vec2(uv.x+.155,max(abs(uv.y)-.078,0.)))-.047;
-        c*=.47+.53*smoothstep(-.223,-.13,uv.x);
-        c*=.35+.65*smoothstep(.0,.018,abs(edge)-width);
-        c*=1.-.52*smoothstep(.201,.239,radius);
-        if(caliper<0.) {
-            c=vec3(.64,.051,.009)*(.51+.9*uv.y+.31*smoothstep(-.016,0.,caliper));
-            c+=.36*hair(caliper+.006,.0007);
-            if(abs(uv.y)<.038) c+=.4*hair(abs(uv.x+.155)+.4*abs(uv.y)-.016,.002);
-            if(length(vec2(uv.x+.166,abs(uv.y)-.092))<.007) c=steel*.32;
-        }
-    }
-    if(abs(edge)<width || radius<.082) {
-        float bevel=clamp(edge/width,-1.,1.);
-        vec3 normal=normalize(face+tangent*sign(sector)*bevel*.63-radial*(.24-.71*radius));
-        vec3 finish=bevel>.36?steel*.67:vec3(.078,.084,.093);
-        c=lacquer(p,normal,eye,finish,.82,.22);
-        if(radius<.081) {
-            float bolt=length(vec2(radius-.062,sector*radius));
-            c=vec3(.058)+.27*hair(radius-.041,.0015)+vec3(.29)*hair(bolt-.008,.002);
-            if(bolt<.007) c=vec3(.012);
-            if(radius<.036) c=vec3(.009)+steel*hair(abs(uv.y)+abs(uv.x)*.54-.014,.0019);
-        }
-    }
-    return c*(.52+.48*smoothstep(-.23,.04,uv.y));
-}
-
 vec3 finish(vec3 p,vec3 n,vec3 eye) {
     float x=abs(p.x),y=p.y,z=p.z;
-    float arch=length(vec2(y+.38,abs(z)-1.35));
-    if(arch<.389 && x>.72) return exposure*alloy(p,n,eye);
+    int id=int(coach(p).y);
+    float arch=length(vec2(y+.337,abs(z)-1.35));
     vec3 base=copper;
-    float metal=.36,rough=.29;
+    float metal=.41,rough=.228,ao=1.;
     vec3 emission=vec3(0);
-    float cavity=1.;
-    if(y<-.315 || (arch<.428 && x>.665)) {
+    float side=x-waistWidth(z,y);
+    float nose=z-noseDepth(x,y);
+    float lamp=y+.125-.159*x*x;
+    if(id==1) {
+        float a=atan(y+.337,z-sign(z)*1.35);
+        float tread=hair(fract(29.*a+.67*sin(46.*x))-.5,.053);
+        float channel=hair(fract(x*21.)-.5,.073);
+        float rubber=.021+.007*noise(p.zy*351.);
+        if(arch>.394) rubber*=1.-.62*max(tread,channel);
+        else rubber+=.008*hair(arch-.359,.002)+.006*hair(fract(arch*367.)-.5,.064);
+        base=vec3(rubber);
+        metal=.0; rough=.92;
+        ao=.49+.24*smoothstep(-.67,-.28,y);
+    } else if(id==2 || id==4) {
+        base=id==2?vec3(.029,.031,.038):steel*.56;
+        metal=.83; rough=.28;
+        if(x>.969 && arch<.048) {
+            float logo=abs(y+.337)+.6*abs(abs(z)-1.35);
+            base=graphite+steel*hair(logo-.019,.002);
+        }
+    } else if(id==3) {
+        base=abs(n.x)>.92?steel*.28:steel*.69;
+        metal=.93; rough=.215;
+    } else if(id==5) {
+        base=steel*(.32+.072*sin(2820.*arch)+.05*noise(p.yz*182.));
+        metal=.78; rough=.39; ao=.49;
+    } else if(id==6) {
+        base=vec3(.91,.061,.006); metal=.26; rough=.32; ao=.75;
+    } else if(id==7 || id==13) {
+        base=graphite; rough=.67; ao=.13;
+    } else if(id==8) {
+        base=y+.056*z>.111?steel*.42:graphite;
+        metal=.83; rough=.23;
+    } else if(id==9 || id==14) {
         base=graphite;
-        metal=.19;
-        rough=.49;
-        if(arch<.423) cavity=.09;
-    }
-    float rear=-z+.088*x*x;
-    bool lip=rear>1.977 && y>.303;
-
-    float sideGlass=max(.36-y,abs(z+.041)-.93);
-    float wind=max(max(.378-y,.423-abs(z+.04)),x-.619+.084*abs(z));
-    float sideBand=abs(x-.843+.475*max(0.,y-.29)+.056*z*z);
-    if(wind<.015 || (sideGlass<.014 && sideBand<.103)) {
-        float frame=min(wind,max(sideGlass,sideBand-.085));
-        float pillar=abs(z+.22+.26*(y-.38));
-        if(frame<-.015 && pillar>.027) {
-            vec3 env=boxes(p,reflect(-eye,n),.128);
-            float nv=max(0.,dot(eye,n));
-            float tint=.084+.75*pow(1.-nv,3.);
-            vec3 interior=mix(vec3(.006,.009,.012),vec3(.029,.044,.059),smoothstep(.33,.57,y));
-            float seat=length(vec2((x-.325)*1.13,(y-.405)*1.6));
-            interior*=.39+.61*smoothstep(.096,.14,seat);
-            if(z<-.54) env*=1.-.145*hair(fract(z*28.)-.5,.022);
-            return exposure*(tint*env+interior);
+        if(id==14) {base=steel*.068; rough=.46; ao=.34;}
+        if(n.z<-.71 && x>.94 && y>.204 && z>.07) base=steel*.34;
+        metal=.58; rough=.29;
+    } else if(id>=10 && id<=12) {
+        base=graphite;
+        metal=.62; rough=.19;
+        float ignite=smoothstep(.0,.13,lights-.78*(.91-x));
+        if(id==11) {
+            float lens=length(vec2(lamp+.008,abs(x-.625)-.076));
+            base=vec3(.031,.063,.109);
+            emission=vec3(.31,.49,.79)*ignite*exp(-155.*lens);
         }
-        base=graphite; metal=.24; rough=.32;
-    }
-    if(x>.89 && y>.29 && z>.31 && z<.76) {
-        base=n.z<-.72?steel*.28:graphite;
-        metal=.7; rough=.18;
-    }
-    if(x>.83 && z>-.965 && z<.944 && y>-.345 && y<.354) {
-        float seam=min(abs(z-.866+.18*y),abs(z+.874-.28*y));
-        float shut=min(seam,abs(y+.307));
-        cavity*=1.-.88*hair(shut,.003);
-        cavity*=1.-.38*hair(y-.141-.039*z,.003);
-        if(abs(z+.554)<.105 && abs(y-.187)<.018) {
-            base=graphite; rough=.21;
-            if(y>.192) base=steel*.64;
-        }
-        if(y<-.255) base=graphite;
-    }
-    if(lip) {base=graphite;metal=.65;rough=.23;}
-    if(rear>1.81 && y<.302 && !lip) {
-        float line=y-.131-.055*smoothstep(.28,.869,x);
-        float led=abs(line-.026);
-        if(abs(line)<.079-.045*smoothstep(.71,.86,x) && x<.86) {
-            base=x<.32?graphite:vec3(.066,.002,.003);
-            metal=.42;rough=.175;
-            float scan=smoothstep(.03,.11,x)*(1.-smoothstep(.767,.851,x));
-            float fin=hair(line+.014,.018)*smoothstep(.46,.51,x)*smoothstep(.18,.27,fract(x*24.+line*4.));
-            float power=smoothstep(.0,.13,lights-.77*x);
-            emission=vec3(7.5,.035,.01)*power*(hair(led,.0095)*scan+.52*fin);
-            emission+=vec3(.96,.006,.003)*exp(-41.*led)*power;
-            if(x<.052 && hair(abs(line)+x*.62-.029,.003)>.5) base=steel;
-        }
-        if(y<-.13 && (x>.625 || y<-.22)) {
-            base=graphite;
-            cavity*=.43+.4*hair(fract(y*65.)-.5,.083);
-            float exhaust=length(vec2(x-.699,(y+.339)*1.23));
-            if(exhaust<.086) {
-                base=exhaust<.071?vec3(.001):steel*.38;
-                metal=.82; rough=.25;
+        if(id==12) emission=vec3(4.5,5.3,6.1)*ignite;
+    } else if(id==18) {
+        base=steel*.48; metal=.78; rough=.27;
+        ao=.05+.95*smoothstep(1.94,2.07,-z);
+    } else if(id>=15) {
+        base=vec3(.048,.002,.001);
+        metal=.43;rough=.16;
+        float power=smoothstep(.0,.13,lights-.77*x);
+        if(id==16) emission=vec3(6.,.032,.009)*power;
+        if(id==17) emission=vec3(2.4,.01,.004)*power;
+    } else {
+        float roofSide=x-.84+.62*max(0.,y-.187)+.102*(z+.14)*(z+.14);
+        float glass=min(glazing(p),max(max(.236-y,.214-z),x-.612+.088*z));
+        float lower=.244-.045*z+.053*pow(abs(z+.145),4.);
+        float window=-blendShell(-lower+y,roofSide+.046,.058);
+        window=-blendShell(-window,.99-abs(z+.145),.064);
+        float frame=min(glass,window);
+        if(frame<.012) {
+            if(frame<-.012 && (abs(z+.376+.33*y)>.024 || window>.0)) {
+                vec3 env=boxes(p,reflect(-eye,n),.128);
+                float nv=clamp(dot(eye,n),0.,1.);
+                float tint=.084+.75*pow(1.-nv,3.);
+                vec3 interior=mix(vec3(.006,.009,.012),vec3(.029,.044,.059),smoothstep(.28,.54,y));
+                interior*=.39+.61*smoothstep(.096,.14,length(vec2((x-.325)*1.13,(y-.35)*1.6)));
+                if(z<-.54) env*=1.-.145*hair(fract(z*28.)-.5,.022);
+                return exposure*(tint*env+interior);
             }
+            base=graphite; metal=.24; rough=.32;
         }
-        if(y<-.293 && x<.53 && abs(fract(x*6.)-.5)<.081) base=steel*.17;
-        if(abs(y+.061)<.058 && x<.274) {
+        if(side>-.072 && z>-.96 && z<.954 && y>-.525 && y<.251-.051*z) {
+            float seam=min(abs(z-.812+.287*y),abs(z+.731-.28*y));
+            ao*=1.-.91*hair(min(seam,abs(y+.485)),.003);
+            if(side<-.008 && abs(z+.481)<.129 && abs(y-.104+.056*z)<.038) base=graphite;
+        }
+        if(side<-.018 && z<-.59 && z>-1.2 && y<-.044 && y>-.438) base=graphite;
+        if(arch<.447 && x>.65 || y<-.489 || nose>-.143 && y<-.19 && nose<-.012) {
+            base=graphite; rough=.53;
+        }
+        if(z< -1.87 && y<-.174) {
+            base=graphite;
+            float exhaust=length(vec2(x-.672,(y+.354)*1.28));
+            if(exhaust<.097) ao=.034;
+            if(x<.484 && y<-.338) ao=.37+.63*hair(fract(x*7.)-.5,.048);
+        }
+        if(z< -1.98 && abs(y+.061)<.058 && x<.274) {
             base=graphite;
             if(hair(abs(y+.061)+.33*x-.048,.003)>.5) base=steel*.44;
         }
-        cavity*=1.-.71*hair(y-.006+.048*x*x,.005);
+        if(nose>-.005 && x<.046 && hair(abs(y+.049)+.68*x-.026,.003)>.5) base=steel;
+        if(nose>-.119 && nose<-.016 && abs(lamp)<.057 && abs(x-.639)<.209) base=graphite;
     }
-    if(z>1.003 && z<1.894 && y>.225) {
-        float seam=hair(x-.642+.096*(z-1.6),.002);
-        cavity*=1.-.72*seam*smoothstep(1.11,1.28,z)*(1.-smoothstep(1.8,1.89,z));
-    }
-    if(z>1.53) {
-        float arc=y-.128-.088*x*x;
-        float panel=length(max(vec2(abs(arc)-.029,abs(x-.662)-.198),0.))-.033;
-        if(panel<.012 && z>1.81) {
-            base=graphite;
-            metal=.31; rough=.16;
-            base+=steel*(.22*hair(panel+.001,.002)+.09*hair(fract(x*91.)-.5,.082));
-            base+=steel*.14*hair(abs(arc)-.041,.001);
-            for(int j=0;j<3;j++) {
-                float lensEdge=length(vec2(x-.534-float(j)*.131,arc));
-                base+=steel*(.42*hair(lensEdge-.035,.002)+.16*hair(lensEdge-.028,.003));
-            }
-            float traceLight=hair(arc-.027,.008)+hair(arc+.022,.004)*.54;
-            float lens=length(vec2(x-.664,arc+.007));
-            float ignition=smoothstep(.0,.13,lights-.78*(.91-x));
-            emission=vec3(5.1,6.1,7.3)*ignition*(traceLight* smoothstep(.0,.025,-panel)+.47*hair(lens-.024,.006));
-            emission+=vec3(.21,.32,.5)*exp(-28.*abs(arc))*ignition;
-        }
-        if(y<-.063 && z>1.91) {
-            float vent=max(abs(y+.224)-.101,.19*abs(y+.22)+abs(x-.636)-.185);
-            if(vent<.017 || x<.37-.47*(y+.17)) {
-                vec2 q=vec2(x*43.,y*51.);
-                q.x+=.5*mod(floor(q.y),2.);
-                vec2 cell=abs(fract(q)-.5);
-                float grille=max(cell.x,.5*cell.x+.81*cell.y);
-                float surround=min(vent-.017,x-.37+.47*(y+.17));
-                base=vec3(.008)+steel*(.16*hair(grille-.439,.042)+.24*hair(surround+.014,.004));
-                cavity=.81;
-                metal=.38;
+    if(id==5 || id==6) {
+        vec3 sun=vec3(sign(p.x),.43,-.24);
+        for(int i=1;i<=8;i++) {
+            vec3 q=p+sun*(float(i)*.019);
+            vec2 uv=vec2(q.z-sign(q.z)*1.35,q.y+.337);
+            vec2 shadow=roller(abs(q.x),uv,length(uv));
+            if(shadow.y<=4. && shadow.x<.006) {
+                ao*=.38+.62*smoothstep(-.012,.006,shadow.x);
+                break;
             }
         }
-
-        if(z>2.077 && x<.056 && hair(abs(y-.144)+.61*x-.031,.004)>.5) base=steel;
     }
-    float under=.52+.48*smoothstep(-.478,.02,y);
-    vec3 c=lacquer(p,n,eye,base,metal,rough);
-    return exposure*c*cavity*under+emission;
+    float under=(.53+.47*smoothstep(-.67,-.07,y))*(1.-.19*smoothstep(.04,.5,y));
+    return exposure*lacquer(p,n,eye,base,metal,rough)*ao*under+emission;
 }
 
 float intersectBody(vec3 o,vec3 d,out vec3 p,out vec3 n) {
     vec3 inv=1./mix(d,vec3(.000001),lessThan(abs(d),vec3(.000001)));
     vec3 a=(vec3(-1.16,-.752,-2.21)-o)*inv;
-    vec3 b=(vec3(1.16,.71,2.14)-o)*inv;
+    vec3 b=(vec3(1.16,.71,2.32)-o)*inv;
     vec3 lo=min(a,b),hi=max(a,b);
     float t=max(max(lo.x,lo.y),max(.0,lo.z));
     float end=min(hi.x,min(hi.y,hi.z));
     float last=t;
-    for(int i=0;i<384 && t<=end;i++) {
+    for(int i=0;i<768 && t<=end;i++) {
         p=o+t*d;
         float h=vehicle(p);
         if(h<.00052) {
@@ -359,7 +299,7 @@ float intersectBody(vec3 o,vec3 d,out vec3 p,out vec3 n) {
             return t;
         }
         last=t;
-        t+=max(h*.78,i<40?.001:.014);
+        t+=max(h*.61,i<90?.0006:.005);
     }
     return -1.;
 }

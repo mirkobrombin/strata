@@ -6,17 +6,19 @@ vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 reflection) {
     vec3 black=vec3(.009,.012,.016);
     vec3 trim=vec3(.28,.295,.316);
     Material mat=Material(paint,.52,.21);
-    float arch=length(vec2(p.y+.38,abs(p.z)-1.35));
-    float tail=-p.z+.088*x*x;
+    int id=int(coach(p).y);
+    float tail=-p.z+.126*x*x;
     float glass=glazing(p);
-    bool tire=arch<.394 && x>.72 && p.y<-.01;
-    bool lip=tail>1.977 && p.y>.304;
+    bool tire=id>=1 && id<=7;
+    bool lip=id==9;
     float ao=1.;
     vec3 lamp=vec3(0);
     if(tire) {
         float groove=lineAt(fract((x-.006)*24.)-.5,.094);
         mat=Material(black*(1.-.6*groove),.0,.62);
         ao=.43;
+        if(id==3 || id==4 || id==5) mat=Material(trim,.82,.24);
+        if(id==6) mat=Material(paint,.36,.33);
     } else if(glass<.024) {
         mat=Material(vec3(.006,.013,.017),.07,.116);
         if(glass>-.025) mat=Material(black,.18,.214);
@@ -28,15 +30,11 @@ vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 reflection) {
         if(x<.525 && p.y<-.284 && abs(fract(x*6.)-.5)<.065) mat=Material(trim*.35,.7,.38);
     }
     if(!tire && tail>1.83 && p.y<.303) {
-        float led=p.y-(.131+.055*smoothstep(.28,.869,x));
-        float surround=max(abs(led)-.075,x-.921);
-        if(surround<.01) {
+        float led=p.y-.142-.063*x*x;
+        if(id>=15) {
             mat=Material(vec3(.021,.005,.006),.44,.19);
-            if(x<.35) mat=Material(black,.48,.21);
-            float bar=lineAt(led-.027,.011)*smoothstep(.067,.093,x);
-            float fins=lineAt(led+.012,.019)*smoothstep(.49,.54,x)*smoothstep(.18,.32,fract(x*24.+led*4.));
-            lamp=vec3(4.25,.017,.004)*(bar+fins*.58)*(1.-smoothstep(.875,.906,x));
-            if(x<.049 && abs(abs(led)+x*.7-.031)<.008) mat=Material(trim,.85,.25);
+            if(id==16) lamp=vec3(4.25,.017,.004);
+            if(id==17) lamp=vec3(2.42,.011,.002);
         }
         float crease=abs(p.y+.017+.062*x*x);
         if(crease<.008 || abs(x-.629+.20*p.y)<.005 && p.y>-.11) ao=.29;
@@ -45,10 +43,10 @@ vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 reflection) {
             ao=.2+.6*lineAt(fract(p.y*26.)-.5,.086);
             if(p.y>-.128) lamp=vec3(.49,.014,.004);
         }
-        float exhaust=length(vec2(x-.699,(p.y+.339)*1.25));
-        if(exhaust<.086) {
+        float exhaust=length(vec2(x-.672,(p.y+.354)*1.28));
+        if(exhaust<.097) {
             mat=Material(trim,.81,.28);
-            if(exhaust<.071) { mat=Material(black,.02,.8); ao=.08; }
+            if(id!=18) { mat=Material(black,.02,.8); ao=.08; }
         }
         if(x<.271 && abs(p.y+.113)<.079) {
             mat=Material(black,.23,.49);

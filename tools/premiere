@@ -13,9 +13,17 @@ prints() {
     "$out/devices" --film-prints 2>"$out/prints.log" |
         ffmpeg -y -v error -f rawvideo -pix_fmt rgba -s 3840x1920 -i - -pix_fmt rgb24 "$out/gt%d.png"
 }
+sound() {
+    foundationc build tools/score.fn --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/score"
+    "$out/score" >"$out/score.pcm"
+    test "$(wc -c <"$out/score.pcm")" -eq 6144000
+    ffmpeg -y -v error -i "$out/silent.webm" -f s16le -ar 48000 -ac 2 -i "$out/score.pcm" \
+        -map 0:v:0 -map 1:a:0 -c:v copy -c:a libopus -b:a 192k "$out/strata-gt.webm"
+}
 case ${1:-all} in
     encode) encode ;;
     prints) prints ;;
-    all) tools/probe --build-only; encode; prints ;;
+    sound) sound ;;
+    all) tools/probe --build-only; encode; prints; sound ;;
     *) exit 2 ;;
 esac
