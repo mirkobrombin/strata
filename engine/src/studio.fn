@@ -17,6 +17,7 @@ fn studio(first f64, second f64) Scene {
         left = Sphere { center = vector(-0.88, 1.0 + first, 0.25) radius = 1.0 color = vector(0.014, 0.32, 0.32) }
         right = Sphere { center = vector(0.93, 0.68 + second, -0.5) radius = 0.68 color = vector(0.92, 0.17, 0.035) }
         light = unit(vector(-0.65, 0.86, -0.48))
+        anchors = .None
     }
 }
 

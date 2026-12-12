@@ -10,6 +10,7 @@ struct Scene {
     left Sphere
     right Sphere
     light Vec3
+    anchors Option<[2]Vec3>
 }
 
 fn intersect(origin Vec3, ray Vec3, sphere Sphere) f64 {

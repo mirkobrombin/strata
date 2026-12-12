@@ -1,0 +1,149 @@
+package strata.runtime
+
+struct Ball {
+    position Vec3
+    velocity Vec3
+    inverseMass f64
+    radius f64
+    bounce f64
+    drag f64
+    mask u32
+}
+
+struct Rod {
+    a usize
+    b usize
+    length f64
+}
+
+fn ball(position Vec3, radius f64, inverseMass f64) Ball {
+    Ball { position = position velocity = vector(0.0, 0.0, 0.0) inverseMass = inverseMass
+        radius = radius bounce = 0.88 drag = 0.1 mask = 1 }
+}
+
+fn difference(a Vec3, b Vec3) Vec3 {
+    add(a, scale(b, -1.0))
+}
+
+fn mobilePair(a Ball, b Ball) bool {
+    (a.mask & b.mask) != 0 && a.inverseMass + b.inverseMass > 0.0
+}
+
+fn impactTime(a Ball, b Ball, dt f64) f64 {
+    if !mobilePair(a, b) { return 2.0 }
+    const offset = difference(a.position, b.position)
+    const velocity = difference(a.velocity, b.velocity)
+    const radius = a.radius + b.radius
+    if dot(offset, velocity) >= -1.0e-10 { return 2.0 }
+    if dot(offset, offset) <= radius * radius { return 0.0 }
+    firstRoot(offset, scale(velocity, dt), radius)
+}
+
+fn project(&bodies [Ball], link Rod, contact bool) void {
+    var a = bodies[link.a]
+    var b = bodies[link.b]
+    const total = a.inverseMass + b.inverseMass
+    if total == 0.0 { return }
+    const delta = difference(a.position, b.position)
+    const size = root(dot(delta, delta))
+    var normal = vector(1.0, 0.0, 0.0)
+    if size > 0.0 { normal = scale(delta, 1.0 / size) }
+    const relative = difference(a.velocity, b.velocity)
+    var change = scale(normal, -dot(relative, normal))
+    if contact {
+        var bounce = a.bounce
+        if b.bounce < bounce { bounce = b.bounce }
+        if dot(relative, normal) > -0.2 { bounce = 0.0 }
+        change = difference(contactVelocity(relative, normal, bounce, root(a.drag * b.drag)), relative)
+    }
+    const wa = a.inverseMass / total
+    const wb = b.inverseMass / total
+    const correction = scale(normal, link.length - size)
+    a.position = add(a.position, scale(correction, wa))
+    b.position = add(b.position, scale(correction, -wb))
+    a.velocity = add(a.velocity, scale(change, wa))
+    b.velocity = add(b.velocity, scale(change, -wb))
+    bodies[link.a] = a
+    bodies[link.b] = b
+}
+
+fn dynamics(&bodies [Ball], links [Rod], gravity Vec3) bool {
+    if len(bodies) > 256 || len(links) > 1024 || !boundedPoint(gravity) { return false }
+    var i usize = 0
+    while i < len(links) {
+        const link = links[i]
+        if link.a >= len(bodies) || link.b >= len(bodies) || link.a == link.b ||
+            !(link.length > 0.0 && link.length <= 1.0e8) { return false }
+        i = i + 1
+    }
+    i = 0
+    while i < len(bodies) {
+        const body = bodies[i]
+        if !boundedPoint(body.position) || !boundedPoint(body.velocity) ||
+            !(body.radius > 0.0 && body.radius <= 1.0e8 && body.inverseMass >= 0.0 &&
+            body.inverseMass <= 1.0e8 && body.drag >= 0.0 && body.drag <= 10.0 &&
+            body.bounce >= 0.0 && body.bounce <= 1.0) { return false }
+        i = i + 1
+    }
+    var remaining = 1.0 / 120.0
+    i = 0
+    while i < len(bodies) {
+        if bodies[i].inverseMass > 0.0 {
+            bodies[i].velocity = add(bodies[i].velocity, scale(gravity, remaining))
+        }
+        i = i + 1
+    }
+    var impacts = 0
+    while remaining > 0.0 {
+        var time = 2.0
+        var hit = Rod { a = 0 b = 0 length = 0.0 }
+        i = 0
+        while i < len(bodies) {
+            var j = i + 1
+            while j < len(bodies) {
+                const t = impactTime(bodies[i], bodies[j], remaining)
+                if t <= 1.0 && t < time {
+                    time = t
+                    hit = Rod { a = i b = j length = bodies[i].radius + bodies[j].radius }
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+        const advance = remaining * saturate(time)
+        i = 0
+        while i < len(bodies) {
+            bodies[i].position = add(bodies[i].position, scale(bodies[i].velocity, advance))
+            i = i + 1
+        }
+        remaining = remaining - advance
+        if time <= 1.0 {
+            project(&bodies, hit, true)
+            impacts = impacts + 1
+            if impacts >= 64 { return false }
+        }
+    }
+    var pass = 0
+    while pass < 12 {
+        i = 0
+        while i < len(links) {
+            project(&bodies, links[i], false)
+            i = i + 1
+        }
+        i = 0
+        while i < len(bodies) {
+            var j = i + 1
+            while j < len(bodies) {
+                const delta = difference(bodies[i].position, bodies[j].position)
+                const radius = bodies[i].radius + bodies[j].radius
+                if mobilePair(bodies[i], bodies[j]) && dot(delta, delta) < radius * radius {
+                    project(&bodies, Rod { a = i b = j length = radius }, true)
+                }
+                j = j + 1
+            }
+            i = i + 1
+        }
+        pass = pass + 1
+    }
+    true
+}

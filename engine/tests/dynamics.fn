@@ -1,0 +1,49 @@
+package strata.runtime
+
+test "continuous pair impact conserves momentum with unequal masses" {
+    const zero = vector(0.0, 0.0, 0.0)
+    var a = ball(vector(-5.0, 0.0, 0.0), 0.5, 1.0)
+    var b = ball(zero, 0.5, 0.5)
+    a.velocity.x = 1200.0
+    a.bounce = 1.0
+    b.bounce = 1.0
+    var bodies = [a, b]
+    const links [0]Rod = []
+    expect(dynamics(&bodies, links, zero))
+    expect(closePoint(bodies[0].velocity, vector(-400.0, 0.0, 0.0)))
+    expect(closePoint(bodies[1].velocity, vector(800.0, 0.0, 0.0)))
+    expect(closePoint(bodies[0].position, vector(-3.0, 0.0, 0.0)))
+    expect(closePoint(bodies[1].position, vector(4.0, 0.0, 0.0)))
+}
+
+test "kinematic anchor drives a pendulum without joint drift" {
+    var anchor = ball(vector(0.0, 2.0, 0.0), 0.1, 0.0)
+    anchor.velocity.z = 0.25
+    const bob = ball(vector(1.2, 0.4, 0.0), 0.5, 1.0)
+    var bodies = [anchor, bob]
+    const links = [Rod { a = 0 b = 1 length = 2.0 }]
+    var i = 0
+    while i < 1200 {
+        expect(dynamics(&bodies, links, vector(0.0, -9.81, 0.0)))
+        const delta = difference(bodies[0].position, bodies[1].position)
+        expect(dot(delta, delta) > 3.999999 && dot(delta, delta) < 4.000001)
+        i = i + 1
+    }
+    expect(closePoint(bodies[0].position, vector(0.0, 2.0, 2.5)))
+}
+
+test "invalid joints fail before gravity and disjoint masks ignore overlap" {
+    const zero = vector(0.0, 0.0, 0.0)
+    const a = ball(zero, 1.0, 1.0)
+    var bodies = [a, a]
+    const bad = [Rod { a = 0 b = 2 length = 1.0 }]
+    expect(!dynamics(&bodies, bad, vector(0.0, -9.81, 0.0)))
+    expect(closePoint(bodies[0].velocity, zero))
+    const links [0]Rod = []
+    bodies[1].mask = 2
+    expect(dynamics(&bodies, links, zero))
+    expect(closePoint(bodies[0].position, zero))
+    bodies[1].mask = 1
+    expect(dynamics(&bodies, links, zero))
+    expect(closePoint(bodies[0].position, vector(1.0, 0.0, 0.0)))
+}

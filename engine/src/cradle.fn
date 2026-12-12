@@ -1,0 +1,33 @@
+package strata.runtime
+
+fn cradle() i32 {
+    var scene = studio(0.0, 0.0)
+    const left = vector(-0.56, 2.7, 0.0)
+    const right = vector(0.56, 2.7, 0.0)
+    scene.anchors = .Some([left, right])
+    const links = [Rod { a = 0 b = 2 length = 2.0 }, Rod { a = 1 b = 3 length = 2.0 }]
+    var bodies = [
+        ball(left, 0.04, 0.0), ball(right, 0.04, 0.0),
+        ball(vector(-2.16, 1.5, 0.0), 0.55, 1.0), ball(vector(0.56, 0.7, 0.0), 0.55, 1.0)
+    ]
+    scene.left.radius = bodies[2].radius
+    scene.right.radius = bodies[3].radius
+    const gravity = vector(0.0, -9.81, 0.0)
+    var tick = 0
+    var frame = 0
+    var before = bodies
+    while frame < 144 {
+        const time = frame * 120
+        while tick * 48 <= time {
+            before = bodies
+            if !dynamics(&bodies, links, gravity) { return 3 }
+            tick = tick + 1
+        }
+        const t = f64.From(time - (tick - 1) * 48) / 48.0
+        scene.left.center = add(scale(before[2].position, 1.0 - t), scale(bodies[2].position, t))
+        scene.right.center = add(scale(before[3].position, 1.0 - t), scale(bodies[3].position, t))
+        if renderScene(scene) != 0 { return 1 }
+        frame = frame + 1
+    }
+    0
+}
