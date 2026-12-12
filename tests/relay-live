@@ -23,7 +23,7 @@ echo invalid > "$dir/level.txt"
 wtype -k r
 sleep .4
 grim "$dir/invalid.png"
-sed 's/\.S\.\./...S/' templates/relay/level.txt > "$dir/level.txt"
+sed "s/^\.S\.\.\*\./....*S/" templates/relay/level.txt > "$dir/level.txt"
 wtype -k r
 sleep .5
 grim "$dir/reload.png"
