@@ -225,10 +225,14 @@ void saveColor(uint base,ivec2 p,ivec2 size,vec3 c) {
     words[index+1]=packHalf2x16(vec2(c.b,1));
 }
 #include "path.glsl"
+#include "tower.glsl"
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 full=ivec2(v.size), halfSize=full/2;
-    if(v.op==10) {
+    if(v.op==11) {
+        vec3 c=towerSample(vec2(p)+vec2(.25,.36))+towerSample(vec2(p)+vec2(.75,.64));
+        saveColor(v.target,p,full,c*.5);
+    } else if(v.op==10) {
         saveColor(v.target,p,full,filterPaths(p));
     } else if(v.op==8 || v.op==9) {
         saveColor(v.target,p,full,pathSample(p));

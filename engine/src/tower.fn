@@ -1,0 +1,60 @@
+package strata.runtime
+
+import std.format
+
+struct Tower {
+    bodies [12]Ball
+    tick i32
+
+    fn Advance(&self) bool {
+        const links [0]Rod = []
+        const gravity = vector(0.0, -9.81, 0.0)
+        if self.tick == 120 { self.bodies[1].velocity.x = 2.8 }
+        if self.tick == 300 { self.bodies[1].velocity.x = -3.2 }
+        if self.tick == 510 { self.bodies[1].velocity.x = 0.0 }
+        if !dynamics(&self.bodies, links, gravity) { return false }
+        self.tick = self.tick + 1
+        true
+    }
+
+    fn Bounds(self, i usize) [4]f64 {
+        const b = self.bodies[i]
+        [b.position.x, b.position.y, b.position.z, b.radius]
+    }
+}
+
+fn NewTower() Tower {
+    const b = ball(vector(0.0, 0.5, 0.0), 0.5, 1.0)
+    var bodies = [b, b, b, b, b, b, b, b, b, b, b, b]
+    bodies[0] = ball(vector(0.0, -80.0, 0.0), 80.0, 0.0)
+    bodies[0].bounce = 0.42
+    bodies[1].inverseMass = 0.0
+    var i usize = 2
+    while i < len(bodies) {
+        bodies[i].position.y = bodies[i - 1].position.y + 1.0
+        bodies[i].bounce = 0.58
+        bodies[i].drag = 0.22
+        i = i + 1
+    }
+    Tower { bodies = bodies tick = 0 }
+}
+
+fn collapse() i32 {
+    var tower = NewTower()
+    while tower.tick < 720 {
+        if !tower.Advance() {
+            print("failed tick=" + format.I32(tower.tick))
+            return 1
+        }
+        if tower.tick % 5 == 0 {
+            var i usize = 0
+            while i < 12 {
+                const b = tower.Bounds(i)
+                print(format.I32(tower.tick) + "," + format.F64(b[0]) + "," + format.F64(b[1]) + "," +
+                    format.F64(b[2]) + "," + format.F64(b[3]))
+                i = i + 1
+            }
+        }
+    }
+    0
+}

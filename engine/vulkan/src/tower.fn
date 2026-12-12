@@ -1,0 +1,32 @@
+package strata.vulkan
+
+import strata.runtime
+
+fn towerFrames(handle u64, graph runtime.FrameGraph) i32 {
+    var tower = runtime.NewTower()
+    var tick = 0
+    while tick < 720 {
+        if !tower.Advance() { return -1 }
+        tick = tick + 1
+        if tick % 5 == 0 {
+            var address u64 = 0
+            if mapCanvas(handle, &address) != 0 { return -1 }
+            var i usize = 0
+            while i < 12 {
+                const b = tower.Bounds(i)
+                const offset = u32.From(i * 4) else { panic("body offset") }
+                storeFloat(address, offset, b[0])
+                storeFloat(address, offset + 1, b[1])
+                storeFloat(address, offset + 2, b[2])
+                storeFloat(address, offset + 3, b[3])
+                i = i + 1
+            }
+            unmapCanvas(handle)
+            if recordPass(handle, 11, 1920, 1080, 0, graph.Words(), graph.Offset(0)) != 0 { return -1 }
+            if !postprocess(handle, graph) { return -1 }
+            if dispatch(handle, 1920, 1080, f64.From(tick) / 120.0, 0.83, 0.12, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
+            if readback(handle) != 0 { return -1 }
+        }
+    }
+    0
+}

@@ -3,6 +3,7 @@ package strata.runtime
 struct Ball {
     position Vec3
     velocity Vec3
+    spin Vec3
     inverseMass f64
     radius f64
     bounce f64
@@ -17,7 +18,7 @@ struct Rod {
 }
 
 fn ball(position Vec3, radius f64, inverseMass f64) Ball {
-    Ball { position = position velocity = vector(0.0, 0.0, 0.0) inverseMass = inverseMass
+    Ball { position = position spin = vector(0.0, 0.0, 0.0) velocity = vector(0.0, 0.0, 0.0) inverseMass = inverseMass
         radius = radius bounce = 0.88 drag = 0.1 mask = 1 }
 }
 
@@ -34,10 +35,30 @@ fn impactTime(a Ball, b Ball, dt f64) f64 {
     const offset = difference(a.position, b.position)
     const velocity = difference(a.velocity, b.velocity)
     const radius = a.radius + b.radius
-    if dot(velocity, velocity) < 0.04 && dot(velocity, velocity) * dt * dt < 0.0004 * radius * radius { return 2.0 }
-    if dot(offset, velocity) >= -1.0e-10 { return 2.0 }
-    if dot(offset, offset) <= radius * radius { return 0.0 }
+    const closing = -dot(offset, velocity)
+    if closing <= 1.0e-10 { return 2.0 }
+    const distance2 = dot(offset, offset)
+    const normal2 = closing * closing / distance2
+    if normal2 < 0.04 && normal2 * dt * dt < 0.0004 * radius * radius { return 2.0 }
+    if distance2 <= radius * radius { return 0.0 }
     firstRoot(offset, scale(velocity, dt), radius)
+}
+
+fn frictionImpulse(&a Ball, &b Ball, normal Vec3, impulse f64) void {
+    if impulse <= 0.0 { return }
+    const spin = add(scale(a.spin, a.radius), scale(b.spin, b.radius))
+    const slip = difference(difference(a.velocity, b.velocity), cross(spin, normal))
+    const tangent = difference(slip, scale(normal, dot(slip, normal)))
+    const speed = root(dot(tangent, tangent))
+    if speed == 0.0 { return }
+    const limit = impulse * root(a.drag * b.drag)
+    const mass = 1.0 / (3.5 * (a.inverseMass + b.inverseMass))
+    const drag = scale(tangent, bounded(mass, limit / speed))
+    const torque = cross(normal, drag)
+    a.velocity = difference(a.velocity, scale(drag, a.inverseMass))
+    b.velocity = add(b.velocity, scale(drag, b.inverseMass))
+    a.spin = add(a.spin, scale(torque, 2.5 * a.inverseMass / a.radius))
+    b.spin = add(b.spin, scale(torque, 2.5 * b.inverseMass / b.radius))
 }
 
 fn project(&bodies [Ball], link Rod, contact bool) void {
@@ -55,7 +76,8 @@ fn project(&bodies [Ball], link Rod, contact bool) void {
         var bounce = a.bounce
         if b.bounce < bounce { bounce = b.bounce }
         if dot(relative, normal) > -0.2 { bounce = 0.0 }
-        change = difference(contactVelocity(relative, normal, bounce, root(a.drag * b.drag)), relative)
+        change = difference(contactVelocity(relative, normal, bounce, 0.0), relative)
+        frictionImpulse(&a, &b, normal, dot(change, normal) / total)
     }
     const wa = a.inverseMass / total
     const wb = b.inverseMass / total
@@ -80,7 +102,7 @@ fn dynamics(&bodies [Ball], links [Rod], gravity Vec3) bool {
     i = 0
     while i < len(bodies) {
         const body = bodies[i]
-        if !boundedPoint(body.position) || !boundedPoint(body.velocity) ||
+        if !boundedPoint(body.position) || !boundedPoint(body.velocity) || !boundedPoint(body.spin) ||
             !(body.radius > 0.0 && body.radius <= 1.0e8 && body.inverseMass >= 0.0 &&
             body.inverseMass <= 1.0e8 && body.drag >= 0.0 && body.drag <= 10.0 &&
             body.bounce >= 0.0 && body.bounce <= 1.0) { return false }
@@ -113,7 +135,7 @@ fn advanceBalls(&bodies [Ball], links [Rod], gravity Vec3) bool {
         }
         i = i + 1
     }
-    supports(&bodies)
+    supports(&bodies, false)
     var impacts = 0
     while remaining > 0.0 {
         var time = 2.0
@@ -141,6 +163,7 @@ fn advanceBalls(&bodies [Ball], links [Rod], gravity Vec3) bool {
         if time <= 1.0 {
             project(&bodies, hit, true)
             impacts = impacts + 1
+            if impacts % 8 == 0 { supports(&bodies, true) }
             if impacts >= 64 { return false }
         }
     }

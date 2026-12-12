@@ -17,9 +17,6 @@ fn atriumGraph() runtime.FrameGraph {
 
 fn atriumFrames(handle u64, graph runtime.FrameGraph, mode i32) i32 {
     const hdr = graph.Offset(0)
-    const bright = graph.Offset(1)
-    const horizontal = graph.Offset(2)
-    const vertical = graph.Offset(3)
     var indirect u32 = 0
     if mode == 26 { indirect = 1 }
     if mode == 19 || mode == 20 {
@@ -44,10 +41,7 @@ fn atriumFrames(handle u64, graph runtime.FrameGraph, mode i32) i32 {
         if mode == 28 && (i == 7 || i == 63) {
             if recordPass(handle, 10, 1920, 1080, 0, indirect, hdr) != 0 { return -1 }
         }
-        if recordPass(handle, 2, 960, 540, hdr, 0, bright) != 0 { return -1 }
-        if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return -1 }
-        if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return -1 }
-        if recordPass(handle, 5, 1920, 1080, hdr, vertical, graph.Offset(4)) != 0 { return -1 }
+        if !postprocess(handle, graph) { return -1 }
         if dispatch(handle, 1920, 1080, f64.From(i), 0.72, 0.085, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
         i = i + 1
         if i == 1 || i == 8 || i == 64 || i == samples {
@@ -61,4 +55,16 @@ fn furnace(handle u64) i32 {
     if recordPass(handle, 6, 16, 24, 0, 0, 0) != 0 { return -1 }
     if dispatch(handle, 16, 24, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
     readback(handle)
+}
+
+fn postprocess(handle u64, graph runtime.FrameGraph) bool {
+    const hdr = graph.Offset(0)
+    const bright = graph.Offset(1)
+    const horizontal = graph.Offset(2)
+    const vertical = graph.Offset(3)
+    if recordPass(handle, 2, 960, 540, hdr, 0, bright) != 0 { return false }
+    if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return false }
+    if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return false }
+    if recordPass(handle, 5, 1920, 1080, hdr, vertical, graph.Offset(4)) != 0 { return false }
+    true
 }

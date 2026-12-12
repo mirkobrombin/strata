@@ -80,3 +80,29 @@ test "failed impact step preserves the entire input state" {
     expect(closePoint(bodies[1].position, b.position))
     expect(closePoint(bodies[1].velocity, b.velocity))
 }
+
+test "rough sphere impact conserves angular momentum and cancels contact slip" {
+    var a = ball(vector(-0.5, 0.0, 0.0), 0.5, 1.0)
+    var b = ball(vector(0.5, 0.0, 0.0), 0.5, 1.0)
+    a.velocity = vector(1.0, 1.0, 0.0)
+    b.velocity = vector(-1.0, -1.0, 0.0)
+    a.drag = 1.0
+    b.drag = 1.0
+    var bodies = [a, b]
+    project(&bodies, Rod { a = 0 b = 1 length = 1.0 }, true)
+    const left = bodies[0]
+    const right = bodies[1]
+    const linear = add(left.velocity, right.velocity)
+    const orbital = add(cross(left.position, left.velocity), cross(right.position, right.velocity))
+    const spin = scale(add(left.spin, right.spin), 0.1)
+    expect(closePoint(linear, vector(0.0, 0.0, 0.0)))
+    expect(closePoint(add(orbital, spin), vector(0.0, 0.0, -1.0)))
+    expect(closePoint(left.spin, vector(0.0, 0.0, -10.0 / 7.0)))
+    const slip = left.velocity.y - right.velocity.y + 0.5 * (left.spin.z + right.spin.z)
+    expect(slip * slip < 1.0e-16)
+    a.drag = 0.0
+    bodies[0] = a
+    bodies[1] = b
+    project(&bodies, Rod { a = 0 b = 1 length = 1.0 }, true)
+    expect(bodies[0].spin.z == 0.0 && bodies[1].spin.z == 0.0)
+}
