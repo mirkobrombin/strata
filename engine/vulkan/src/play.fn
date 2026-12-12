@@ -112,7 +112,7 @@ fn showCourse(handle u64, rally runtime.Rally, enabled bool) void {
     course(handle, target[0], target[1], target[2], state, rally.Gates(), rally.Ticks())
 }
 
-fn replayTrial(handle u64) i32 {
+fn replayTrial(handle u64, width u32, height u32) i32 {
     var game = runtime.NewDrive()
     var rally = runtime.NewRally()
     var ring = newRing()
@@ -125,7 +125,7 @@ fn replayTrial(handle u64) i32 {
             if !ring.resident(handle, row - 4) { return -1 }
             setWeather(handle, game.WeatherState())
             showCourse(handle, rally, true)
-            if dispatch(handle, 960, 540, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
+            if dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
             if readback(handle) != 0 { return -1 }
         }
     }

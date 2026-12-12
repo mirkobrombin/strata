@@ -62,7 +62,7 @@ vec3 fresnel(vec3 f0,float cosTheta) {
 vec3 transmission(vec3 f0,float nv,float nl) {
     return (1.-fresnel(f0,nv))*(1.-fresnel(f0,nl));
 }
-vec3 direct(Material m,vec3 n,vec3 eye,vec3 l,vec3 f0) {
+vec3 microfacet(Material m,vec3 n,vec3 eye,vec3 l,vec3 f0,vec3 sourcePower) {
     vec3 h=normalize(eye+l);
     float nv=max(.0001,dot(n,eye)),nl=max(0.,dot(n,l)),nh=max(0.,dot(n,h));
     float a=m.rough*m.rough, a2=a*a;
@@ -70,7 +70,7 @@ vec3 direct(Material m,vec3 n,vec3 eye,vec3 l,vec3 f0) {
     float D=a2/(pi*den*den);
     float V=.5/max(.00001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
     vec3 F=fresnel(f0,dot(eye,h));
-    return nl*power*(transmission(f0,nv,nl)*(1.-m.metal)*m.base/pi+D*V*F);
+    return nl*sourcePower*(transmission(f0,nv,nl)*(1.-m.metal)*m.base/pi+D*V*F);
 }
 vec3 display(vec3 x) {
     x=clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);

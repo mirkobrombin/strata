@@ -29,7 +29,7 @@ void finishHit(float t,vec3 n,vec3 tint,float glow) {
     Material m=Material(tint,metal,.31);
     vec3 f0=mix(vec3(.04),tint,metal);
     vec3 rim=fresnel(f0,max(0.,dot(n,-rd)));
-    color=tint*(glow+.17+.085*n.y)+direct(m,n,-rd,key,f0);
+    color=tint*(glow+.17+.085*n.y)+microfacet(m,n,-rd,key,f0,power);
     color+=rim*(vec3(.22,.38,.57)+gold*pow(max(dot(reflect(rd,n),key),0.),6.)*2.);
     color+=.035*tint*max(0.,dot(n,-key));
     depth = t;
@@ -148,7 +148,7 @@ vec3 stone(vec2 uv,vec3 normal,bool inside,float visibility) {
     base*=stoneTint*(1.-.73*max(edge.x,edge.y));
     Material m=Material(base,0.,normal.y>.5?.175+.29*strata:.65);
     vec3 lightDir=inside?normalize(vec3(.4,.8,-.25)):key;
-    vec3 sunlit=direct(m,n,-rd,lightDir,vec3(.04));
+    vec3 sunlit=microfacet(m,n,-rd,lightDir,vec3(.04),power);
     vec3 fill=inside?vec3(.28,.44,.69):vec3(.31,.38,.46);
     vec3 reflectance=fresnel(vec3(.04),dot(n,-rd));
     vec3 reflected=vec3(.055,.078,.115);

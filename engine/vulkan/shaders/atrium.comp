@@ -170,7 +170,7 @@ vec3 integrate(vec3 o,vec3 d,vec2 px) {
         vec3 diff=m.base*(1.-m.metal);
         vec3 q=p+.0006*h.n;
         vec3 lighting=vec3(0);
-        if(dot(n,l)>0. && trace(q,l).id==0) lighting+=direct(m,n,-d,l,f0);
+        if(dot(n,l)>0. && trace(q,l).id==0) lighting+=microfacet(m,n,-d,l,f0,power);
         vec3 ray=hemisphere(sample2(px,31.+float(bounce)),n);
         Hit occ=trace(q,ray);
         float ao=smoothstep(.0,1.8,occ.t);

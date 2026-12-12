@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "lighting.glsl"
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
 layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; float sx; float sy; float sz; float rain; float wet; float time; } view;
@@ -130,14 +132,22 @@ vec3 land(vec3 p) {
     float grain = 0.65*smoothNoise(p.xz*1.25)+0.35*smoothNoise(p.xz*0.25);
     vec3 grass = mix(vec3(0.064,0.13,0.035),vec3(0.36,0.32,0.085),smoothstep(8.0,75.0,p.y));
     vec3 cliff = vec3(0.26,0.21,0.175)*(0.58+0.55*smoothNoise(p.xz*0.19+p.y*0.41)+0.25*grain);
-    vec3 color = mix(cliff,grass,smoothstep(0.62,0.86,n.y));
+    vec2 strata=p.xz*vec2(.65,.91)+vec2(p.y*.38,p.y*2.);
+    float rock=fbm(strata*2.);
+    float blades=noise(p.xz*22.);
+    grass*=.34+grain*.57+.82*blades+.18*rock;
+    cliff*=.22+.92*rock+.23*noise(strata*11.);
+    vec3 color=mix(cliff,grass,smoothstep(.64,.89,n.y+.16*(rock-.5)));
     color = mix(color,vec3(0.75,0.82,0.91),smoothstep(86.0,101.0,p.y+10.0*n.y+grain*5.0));
     color = mix(vec3(0.44,0.32,0.18),color,smoothstep(water+0.2,water+2.5,p.y));
     float row = clamp(gridZ(p.z),0.0,1023.999);
     float lane = abs(p.x-mix(roadCenter(int(row)),roadCenter(int(row)+1),fract(row)));
     float edge = smoothstep(3.55,3.7,lane)*(1.0-smoothstep(3.8,3.95,lane));
     float stripe = (1.0-smoothstep(0.045,0.12,lane))*step(0.45,fract(p.z/7.0));
-    vec3 asphalt = mix(vec3(0.062,0.067,0.078),vec3(0.81,0.77,0.63),edge);
+    float aggregate=.61+.25*noise(p.xz*52.)+.16*noise(p.xz*4.3)+.12*noise(p.xz*.56);
+    float track=(abs(lane-1.94)-.84)*4.;
+    float wear=1.-.24*exp(-track*track);
+    vec3 asphalt=mix(vec3(.055,.058,.068)*aggregate*wear,vec3(.81,.77,.63),edge);
     asphalt = mix(asphalt,vec3(0.92,0.56,0.12),stripe);
     color = mix(asphalt,color,smoothstep(4.0,4.7,lane));
     float shadow = 1.0;
@@ -221,23 +231,48 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
             float y = ground(vec2(x,z));
             vec3 p = eye-vec3(x,y,z);
             float h = 6.4+3.2*detail(vec2(cell,side));
-            float best = branch(p,ray,-0.25,4.0,0.25,0.0,limit);
-            int kind = -1;
-            for (int layer=0;layer<3;layer++) {
-                float bottom = (0.18+0.2*float(layer))*h;
-                float radius = (0.24-0.045*float(layer))*h;
-                float tip = bottom+0.42*h;
-                float hitT = branch(p,ray,bottom,tip,radius,radius/(tip-bottom),best);
-                if (hitT<best) { best=hitT; kind=layer; }
+            float best=branch(p,ray,-.25,4.,.25,0.,limit);
+            float d2=max(1e-6,dot(ray.xz,ray.xz));
+            float crown=.25*h;
+            float chord=sqrt(max(0.,(crown*crown-dot(lateral,lateral))/d2));
+            float foliage=max(.05,along-chord);
+            float farSide=min(best,along+chord);
+            bool needles=false;
+            float density=0.;
+            if(foliage<farSide && max(p.y+ray.y*foliage,p.y+ray.y*farSide)>h*.085 &&
+               min(p.y+ray.y*foliage,p.y+ray.y*farSide)<h*1.03) {
+                for(int k=0;k<26;k++) {
+                    vec3 q=p+ray*foliage;
+                    float a=atan(q.x,q.z);
+                    float r=length(q.xz);
+                    float height=q.y/h;
+                    float row=(q.y+.30*r+.115*sin(3.*a+float(cell))+sin(a*14.)*.045)/h*14.;
+                    float seed=detail(vec2(floor(row),cell+side));
+                    float spoke=cos(a*(6.+floor(seed*5.))+seed*42.);
+                    float jag=detail(floor(q.xz*26.+q.y*11.));
+                    float radial=clamp(1.04-height,0.,1.);
+                    float tip=.69+.2*spoke+.15*jag+.19*seed;
+                    float reach=h*(.022+.194*radial)*tip*(1.-smoothstep(.88,1.,height));
+                    float gap=abs(fract(row)-.5)-(.47-.14*r+.13*jag);
+                    float dist=max(r-reach,gap*.51);
+                    if(height>.116 && height<1. && dist<.015) {
+                        density=.38+.39*jag+.21*spoke+.2*seed;
+                        best=foliage;
+                        needles=true;
+                        break;
+                    }
+                    foliage+=clamp(.57*dist,.078,.38);
+                    if(foliage>=farSide) break;
+                }
             }
-            if (best>=limit) continue;
-            vec3 q = p+ray*best;
-            vec3 normal = normalize(vec3(q.x,kind<0 ? 0.0 : length(q.xz)*0.46,q.z));
-            vec3 bark = vec3(0.16,0.073,0.028);
-            vec3 green = mix(vec3(0.02,0.062,0.033),vec3(0.074,0.21,0.064),q.y/h);
-            vec3 albedo = kind<0 ? bark : green;
-            float grain = 0.72+0.52*smoothNoise(q.xz*5.0+q.y*2.7);
-            shade = albedo*grain*(vec3(0.32,0.39,0.53)*(0.09+0.91*daylight)+direct*max(0,dot(normal,light)));
+            if(best>=limit) continue;
+            vec3 q=p+ray*best;
+            vec3 normal=normalize(vec3(q.x,needles?.42:.0,q.z));
+            vec3 bark=vec3(.095,.042,.015);
+            vec3 green=mix(vec3(.012,.036,.027),vec3(.092,.18,.052),q.y/h);
+            vec3 albedo=needles?green*density:bark*(.6+.6*noise(vec2(q.x*51.,q.y*3.)));
+            float back=pow(max(0.,dot(ray,light)),3.);
+            shade=albedo*(vec3(.36,.44,.55)*(.09+.91*daylight)+direct*(max(0.,dot(normal,light))+.3*back));
             shade = mix(shade,atmosphere(ray),smoothstep(100.0,168.0,best));
             limit = best;
             nearest = best;
@@ -302,12 +337,69 @@ float box(vec3 p, vec3 b) {
 }
 
 float vehicle(vec3 p) {
-    float chassis = box(p-vec3(0,-0.01,0),vec3(0.87,0.25,1.97))-0.11;
-    vec3 top = p-vec3(0,0.54,-0.14);
-    float cabin = box(top,vec3(0.77-0.18*top.y,0.29,1.28-0.65*top.y))-0.075;
-    vec3 tire = abs(vec3(p.x,p.y+0.38,p.z))-vec3(0.88,0,1.35);
-    float wheel = max(abs(tire.x)-0.125,length(tire.yz)-0.36)-0.028;
-    return min(wheel,min(cabin,chassis));
+    vec3 q=vec3(abs(p.x),p.y,p.z);
+    float chassis=box(p-vec3(0,-.013,.02),vec3(.832,.224,1.91))-.137;
+    vec3 top=p-vec3(0,.52,-.065);
+    float cabin=box(top,vec3(.744-.21*top.y,.274,1.241-.94*top.y))-.082;
+    float arch=length(vec2(p.y+.38,abs(p.z)-1.35));
+    chassis=max(chassis,min(.45-arch,q.x-.69));
+    float tire=max(abs(q.x-.875)-.119,arch-.344)-.035;
+    float bumper=box(p-vec3(0,-.236,-2.015),vec3(.886,.052,.061))-.036;
+    float trim=box(p-vec3(0,.304,-1.924),vec3(.897,.018,.105))-.024;
+    float mirror=box(q-vec3(1.007,.426,.637),vec3(.115,.046,.054))-.042;
+    return min(min(cabin,chassis),min(min(mirror,tire),min(bumper,trim)));
+}
+
+vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 point) {
+    float x=abs(p.x);
+    vec3 paint=vec3(.58,.066,.009);
+    vec3 black=vec3(.009,.012,.017);
+    vec3 trim=vec3(.25,.275,.293);
+    Material mat=Material(paint,.46,.24);
+    float arch=length(vec2(p.y+.38,abs(p.z)-1.35));
+    if(p.y<-.151 || (x>.78 && arch<.403)) {
+        mat=Material(black,.09,.63);
+        if(arch<.24 && x>.977) mat=Material(trim,.85,.27);
+        if(p.z<-2.08 && abs(p.y+.23)<.023 && x>.5) mat=Material(trim,.87,.31);
+    }
+    if(p.y>.365 && p.y<.803 && x<.85 && abs(p.z+.08)>.065) {
+        float frame=abs(p.z+.065)+.94*(p.y-.52);
+        bool window=frame>1.22 ? x<.706-.225*(p.y-.43) : frame<1.17;
+        mat=Material(window?vec3(.003,.012,.018):black,.06,window?.127:.31);
+    }
+    if(p.y>.852 && x<.52) mat=Material(vec3(.015,.02,.025),.24,.16);
+    if(p.y>.818 && x>.56) mat=Material(black,.45,.26);
+    if(p.z<-1.96 && p.y>-.135 && p.y<.228) {
+        if(p.y>.038 && p.y<.218) {
+            mat=Material(black,.31,.29);
+            float y=abs(p.y-.138-.032*smoothstep(.57,.86,x));
+            if(x>.438 && x<.896 && (abs(y-.035)<.011 || x>.863 && y<.04))
+                return vec3(3.8,.019,.004);
+            if(x<.097 && abs(x+abs(p.y-.136)*2.-.082)<.014) mat=Material(trim,.88,.18);
+        }
+        if(x<.274 && abs(p.y+.062)<.069) {
+            mat=Material(vec3(.51,.542,.562),.24,.43);
+            if(x>.04 && x<.207 && abs(p.y+.061)<.036 && fract(x*29.)>.49) mat.base=black;
+        }
+    }
+    if(p.z< -1.88 && p.y>.28) mat=Material(black,.54,.24);
+    vec3 f0=mix(vec3(.04),mat.base,mat.metal);
+    vec3 F=fresnel(f0,dot(-ray,n));
+    vec3 reflected=reflect(ray,n);
+    vec3 env=atmosphere(reflected);
+    if(p.y>.365 && p.y<.803 && p.z<-.48) {
+        env=render(point+.018*n,reflected);
+        env*=1.-.41*smoothstep(.39,.49,abs(fract(p.y*18.)-.5));
+    } else {
+        env=mix(vec3(.048,.059,.046)*(.12+.88*daylight),env,smoothstep(.01,.23,reflected.y));
+    }
+    float coat=1.-smoothstep(.26,.65,mat.rough);
+    vec3 c=mat.base*(.027+.208*daylight)+microfacet(mat,n,-ray,light,f0,direct*2.35);
+    if(p.z< -1.96) {
+        float lamp=length(vec2(max(.42-x,0.),p.y-.133));
+        c+=vec3(.3,.004,.001)*exp(-17.*lamp);
+    }
+    return c+F*env*(.19+.57*coat);
 }
 
 vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
@@ -323,15 +415,7 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
             vec2 e = vec2(0.003,0);
             vec3 n = basis*normalize(vec3(vehicle(p+e.xyy)-vehicle(p-e.xyy),
                 vehicle(p+e.yxy)-vehicle(p-e.yxy),vehicle(p+e.yyx)-vehicle(p-e.yyx)));
-            vec3 albedo = vec3(0.89,0.14,0.025);
-            bool glass = p.y > 0.39 && p.y < 0.78 && abs(p.x) < 0.76;
-            if (glass) albedo = vec3(0.016,0.035,0.046);
-            if (p.y < -0.16 || (abs(p.x)>0.96 && abs(abs(p.z)-1.35)<0.39)) albedo = vec3(0.016);
-            if (p.z < -2.0 && abs(p.x) > 0.43 && abs(p.y-0.10) < 0.065) return vec3(2.2,0.015,0.002);
-            if (p.z < -2.06 && abs(p.x) < 0.25 && abs(p.y+0.05)<0.07) albedo = vec3(0.6);
-            if (p.y > 0.88 && abs(p.x) > 0.48) albedo = vec3(0.03);
-            vec3 env = atmosphere(reflect(ray,n));
-            return albedo*(0.065+daylight*0.325+0.58*direct*max(0.0,dot(n,light)))+env*(glass?0.095:0.028);
+            return bodywork(p,n,ray,eye+ray*t);
         }
         t += 0.79*d;
         if (t > 12.0) break;
