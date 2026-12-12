@@ -42,3 +42,22 @@ test "a vehicle outside the supported coordinate range cannot step" {
     }
     expect(bad)
 }
+
+test "combined corner and braking forces stay inside the axle grip circle" {
+    const pure = axleForce(18.0, 0.0, 0.0, 4.0, -7.0)
+    const combined = axleForce(18.0, 7.0, 0.0, 4.0, -7.0)
+    expect(pure.z == -4.0 && combined.z > pure.z && combined.x < 0.0)
+    expect(dot(combined, combined) <= 16.000001)
+    expect(closePoint(axleForce(18.0, 7.0, 0.55, 0.0, 9.0), vector(0.0, 0.0, 0.0)))
+}
+
+test "steering develops yaw momentum and a lateral velocity" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    car.speed = 15.0
+    const input = Controls { throttle = 0.0 brake = 0.0 steer = 0.5 }
+    const first = vehicleTick(car, input, &cache) else { panic("step") }
+    const second = vehicleTick(first, input, &cache) else { panic("step") }
+    expect(first.yawRate > 0.0 && second.yawRate > first.yawRate)
+    expect(first.drift != 0.0 && first.speed < car.speed)
+}

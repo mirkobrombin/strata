@@ -73,6 +73,7 @@ fn roadside(car Vehicle, predicted Vehicle, land Terrain) Result<Vehicle, TileEr
         const post = contactVelocity(scale(delta, 120.0), best.normal, 0.12, 0.24)
         next.position = add(impact, scale(best.normal, best.depth + 0.001))
         next.heave = post.y
+        next.drift = 0.0
         const forward = vector(sine(next.yaw), 0.0, cosine(next.yaw))
         next.speed = dot(post, forward)
         if next.speed < 0.0 { next.speed = 0.0 }
