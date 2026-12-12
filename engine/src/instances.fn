@@ -93,8 +93,9 @@ fn InstanceFrame(low [3]f64, high [3]f64, phase f64) Result< [7]InstanceNode, i3
     while i < 4 {
         const j = f64.From(i) else { return .Err(1) }
         const angle = phase + j * 1.5707963267948966
-        const offset = vector((j - 1.5) * 0.74, 0.12 * sine(angle), 0.06 * cosine(angle))
         const size = (0.76 + 0.14 * cosine(angle)) / width
+        const base = -0.24 + 0.5 * extent.y * size
+        const offset = vector((j - 1.5) * 0.74, base, 0.06 * cosine(angle))
         const matrix = localTransform(offset, axis, angle, vector(size, size, size * 0.8))
         poses[i] = Pose { id = u64.From(i) + 1 world = matrix.Compose(translation(center)) }
         i = i + 1

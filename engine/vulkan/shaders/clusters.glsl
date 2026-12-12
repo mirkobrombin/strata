@@ -71,7 +71,7 @@ float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool s
         if(flags==0u) { i+=8; continue; }
         uint offset=(flags&2u)!=0u?12u:words[i+9];
         SurfaceHit candidate;
-        float t=traceMesh(i+offset,origin,ray,nearest,candidate,shadow);
+        float t=traceMesh(i+offset,mat3(1),origin,ray,nearest,candidate,shadow);
         if(t<nearest) {
             if(shadow) return t;
             nearest=t;

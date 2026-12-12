@@ -94,12 +94,14 @@ extern c fn Instances(destination u64, geometry u64, phase f64) i32 as strata_in
     0
 }
 
-fn instanceFrames(handle u64, offset u32) i32 {
+fn instanceFrames(handle u64, offset u32, textured bool) i32 {
+    var maps = 0.0
+    if textured { maps = 1.0 }
     var frame = 0
     while frame < 48 {
         const phase = 6.283185307179586 * f64.From(frame) / 48.0
         if refit(handle, offset, phase) != 0 { return -1 }
-        if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 3) != 0 { return -1 }
+        if dispatch(handle, 960, 540, 1.0, 0.68, maps, 0.0, 0.0, 0.0, 3) != 0 { return -1 }
         if readback(handle) != 0 { return -1 }
         frame = frame + 1
     }

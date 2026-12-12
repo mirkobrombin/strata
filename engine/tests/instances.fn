@@ -29,3 +29,15 @@ test "instance frame rebuilds bounds without changing subtree spans" {
     expect(first[0].span == 7 && last[1].span == 3)
     expect(first[2].Packed()[0] != last[2].Packed()[0])
 }
+
+test "rotating instance bases stay on the studio floor" {
+    var frame = 0
+    while frame < 48 {
+        const phase = 6.283185307179586 * f64.From(frame) / 48.0
+        const nodes = InstanceFrame([-1.0, 0.0, -0.75], [1.0, 3.65, 0.75], phase) else { panic("pose") }
+        for node in nodes {
+            expect(node.bounds.low.y > -0.24000001 && node.bounds.low.y < -0.23999999)
+        }
+        frame = frame + 1
+    }
+}
