@@ -1,5 +1,5 @@
 format foundation.lock/v1
 root strata.headless 0.1.0
 target linux
-package strata.runtime 0.1.0 sha256:d7a2280fe70ee1793eb205af3dce5252b8f19c1209d6bf428a3b394ef94d4dc5 path ..
+package strata.runtime 0.1.0 sha256:cf08a65b89b9f7f9e7fb19f912f284225e034db8de40763e35b729e827381fdc path ..
 edge strata.headless strata.runtime

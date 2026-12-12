@@ -1,0 +1,109 @@
+package strata.runtime
+
+import foundation.worker
+import std.bytes
+import std.concurrent
+
+task producePage(column i32, row i32, $cancel concurrent.Cancellation, $send Sender<own bytes.Bytes>) void {
+    if cancel.IsRequested() { return }
+    const data = TerrainPage(column, row) else { return }
+    if cancel.IsRequested() { return }
+    discard send.send($data)
+}
+
+task receivePage($inbox Receiver<own bytes.Bytes>) Result<own bytes.Bytes, TileError> {
+    const received = inbox.receive()
+    match received {
+        Ok(data): .Ok(data)
+        Err(reason): .Err(.Storage)
+    }
+}
+
+struct PageJobs {
+    workers own worker.Pool
+    cancellation concurrent.CancellationSource
+    pending [8]Option<Receiver<own bytes.Bytes>>
+    row i32
+    active bool
+    batch Batch
+    first i32
+
+    fn Request(&self, row i32, first i32) bool {
+        if first < 0 || first >= 8 { return false }
+        if self.active && self.row == row && first >= self.first { return true }
+        self.cancellation.Cancel()
+        self.cancellation = concurrent.NewCancellationSource()
+        self.pending = [.None, .None, .None, .None, .None, .None, .None, .None]
+        self.first = first
+        self.batch = NewBatch()
+        var i = 0
+        while i < 8 {
+            discard self.batch.Add(0)
+            i = i + 1
+        }
+        var bit u32 = 1
+        i = 0
+        while i < 8 {
+            discard self.batch.Add(bit)
+            bit = bit * 2
+            i = i + 1
+        }
+        self.row = row
+        self.active = true
+        var column = 0
+        bit = 1
+        while column < first {
+            if !self.batch.Start(bit) || !self.batch.Finish(bit, true) ||
+                !self.batch.Start(bit * 256) || !self.batch.Finish(bit * 256, true) { return false }
+            bit = bit * 2
+            column = column + 1
+        }
+        while column < 8 {
+            const index = usize.From(column) else { return false }
+            if !self.batch.Start(bit) { return false }
+            bit = bit * 2
+            const Channel { sender receiver } = channel<own bytes.Bytes>(1)
+            self.pending[index] = .Some(receiver)
+            self.workers.Start(spawn producePage(column - 4, row, self.cancellation.Token(), $sender))
+            column = column + 1
+        }
+        true
+    }
+
+    fn Take(&self, row i32, column i32) Result<own bytes.Bytes, TileError> {
+        if !self.active || self.row != row || column < 0 || column >= 8 { return .Err(.Coordinate) }
+        const index = usize.From(column) else { return .Err(.Coordinate) }
+        const shift = u32.From(column) else { return .Err(.Coordinate) }
+        const bit u32 = 1 << shift
+        const endpoint = replace self.pending[index] with .None
+        match endpoint {
+            None: { return .Err(.Storage) }
+            Some(inbox): {
+                const taskHandle = spawn receivePage($inbox)
+                const page = $taskHandle.wait() else {
+                    discard self.batch.Finish(bit, false)
+                    return .Err(.Storage)
+                }
+                if !self.batch.Finish(bit, true) || !self.batch.Start(bit * 256) { return .Err(.Storage) }
+                return .Ok(page)
+            }
+        }
+        .Err(.Storage)
+    }
+
+    fn Submitted(&self, row i32, column i32, success bool) bool {
+        if row != self.row || column < self.first || column >= 8 { return false }
+        const shift = u32.From(column) else { return false }
+        const bit u32 = 256 << shift
+        self.batch.Finish(bit, success)
+    }
+}
+
+fn NewPageJobs() own PageJobs {
+    own PageJobs {
+        workers = worker.NewPool(2)
+        cancellation = concurrent.NewCancellationSource()
+        pending = [.None, .None, .None, .None, .None, .None, .None, .None]
+        row = 0 active = false first = 0 batch = NewBatch()
+    }
+}

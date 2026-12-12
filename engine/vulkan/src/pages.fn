@@ -8,6 +8,7 @@ extern c fn origin(handle u64, row i32) void as strata_origin
 extern c fn floorRow(x f64) f64 as floor
 
 struct Ring {
+    jobs own runtime.PageJobs
     rows [9]i32
     ready [9]i32
     uploads i32
@@ -19,16 +20,19 @@ struct Ring {
             self.rows[index] = row
             self.ready[index] = 0
         }
+        if self.ready[index] == 8 { return true }
+        if !self.jobs.Request(row, self.ready[index]) { return false }
         var left = budget
         while self.ready[index] < 8 && left > 0 {
             const column = self.ready[index]
-            const page = runtime.TerrainPage(column - 4, row) else { return false }
+            const page = self.jobs.Take(row, column) else { return false }
             const destination = u32.From(slot * 8 + column) else { return false }
             // SAFETY: Each frame owns 33284 staging bytes until device teardown.
             unsafe {
                 page.CopyToRaw(staging(handle), 33284) else { return false }
             }
-            if transfer(handle, destination) != 0 { return false }
+            const accepted = transfer(handle, destination) == 0
+            if !self.jobs.Submitted(row, column, accepted) || !accepted { return false }
             self.ready[index] = column + 1
             self.uploads = self.uploads + 1
             left = left - 1
@@ -47,8 +51,9 @@ struct Ring {
     }
 }
 
-fn newRing() Ring {
-    Ring {
+fn newRing() own Ring {
+    own Ring {
+        jobs = runtime.NewPageJobs()
         rows = [0, 0, 0, 0, 0, 0, 0, 0, 0]
         ready = [0, 0, 0, 0, 0, 0, 0, 0, 0]
         uploads = 0

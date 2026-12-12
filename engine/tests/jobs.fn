@@ -1,0 +1,98 @@
+package strata.runtime
+
+import std.bytes
+
+test "parallel page completion preserves column identity across cancellation" {
+    var jobs = NewPageJobs()
+    expect(jobs.Request(-4, 0))
+    expect(jobs.Request(10, 0))
+    const stale = match jobs.Take(-4, 0) {
+        Ok(data): false
+        Err(reason): true
+    }
+    expect(stale)
+    const order = [7,1,6,2,4,0,3,5]
+    var i usize = 0
+    while i < 8 {
+        const col = order[i]
+        const page = jobs.Take(10, col) else { panic("receive") }
+        expect(jobs.Submitted(10, col, true))
+        expect(!jobs.Submitted(10, col, true))
+        const direct = TerrainPage(col - 4, 10) else { panic("direct") }
+        const a = bytes.SumSha256(page) else { panic("digest") }
+        const b = bytes.SumSha256(direct) else { panic("reference") }
+        var k usize = 0
+        while k < 32 {
+            expect(a[k] == b[k])
+            k = k + 1
+        }
+        i = i + 1
+    }
+    expect(jobs.batch.Done())
+    const duplicate = match jobs.Take(10, 0) {
+        Ok(data): false
+        Err(reason): true
+    }
+    expect(duplicate)
+    expect(jobs.Request(-32, 1))
+}
+
+test "page admission rejects invalid columns without losing pending work" {
+    var jobs = NewPageJobs()
+    expect(jobs.Request(3, 7))
+    expect(!jobs.Request(4, -1))
+    expect(!jobs.Request(5, 9))
+    const page = jobs.Take(3, 7) else { panic("pending") }
+    const length = page.Len() else { panic("size") }
+    expect(length == 33282)
+}
+
+test "partial row cannot return an unclaimed page from a cancelled row" {
+    var jobs = NewPageJobs()
+    const Channel { sender receiver } = channel<own bytes.Bytes>(1)
+    const done = spawn producePage(-3, 2, jobs.cancellation.Token(), $sender)
+    $done.wait()
+    jobs.pending[1] = .Some(receiver)
+    jobs.active = true
+    jobs.row = 2
+    expect(jobs.Request(3, 7))
+    const rejected = match jobs.Take(3, 1) {
+        Ok(data): false
+        Err(reason): true
+    }
+    expect(rejected)
+}
+
+test "failed job blocks descendants and leaves independent work runnable" {
+    var batch = NewBatch()
+    const source = batch.Add(0)
+    const other = batch.Add(0)
+    const upload = batch.Add(source)
+    const draw = batch.Add(upload | other)
+    expect(batch.Add(64) == 0)
+    expect(batch.Ready() == (source | other))
+    expect(!batch.Start(source | other) && !batch.Start(draw))
+    expect(batch.Start(source) && batch.Add(0) == 0)
+    expect(batch.Finish(source, false))
+    expect(batch.Ready() == other)
+    expect(batch.failed == (source | upload | draw))
+    expect(batch.Start(other) && batch.Finish(other, true))
+    expect(batch.Done() && !batch.Start(upload))
+}
+
+test "batch requires every dependency and caps work at sixteen jobs" {
+    var batch = NewBatch()
+    const a = batch.Add(0)
+    const b = batch.Add(0)
+    const both = batch.Add(a | b)
+    var i = 3
+    while i < 16 {
+        expect(batch.Add(both) != 0)
+        i = i + 1
+    }
+    expect(batch.Add(0) == 0)
+    expect(batch.Start(a) && batch.Start(b))
+    expect(batch.Finish(b, true) && !batch.Start(both))
+    expect(batch.Finish(a, true) && batch.Start(both))
+    expect(!batch.Finish(a, true))
+}

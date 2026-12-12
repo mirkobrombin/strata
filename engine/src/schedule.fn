@@ -1,0 +1,70 @@
+package strata.runtime
+
+struct Batch {
+    expected u32
+    running u32
+    complete u32
+    failed u32
+    count usize
+    requires [16]u32
+
+    fn Add(&self, dependencies u32) u32 {
+        if self.count >= 16 || (dependencies & self.expected) != dependencies || self.running != 0 || self.complete != 0 || self.failed != 0 {
+            return 0
+        }
+        const id = self.expected + 1
+        self.requires[self.count] = dependencies
+        self.expected = self.expected | id
+        self.count = self.count + 1
+        id
+    }
+
+    fn Ready(self) u32 {
+        const used = self.running | self.complete | self.failed
+        var ready u32 = 0
+        var bit u32 = 1
+        var i usize = 0
+        while i < self.count {
+            const deps = self.requires[i]
+            if (used & bit) == 0 && (self.complete & deps) == deps { ready = ready | bit }
+            bit = bit * 2
+            i = i + 1
+        }
+        ready
+    }
+
+    fn Start(&self, bit u32) bool {
+        if bit == 0 || (bit & (bit - 1)) != 0 || (self.Ready() & bit) == 0 { return false }
+        self.running = self.running | bit
+        true
+    }
+
+    fn Finish(&self, bit u32, success bool) bool {
+        if bit == 0 || (bit & (bit - 1)) != 0 || (self.running & bit) == 0 { return false }
+        self.running = self.running - bit
+        if success {
+            self.complete = self.complete | bit
+        } else {
+            self.failed = self.failed | bit
+            var i usize = 0
+            var key u32 = 1
+            while i < self.count {
+                if (self.failed & self.requires[i]) != 0 { self.failed = self.failed | key }
+                i = i + 1
+                key = key * 2
+            }
+        }
+        true
+    }
+
+    fn Done(self) bool {
+        self.running == 0 && (self.complete | self.failed) == self.expected
+    }
+}
+
+fn NewBatch() Batch {
+    Batch {
+        expected = 0 running = 0 complete = 0 failed = 0 count = 0
+        requires = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+}
