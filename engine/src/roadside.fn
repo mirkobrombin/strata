@@ -3,10 +3,12 @@ package strata.runtime
 import std.format
 
 fn roadTree(land Terrain, row i32, side i32) Capsule {
-    const z = f64.From(row) * 16.0
+    const key = ((row & 65535) * 7919 + side * 19471) & 65535
+    const code = (key * 1237 + (key / 256) * 823) & 65535
+    const z = f64.From(row) * 16.0 + f64.From(code % 10)
     const center = floorReal(roadX(z) * 1024.0 + 0.5) / 1024.0
     const sign = f64.From(side * 2 - 1)
-    const x = center + sign * (6.5 + 0.5 * f64.From((row + side) & 3))
+    const x = center + sign * (6.75 + 0.25 * f64.From((code / 256) & 31))
     const y = land.Surface(x, z)
     const id = u64.From(row + 100000000) else { panic("road cell out of range") }
     const index = u64.From(side) else { panic("road side out of range") }
@@ -47,21 +49,19 @@ fn roadside(car Vehicle, predicted Vehicle, land Terrain) Result<Vehicle, TileEr
     if !(low >= -1000000000.0 && high <= 1000000000.0 && high - low <= 1024.0) {
         return .Err(.Coordinate)
     }
-    const first = i32.From(-floorReal((2.5 - low) / 16.0)) else { return .Err(.Coordinate) }
+    const first = i32.From(-floorReal((11.5 - low) / 16.0)) else { return .Err(.Coordinate) }
     const last = i32.From(floorReal((high + 2.5) / 16.0)) else { return .Err(.Coordinate) }
     var row = first
     var best = noContact()
     while row <= last {
-        const lateral = car.position.x - roadX(f64.From(row) * 16.0)
-        const travel = predicted.position.x - car.position.x
-        if lateral * lateral > 16.0 || travel * travel > 0.01 {
-            var side = 0
-            while side < 2 {
-                const trunk = roadTree(land, row, side)
+        var side = 0
+        while side < 2 {
+            const trunk = roadTree(land, row, side)
+            if trunk.start.z >= low - 2.5 && trunk.start.z <= high + 2.5 {
                 const hit = chassisSweep(car, predicted, trunk)
                 if hit.time < best.time { best = hit }
-                side = side + 1
             }
+            side = side + 1
         }
         row = row + 1
     }

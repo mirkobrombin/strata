@@ -39,15 +39,16 @@ test "vehicle sweep catches a trunk between samples and leaves road center clear
     const land = Terrain { seed = 41 spacing = 1.0 }
     const tree = roadTree(land, -2, 0)
     var car = startVehicle(-38.0)
+    car.position.z = tree.start.z - 6.0
     car.yaw = 0.0
     car.position.x = tree.start.x
     car.position.y = tree.start.y + 1.0
     var next = car
-    next.position.z = -26.0
+    next.position.z = tree.start.z + 6.0
     const stopped = roadside(car, next, land) else { panic("sweep") }
     expect(stopped.obstacle == tree.id)
     expect(stopped.yaw == car.yaw && stopped.slip.z < 0.0)
-    expect(stopped.position.z < -34.35 && stopped.position.z > -34.38)
+    expect(stopped.position.z < tree.start.z - 2.35 && stopped.position.z > tree.start.z - 2.38)
     const clear = roadside(startVehicle(-38.0), startVehicle(-26.0), land) else { panic("clear") }
     expect(clear.obstacle == 0)
 }
