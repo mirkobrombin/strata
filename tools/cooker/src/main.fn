@@ -280,7 +280,11 @@ fn cook(source bytes.Bytes) Result<own bytes.Bytes, bytes.Error> {
         if !readGLB(&mesh, source) { return .Err(.InvalidEncoding) }
     } else {
         const obj = source.Text() else { return .Err(.InvalidEncoding) }
-        if !mesh.read(obj) { return .Err(.InvalidEncoding) }
+        if isDocument(source) {
+            if !readGLTF(&mesh, obj) { return .Err(.InvalidEncoding) }
+        } else {
+            if !mesh.read(obj) { return .Err(.InvalidEncoding) }
+        }
     }
     const buffer = bytes.NewBuilder(50331648) else { return .Err(.TooLarge) }
     var data = buffer

@@ -1,3 +1,4 @@
+import base64
 import copy
 import hashlib
 import json
@@ -89,3 +90,18 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp:
         run(glb, fail=True)
     print("Packed linear RGB and surface factors, rejected five unsupported materials")
     print("Matched OBJ and four binary layouts, rejected 16 malformed inputs and preserved cached geometry")
+    gltf = root/"a.gltf"
+    for mime in ["application/octet-stream", "application/gltf-buffer"]:
+        doc["buffers"][0]["uri"] = "data:"+mime+";base64,"+base64.b64encode(data).decode()
+        gltf.write_text(" \t\n"+json.dumps(doc))
+        assert run(gltf) == shaded
+        run("--import", gltf, "wall", root)
+        assert run("--read", "wall", root) == shaded
+    doc["buffers"][0]["byteLength"] -= 1
+    gltf.write_text(json.dumps(doc))
+    run(gltf, fail=True)
+    for uri in ["external.bin", "data:application/octet-stream;base64,?", "https://example.invalid/a.bin"]:
+        doc["buffers"][0]["uri"] = uri
+        gltf.write_text(json.dumps(doc))
+        run(gltf, fail=True)
+    print("Embedded glTF matched GLB in both supported media types")

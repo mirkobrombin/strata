@@ -3,6 +3,7 @@ package strata.importer
 import std.bytes
 import std.json
 import std.format
+import std.text
 
 fn component(data bytes.Bytes, at u64) Result<f64, i32> {
     const value = binaryFloat(data, at)
@@ -91,17 +92,17 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
     true
 }
 
-fn geometry(&mesh Mesh, doc json.Document, bin bytes.Bytes) bool {
+fn geometry(&mesh Mesh, doc json.Document, bin bytes.Bytes, binary bool) bool {
     const version = member(doc, member(doc, 0, "asset"), "version")
     const valid = match token(doc, version).Kind { Text: true _: false }
     if !valid || spelling(doc, version) != "2.0" { return false }
     if member(doc, 0, "extensionsRequired") != missingToken() { return false }
     const buffers = member(doc, 0, "buffers")
     const buffer = item(doc, buffers, 0)
-    if item(doc, buffers, 1) != missingToken() || member(doc, buffer, "uri") != missingToken() { return false }
+    if item(doc, buffers, 1) != missingToken() || (binary && member(doc, buffer, "uri") != missingToken()) { return false }
     const length = bin.Len() else { return false }
     const size = number(doc, buffer, "byteLength", 0)
-    if size == 0 || size > length || length - size > 3 { return false }
+    if size == 0 || size > length || length - size > 3 || (!binary && size != length) { return false }
     const meshes = member(doc, 0, "meshes")
     if item(doc, meshes, 1) != missingToken() { return false }
     const parts = member(doc, item(doc, meshes, 0), "primitives")
@@ -127,7 +128,36 @@ fn readGLB(&mesh Mesh, data bytes.Bytes) bool {
     const source = header.Text() else { return false }
     const bin = data.Slice(end + 8, size) else { return false }
     match json.ParseDocument(source) {
-        Some(doc): geometry(&mesh, doc, bin)
+        Some(doc): geometry(&mesh, doc, bin, true)
+        None: false
+    }
+}
+
+fn isDocument(source bytes.Bytes) bool {
+    const length = source.Len() else { return false }
+    var i u64 = 0
+    while i < length {
+        const c = source.At(i) else { return false }
+        if c != 32 && c != 9 && c != 10 && c != 13 { return c == 123 }
+        i = i + 1
+    }
+    false
+}
+
+fn embedded(&mesh Mesh, doc json.Document) bool {
+    const first = item(doc, member(doc, 0, "buffers"), 0)
+    const uri = spelling(doc, member(doc, first, "uri"))
+    var prefix = "data:application/octet-stream;base64,"
+    if !text.StartsWith(uri, prefix) { prefix = "data:application/gltf-buffer;base64," }
+    if !text.StartsWith(uri, prefix) { return false }
+    const payload = text.Slice(uri, text.ByteLen(prefix), text.ByteLen(uri)) else { return false }
+    const bin = bytes.DecodeBase64(payload) else { return false }
+    geometry(&mesh, doc, bin, false)
+}
+
+fn readGLTF(&mesh Mesh, source String) bool {
+    match json.ParseDocument(source) {
+        Some(doc): embedded(&mesh, doc)
         None: false
     }
 }
