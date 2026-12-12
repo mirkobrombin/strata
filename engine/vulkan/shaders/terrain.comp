@@ -53,9 +53,13 @@ float vertex(uvec2 address, uint offset, int column) {
 
 float roadCenter(int row) {
     uvec2 address = addressOf(ivec2(0,row));
-    uint bits = 0;
-    for (int col=3;col>=0;--col)
-        bits = (bits<<5u) | (sampleWord(address,uint(col))>>11u);
+    uint index=address.x+address.y/2u;
+    uint a=words[index],b=words[index+1u];
+    if((address.y&1u)!=0u) {
+        a=(a>>16u)|(b<<16u);
+        b=(b>>16u)|(words[index+2u]<<16u);
+    }
+    uint bits=((a>>11u)&31u)|((a>>27u)<<5u)|(((b>>11u)&31u)<<10u)|((b>>27u)<<15u);
     return (float(bits)-524288.0)/1024.0;
 }
 
@@ -70,8 +74,14 @@ float ground(vec2 pos) {
     // Each tile carries the east and north edge of its neighbor.
     uvec2 address = addressOf(cell);
     uint stride = view.paged!=0 ? 129u : 1025u;
-    return mix(mix(vertex(address,0u,cell.x),vertex(address,1u,cell.x+1),uv.x),
-               mix(vertex(address,stride,cell.x),vertex(address,stride+1u,cell.x+1),uv.x),uv.y);
+    uvec4 h=uvec4(sampleWord(address,0u),sampleWord(address,1u),
+                  sampleWord(address,stride),sampleWord(address,stride+1u));
+    vec4 y=vec4(h)/320.;
+    if(cell.x<4) {
+        y.xz=vec2(h.xz&2047u)*.1;
+        if(cell.x<3) y.yw=vec2(h.yw&2047u)*.1;
+    }
+    return mix(mix(y.x,y.y,uv.x),mix(y.z,y.w,uv.x),uv.y);
 }
 
 
@@ -178,6 +188,7 @@ vec3 land(vec3 p) {
         vec3 q = p+light*s;
         float gap = q.y-ground(q.xz);
         shadow = min(shadow,clamp(10.0*gap/s,0.0,1.0));
+        if(shadow==0.) break;
         s += max(1.2,s*0.14);
     }
     if (view.drive != 0) {
