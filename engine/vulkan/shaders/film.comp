@@ -355,6 +355,20 @@ void main() {
     ivec2 size=v.op==1 || v.op==5 ? full:quarter;
     if(any(greaterThanEqual(pixel,size))) return;
     uint index=uint(pixel.y*size.x+pixel.x);
+#ifdef STRATA_VERIFY_GT
+    if(v.op!=5) return;
+    float t=.001*float(pixel.x);
+    vec3 q=vec3(.5+t,-.337,1.169);
+    if(pixel.y==1) q=vec3(.5+t,.111+.056*.481,-.481);
+    if(pixel.y==2) q=vec3(.701,-.125+.159*.701*.701,1.55+t);
+    if(pixel.y==3) q=vec3(.672,-.354,-1.55-t);
+    if(pixel.y==4) q=vec3(.753,-.354,-1.55-t);
+    if(pixel.y==5) q=vec3(.5+t,-.337+.024,1.524);
+    if(pixel.y==6) q=vec3(.59,.142+.063*.59*.59+.017,-1.55-t);
+    vec2 samplePoint=coach(q);
+    words[index]=samplePoint.x<=0.?uint(samplePoint.y):255u;
+    return;
+#endif
     if(v.op==1) {
         vec3 c=vec3(0);
         int count=int(v.samples);

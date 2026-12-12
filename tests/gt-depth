@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
+export STRATA_SEQUENCE=templates/cinema/azure.sequence STRATA_FRAME=0
+STRATA_VERIFY_GT=1 tools/probe --sequence >"$TMPDIR/section.raw" 2>"$TMPDIR/section.log"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$TMPDIR/section.log"
+if grep -E 'VUID-|Validation Error|ERROR:' "$TMPDIR/section.log"; then exit 1; fi
+python3 tests/gt-depth.py
