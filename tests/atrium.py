@@ -14,7 +14,7 @@ for name in ['af.log', 'furnace.log']:
 
 timing = [s.split() for s in lines if s.startswith('DispatchTime ')]
 assert len(timing) == 64
-assert all(t[3:5] == ['1920', '1080'] and int(t[8]) == 33177600 for t in timing)
+assert all(t[3:5] == ['1920', '1080'] and int(t[8]) == 37371904 for t in timing)
 ms = [int(t[7])/1e6 for t in timing]
 print('GPU median', statistics.median(ms[1:]), 'total', sum(ms))
 

@@ -12,3 +12,9 @@ python3 tests/furnace.py "$TMPDIR/furnace.raw" "$TMPDIR/furnace.json"
     ffmpeg -y -loglevel error -f rawvideo -s 1920x1080 -pix_fmt rgba -i - -vf "select='eq(n,2)'" -frames:v 1 "$TMPDIR/repeat.png"
 cmp "$TMPDIR/s3.png" "$TMPDIR/repeat.png"
 python3 tests/atrium.py "$TMPDIR"
+for mode in ambient reference; do
+    "$TMPDIR/devices" --atrium-"$mode" 2>"$TMPDIR/$mode.log" |
+        ffmpeg -y -loglevel error -f rawvideo -s 1920x1080 -pix_fmt rgba -i - \
+            -vf "select='eq(n,2)'" -frames:v 1 "$TMPDIR/$mode.png"
+done
+python3 tests/transport.py "$TMPDIR"
