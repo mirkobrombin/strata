@@ -55,6 +55,7 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--atrium-preview" { mode = 20 }
     if len(args) == 1 && args[0] == "--atrium-ambient" { mode = 25 }
     if len(args) == 1 && args[0] == "--atrium-reference" { mode = 26 }
+    if len(args) == 1 && args[0] == "--path-trace" { mode = 27 }
     if len(args) == 1 && args[0] == "--furnace" { mode = 21 }
     if mode == 0 && len(args) != 0 {
         return 2

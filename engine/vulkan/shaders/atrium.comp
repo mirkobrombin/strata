@@ -224,10 +224,13 @@ void saveColor(uint base,ivec2 p,ivec2 size,vec3 c) {
     words[index]=packHalf2x16(c.rg);
     words[index+1]=packHalf2x16(vec2(c.b,1));
 }
+#include "path.glsl"
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 full=ivec2(v.size), halfSize=full/2;
-    if(v.op==7) {
+    if(v.op==8) {
+        saveColor(v.target,p,full,pathSample(p));
+    } else if(v.op==7) {
         vec2 uv=2.*(vec2(p)+.5)/vec2(dome)-1.;
         float r=sqrt(1.-uv.y*uv.y);
         vec3 d=vec3(r*sin(pi*uv.x),uv.y,r*cos(pi*uv.x));

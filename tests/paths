@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+tools/probe --path-trace 2>"$TMPDIR/path.log" |
+    ffmpeg -y -loglevel error -f rawvideo -s 1920x1080 -pix_fmt rgba -i - \
+        -fps_mode passthrough "$TMPDIR/frame%d.png"
+python3 tests/paths.py "$TMPDIR"
