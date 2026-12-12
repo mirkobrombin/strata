@@ -1,0 +1,55 @@
+package strata.runtime
+
+fn closePoint(a Vec3, b Vec3) bool {
+    const delta = add(a, scale(b, -1.0))
+    dot(delta, delta) < 0.000000000001
+}
+
+test "three levels inherit rotation, scale and translation" {
+    const offset = vector(1.0, 0.0, 0.0)
+    const rotation = localTransform(offset, vector(0.0, 1.0, 0.0), 1.5707963267948966, vector(2.0, 1.0, 0.5))
+    var nodes = [
+        Node { id = 9 parent = 0 local = rotation },
+        Node { id = 4 parent = 9 local = translation(offset) },
+        Node { id = 1 parent = 4 local = translation(offset) }
+    ]
+    var links = [unbound(), unbound(), unbound()]
+    var poses = [emptyPose(), emptyPose(), emptyPose()]
+    bindHierarchy(nodes, &links) else { panic("cannot bind") }
+    propagate(nodes, links, &poses) else { panic("cannot propagate") }
+    expect(closePoint(poses[2].world.origin, vector(1.0, 0.0, -4.0)))
+    const point = vector(7.5, 1.0, 4.25)
+    const inverse = match poses[2].world.Inverse() {
+        Some(value): value
+        None: translation(offset)
+    }
+    expect(closePoint(inverse.Point(poses[2].world.Point(point)), point))
+    nodes[0].local = translation(offset)
+    propagate(nodes, links, &poses) else { panic("cannot update") }
+    expect(closePoint(poses[2].world.origin, vector(3.0, 0.0, 0.0)))
+    nodes[2].parent = 9
+    nodes[0].local = rotation
+    const invalid = match propagate(nodes, links, &poses) {
+        Ok: false
+        Err(reason): true
+    }
+    expect(invalid)
+    expect(closePoint(poses[2].world.origin, vector(3.0, 0.0, 0.0)))
+}
+
+fn invalidHierarchy(nodes [Node]) bool {
+    var links = [unbound(), unbound()]
+    bindHierarchy(nodes, &links) else { return true }
+    false
+}
+
+test "reject cycles, reserved IDs, duplicates and missing parents" {
+    const identity = translation(vector(0.0, 0.0, 0.0))
+    const a = Node { id = 1 parent = 0 local = identity }
+    const b = Node { id = 2 parent = 1 local = identity }
+    const cycle = Node { id = 1 parent = 2 local = identity }
+    expect(invalidHierarchy([cycle, b]))
+    expect(invalidHierarchy([a, a]))
+    expect(invalidHierarchy([b]))
+    expect(invalidHierarchy([Node { id = 0 parent = 0 local = identity }]))
+}
