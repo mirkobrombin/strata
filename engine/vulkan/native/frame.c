@@ -4,6 +4,7 @@
 #include "window.h"
 #include "studio.h"
 #include "terrain.h"
+#include "mesh.h"
 
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
@@ -101,7 +102,7 @@ int32_t strata_upload(uint64_t handle, uint32_t offset, uint32_t length) {
     return read == length && !ferror(stdin) ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
 }
 
-int32_t strata_pipeline(uint64_t handle, _Bool useTerrain) {
+int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     Frame *f = (Frame *)(uintptr_t)handle;
     VkDescriptorSetLayoutBinding binding = {
         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1,
@@ -139,8 +140,8 @@ int32_t strata_pipeline(uint64_t handle, _Bool useTerrain) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = useTerrain ? sizeof(terrain) : sizeof(studio),
-        .pCode = useTerrain ? terrain : studio
+        .codeSize = mode == 6 ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
+        .pCode = mode == 6 ? mesh : mode >= 3 ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -243,4 +244,21 @@ int32_t strata_display_size(uint64_t handle, uint32_t *width, uint32_t *height, 
 int32_t strata_present(uint64_t handle) {
     Frame *f = (Frame *)(uintptr_t)handle;
     return strata_swap(f->device, f->queue, f->commands, f->cmd, f->buffer, f->fence);
+}
+
+extern int32_t strata_validate(uint64_t address, uint32_t length);
+
+int32_t strata_word(uint64_t address, uint32_t index) {
+    return ((const int32_t *)(uintptr_t)address)[index];
+}
+
+int32_t strata_check_buffer(uint64_t handle, uint32_t offset) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (offset >= f->size || offset % 4)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    void *bytes;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
+    int32_t result = strata_validate((uintptr_t)bytes + offset, (f->size - offset) / 4);
+    vkUnmapMemory(f->device, f->memory);
+    return result;
 }

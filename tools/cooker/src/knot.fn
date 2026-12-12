@@ -1,0 +1,49 @@
+package strata.importer
+
+import std.format
+
+extern c fn sin(angle f64) f64 as sin
+extern c fn cos(angle f64) f64 as cos
+extern c fn sqrt(value f64) f64 as sqrt
+
+fn knot() void {
+    const rings = 192
+    const sides = 16
+    const tau = 6.283185307179586
+    var i = 0
+    while i < rings {
+        const t = tau * f64.From(i) / f64.From(rings)
+        const x = sin(t) + 2.0 * sin(2.0 * t)
+        const y = cos(t) - 2.0 * cos(2.0 * t)
+        const z = -sin(3.0 * t)
+        const dx = cos(t) + 4.0 * cos(2.0 * t)
+        const dy = -sin(t) + 4.0 * sin(2.0 * t)
+        const dz = -3.0 * cos(3.0 * t)
+        const h = sqrt(dx * dx + dy * dy)
+        const length = sqrt(h * h + dz * dz)
+        var j = 0
+        while j < sides {
+            const a = tau * f64.From(j) / f64.From(sides)
+            const c = 0.39 * cos(a) / h
+            const s = 0.39 * sin(a) / length
+            const px = x - c * dy - s * dx * dz / h
+            const py = y + c * dx - s * dy * dz / h
+            const pz = z + s * h
+            print("v " + format.F64(px) + " " + format.F64(py) + " " + format.F64(pz))
+            j = j + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < rings {
+        const a = i * sides + 1
+        const b = (i + 1) % rings * sides + 1
+        var j = 0
+        while j < sides {
+            const k = (j + 1) % sides
+            print("f " + format.I32(a + j) + " " + format.I32(a + k) + " " + format.I32(b + k) + " " + format.I32(b + j))
+            j = j + 1
+        }
+        i = i + 1
+    }
+}

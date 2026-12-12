@@ -1,0 +1,91 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) buffer Surface { uint words[]; };
+layout(push_constant) uniform View { uvec2 size; } view;
+const uint root = 960*540;
+const vec3 sun = normalize(vec3(-0.75,0.94,-0.38));
+
+vec3 point(uint i) {
+    return vec3(ivec3(words[i],words[i+1],words[i+2]))/4096.0;
+}
+vec3 corner(uint i) {
+    return vec3(ivec3(words[i],words[i+2],words[i+4]))/4096.0;
+}
+
+float trace(vec3 origin, vec3 ray, float nearest, out vec3 normal, bool shadow) {
+    vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
+    uint end = words.length();
+    uint i = root;
+    normal = vec3(0);
+    while (i < end) {
+        vec3 a = (corner(i)-origin)*inv;
+        vec3 b = (corner(i+1)-origin)*inv;
+        vec3 lo = min(a,b), hi = max(a,b);
+        float enter = max(max(lo.x,lo.y),max(lo.z,0.0));
+        float leave = min(min(hi.x,hi.y),min(hi.z,nearest));
+        if (enter > leave) {
+            i += words[i+6];
+            continue;
+        }
+        uint count = words[i+7];
+        i += 8;
+        for (uint j=0; j<count; j++,i+=9) {
+            vec3 p = point(i), e = point(i+3)-p, f = point(i+6)-p;
+            vec3 h = cross(ray,f);
+            float det = dot(e,h);
+            if (abs(det)<1e-12) continue;
+            vec3 s = origin-p;
+            float u = dot(s,h)/det;
+            if (u<0 || u>1) continue;
+            vec3 q = cross(s,e);
+            float v = dot(ray,q)/det;
+            if (v<0 || u+v>1) continue;
+            float t = dot(f,q)/det;
+            if (t>0 && t<nearest) {
+                if (shadow) return t;
+                nearest = t;
+                normal = normalize(cross(e,f))*sign(det);
+            }
+        }
+    }
+    return nearest;
+}
+
+vec3 render(vec2 uv) {
+    vec3 low = corner(root), high = corner(root+1);
+    float scale = max(length(high-low),0.001);
+    vec3 center = 0.5*(low+high);
+    vec3 forward = normalize(vec3(-0.62,-0.42,1));
+    vec3 right = normalize(cross(vec3(0,1,0),forward));
+    vec3 eye = center-forward*scale*1.52;
+    vec3 ray = normalize(forward*1.88+uv.x*right-uv.y*cross(forward,right));
+    float plane = ray.y<0 ? (low.y-eye.y)/ray.y : 1e6;
+    vec3 n;
+    float t = trace(eye,ray,plane,n,false);
+    bool ground = t == plane;
+    if (ground) n = vec3(0,1,0);
+    vec3 p = eye+ray*t;
+    vec3 sky = vec3(0.43,0.59,0.78);
+    vec3 base = ground ? vec3(0.28,0.34,0.40) : vec3(0.77,0.43,0.21);
+    vec3 ignored;
+    float diffuse = max(dot(n,sun),0);
+    float spec = pow(max(dot(n,normalize(sun-ray)),0),48);
+    if (diffuse>0 && trace(p+n*scale*0.00002,sun,2*scale,ignored,true)<2*scale)
+        diffuse = 0;
+    vec3 ambient = mix(vec3(0.08,0.045,0.03),sky*0.48,n.y*0.5+0.5);
+    vec3 color = base*ambient + (base+spec*0.52)*diffuse*vec3(1.6,1.37,1.13);
+    return mix(color,sky,smoothstep(1.8,4.4,t/scale));
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel,view.size))) return;
+    vec3 color = vec3(0);
+    for (int i=0;i<4;i++) {
+        vec2 samplePoint = vec2(pixel)+vec2(i&1,i>>1)*0.5+0.25;
+        color += 0.25*render((samplePoint-0.5*vec2(view.size))/float(view.size.y));
+    }
+    vec3 c = clamp(color*(2.51*color+0.03)/(color*(2.43*color+0.59)+0.14),0.0,1.0);
+    vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
+    words[pixel.y*view.size.x+pixel.x] = packUnorm4x8(vec4(rgb,1.0));
+}

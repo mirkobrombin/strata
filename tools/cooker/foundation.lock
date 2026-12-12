@@ -1,0 +1,7 @@
+format foundation.lock/v1
+root strata.importer 0.1.0
+target linux
+package reals 0.1.4 sha256:ff4baa3e7e3e3c7e963f0d016fac9bfda77aea7fbc4105cd24ccb1773ed8786c registry foundation
+package sinty.numeric 0.1.3 sha256:6403560cf610fc7c8d759bec35b0f04f0d7de023ecdb907c3c661bcfd6e23ac2 registry foundation
+edge sinty.numeric reals
+edge strata.importer sinty.numeric

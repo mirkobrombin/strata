@@ -3,7 +3,7 @@ package strata.vulkan
 extern c fn openDevice(device *void, family u32, &handle u64) i32 as strata_open
 extern c fn storage(handle u64, size u32) i32 as strata_storage
 extern c fn upload(handle u64, offset u32, length u32) i32 as strata_upload
-extern c fn makePipeline(handle u64, terrain bool) i32 as strata_pipeline
+extern c fn makePipeline(handle u64, mode i32) i32 as strata_pipeline
 extern c fn dispatch(handle u64, width u32, height u32, first f64, second f64, z f64, yaw f64, pitch f64, roll f64, drive i32) i32 as strata_dispatch
 extern c fn readback(handle u64) i32 as strata_readback
 extern c fn closeDevice(handle u64) void as strata_close
@@ -49,13 +49,21 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         extra = 1025 * 1025 * 2
     }
     if status == 0 {
+        if mode == 6 { extra = meshBytes() }
+        if mode == 6 && extra == 0 { status = -1 }
+    }
+    if status == 0 {
         status = storage(handle, frameBytes + extra + extra % 4)
     }
     if status == 0 && extra != 0 {
         status = upload(handle, frameBytes, extra)
+        if status == 0 && mode == 6 {
+            status = checkBuffer(handle, frameBytes)
+            if inputByte() >= 0 { status = -1 }
+        }
     }
     if status == 0 {
-        status = makePipeline(handle, mode >= 3)
+        status = makePipeline(handle, mode)
     }
     if status == 0 && mode == 5 { status = play(handle) }
     if status == 0 && mode != 5 {
