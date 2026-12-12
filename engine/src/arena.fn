@@ -1,0 +1,126 @@
+package strata.runtime
+
+import std.format
+import std.parse
+import std.text
+
+fn clampInt(x i32, low i32, high i32) i32 {
+    if x < low { return low }
+    if x > high { return high }
+    x
+}
+
+struct Skater {
+    x i32
+    y i32
+    score i32
+
+    fn move(&self, keys i32, side i32) void {
+        const h = ((keys >> 3) & 1) - ((keys >> 2) & 1)
+        const v = ((keys >> 1) & 1) - (keys & 1)
+        self.x = side * clampInt(self.x * side + side * h * 9, 60, 410)
+        self.y = clampInt(self.y + v * 9, -178, 178)
+    }
+}
+
+struct Arena {
+    tick i32
+    left Skater
+    right Skater
+    x i32
+    y i32
+    vx i32
+    vy i32
+    countdown i32
+
+    fn Finished(self) bool {
+        self.left.score >= 3 || self.right.score >= 3 || self.tick >= 5400
+    }
+
+    fn strike(&self, player Skater, side i32, previous i32) void {
+        const depth = side * (self.x - player.x)
+        const dy = self.y - player.y
+        if self.vx * side <= 0 || depth < -24 || depth > 24 || dy < -53 || dy > 53 { return }
+        self.x = player.x - 24 * side
+        self.vx = -side * clampInt(self.vx * side + 1 + (previous - player.x) * side / 3, 8, 17)
+        self.vy = clampInt(self.vy / 2 + dy / 6, -12, 12)
+    }
+
+    fn Step(&self, blue i32, orange i32) void {
+        if self.Finished() { return }
+        self.tick = self.tick + 1
+        const a = self.left.x
+        const b = self.right.x
+        self.left.move(blue, -1)
+        self.right.move(orange, 1)
+        if self.countdown > 0 {
+            self.countdown = self.countdown - 1
+            return
+        }
+        self.x = self.x + self.vx
+        self.y = self.y + self.vy
+        if self.y > 210 || self.y < -210 {
+            self.y = clampInt(self.y, -210, 210)
+            self.vy = -self.vy
+        }
+        self.strike(self.left, -1, a)
+        self.strike(self.right, 1, b)
+        if self.x >= 450 || self.x <= -450 {
+            if self.x > 0 {
+                self.left.score = self.left.score + 1
+                self.vx = -9
+            } else {
+                self.right.score = self.right.score + 1
+                self.vx = 9
+            }
+            self.x = 0
+            self.y = 0
+            self.vy = (self.tick % 9) - 4
+            self.countdown = 45
+        }
+    }
+
+    fn fields(self) [12]i32 {
+        [self.tick, self.left.x, self.left.y, self.left.score, self.right.x, self.right.y,
+            self.right.score, self.x, self.y, self.vx, self.vy, self.countdown]
+    }
+
+    fn Snapshot(self) String {
+        const values = self.fields()
+        var line = "pulse/1"
+        var i usize = 0
+        while i < 12 {
+            line = line + " " + format.I32(values[i])
+            i = i + 1
+        }
+        line + "\n"
+    }
+}
+
+fn NewArena() Arena {
+    Arena { tick = 0 left = Skater { x = -375 y = 0 score = 0 }
+        right = Skater { x = 375 y = 0 score = 0 } x = 0 y = 0 vx = 9 vy = 3 countdown = 60 }
+}
+
+fn readArena(line String) Result<Arena, DocumentError> {
+    if text.ByteLen(line) > 128 { return .Err(.Invalid) }
+    var cursor = Cursor { pos = 0 }
+    const version = cursor.next(line, 32) else { return .Err(.Invalid) }
+    if version != "pulse/1" { return .Err(.Invalid) }
+    const minimum = [0, -410, -178, 0, 60, -178, 0, -449, -210, -17, -12, 0]
+    const maximum = [5400, -60, 178, 3, 410, 178, 3, 449, 210, 17, 12, 60]
+    var fields = minimum
+    var i usize = 0
+    while i < 12 {
+        const token = cursor.next(line, 0) else { return .Err(.Invalid) }
+        const value = parse.I32(token) else { return .Err(.Invalid) }
+        if value < minimum[i] || value > maximum[i] { return .Err(.Invalid) }
+        fields[i] = value
+        i = i + 1
+    }
+    const state = Arena { tick = fields[0] left = Skater { x = fields[1] y = fields[2] score = fields[3] }
+        right = Skater { x = fields[4] y = fields[5] score = fields[6] }
+        x = fields[7] y = fields[8] vx = fields[9] vy = fields[10] countdown = fields[11] }
+    if state.Snapshot() != line || state.vx == 0 { return .Err(.Invalid) }
+    .Ok(state)
+}

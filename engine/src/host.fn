@@ -1,0 +1,99 @@
+package strata.runtime
+
+import std.bytes
+import std.format
+import std.fs
+import std.parse
+import std.text
+import std.time
+
+struct Seat {
+    key String
+    port u64
+    last u64
+    sequence u64
+    keys i32
+
+    fn active(self, now u64) bool {
+        self.port > 0 && now - self.last < 500000000
+    }
+
+    fn accept(&self, packet Packet, now u64) bool {
+        var cursor = Cursor { pos = 0 }
+        const version = cursor.next(packet.payload, 32) else { return false }
+        if version != "move/1" { return false }
+        const ticket = cursor.next(packet.payload, 32) else { return false }
+        if ticket != self.key { return false }
+        const number = cursor.next(packet.payload, 32) else { return false }
+        const seq = parse.U64(number) else { return false }
+        if seq <= self.sequence || seq > now || now - seq > 500000000 { return false }
+        const input = cursor.next(packet.payload, 10) else { return false }
+        const keys = parse.I32(input) else { return false }
+        if keys < 0 || keys > 15 || cursor.pos != text.ByteLen(packet.payload) { return false }
+        self.port = packet.port
+        self.last = now
+        self.keys = keys
+        self.sequence = seq
+        true
+    }
+}
+
+fn reserve(root fs.RootWriter, name String, port u64) Result<Seat, DocumentError> {
+    const random = bytes.Random(24) else { return .Err(.Invalid) }
+    const key = bytes.EncodeBase64URL(random) else { return .Err(.Invalid) }
+    const line = "seat/1 " + format.U64(port) + " " + key + "\n"
+    root.WriteFile(name, bytes.FromText(line), 384) else { return .Err(.Invalid) }
+    .Ok(Seat { key = key port = 0 last = 0 sequence = 0 keys = 0 })
+}
+
+fn hostMatch(directory String) i32 {
+    const opened = localSocket(0) else { return 3 }
+    var socket = opened
+    const root = fs.OpenRoot(directory) else { return 3 }
+    const first = reserve(root, "blue.seat", socket.port) else { return 3 }
+    const second = reserve(root, "orange.seat", socket.port) else { return 3 }
+    var blue = first
+    var orange = second
+    var game = NewArena()
+    const start = time.MonotonicNow().Nanoseconds()
+    var next = start
+    var running = false
+    var final = 0
+    var received = 0
+    while final < 30 {
+        const now = time.MonotonicNow().Nanoseconds()
+        if now - start > 180000000000 { return 4 }
+        if now < next {
+            const packet = socket.receive(1 + (next - now) / 1000000)
+            match packet {
+                None: {}
+                Some(value): {
+                    if received < 32 {
+                        const stamp = time.MonotonicNow().Nanoseconds()
+                        if !blue.accept(value, stamp) { discard orange.accept(value, stamp) }
+                        received = received + 1
+                    }
+                }
+            }
+            continue
+        }
+        next = next + 16666667
+        if now - start > 100000000 && now > next + 100000000 { next = now + 16666667 }
+        received = 0
+        if blue.active(now) && orange.active(now) {
+            if !running { print("playing") }
+            running = true
+            game.Step(blue.keys, orange.keys)
+        } else {
+            if running && !game.Finished() { print("waiting") }
+            running = false
+        }
+        if game.Finished() { final = final + 1 }
+        var state = "wait/1\n"
+        if running || game.Finished() { state = game.Snapshot() }
+        if blue.active(now) && !socket.sendTo(blue.port, state) { return 5 }
+        if orange.active(now) && !socket.sendTo(orange.port, state) { return 5 }
+    }
+    print(game.Snapshot())
+    0
+}

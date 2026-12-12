@@ -1,0 +1,57 @@
+package strata.runtime
+
+import std.bytes
+import std.net
+import std.time
+
+struct Packet {
+    port u64
+    payload String
+}
+
+struct LocalSocket {
+    channel Option<own net.UdpSocket>
+    port u64
+
+    fn sendTo(&self, port u64, message String) bool {
+        const owned = replace self.channel with .None
+        match owned {
+            None: { return false }
+            Some(socket): {
+                const data = bytes.FromText(message)
+                const work = spawn net.SendDatagram($socket, $"127.0.0.1", port, $data)
+                const net.DatagramSendOutcome { Socket Value } = $work.wait()
+                self.channel = .Some(Socket)
+                match Value {
+                    Ok: { return true }
+                    Err(reason): { return false }
+                }
+            }
+        }
+        false
+    }
+
+    fn receive(&self, ms u64) Option<Packet> {
+        const deadline = net.DeadlineAfter(time.Milliseconds(ms)) else { return .None }
+        const owned = replace self.channel with .None
+        match owned {
+            None: { return .None }
+            Some(socket): {
+                const work = spawn net.ReceiveDatagramUntil($socket, 256, deadline)
+                const net.DatagramReceiveOutcome { Socket Value } = $work.wait()
+                self.channel = .Some(Socket)
+                const packet = Value else { return .None }
+                if packet.Address != "127.0.0.1" { return .None }
+                const source = packet.Data.Text() else { return .None }
+                return .Some(Packet { port = packet.Port payload = source })
+            }
+        }
+        .None
+    }
+}
+
+fn localSocket(port u64) Result<own LocalSocket, net.Error> {
+    const socket = net.OpenDatagram($"127.0.0.1", port, false) else reason { return .Err(reason) }
+    const bound = socket.Port
+    .Ok(own LocalSocket { channel = .Some(socket) port = bound })
+}

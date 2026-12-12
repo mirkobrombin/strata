@@ -1,0 +1,30 @@
+package strata.runtime
+
+test "arena snapshot survives play and terminal scores freeze" {
+    var game = NewArena()
+    while !game.Finished() {
+        var input = 0
+        if game.left.y < game.y - 5 { input = 2 }
+        if game.left.y > game.y + 5 { input = 1 }
+        game.Step(input, 9)
+        const state = readArena(game.Snapshot()) else { panic("invalid arena") }
+        expect(state.Snapshot() == game.Snapshot())
+    }
+    expect(game.left.score == 3 && game.right.x == 410 && game.right.y == -178)
+    const result = game.Snapshot()
+    game.Step(8, 4)
+    expect(game.Snapshot() == result)
+}
+
+test "arena rejects extra fields, unknown versions and impossible coordinates" {
+    const bad = [NewArena().Snapshot() + "1", "pulse/0 0 -375 0 0 375 0 0 0 0 9 3 60\n",
+        "pulse/1 0 -375 0 0 999 0 0 0 0 9 3 60\n"]
+    var i usize = 0
+    while i < 3 {
+        match readArena(bad[i]) {
+            Ok(state): { expect(false) }
+            Err(reason): { expect(true) }
+        }
+        i = i + 1
+    }
+}

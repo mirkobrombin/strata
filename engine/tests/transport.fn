@@ -1,0 +1,18 @@
+package strata.runtime
+
+test "loopback datagram socket survives a deadline and returns peer port" {
+    const source = localSocket(0) else { panic("sender") }
+    const target = localSocket(0) else { panic("receiver") }
+    var a = source
+    var b = target
+    expect(a.port != b.port)
+    match b.receive(2) {
+        Some(unexpected): { expect(false) }
+        None: { expect(true) }
+    }
+    expect(a.sendTo(b.port, "strata.test/1"))
+    match b.receive(500) {
+        Some(packet): { expect(packet.port == a.port && packet.payload == "strata.test/1") }
+        None: { expect(false) }
+    }
+}

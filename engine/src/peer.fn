@@ -1,0 +1,78 @@
+package strata.runtime
+
+import std.format
+import std.fs
+import std.parse
+import std.text
+import std.time
+
+struct ArenaPeer {
+    socket own LocalSocket
+    host u64
+    key String
+    pubState Arena
+    Waiting bool
+    blue bool
+
+    fn State(self) Arena { self.pubState }
+
+    fn Pump(&self, keys i32, wait u64) bool {
+        if keys < 0 || keys > 15 || wait > 1000 { return false }
+        const stamp = time.MonotonicNow().Nanoseconds()
+        const message = "move/1 " + self.key + " " + format.U64(stamp) + " " + format.I32(keys) + "\n"
+        if !self.socket.sendTo(self.host, message) { return false }
+        match self.socket.receive(wait) {
+            None: { return true }
+            Some(packet): {
+                if packet.port != self.host { return true }
+                if packet.payload == "wait/1\n" {
+                    self.Waiting = true
+                    return true
+                }
+                const state = readArena(packet.payload) else { return true }
+                if state.tick >= self.pubState.tick {
+                    self.pubState = state
+                    self.Waiting = false
+                }
+            }
+        }
+        true
+    }
+}
+
+fn JoinMatch(path String) Result<own ArenaPeer, DocumentError> {
+    const source = fs.ReadTextSync(path, 96) else { return .Err(.Read) }
+    var cursor = Cursor { pos = 0 }
+    const version = cursor.next(source, 32) else { return .Err(.Invalid) }
+    const endpoint = cursor.next(source, 32) else { return .Err(.Invalid) }
+    const port = parse.U64(endpoint) else { return .Err(.Invalid) }
+    const key = cursor.next(source, 10) else { return .Err(.Invalid) }
+    if version != "seat/1" || cursor.pos != text.ByteLen(source) || port == 0 || port > 65535 ||
+        text.ByteLen(key) != 32 { return .Err(.Invalid) }
+    const socket = localSocket(0) else { return .Err(.Read) }
+    .Ok(own ArenaPeer { socket = socket host = port key = key pubState = NewArena()
+        Waiting = true blue = text.EndsWith(path, "blue.seat") })
+}
+
+fn peerMatch(path String, exitEarly bool) i32 {
+    const opened = JoinMatch(path) else { return 3 }
+    var peer = opened
+    const start = time.MonotonicNow().Nanoseconds()
+    var tick = 0
+    while !peer.pubState.Finished() {
+        if time.MonotonicNow().Nanoseconds() - start > 120000000000 { return 4 }
+        var keys = 9
+        if peer.blue {
+            keys = 0
+            if peer.pubState.left.y < peer.pubState.y - 5 { keys = 2 }
+            if peer.pubState.left.y > peer.pubState.y + 5 { keys = 1 }
+        }
+        if !peer.Pump(keys, 32) { return 5 }
+        if peer.pubState.tick > tick {
+            tick = peer.pubState.tick
+            print(peer.pubState.Snapshot())
+        }
+        if exitEarly && tick >= 80 { return 0 }
+    }
+    0
+}
