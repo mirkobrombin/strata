@@ -8,3 +8,4 @@ tools/probe --build-only
     ffmpeg -y -loglevel error -f rawvideo -s 1920x1080 -pix_fmt rgba -i - \
         -vf "select='eq(n,7)+eq(n,25)+eq(n,36)+eq(n,53)+eq(n,78)'" -fps_mode passthrough "$TMPDIR/road%d.png"
 python3 tests/road.py
+python3 tests/night.py

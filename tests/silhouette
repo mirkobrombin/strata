@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
+STRATA_VERIFY_CAR=1 tools/probe --build-only
+"$TMPDIR/devices" --trial-hd 2>"$TMPDIR/mask.log" | python3 tests/silhouette.py
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$TMPDIR/mask.log"
+if grep -E 'VUID-|Validation Error|ERROR:' "$TMPDIR/mask.log"; then exit 1; fi

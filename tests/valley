@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+tests/road
+foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+"$TMPDIR/headless" --drive-stream >"$TMPDIR/poses.bin"
+python3 tests/camera-cut.py "$TMPDIR/devices"
+head -c 2101250 "$TMPDIR/poses.bin" >"$TMPDIR/height.raw"
+python3 tests/grade.py "$TMPDIR/height.raw" >"$TMPDIR/grade.json"
+"$TMPDIR/devices" --pages >"$TMPDIR/pages.rgba" 2>"$TMPDIR/pages.log"
+"$TMPDIR/devices" --terrain <"$TMPDIR/height.raw" >"$TMPDIR/static.rgba" 2>>"$TMPDIR/pages.log"
+test "$(wc -c <"$TMPDIR/static.rgba")" = 2073600
+cat "$TMPDIR/static.rgba" "$TMPDIR/static.rgba" | cmp - "$TMPDIR/pages.rgba"
+if grep -E 'VUID-|Validation Error|ERROR:' "$TMPDIR/pages.log"; then exit 1; fi
+"$TMPDIR/devices" --spray 2>"$TMPDIR/spray.log" | python3 tests/spray.py
+python3 tests/plumes.py

@@ -280,6 +280,8 @@ float branch(vec3 p, vec3 ray, float bottom, float top, float radius, float tape
     return closest;
 }
 
+#include "needles.glsl"
+
 bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
     float limit = nearest < 0 ? 168.0 : min(nearest,168.0);
     int cell = int(floor((eye.z+3.0)/16.0));
@@ -316,22 +318,8 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
                min(p.y+ray.y*foliage,p.y+ray.y*farSide)<h*1.03) {
                 for(int k=0;k<44;k++) {
                     vec3 q=p+ray*foliage;
-                    float a=atan(q.x,q.z);
-                    float r=length(q.xz);
-                    float height=q.y/h;
-                    float twist=a+q.y*.27+float(side);
-                    float bend=.37+.12*sin(5.*twist)+.055*cos(13.*twist);
-                    float row=(q.y+bend*r+.13*sin(3.*twist+float(cell))+.047*cos(18.*a))/h*(9.+h*.42);
-                    float seed=detail(vec2(floor(row),cell+side));
-                    float spoke=cos(a*(6.+floor(seed*5.))+seed*42.);
-                    float jag=detail(floor(q.xz*26.+q.y*11.));
-                    float radial=clamp(1.04-height,0.,1.);
-                    float tip=.47+.31*spoke+.23*jag+.26*seed;
-                    float reach=crown*(.075+.9*radial)*tip*(1.-smoothstep(.88,1.,height));
-                    float gap=abs(fract(row)-.5)-(.278-.144*r+.102*jag+.087*seed);
-                    float dist=max(r-reach,gap*.51);
-                    if(height>.116 && height<1. && dist<.015) {
-                        density=.38+.39*jag+.21*spoke+.2*seed;
+                    float dist=crownDistance(q,h,crown,detail(tree),density);
+                    if(dist<.009) {
                         best=foliage;
                         needles=true;
                         break;
@@ -342,9 +330,14 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
             }
             if(best>=limit) continue;
             vec3 q=p+ray*best;
-            vec3 normal=normalize(vec3(q.x,needles?.19+.4*density:.0,q.z));
+            vec3 normal=normalize(vec3(q.x,needles?.12+.35*density:.0,q.z));
+            if(needles) {
+                vec2 rib=vec2(noise(q.xz*9.+q.y),noise(q.zx*11.+q.y))-.5;
+                normal=normalize(normal+vec3(rib.x,.31*(density-.68),rib.y));
+                density*=.36+.7*smoothstep(.0,.82,length(q.xz)/crown+q.y/h*.71);
+            }
             vec3 bark=vec3(.068,.038,.019)*smoothstep(-.25,.78,q.y);
-            vec3 green=mix(vec3(.012,.036,.027),mix(vec3(.047,.154,.14),vec3(.18,.22,.068),detail(tree)),q.y/h);
+            vec3 green=mix(vec3(.012,.036,.027),mix(vec3(.038,.106,.08),vec3(.137,.165,.053),detail(tree)),q.y/h);
             vec3 albedo=needles?green*density:bark*(.6+.6*noise(vec2(q.x*51.,q.y*3.)));
             float back=pow(max(0.,dot(ray,light)),3.);
             shade=albedo*(vec3(.36,.44,.55)*(.09+.91*daylight)+direct*(max(0.,dot(normal,light))+.3*back));
@@ -359,6 +352,7 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
 
 vec3 render(vec3 eye, vec3 ray) {
     float t = hit(eye,ray,water);
+    t=traceGrass(eye,ray,t);
     vec3 canopy;
     bool tree = forest(eye,ray,t,canopy);
     sceneDistance=t<0.?10000.:t;
@@ -426,16 +420,35 @@ float box(vec3 p, vec3 b) {
 
 #include "coachwork.glsl"
 
+#ifdef STRATA_VERIFY_CAR
+int marchSteps;
+#endif
 float chase(vec3 ray,vec3 eye,vec3 center,mat3 basis,out vec3 local,out vec3 normal) {
     vec3 origin = transpose(basis)*(eye-center);
     vec3 dir = transpose(basis)*ray;
     float t = -dot(origin,dir);
-    if (length(origin+t*dir) > 2.6) return -1.;
-    t -= 2.6;
-    for (int i=0;i<50;++i) {
+    vec3 nearest=origin+t*dir;
+    float chord=2.6*2.6-dot(nearest,nearest);
+    if(chord<=0.) return -1.;
+    float radius=sqrt(chord);
+    float exitTime=t+radius;
+    t-=radius;
+    float previous=t;
+    for(int i=0;i<400 && t<=exitTime;++i) {
         vec3 p = origin + dir*t;
         float d = vehicle(p);
+#ifdef STRATA_VERIFY_CAR
+        marchSteps=i+1;
+#endif
         if (d < 0.002) {
+            if(d<-.001) {
+                for(int j=0;j<4;j++) {
+                    float mid=.5*(previous+t);
+                    if(vehicle(origin+dir*mid)>0.) previous=mid;
+                    else t=mid;
+                }
+                p=origin+dir*t;
+            }
             vec2 e = vec2(0.003,0);
             vec3 n = basis*normalize(vec3(vehicle(p+e.xyy)-vehicle(p-e.xyy),
                 vehicle(p+e.yxy)-vehicle(p-e.yxy),vehicle(p+e.yyx)-vehicle(p-e.yyx)));
@@ -443,8 +456,8 @@ float chase(vec3 ray,vec3 eye,vec3 center,mat3 basis,out vec3 local,out vec3 nor
             normal=n;
             return t;
         }
-        t += 0.79*d;
-        if (t > 12.0) break;
+        previous=t;
+        t+=max(.79*d,i<40?.002:.015);
     }
     return -1.;
 }
@@ -593,6 +606,14 @@ void main() {
         rain=view.rain*(streak(uv,vec2(211.,12.),1.81,.135)+.58*streak(uv,vec2(351.,21.),1.16,.093));
     }
     bool car=view.drive!=0 && view.op!=1 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
+#ifdef STRATA_VERIFY_CAR
+    marchSteps=0;
+    vec3 surface=vec3(0),normal;
+    float depth=-1.;
+    if(car) depth=chase(normalize(direction),eye,center,basis,surface,normal);
+    words[id.y*view.size.x+id.x]=packUnorm4x8(vec4(depth>0.?1.:0.,float(marchSteps)/255.,.5+.2*surface.z,1.));
+    return;
+#endif
     int count=car?2:1;
     vec3 rgb=vec3(0);
     float obstacle=10000.;

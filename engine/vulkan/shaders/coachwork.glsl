@@ -25,7 +25,7 @@ float vehicle(vec3 p) {
     float body=blendShell(chassis,cabin,.08);
     float lip=box(vec3(x,p.y-.341-.026*x*x,tail-2.077),vec3(.844,.008,.072))-.021;
     float mirror=box(q-vec3(1.013,.337,.573),vec3(.083,.012,.05))-.053;
-    float stem=box(q-vec3(.865,.336+.24*(x-.91),.573),vec3(.144,.009,.034))-.027;
+    float stem=box(q-vec3(.833,.343+.12*(x-.91),.573),vec3(.172,.017,.041))-.031;
     float sill=box(vec3(x,p.y+.421,tail-1.942),vec3(.805,.009,.155))-.034;
     return min(min(body,tire),min(min(mirror,stem),min(sill,lip)));
 }

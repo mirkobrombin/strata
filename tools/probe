@@ -8,6 +8,7 @@ glslangValidator -V engine/vulkan/shaders/studio.comp --vn studio -o "$TMPDIR/st
 tileFlags=()
 if [[ ${STRATA_VERIFY_TILES:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_TILES=1); fi
 if [[ ${STRATA_VERIFY_TRUNKS:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_TRUNKS=1); fi
+if [[ ${STRATA_VERIFY_CAR:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_CAR=1); fi
 glslangValidator -V "${tileFlags[@]}" engine/vulkan/shaders/terrain.comp --vn terrain -o "$TMPDIR/terrain.h" >&2
 glslangValidator -V engine/vulkan/shaders/mesh.comp --vn mesh -o "$TMPDIR/mesh.h" >&2
 glslangValidator -V engine/vulkan/shaders/canvas.comp --vn canvas -o "$TMPDIR/canvas.h" >&2

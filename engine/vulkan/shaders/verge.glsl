@@ -24,11 +24,11 @@ vec3 verge(vec3 p,float lane,float grain,inout vec3 normal) {
         vec2 st=vec2(dot(p.xz,vec2(.55,.74)),p.y+.164*p.x-.096*p.z);
         vec2 warp=st+vec2(noise(st*.31),noise(st*.73))*.53;
         float strata=fbm(warp*vec2(.42,1.39));
-        float rift=abs(fract(warp.y*.92+.23*strata)-.5);
-        float fissure=abs(fract(warp.x*.68+floor(warp.y*.92+.5)*.381)-.5);
-        float crack=smoothstep(0.,.079,min(rift,fissure));
+        float rift=abs(fract(warp.y*.72+.34*strata+noise(st*.43))-.5);
+        float fissure=abs(noise(warp*vec2(.91,.42))-.47);
+        float crack=mix(.69,1.,smoothstep(.0,.045,min(rift,fissure)));
         float shelf=smoothstep(.32,.68,strata);
-        color=mix(vec3(.069,.063,.059),vec3(.314,.258,.202),shelf)*(.39+.61*crack);
+        color=mix(vec3(.069,.063,.059),vec3(.314,.258,.202),shelf)*crack;
         color*=.67+noise(st*8.)*.61+crisp*.34*(noise(st*21.)-.5);
         normal=normalize(normal+vec3(.27*(shelf-.5),.44*(strata-.51),.21*(crack-.67))*(1.-grass));
     }
@@ -37,13 +37,37 @@ vec3 verge(vec3 p,float lane,float grain,inout vec3 normal) {
         vec3 moss=mix(vec3(.058,.096,.025),vec3(.297,.215,.072),dry);
         moss=mix(moss,vec3(.023,.055,.018),clump*.83);
         float leaves=vergeHeight(p.xz,clump);
-        float tips=smoothstep(.117,.21,leaves-.145*clump);
-        moss*=.65+grain*.54+crisp*.92*(tips-.5);
+        float tips=smoothstep(.065,.24,p.y-ground(p.xz)+.28*leaves);
+        moss*=.65+grain*.54+crisp*.79*(tips-.36);
         float flowers=smoothstep(.76,.87,noise(p.xz*4.7))*smoothstep(.59,.82,noise(p.xz*21.));
-        moss=mix(moss,vec3(.89,.59,.133),flowers*crisp);
+        moss=mix(moss,vec3(.89,.59,.133),flowers*crisp*.48);
         color=mix(color,moss,grass);
     }
     float scree=1.-smoothstep(4.16,4.87+.34*grain,lane);
     vec3 gravel=vec3(.19,.146,.095)*(.36+.92*noise(p.xz*11.)+.51*noise(p.xz*31.));
     return mix(color,gravel,scree);
+}
+
+float traceGrass(vec3 eye,vec3 ray,float distanceToSoil) {
+    if(distanceToSoil<=0. || distanceToSoil>47. || ray.y>-.025) return distanceToSoil;
+    vec3 base=eye+distanceToSoil*ray;
+    if(base.y<water+.16 || laneDistance(base.xz)<4.03) return distanceToSoil;
+    vec2 d=vec2(.45,0);
+    vec2 slope=vec2(ground(base.xz+d)-ground(base.xz-d),ground(base.xz+d.yx)-ground(base.xz-d.yx))/.9;
+    float cover=(1.-smoothstep(.21,.89,dot(slope,slope)))*(1.-smoothstep(24.,47.,distanceToSoil));
+    if(cover<.015) return distanceToSoil;
+    float clump=meadow(base.xz);
+    float span=min(2.6,cover*(.22+.43*clump)/max(.09,-ray.y+dot(ray.xz,slope)));
+    float stepSize=span/14.;
+    for(int j=14;j>=1;j--) {
+        float t=distanceToSoil-float(j)*stepSize;
+        vec3 samplePoint=eye+t*ray;
+        float elevation=samplePoint.y-ground(samplePoint.xz);
+        float grass=vergeHeight(samplePoint.xz,clump)*cover;
+        if(elevation>0. && elevation<grass) {
+            float lane=laneDistance(samplePoint.xz);
+            if(elevation<grass*smoothstep(4.44,4.93,lane)) return t;
+        }
+    }
+    return distanceToSoil;
 }
