@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+tools/probe --build-only
+"$TMPDIR/devices" --spray 2>"$TMPDIR/spray.log" | python3 tests/spray.py
+python3 tests/plumes.py

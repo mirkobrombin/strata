@@ -101,7 +101,7 @@ fn play(handle u64) i32 {
         const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
         if !ring.resident(handle, row - 4) { return -1 }
         setWeather(handle, game.WeatherState())
-        showCourse(handle, rally, trial)
+        showCourse(handle, rally, trial, game.RearContacts(), game.Speed())
         if !native && width >= 1280 && width <= 1920 && height >= 540 && height <= 1080 {
             if !history.prepare(handle, width, height, pose[0], pose[1], pose[2], pose[3]) { return -1 }
             resolved = resolved + 1
@@ -122,13 +122,15 @@ fn play(handle u64) i32 {
 
 extern c fn course(handle u64, x f64, y f64, z f64, state i32, gates i32, ticks i32) void as strata_course
 
-fn showCourse(handle u64, rally runtime.Rally, enabled bool) void {
+fn showCourse(handle u64, rally runtime.Rally, enabled bool, contacts i32, speed f64) void {
     const target = rally.Target()
     var state = 0
     if enabled {
         state = rally.State()
     }
-    course(handle, target[0], target[1], target[2], state, rally.Gates(), rally.Ticks())
+    const rate = i32.From(floorRow(speed * 64.0 + 0.5)) else { return }
+    const wheels = rally.Gates() | (contacts << 4) | (rate << 6)
+    course(handle, target[0], target[1], target[2], state, wheels, rally.Ticks())
 }
 
 fn replayTrial(handle u64, width u32, height u32) i32 {
@@ -143,7 +145,7 @@ fn replayTrial(handle u64, width u32, height u32) i32 {
             const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
             if !ring.resident(handle, row - 4) { return -1 }
             setWeather(handle, game.WeatherState())
-            showCourse(handle, rally, true)
+            showCourse(handle, rally, true, game.RearContacts(), game.Speed())
             if dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
             if readback(handle) != 0 { return -1 }
         }
@@ -199,6 +201,44 @@ fn weatherFrames(handle u64) i32 {
         setWeather(handle, runtime.Sky(times[i]))
         if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 { return -1 }
         if readback(handle) != 0 { return -1 }
+        i = i + 1
+    }
+    0
+}
+
+fn sprayFrames(handle u64) i32 {
+    var game = runtime.NewDrive()
+    var ring = newRing()
+    var history = newHistory()
+    const rally = runtime.NewRally()
+    var tick = 0
+    var i usize = 0
+    while i < 79 {
+        while tick < 3840 || (i > 7 && tick % 4 != 0) {
+            if !game.Advance(0.0, 0.0, 0.0, true) { return -1 }
+            tick = tick + 1
+        }
+        const pose = game.Pose()
+        const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+        if !ring.resident(handle, row - 4) { return -1 }
+        setWeather(handle, game.WeatherState())
+        var wheels = game.RearContacts()
+        var speed = game.Speed()
+        if i < 7 {
+            const masks = [0, 1, 2, 3, 3, 0, 3]
+            wheels = masks[i]
+            if i == 4 { speed = 0.0 }
+            if i >= 5 { setWeather(handle, runtime.Sky(1200)) }
+        } else {
+            if !history.prepare(handle, 1920, 1080, pose[0], pose[1], pose[2], pose[3]) { return -1 }
+        }
+        showCourse(handle, rally, false, wheels, speed)
+        if dispatch(handle, 1920, 1080, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
+        if readback(handle) != 0 { return -1 }
+        if i >= 7 {
+            if !game.Advance(0.0, 0.0, 0.0, true) { return -1 }
+            tick = tick + 1
+        }
         i = i + 1
     }
     0

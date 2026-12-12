@@ -21,6 +21,7 @@ struct Vehicle {
     rollRate f64
     roll f64
     contacts i32
+    rearContacts i32
     obstacle u64
     slip Vec3
 }
@@ -36,6 +37,7 @@ fn startVehicle(z f64) Vehicle {
         pitch = 0.0
         roll = 0.0
         contacts = 0
+        rearContacts = 0
         obstacle = 0
         slip = vector(0.0, 0.0, 0.0)
     }
@@ -85,6 +87,7 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     var frontLoad = 0.0
     var rollMoment = 0.0
     var contacts = 0
+    var rearContacts = 0
     var wheel usize = 0
     while wheel < 4 {
         const clearance = car.position.y + along[wheel] * car.pitch + across[wheel] * car.roll - heights[wheel]
@@ -96,12 +99,15 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
                 if wheel < 2 { frontLoad = frontLoad + 0.25 * spring }
                 rollMoment = rollMoment + across[wheel] * 0.25 * spring
                 contacts = contacts + 1
+                if wheel == 2 { rearContacts = rearContacts | 1 }
+                if wheel == 3 { rearContacts = rearContacts | 2 }
             }
         }
         wheel = wheel + 1
     }
     var next = car
     next.contacts = contacts
+    next.rearContacts = rearContacts
     next.heave = car.heave + (load - 9.81) * dt
     next.position.y = car.position.y + next.heave * dt
     const grip = 0.86 - 0.32 * saturate(wet)
@@ -230,6 +236,8 @@ struct DrivingSession {
     fn Obstacle(self) u64 { self.car.obstacle }
 
     fn Speed(self) f64 { self.car.speed }
+
+    fn RearContacts(self) i32 { self.car.rearContacts }
 
     fn Pose(self) [6]f64 {
         const car = self.car

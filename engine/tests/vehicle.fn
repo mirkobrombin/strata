@@ -10,6 +10,7 @@ test "four suspension contacts accelerate and brake on a graded road" {
         tick = tick + 1
     }
     expect(car.contacts == 4)
+    expect(car.rearContacts == 3)
     expect(car.speed > 5.0)
     const brake = Controls { throttle = 0.0 brake = 1.0 steer = 0.0 }
     while tick < 480 {
@@ -29,6 +30,7 @@ test "airborne steering cannot create traction" {
     const input = Controls { throttle = 1.0 brake = 0.0 steer = 1.0 }
     const next = vehicleTick(car, input, &cache) else { panic("terrain query") }
     expect(next.contacts == 0 && next.yaw == car.yaw)
+    expect(next.rearContacts == 0)
     expect(next.speed < car.speed && next.heave < 0.0)
 }
 
@@ -75,4 +77,15 @@ test "full braking holds on a downhill grade after settling" {
     const held = vehicleStep(car, brake, 1.0, &cache) else { panic("hold") }
     expect(held.contacts == 4 && held.speed == 0.0)
     expect(held.position.z == car.position.z && held.position.x == car.position.x)
+}
+
+test "rear wheel contact follows the loaded side in roll" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    const control = Controls { throttle = 0.0 brake = 0.0 steer = 0.0 }
+    car.roll = 0.52
+    const left = vehicleTick(car, control, &cache) else { panic("left") }
+    car.roll = -0.52
+    const right = vehicleTick(car, control, &cache) else { panic("right") }
+    expect(left.rearContacts == 1 && right.rearContacts == 2)
 }
