@@ -46,8 +46,9 @@ uint sampleWord(uvec2 address, uint offset) {
     return value;
 }
 
-float vertex(uvec2 address, uint offset) {
-    return 0.1*float(sampleWord(address,offset)&2047u);
+float vertex(uvec2 address, uint offset, int column) {
+    uint height=sampleWord(address,offset);
+    return column<4 ? float(height&2047u)*.1 : float(height)/320.;
 }
 
 float roadCenter(int row) {
@@ -69,8 +70,8 @@ float ground(vec2 pos) {
     // Each tile carries the east and north edge of its neighbor.
     uvec2 address = addressOf(cell);
     uint stride = view.paged!=0 ? 129u : 1025u;
-    return mix(mix(vertex(address,0u),vertex(address,1u),uv.x),
-               mix(vertex(address,stride),vertex(address,stride+1u),uv.x),uv.y);
+    return mix(mix(vertex(address,0u,cell.x),vertex(address,1u,cell.x+1),uv.x),
+               mix(vertex(address,stride,cell.x),vertex(address,stride+1u,cell.x+1),uv.x),uv.y);
 }
 
 
@@ -353,12 +354,20 @@ vec3 render(vec3 eye, vec3 ray) {
     } else {
         color = land(p);
         if (view.wet>0.0) {
-            float lane = abs(p.x-roadCenter(int(clamp(gridZ(p.z),0.0,1023.0))));
-            float film = view.wet*(1.0-smoothstep(3.9,4.6,lane));
-            vec2 e = vec2(0.5,0);
-            vec3 normal = normalize(vec3(ground(p.xz-e)-ground(p.xz+e),1,ground(p.xz-e.yx)-ground(p.xz+e.yx)));
-            float fresnel = pow(1.0-clamp(-dot(ray,normal),0.0,1.0),5.0);
-            color = mix(color,atmosphere(reflect(ray,normal)),film*(0.05+0.46*fresnel));
+            float row=clamp(gridZ(p.z),0.,1023.999);
+            float lane=abs(p.x-mix(roadCenter(int(row)),roadCenter(int(row)+1),fract(row)));
+            if(lane<4.6) {
+                vec2 e=vec2(1.,0);
+                vec3 normal=normalize(vec3(ground(p.xz-e)-ground(p.xz+e),2.,ground(p.xz-e.yx)-ground(p.xz+e.yx)));
+                vec2 st=p.xz*vec2(1.72,.59);
+                float pool=smoothstep(.22,.82,noise(st)+.23*(noise(st*3.)-.5));
+                float micro=(1.-smoothstep(7.,42.,t))*(1.-pool*.84);
+                normal.xz+=micro*.046*(vec2(noise(st*9.),noise(st*9.+29.))-.5);
+                normal=normalize(normal);
+                float film=view.wet*(1.-smoothstep(3.9,4.6,lane))*(.48+.52*pool);
+                float F=.0204+.9796*pow(1.-clamp(-dot(ray,normal),0.,1.),5.);
+                color=mix(color,atmosphere(reflect(ray,normal)),film*F*.77);
+            }
         }
     }
     if (view.rain>0.0) color = mix(color,vec3(0.28,0.33,0.41),view.rain*(1.0-exp(-t*0.012)));
@@ -538,6 +547,19 @@ vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
     writePair(outputBase,id.y*view.size.x+id.x,current,depth);
     return current;
 }
+float streak(vec2 uv,vec2 grid,float speed,float tilt) {
+    vec2 p=vec2(uv.x-uv.y*tilt,uv.y-view.time*speed)*grid;
+    p.y+=detail(vec2(floor(p.x),grid.y));
+    vec2 cell=floor(p);
+    vec2 q=fract(p)-.5;
+    float intensity=smoothstep(.84,1.,detail(cell));
+    float size=.1+.34*detail(cell+63.);
+    q.x+=.51*(detail(cell+15.)-.5)+.19*q.y*(detail(cell+91.)-.5);
+    float width=grid.x/float(view.size.y);
+    float line=1.-smoothstep(.0,width,abs(q.x));
+    return intensity*line*(1.-smoothstep(.0,size,abs(q.y)))*min(1.,.215/width);
+}
+
 #include "spray.glsl"
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
@@ -564,9 +586,9 @@ void main() {
         ivec2 cell = ivec2(i%1024u,i/1024u);
         uvec2 a = addressOf(cell);
         uint stride = view.paged!=0 ? 129u : 1025u;
-        if (vertex(a,1u)!=vertex(addressOf(cell+ivec2(1,0)),0u)) mismatches++;
-        if (vertex(a,stride)!=vertex(addressOf(cell+ivec2(0,1)),0u)) mismatches++;
-        if (vertex(a,stride+1u)!=vertex(addressOf(cell+ivec2(1,1)),0u)) mismatches++;
+        if (vertex(a,1u,cell.x+1)!=vertex(addressOf(cell+ivec2(1,0)),0u,cell.x+1)) mismatches++;
+        if (vertex(a,stride,cell.x)!=vertex(addressOf(cell+ivec2(0,1)),0u,cell.x+0)) mismatches++;
+        if (vertex(a,stride+1u,cell.x+1)!=vertex(addressOf(cell+ivec2(1,1)),0u,cell.x+1)) mismatches++;
     }
     words[pixel] = mismatches;
     return;
@@ -590,9 +612,7 @@ void main() {
     if(view.op==2) background=reconstruct(id,eye,normalize(direction));
     float rain=0.;
     if(view.rain>0.) {
-        vec2 drop=vec2(uv.x-uv.y*.14,uv.y-view.time*1.55)*vec2(390.,16.);
-        rain=smoothstep(.89,1.,detail(floor(drop)))*(1.-smoothstep(0.,.23,abs(fract(drop.x)-.5)));
-        rain*=view.rain*(1.-fract(drop.y));
+        rain=view.rain*(streak(uv,vec2(211.,12.),1.81,.135)+.58*streak(uv,vec2(351.,21.),1.16,.093));
     }
     bool car=view.drive!=0 && view.op!=1 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
     int count=view.op==2 && car?2:1;

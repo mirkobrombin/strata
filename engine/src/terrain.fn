@@ -31,6 +31,15 @@ fn roadY(z f64) f64 {
     21.0 + 5.0 * sine(z / 92.0) + 1.5 * sine(z / 39.0)
 }
 
+fn rowMetadata(column f64) bool {
+    column >= -512.0 && column < -508.0
+}
+
+fn heightScale(column f64) f64 {
+    if rowMetadata(column) { return 10.0 }
+    320.0
+}
+
 struct Terrain {
     seed i32
     spacing f64
@@ -63,7 +72,8 @@ struct Terrain {
     }
 
     fn Vertex(self, x f64, z f64) f64 {
-        floorReal(self.Elevation(x * self.spacing, z * self.spacing) * 10.0 + 0.5) / 10.0
+        const scale = heightScale(x)
+        floorReal(self.Elevation(x * self.spacing, z * self.spacing) * scale + 0.5) / scale
     }
 
     fn Surface(self, x f64, z f64) f64 {
@@ -89,13 +99,15 @@ fn writeTile(terrain Terrain, startX i32, startZ i32, cells i32) i32 {
         while x <= cells {
             const height = terrain.Elevation((f64.From(startX) + f64.From(x)) * terrain.spacing,
                 (f64.From(startZ) + f64.From(z)) * terrain.spacing)
-            const value = i32.From(floorReal(height * 10.0 + 0.5)) else { return 3 }
-            if value < 0 || value > 2047 {
-                return 3
+            const column = f64.From(startX) + f64.From(x)
+            const value = i32.From(floorReal(height * heightScale(column) + 0.5)) else { return 3 }
+            if value < 0 || value > 65535 { return 3 }
+            var lane = 0
+            if rowMetadata(column) {
+                if value > 2047 { return 3 }
+                lane = center % 32
+                center = center / 32
             }
-            // The first four high five-bit fields carry the row centre in 1/1024 m units.
-            const lane = center % 32
-            center = center / 32
             if output(value % 256) < 0 || output(value / 256 + lane * 8) < 0 {
                 return 1
             }

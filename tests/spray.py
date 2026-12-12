@@ -10,7 +10,7 @@ cmd = ["ffmpeg", "-y", "-loglevel", "error", *raw]
 controls = []
 frames = set()
 with subprocess.Popen([*cmd, "-c:v", "libvpx-vp9", "-threads", "2", "-row-mt", "1",
-                       "-speed", "5", "-crf", "18", "-b:v", "0", "-pix_fmt", "yuv420p",
+                       "-deadline", "realtime", "-cpu-used", "5", "-crf", "18", "-b:v", "0", "-pix_fmt", "yuv420p",
                        w/"spray.webm"], stdin=subprocess.PIPE) as encoder:
     for i in range(79):
         frame = sys.stdin.buffer.read(8294400)

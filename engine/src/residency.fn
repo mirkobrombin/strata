@@ -17,8 +17,10 @@ struct Tile {
     fn Read(self, i u64) Result<f64, TileError> {
         const lo = self.samples.At(2 * i) else { return .Err(.Storage) }
         const hi = self.samples.At(2 * i + 1) else { return .Err(.Storage) }
-        const dm = i32.From(hi * 256 + lo) else { return .Err(.Storage) }
-        .Ok(f64.From(dm & 2047) / 10.0)
+        const code = i32.From(hi * 256 + lo) else { return .Err(.Storage) }
+        const column = i32.From(i % 129) else { return .Err(.Storage) }
+        if rowMetadata(self.x + f64.From(column)) { return .Ok(f64.From(code & 2047) / 10.0) }
+        .Ok(f64.From(code) / 320.0)
     }
 
     fn Surface(self, x f64, z f64) Result<f64, TileError> {
@@ -46,11 +48,17 @@ fn buildTile(land Terrain, x f64, z f64, stamp u64) Result<own Tile, TileError> 
         var i = 0
         while i <= 128 {
             const h = land.Elevation((x + f64.From(i)) * land.spacing, (z + f64.From(j)) * land.spacing)
-            const value = u64.From(floorReal(h * 10.0 + 0.5)) else { return .Err(.Coordinate) }
-            if value > 2047 { return .Err(.Coordinate) }
+            const column = x + f64.From(i)
+            const value = u64.From(floorReal(h * heightScale(column) + 0.5)) else { return .Err(.Coordinate) }
+            if value > 65535 { return .Err(.Coordinate) }
+            var lane u64 = 0
+            if rowMetadata(column) {
+                if value > 2047 { return .Err(.Coordinate) }
+                lane = center % 32
+                center = center / 32
+            }
             data.WriteByte(value % 256) else { return .Err(.Storage) }
-            data.WriteByte(value / 256 + (center % 32) * 8) else { return .Err(.Storage) }
-            center = center / 32
+            data.WriteByte(value / 256 + lane * 8) else { return .Err(.Storage) }
             i = i + 1
         }
         j = j + 1

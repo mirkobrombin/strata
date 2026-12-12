@@ -19,3 +19,26 @@ test "terrain seeds are reproducible and tile size is bounded" {
     expect(writeTile(land, 0, 0, 4097) == 2)
     expect(writeTile(land, 0, 0, 0) == 2)
 }
+
+test "the road stays within half a height step and avoids terrace jumps" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var i = -512
+    while i < 1024 {
+        const z = f64.From(i)
+        const x = floorReal(roadX(z))
+        const delta = land.Vertex(x, z) - roadY(z)
+        expect(delta >= -0.001563 && delta <= 0.001563)
+        const bend = land.Vertex(x, z - 1.0) - 2.0 * land.Vertex(x, z) + land.Vertex(x, z + 1.0)
+        expect(bend > -0.009 && bend < 0.009)
+        i = i + 1
+    }
+}
+
+test "metadata columns decode across western page boundaries" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var cache = newCache(land)
+    for x in [-512.1, -512.0, -511.25, -510.0, -509.5, -508.1, -507.0] {
+        const height = cache.Height(x, 6.25) else { panic("metadata boundary") }
+        expect(height == land.Surface(x, 6.25))
+    }
+}
