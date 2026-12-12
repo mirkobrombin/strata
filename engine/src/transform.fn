@@ -1,0 +1,167 @@
+package strata.runtime
+
+extern c fn sine(angle f64) f64 as sin
+extern c fn cosine(angle f64) f64 as cos
+
+fn cross(a Vec3, b Vec3) Vec3 {
+    vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+struct Affine {
+    x Vec3
+    y Vec3
+    z Vec3
+    origin Vec3
+
+    fn Direction(self, v Vec3) Vec3 {
+        add(add(scale(self.x, v.x), scale(self.y, v.y)), scale(self.z, v.z))
+    }
+
+    fn Point(self, v Vec3) Vec3 {
+        add(self.origin, self.Direction(v))
+    }
+
+    fn Compose(self, child Affine) Affine {
+        Affine {
+            x = self.Direction(child.x)
+            y = self.Direction(child.y)
+            z = self.Direction(child.z)
+            origin = self.Point(child.origin)
+        }
+    }
+
+    fn Inverse(self) Option<Affine> {
+        const yz = cross(self.y, self.z)
+        const det = dot(self.x, yz)
+        if det == 0.0 {
+            return .None
+        }
+        const x = scale(yz, 1.0 / det)
+        const y = scale(cross(self.z, self.x), 1.0 / det)
+        const z = scale(cross(self.x, self.y), 1.0 / det)
+        .Some(Affine {
+            x = vector(x.x, y.x, z.x)
+            y = vector(x.y, y.y, z.y)
+            z = vector(x.z, y.z, z.z)
+            origin = vector(-dot(x, self.origin), -dot(y, self.origin), -dot(z, self.origin))
+        })
+    }
+}
+
+fn translation(offset Vec3) Affine {
+    Affine {
+        x = vector(1.0, 0.0, 0.0)
+        y = vector(0.0, 1.0, 0.0)
+        z = vector(0.0, 0.0, 1.0)
+        origin = offset
+    }
+}
+
+fn rotated(axis Vec3, v Vec3, angle f64) Vec3 {
+    const c = cosine(angle)
+    return add(add(scale(v, c), scale(cross(axis, v), sine(angle))), scale(axis, dot(axis, v) * (1.0 - c)))
+}
+
+fn localTransform(offset Vec3, axis Vec3, radians f64, size Vec3) Affine {
+    var result = translation(offset)
+    if dot(axis, axis) > 0.0 {
+        const n = unit(axis)
+        result.x = rotated(n, result.x, radians)
+        result.y = rotated(n, result.y, radians)
+        result.z = rotated(n, result.z, radians)
+    }
+    result.x = scale(result.x, size.x)
+    result.y = scale(result.y, size.y)
+    result.z = scale(result.z, size.z)
+    result
+}
+
+struct Node {
+    id u64
+    parent u64
+    local Affine
+}
+
+struct Pose {
+    id u64
+    world Affine
+}
+
+fn emptyPose() Pose {
+    Pose { id = 0 world = translation(vector(0.0, 0.0, 0.0)) }
+}
+
+enum HierarchyError {
+    Capacity
+    InvalidId
+    Duplicate
+    ParentOrder
+}
+
+struct Binding {
+    id u64
+    parent usize
+}
+
+fn unbound() Binding {
+    Binding { id = 0 parent = 0 }
+}
+
+fn bindHierarchy(nodes [Node], &links [Binding]) Result<void, HierarchyError> {
+    if len(links) < len(nodes) {
+        return .Err(.Capacity)
+    }
+    var i usize = 0
+    while i < len(nodes) {
+        const node = nodes[i]
+        if node.id == 0 {
+            return .Err(.InvalidId)
+        }
+        var parent = i
+        var j usize = 0
+        while j < i {
+            if nodes[j].id == node.id {
+                return .Err(.Duplicate)
+            }
+            if nodes[j].id == node.parent {
+                parent = j
+            }
+            j = j + 1
+        }
+        if node.parent != 0 && parent == i {
+            return .Err(.ParentOrder)
+        }
+        links[i] = Binding { id = node.id parent = parent }
+        i = i + 1
+    }
+    .Ok
+}
+
+fn propagate(nodes [Node], links [Binding], &poses [Pose]) Result<void, HierarchyError> {
+    if len(poses) < len(nodes) || len(links) < len(nodes) {
+        return .Err(.Capacity)
+    }
+    var i usize = 0
+    while i < len(nodes) {
+        const parent = links[i].parent
+        if nodes[i].id == 0 || nodes[i].id != links[i].id {
+            return .Err(.InvalidId)
+        }
+        if parent > i || (parent == i && nodes[i].parent != 0) ||
+            (parent < i && nodes[parent].id != nodes[i].parent) {
+            return .Err(.ParentOrder)
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(nodes) {
+        const parent = links[i].parent
+        var world = nodes[i].local
+        if parent < i {
+            world = poses[parent].world.Compose(world)
+        }
+        poses[i] = Pose { id = nodes[i].id world = world }
+        i = i + 1
+    }
+    .Ok
+}

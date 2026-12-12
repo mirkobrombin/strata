@@ -3,7 +3,10 @@ package strata.runtime
 extern c fn output(value i32) i32 as putchar
 
 fn render(first f64, second f64) i32 {
-    const scene = studio(first, second)
+    renderScene(studio(first, second))
+}
+
+fn renderScene(scene Scene) i32 {
     const camera = vector(0.0, 1.65, -5.2)
     var y = 0
     while y < 540 {
@@ -21,6 +24,9 @@ fn render(first f64, second f64) i32 {
 }
 
 fn main(args [String]) i32 {
+    if len(args) == 1 && args[0] == "--turntable" {
+        return turntable()
+    }
     if len(args) == 2 && args[0] == "--scene" {
         const document = loadStudio(args[1]) else { return 3 }
         return render(f64.From(document.jade) / 10.0, f64.From(document.amber) / 10.0)
@@ -47,6 +53,32 @@ fn main(args [String]) i32 {
         const left = world.Height(slots, first, alpha) else { return 1 }
         const right = world.Height(slots, second, alpha) else { return 1 }
         if render(left, right) != 0 {
+            return 1
+        }
+        frame = frame + 1
+    }
+    0
+}
+
+fn turntable() i32 {
+    var scene = studio(0.0, 0.0)
+    const zero = vector(0.0, 0.0, 0.0)
+    var nodes = [
+        Node { id = 100 parent = 0 local = translation(zero) },
+        Node { id = 7 parent = 100 local = translation(scene.left.center) },
+        Node { id = 5 parent = 100 local = translation(scene.right.center) }
+    ]
+    var links = [unbound(), unbound(), unbound()]
+    var poses = [emptyPose(), emptyPose(), emptyPose()]
+    bindHierarchy(nodes, &links) else { return 3 }
+    var frame = 0
+    while frame < 144 {
+        const angle = 6.283185307179586 * f64.From(frame) / 144.0
+        nodes[0].local = localTransform(zero, vector(0.0, 1.0, 0.0), angle, vector(1.0, 1.0, 1.0))
+        propagate(nodes, links, &poses) else { return 3 }
+        scene.left.center = poses[1].world.origin
+        scene.right.center = poses[2].world.origin
+        if renderScene(scene) != 0 {
             return 1
         }
         frame = frame + 1
