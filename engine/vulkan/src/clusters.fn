@@ -67,14 +67,17 @@ fn clusterFrame(handle u64, mode i32) i32 {
     var threshold = 0.0
     if mode == 32 || mode >= 34 { threshold = 5.0 }
     if mode == 33 { threshold = 1000000.0 }
-    clusterView(handle, threshold, zoom, mode == 34 || mode == 36, 0, 0)
+    clusterView(handle, threshold, zoom, mode, 0, 0)
 }
 
-fn clusterView(handle u64, threshold f64, zoom f64, stats bool, uploads i32, evictions i32) i32 {
+fn clusterView(handle u64, threshold f64, zoom f64, mode i32, uploads i32, evictions i32) i32 {
     var width u32 = 1920
     var height u32 = 1080
     var op u32 = 2
-    if stats {
+    if mode == 39 { op = 4 }
+    if mode == 40 { op = 5 }
+    if mode == 41 { op = 6 }
+    if mode == 34 || mode == 36 || mode == 38 {
         width = 8
         height = 8
         op = 3

@@ -85,7 +85,7 @@ vec3 floats(uint i) {
 
 #include "clusters.glsl"
 float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
-    if(view.mode==6) return traceClusters(origin,ray,nearest,hit,shadow);
+    if(view.mode==6) return traceClusters(origin,ray,nearest,hit,shadow,!shadow);
     if (view.mode != 3) return traceMesh(root,origin,ray,nearest,hit,shadow);
     hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
@@ -142,6 +142,9 @@ float softVisibility(vec3 p, vec3 axis, float radius, float distanceLimit, float
     }
     return openLight/8.;
 }
+
+#include "ggx.glsl"
+#include "studio.glsl"
 
 vec3 render(vec2 uv) {
     vec3 low = corner(root), high = corner(root+1);
@@ -208,24 +211,28 @@ vec3 render(vec2 uv) {
         vec3 lighting=vec3(.34,.44,.6)*(.11+.89*contact)+vec3(1.63,1.36,1.16)*key;
         float halo=exp(-dot(st,st)*2.6);
         vec3 c=stone*lighting*(.18+.82*halo);
+        if(view.mode==6 && view.op>=4u) {
+            vec3 bounce=studioBounce(origin,n,n,-ray,vec3(.042),.153,scale,angle);
+            if(view.op==6u) return bounce;
+            c=c*.94+bounce*halo;
+        }
         return mix(c,vec3(.022,.031,.048),smoothstep(.85,3.8,length(st)));
     }
     if(!ground && !ball && (hit.material&0x80000000u)!=0u) {
-        uint code=hit.material;
-        vec3 albedo=vec3(uvec3(code,code>>7,code>>14)&127u)/127.;
-        float metal=float((code>>21)&31u)/31.;
-        float rough=max(.055,float((code>>26)&31u)/31.);
-        Material m=Material(albedo,metal,rough);
+        Material m=decodeMaterial(hit.material);
+        vec3 albedo=m.base;
+        float metal=m.metal,rough=m.rough;
         vec3 f0=mix(vec3(.04),m.base,m.metal);
-        vec3 reflected=reflect(ray,n);
-        vec3 env=mix(vec3(.08,.064,.057),vec3(.39,.48,.64),smoothstep(-.4,.75,reflected.y));
-        vec3 strip=abs(reflected-vec3(.15,.55,0));
-        float blur=.04+.45*rough*rough;
-        env+=vec3(7.,4.7,2.4)*(1.-smoothstep(.085,.085+blur,strip.x))*smoothstep(-.2,.35,reflected.y);
-        env+=vec3(5.,6.4,8.)*(1.-smoothstep(.14,.14+blur,strip.z))*smoothstep(.18,.75,reflected.y);
-        vec3 radiance=albedo*(1.-metal)*mix(vec3(.14,.095,.07),sky*.59,n.y*.5+.5);
-        radiance+=env*fresnel(f0,dot(n,-ray))*(1.-.84*rough);
         vec3 origin=p+hit.face*scale*.00005;
+        vec3 env=stripLight(reflect(ray,n),rough);
+        vec3 radiance=albedo*(1.-metal)*mix(vec3(.14,.095,.07),sky*.59,n.y*.5+.5);
+        if(view.mode==6 && view.op>=4u) {
+            vec3 bounce=studioBounce(origin,n,hit.face,-ray,f0,rough,scale,angle);
+            if(view.op==6u) return bounce;
+            radiance+=bounce;
+        } else {
+            radiance+=env*fresnel(f0,dot(n,-ray))*(1.-.84*rough);
+        }
         float ao=softVisibility(origin,hit.face,1.6,.068*scale,angle+.37);
         radiance*=.32+.68*ao;
         if(dot(n,keyLight)>0.) {

@@ -85,7 +85,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     var frameBytes u32 = 960 * 540 * 4
     if mode == 18 || mode >= 22 { frameBytes = 1920 * 1080 * 4 }
-    const clusters = mode >= 31 && mode <= 36
+    const clusters = mode >= 31 && mode <= 41
     const mesh = clusters || mode == 6 || mode == 9 || mode == 30
     const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }

@@ -56,7 +56,7 @@ void clusterStats() {
     words[9]=uint(view.yaw);
 }
 
-float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool shadow) {
+float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool shadow,bool primary) {
     vec3 inv=1./mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end=root+words[root+6];
     uint i=root;
@@ -67,7 +67,7 @@ float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool s
         float enter=max(max(lo.x,lo.y),max(lo.z,0.));
         float leave=min(min(hi.x,hi.y),min(hi.z,nearest));
         uint flags=words[i+7],next=i+words[i+6];
-        if(enter>leave || (!shadow && (flags&4u)!=0u)) { i=next; continue; }
+        if(enter>leave || (primary && (flags&4u)!=0u)) { i=next; continue; }
         if(flags==0u) { i+=8; continue; }
         uint offset=(flags&2u)!=0u?12u:words[i+9];
         SurfaceHit candidate;
