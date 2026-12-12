@@ -1,5 +1,8 @@
 package strata.vulkan
 
+import std.env
+import strata.runtime
+
 extern c fn setHistory(handle u64, x f64, y f64, z f64, yaw f64, sequence u32) void as strata_history
 
 struct History {
@@ -10,6 +13,7 @@ struct History {
     width u32
     height u32
     sequence u32
+    quality u32
 
     fn prepare(&self, handle u64, width u32, height u32, x f64, y f64, z f64, yaw f64) bool {
         if width == 0 || height == 0 || width > 1920 || height > 1080 { return false }
@@ -20,10 +24,11 @@ struct History {
         if width != self.width || height != self.height || dx * dx + dy * dy + dz * dz > 16.0 || turn * turn > 0.04 {
             self.sequence = 0
         }
-        setHistory(handle, self.x, self.y, self.z, self.yaw, self.sequence)
+        setHistory(handle, self.x, self.y, self.z, self.yaw, self.sequence | (self.quality << 16))
         const w = (width * 2 + 2) / 3
         const h = (height * 2 + 2) / 3
         if !forestPass(handle, width, height, true) { return false }
+        if self.quality > 0 && recordPass(handle, 4, 64, 64, 0, 0, 0) != 0 { return false }
         if recordPass(handle, 1, w, h, w, h, width * height) != 0 { return false }
         if recordPass(handle, 2, width, height, w, h, 0) != 0 { return false }
         self.x = x
@@ -43,10 +48,50 @@ fn historyBytes() u32 {
 }
 
 fn newHistory() History {
-    History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 }
+    History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 quality = lightingTier() }
 }
 
 fn forestPass(handle u64, width u32, height u32, temporal bool) bool {
     if recordPass(handle, 3, 8, 64, 0, 0, 0) != 0 { return false }
     temporal || recordPass(handle, 0, width, height, 0, 0, 0) == 0
+}
+
+fn lightingTier() u32 {
+    const option = env.Get("STRATA_BOUNCE") else { return 1 }
+    match option {
+        Some(setting): {
+            if setting == "off" { return 0 }
+            if setting == "high" { return 2 }
+            if setting == "debug" { return 3 }
+        }
+        None: {}
+    }
+    1
+}
+
+fn probeFrames(handle u64) i32 {
+    var game = runtime.NewDrive()
+    var ring = newRing()
+    var history = newHistory()
+    var tick = 0
+    while tick < 960 {
+        if !game.Advance(0.0, 0.0, 0.0, true) { return -1 }
+        tick = tick + 1
+    }
+    const pose = game.Pose()
+    const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+    if !ring.resident(handle, row - 4) { return -1 }
+    var i = 0
+    while i < 32 {
+        var timeOfDay = 960
+        if i >= 16 { timeOfDay = 6480 }
+        setWeather(handle, runtime.Sky(timeOfDay))
+        if !history.prepare(handle, 1920, 1080, pose[0], pose[1], pose[2], pose[3]) { return -1 }
+        if dispatch(handle, 1920, 1080, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
+        if i == 0 || i == 15 || i == 16 || i == 31 {
+            if readback(handle) != 0 { return -1 }
+        }
+        i = i + 1
+    }
+    0
 }

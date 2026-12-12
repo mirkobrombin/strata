@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_LOADER_DEBUG=layer,error VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation STRATA_PROFILE=1
+tools/probe --build-only
+for tier in low off high debug; do
+    STRATA_BOUNCE=$tier "$TMPDIR/devices" --probe-study >"$TMPDIR/$tier.raw" 2>"$TMPDIR/$tier.log"
+done
+python3 tests/probes.py
+foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+"$TMPDIR/headless" --drive-stream >"$TMPDIR/poses.bin"
+python3 tests/camera-cut.py "$TMPDIR/devices"
