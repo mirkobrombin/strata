@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+dir="$TMPDIR/editor"
+mkdir -p "$dir/src"
+cp editor/foundation.{package,lock} "$dir/"
+cp engine/src/{math,trace,studio,physics}.fn editor/src/*.fn "$dir/src/"
+libs=()
+for lib in singularity gtk-4 gio-2.0 gobject-2.0 glib-2.0; do
+    libs+=(--native "${SINGULARITY_LIBDIR:-/usr/lib}/lib$lib.so")
+done
+foundationc build "$dir" --backend c --cc "$PWD/tools/cc" --native-link m "${libs[@]}" -o "$TMPDIR/strata-editor"

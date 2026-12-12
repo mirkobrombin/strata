@@ -1,0 +1,59 @@
+package strata.runtime
+
+extern c fn application(id *const u8, flags i32) *void as singularity_application_new
+extern c fn window(app *void) *void as singularity_widgets_window_new
+extern c fn title(win *void, name *const u8) void as singularity_widgets_window_set_title
+extern c fn content(win *void, child *void) void as singularity_widgets_window_set_content
+extern c fn sidebar(win *void, child *void) void as singularity_widgets_window_set_sidebar
+extern c fn sidebarWidth(win *void, width i32) void as singularity_widgets_window_set_sidebar_width
+extern c fn sidebarVisible(win *void) i32 as singularity_widgets_window_get_sidebar_visible
+extern c fn showSidebar(win *void, visible i32) void as singularity_widgets_window_set_sidebar_visible
+extern c fn section(text *const u8) *void as singularity_widgets_sidebar_section_label_new
+extern c fn row(icon *const u8, text *const u8) *void as singularity_widgets_sidebar_row_new
+extern c fn bubble(win *void, icon *const u8, tip *const u8, operation extern c fn(*void) void, data *void, destroy *void) *void as singularity_widgets_window_add_bubble_icon
+extern c fn ribbon(id *const u8) *void as singularity_widgets_context_ribbon_new
+extern c fn attach(bar *void, win *void) void as singularity_widgets_context_ribbon_attach
+extern c fn context(bar *void, id *const u8, label *const u8, icon *const u8) *void as singularity_widgets_context_ribbon_add_context
+extern c fn tool(group *void, icon *const u8, label *const u8, tip *const u8, operation *const u8, target *void) *void as singularity_widgets_ribbon_context_add_button
+extern c fn inspector(width i32, inset i32) *void as singularity_widgets_inspector_panel_new
+extern c fn page(panel *void, id *const u8, name *const u8, icon *const u8, child *void, primary i32) void as singularity_widgets_inspector_panel_add_page
+extern c fn selectPage(panel *void, id *const u8) void as singularity_widgets_inspector_panel_set_page
+extern c fn viewEdge(widget *void) void as singularity_widgets_apply_view_edge
+extern c fn inset(widget *void, floating i32, classic i32) void as singularity_widgets_apply_bubble_inset
+extern c fn switcher(stack *void) *void as singularity_widgets_bubble_switcher_new
+
+extern c fn run(app *void, argc i32, argv *void) i32 as g_application_run
+extern c fn release(obj *void) void as g_object_unref
+extern c fn connect(obj *void, signal *const u8, handler extern c fn(*void, *void) void, data *void, destroy *void, flags u32) u64 as g_signal_connect_data
+extern c fn present(win *void) void as gtk_window_present
+extern c fn size(win *void, width i32, height i32) void as gtk_window_set_default_size
+extern c fn box(orientation i32, spacing i32) *void as gtk_box_new
+extern c fn append(box *void, widget *void) void as gtk_box_append
+extern c fn label(text *const u8) *void as gtk_label_new
+extern c fn css(widget *void, name *const u8) void as gtk_widget_add_css_class
+extern c fn expandX(widget *void, value i32) void as gtk_widget_set_hexpand
+extern c fn expandY(widget *void, value i32) void as gtk_widget_set_vexpand
+extern c fn visible(widget *void) i32 as gtk_widget_get_visible
+extern c fn show(widget *void, value i32) void as gtk_widget_set_visible
+extern c fn split(axis i32) *void as gtk_paned_new
+extern c fn start(split *void, child *void) void as gtk_paned_set_start_child
+extern c fn end(split *void, child *void) void as gtk_paned_set_end_child
+extern c fn position(split *void, pixels i32) void as gtk_paned_set_position
+extern c fn stack() *void as gtk_stack_new
+extern c fn tab(stack *void, child *void, id *const u8, title *const u8) *void as gtk_stack_add_titled
+extern c fn selectTab(stack *void, id *const u8) void as gtk_stack_set_visible_child_name
+extern c fn compact(item *void, show i32) void as singularity_widgets_ribbon_item_set_label_in_compact
+extern c fn activeRow(widget *void, enabled i32) void as singularity_widgets_sidebar_row_set_active
+extern c fn detail(widget *void, text *const u8) void as singularity_widgets_sidebar_row_set_detail
+extern c fn spin(low f64, high f64, step f64) *void as gtk_spin_button_new_with_range
+extern c fn readSpin(widget *void) f64 as gtk_spin_button_get_value
+extern c fn writeSpin(widget *void, value f64) void as gtk_spin_button_set_value
+extern c fn slider(axis i32, low f64, high f64, step f64) *void as gtk_scale_new_with_range
+extern c fn readSlider(widget *void) f64 as gtk_range_get_value
+extern c fn writeSlider(widget *void, value f64) void as gtk_range_set_value
+extern c fn displayValue(widget *void, enabled i32) void as gtk_scale_set_draw_value
+extern c fn marginStart(widget *void, width i32) void as gtk_widget_set_margin_start
+extern c fn marginEnd(widget *void, width i32) void as gtk_widget_set_margin_end
+extern c fn marginTop(widget *void, width i32) void as gtk_widget_set_margin_top
+extern c fn store(win *void, key *const u8, data *void) void as g_object_set_data
+extern c fn lookup(win *void, key *const u8) *void as g_object_get_data

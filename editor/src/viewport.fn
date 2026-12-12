@@ -1,0 +1,43 @@
+package strata.runtime
+
+extern c fn picture() *void as gtk_picture_new
+extern c fn paint(widget *void, texture *void) void as gtk_picture_set_paintable
+extern c fn allocate(length usize) *u8 as g_malloc
+extern c fn wrap(data *u8, length usize) *void as g_bytes_new_take
+extern c fn freeBytes(data *void) void as g_bytes_unref
+extern c fn texture(width i32, height i32, format i32, bytes *void, stride usize) *void as gdk_memory_texture_new
+
+fn component(value f64) u8 {
+    const result = u8.From(encodeSRGB(value)) else {
+        panic("invalid pixel")
+    }
+    result
+}
+
+fn draw(widget *void, first f64, second f64) void {
+    // SAFETY: The RGB allocation holds three bytes per pixel. GBytes takes ownership after the final write.
+    unsafe {
+        const scene = studio(first, second)
+        const camera = vector(0.0, 1.65, -5.2)
+        const data = allocate(1555200)
+        var y = 0
+        var index usize = 0
+        while y < 540 {
+            var x = 0
+            while x < 960 {
+                const color = pixel(scene, camera, x, y, 960, 540)
+                *(data + index) = component(color.x)
+                *(data + index + 1) = component(color.y)
+                *(data + index + 2) = component(color.z)
+                index = index + 3
+                x = x + 1
+            }
+            y = y + 1
+        }
+        const bytes = wrap(data, index)
+        const image = texture(960, 540, 7, bytes, 2880)
+        paint(widget, image)
+        release(image)
+        freeBytes(bytes)
+    }
+}

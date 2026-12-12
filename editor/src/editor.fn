@@ -1,0 +1,88 @@
+package strata.runtime
+
+extern c fn toggleSidebar(win *void) void as strata_sidebar {
+    // SAFETY: The bubble belongs to this live window.
+    unsafe {
+        showSidebar(win, 1 - sidebarVisible(win))
+    }
+}
+
+extern c fn togglePanel(widget *void) void as strata_panel {
+    // SAFETY: The panel remains parented while the bubble is connected.
+    unsafe {
+        show(widget, 1 - visible(widget))
+    }
+}
+
+extern c fn toggle(source *void, widget *void) void as strata_toggle {
+    // SAFETY: The ribbon and its target share the window lifetime.
+    unsafe {
+        discard source
+        togglePanel(widget)
+    }
+}
+
+fn command(group *void, icon *const u8, name *const u8, callback extern c fn(*void, *void) void, data *void) void {
+    // SAFETY: The context owns the button and the window owns its callback target.
+    unsafe {
+        const button = tool(group, icon, name, name, null<*const u8>(), null<*void>())
+        compact(button, 1)
+        discard connect(button, cString("activated"), callback, data, null<*void>(), 0)
+    }
+}
+
+extern c fn activate(app *void, unused *void) void as strata_activate {
+    // SAFETY: The application owns the window and the window takes its child widgets.
+    unsafe {
+        discard unused
+        const win = window(app)
+        title(win, cString("Studio floor"))
+        size(win, 1240, 780)
+        const panel = inspector(288, 1)
+        const outliner = box(1, 4)
+        inset(outliner, 56, 8)
+        append(outliner, section(cString("World Outliner")))
+        sidebar(win, outliner)
+        sidebarWidth(win, 220)
+        showSidebar(win, 1)
+        const lower = box(1, 8)
+        const pages = stack()
+        const bar = ribbon(cString("org.strata.Editor"))
+        const viewport = picture()
+        bindScene(win, viewport, outliner, panel, pages, bar)
+        append(lower, switcher(pages))
+        append(lower, pages)
+        const area = split(1)
+        start(area, viewport)
+        end(area, lower)
+        position(area, 452)
+        expandY(area, 1)
+        const viewTools = context(bar, cString("view"), cString("View"), cString("view-reveal-symbolic"))
+        command(viewTools, cString("document-properties-symbolic"), cString("Details"), toggle, panel)
+        command(viewTools, cString("view-list-symbolic"), cString("Drawer"), toggle, lower)
+        discard bubble(win, cString("sidebar-show-symbolic"), cString("World Outliner"), toggleSidebar, win, null<*void>())
+        attach(bar, win)
+        discard bubble(win, cString("document-properties-symbolic"), cString("Details"), togglePanel, panel, null<*void>())
+        const column = box(1, 0)
+        viewEdge(column)
+        expandX(column, 1)
+        append(column, bar)
+        append(column, area)
+        const body = box(0, 0)
+        append(body, column)
+        append(body, panel)
+        content(win, body)
+        present(win)
+    }
+}
+
+fn main() i32 {
+    // SAFETY: The application is retained across the synchronous event loop.
+    unsafe {
+        const app = application(cString("org.strata.Editor"), 32)
+        discard connect(app, cString("activate"), activate, null<*void>(), null<*void>(), 0)
+        const status = run(app, 0, null<*void>())
+        release(app)
+        return status
+    }
+}

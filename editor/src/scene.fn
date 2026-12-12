@@ -1,0 +1,140 @@
+package strata.runtime
+
+fn heightAt(height f64, restitution f64, time f64) f64 {
+    var body = Body { height = height speed = 0.0 restitution = restitution }
+    var tick = 0
+    while f64.From(tick + 1) <= time {
+        body = step(body)
+        tick = tick + 1
+    }
+    sample(body, time - f64.From(tick))
+}
+
+extern c fn refresh(source *void, data *void) void as strata_refresh {
+    discard source
+    // SAFETY: Each signal belongs to a widget in the same live window.
+    unsafe {
+        const tick = readSlider(lookup(data, cString("strata-timeline")))
+        const left = heightAt(readSpin(lookup(data, cString("strata-first"))), 0.68, tick)
+        const right = heightAt(readSpin(lookup(data, cString("strata-second"))), 0.8, tick)
+        draw(lookup(data, cString("strata-viewport")), left, right)
+    }
+}
+
+extern c fn selectObject(source *void, data *void) void as strata_select {
+    // SAFETY: The signal passes a sidebar row and the owning window.
+    unsafe {
+        if source == lookup(data, cString("strata-left")) {
+            store(data, cString("strata-selected"), lookup(data, cString("strata-first")))
+            selectTab(lookup(data, cString("strata-properties")), cString("jade"))
+            activeRow(lookup(data, cString("strata-left")), 1)
+            activeRow(lookup(data, cString("strata-right")), 0)
+        } else {
+            store(data, cString("strata-selected"), lookup(data, cString("strata-second")))
+            selectTab(lookup(data, cString("strata-properties")), cString("amber"))
+            activeRow(lookup(data, cString("strata-left")), 0)
+            activeRow(lookup(data, cString("strata-right")), 1)
+        }
+        show(lookup(data, cString("strata-panel")), 1)
+    }
+}
+
+fn moveSelected(data *void, offset f64) void {
+    // SAFETY: The selected spin button remains a child of the inspector.
+    unsafe {
+        writeSlider(lookup(data, cString("strata-timeline")), 0.0)
+        writeSpin(lookup(data, cString("strata-selected")), readSpin(lookup(data, cString("strata-selected"))) + offset)
+    }
+}
+
+extern c fn lift(source *void, data *void) void as strata_lift {
+    discard source
+    moveSelected(data, 0.1)
+}
+
+extern c fn lowerObject(source *void, data *void) void as strata_lower {
+    discard source
+    moveSelected(data, -0.1)
+}
+
+extern c fn groundObject(source *void, data *void) void as strata_ground {
+    discard source
+    moveSelected(data, -2.0)
+}
+
+fn padded(axis i32, spacing i32) *void {
+    // SAFETY: The caller parents the floating box.
+    unsafe {
+        const group = box(axis, spacing)
+        marginStart(group, 16)
+        marginEnd(group, 16)
+        marginTop(group, 12)
+        return group
+    }
+}
+
+fn transform(name *const u8, material *const u8, field *void) *void {
+    // SAFETY: The property group takes the field as a child.
+    unsafe {
+        const group = padded(1, 12)
+        const heading = label(name)
+        css(heading, cString("title-3"))
+        append(group, heading)
+        append(group, section(cString("Transform")))
+        append(group, label(cString("Height above floor (m)")))
+        append(group, field)
+        append(group, section(cString("Surface")))
+        append(group, label(material))
+        return group
+    }
+}
+
+fn bindScene(win *void, viewport *void, outliner *void, panel *void, pages *void, bar *void) void {
+    // SAFETY: The stored pointers borrow children of this window. Signals connect after setup.
+    unsafe {
+        const left = row(cString("media-record-symbolic"), cString("Sphere 01"))
+        const right = row(cString("media-record-symbolic"), cString("Sphere 02"))
+        detail(left, cString("Jade"))
+        detail(right, cString("Amber"))
+        append(outliner, left)
+        append(outliner, right)
+        const first = spin(0.0, 2.0, 0.1)
+        const second = spin(0.0, 2.0, 0.1)
+        writeSpin(first, 0.3)
+        writeSpin(second, 0.8)
+        const properties = stack()
+        discard tab(properties, transform(cString("Sphere 01"), cString("Jade"), first), cString("jade"), cString("Sphere 01"))
+        discard tab(properties, transform(cString("Sphere 02"), cString("Amber"), second), cString("amber"), cString("Sphere 02"))
+        page(panel, cString("details"), cString("Details"), cString("document-properties-symbolic"), properties, 1)
+        selectPage(panel, cString("details"))
+        const timeline = slider(0, 0.0, 360.0, 1.0)
+        displayValue(timeline, 1)
+        expandX(timeline, 1)
+        const strip = padded(0, 8)
+        append(strip, label(cString("Physics tick")))
+        append(strip, timeline)
+        append(strip, label(cString("120 Hz")))
+        discard tab(pages, strip, cString("simulation"), cString("Timeline"))
+        discard tab(pages, label(cString("Studio floor   /   CPU reference   /   960 x 540   /   sRGB")), cString("render"), cString("Output"))
+        const data = win
+        store(win, cString("strata-viewport"), viewport)
+        store(win, cString("strata-panel"), panel)
+        store(win, cString("strata-left"), left)
+        store(win, cString("strata-right"), right)
+        store(win, cString("strata-properties"), properties)
+        store(win, cString("strata-first"), first)
+        store(win, cString("strata-second"), second)
+        store(win, cString("strata-timeline"), timeline)
+        discard connect(left, cString("clicked"), selectObject, data, null<*void>(), 0)
+        discard connect(right, cString("clicked"), selectObject, data, null<*void>(), 0)
+        discard connect(first, cString("value-changed"), refresh, data, null<*void>(), 0)
+        discard connect(second, cString("value-changed"), refresh, data, null<*void>(), 0)
+        discard connect(timeline, cString("value-changed"), refresh, data, null<*void>(), 0)
+        const tools = context(bar, cString("transform"), cString("Transform"), cString("document-edit-symbolic"))
+        command(tools, cString("go-up-symbolic"), cString("Raise"), lift, data)
+        command(tools, cString("go-down-symbolic"), cString("Lower"), lowerObject, data)
+        command(tools, cString("document-revert-symbolic"), cString("On floor"), groundObject, data)
+        selectObject(left, data)
+        refresh(left, data)
+    }
+}
