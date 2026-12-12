@@ -1,0 +1,85 @@
+package strata.runtime
+
+import strata.catalog
+import std.bytes
+import std.fs
+import std.text
+
+struct MeshRange {
+    offset u32
+    length u32
+    owner usize
+
+    fn Offset(self) u32 { self.offset }
+    fn Length(self) u32 { self.length }
+    fn Owner(self) usize { self.owner }
+}
+
+struct ScenePlan {
+    resources [32]MeshRange
+    hashes [32]String
+    total u32
+
+    fn Words(self) u32 { self.total }
+    fn Range(self, i usize) MeshRange { self.resources[i] }
+    fn Hash(self, i usize) String { text.Copy(self.hashes[self.resources[i].owner]) }
+}
+
+fn PlanScene(scene Composition, dir String) Result<ScenePlan, DocumentError> {
+    const n = u32.From(scene.Count()) else { return .Err(.Invalid) }
+    var total = (n * 2 - 1) * 24 + 8
+    const blank = MeshRange { offset = 0 length = 0 owner = 0 }
+    var resources = [blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank]
+    var hashes = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
+    var i usize = 0
+    while i < scene.Count() {
+        const name = scene.Asset(i)
+        var j usize = 0
+        while j < i && scene.Asset(j) != name { j = j + 1 }
+        if j < i {
+            resources[i] = resources[j]
+        } else {
+            const hash = catalog.Resolve(dir, name)
+            if hash == "" { return .Err(.Invalid) }
+            j = 0
+            while j < i && hashes[j] != hash { j = j + 1 }
+            if j < i {
+                resources[i] = resources[j]
+            } else {
+                const size = fs.Size(dir + "/" + hash + ".bvh") else { return .Err(.Invalid) }
+                if size < 76 || size % 4 != 0 || size > 42991624 { return .Err(.Invalid) }
+                const length = u32.From(size / 4) else { return .Err(.Invalid) }
+                if total + length > 25165824 { return .Err(.Invalid) }
+                resources[i] = MeshRange { offset = total length = length owner = i }
+                total = total + length
+            }
+            hashes[i] = hash
+        }
+        i = i + 1
+    }
+    .Ok(ScenePlan { resources = resources hashes = hashes total = total })
+}
+
+fn exportScene(path String, dir String, outputDir String) i32 {
+    const scene = LoadComposition(path) else { return 3 }
+    const exists = fs.Exists(outputDir) else { return 4 }
+    if exists { return 4 }
+    const plan = PlanScene(scene, dir) else { return 3 }
+    fs.CreateDirectory(outputDir) else { return 4 }
+    const root = fs.OpenRoot(outputDir) else { return 4 }
+    var i usize = 0
+    while i < scene.Count() {
+        if plan.hashes[i] != "" {
+            if plan.resources[i].owner == i {
+                const blob = catalog.Verified(dir, plan.hashes[i]) else { return 3 }
+                const length = blob.Len() else { return 3 }
+                if length != u64.From(plan.resources[i].length) * 4 { return 3 }
+                root.WriteFile(plan.hashes[i] + ".bvh", blob, 420) else { return 4 }
+            }
+            if !catalog.Publish(root, scene.Asset(i) + ".asset", plan.hashes[i] + "\n") { return 4 }
+        }
+        i = i + 1
+    }
+    root.WriteFile("world.scene", bytes.FromText(scene.encode()), 420) else { return 4 }
+    0
+}

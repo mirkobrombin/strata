@@ -12,11 +12,16 @@ destination=$TMPDIR
 game=${1:-strata}
 case $game in
     strata|pulse|relay|vault) games=("$game") ;;
+    scene)
+        [[ $# == 3 && -f $2 && -d $3 ]] || exit 2
+        scene=$(realpath "$2")
+        assets=$(realpath "$3")
+        games=(scene) ;;
     all) games=(strata pulse relay vault) ;;
     *) exit 2 ;;
 esac
 mkdir "$build/source"
-git archive "$commit" engine templates/input templates/relay docs/input.md tools/cc tools/probe tools/pulse tools/vault docs/vault.md docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
+git archive "$commit" engine templates/input templates/relay docs/input.md docs/compositions.md tools/render-scene tools/cc tools/probe tools/pulse tools/vault docs/vault.md docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
 export TMPDIR="$build" TMP="$build" TEMP="$build"
 cd "$build/source"
 tools/probe --build-only
@@ -29,7 +34,10 @@ for game in "${games[@]}"; do
     ln "$build/devices" "$target/strata"
     ln "$build/headless" "$target/headless"
     cp licenses/Foundation-MIT.txt docs/input.md templates/input/ijkl.input "$target/"
-    if [[ $game == pulse ]]; then
+    if [[ $game == scene ]]; then
+        cp tools/render-scene docs/compositions.md "$target/"
+        "$target/headless" --export-scene "$scene" "$assets" "$target/content"
+    elif [[ $game == pulse ]]; then
         cp tools/pulse docs/pulse.md "$target/"
     elif [[ $game == vault ]]; then
         cp tools/vault docs/vault.md "$target/"
@@ -42,7 +50,9 @@ for game in "${games[@]}"; do
     cd "$target"
     printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
     awk '$1=="package" && $2=="strata.catalog" {print "catalog=" $3 " " $4}' "$build/source/engine/vulkan/foundation.lock" >> VERSION
-    if [[ $game == pulse ]]; then
+    if [[ $game == scene ]]; then
+        sha256sum strata headless VERSION render-scene compositions.md Foundation-MIT.txt content/* > SHA256SUMS
+    elif [[ $game == pulse ]]; then
         sha256sum strata headless VERSION pulse pulse.md Foundation-MIT.txt > SHA256SUMS
     elif [[ $game == vault ]]; then
         sha256sum strata headless VERSION vault vault.md Foundation-MIT.txt > SHA256SUMS

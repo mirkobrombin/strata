@@ -5,13 +5,6 @@ import std.fs
 import std.text
 import strata.catalog
 
-fn publish(root fs.RootWriter, name String, value String) bool {
-    const check = catalog.Digest(bytes.FromText(name + "\n" + value))
-    if check == "" { return false }
-    root.WriteFile(name, bytes.FromText(check + value), 420) else { return false }
-    true
-}
-
 fn cached(dir String, key String) String {
     const hash = catalog.ReadRecord(dir, key)
     const data = catalog.Verified(dir, hash) else { return "" }
@@ -34,11 +27,11 @@ fn ingest(path String, id String, dir String) i32 {
         hash = catalog.Digest(data)
         if hash == "" { return 5 }
         root.WriteFile(hash + ".bvh", data, 420) else { return 5 }
-        if !publish(root, key, hash) { return 5 }
+        if !catalog.Publish(root, key, hash) { return 5 }
     }
     const record = hash + "\n" + key + "\n" + path + "\n"
     if catalog.ReadRecord(dir, id + ".asset") == record { return 0 }
-    if !publish(root, id + ".asset", record) { return 5 }
+    if !catalog.Publish(root, id + ".asset", record) { return 5 }
     0
 }
 

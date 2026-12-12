@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+app=$(cd "$(dirname "$0")" && pwd)
+export STRATA_ASSETS="$app/content"
+export STRATA_SCENE=${STRATA_SCENE:-"$STRATA_ASSETS/world.scene"}
+case ${1:-} in
+    "") exec "$app/strata" --scene ;;
+    --ids) exec "$app/strata" --scene-ids ;;
+    *) exit 2 ;;
+esac

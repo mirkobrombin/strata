@@ -3,21 +3,13 @@ package strata.vulkan
 import strata.catalog
 import strata.runtime
 import std.env
-import std.fs
 import std.text
 
-struct Resource {
-    offset u32
-    length u32
-    owner usize
-    textured u32
-}
-
-fn uploadMesh(dest u64, dir String, hash String, item Resource) Result<u32, i32> {
+fn uploadMesh(dest u64, dir String, hash String, item runtime.MeshRange) Result<u32, i32> {
     const data = catalog.Verified(dir, hash) else { return .Err(1) }
     const size = data.Len() else { return .Err(1) }
-    if size != u64.From(item.length) * 4 { return .Err(1) }
-    const address = dest + u64.From(item.offset) * 4
+    if size != u64.From(item.Length()) * 4 { return .Err(1) }
+    const address = dest + u64.From(item.Offset()) * 4
     // SAFETY: preflight reserves the exact file length in the mapped buffer.
     unsafe {
         const ptr = pointerFromAddress<*u8>(usize.From(address))
@@ -29,12 +21,13 @@ fn uploadMesh(dest u64, dir String, hash String, item Resource) Result<u32, i32>
     if magic == 843601474 { stride = 25 }
     if magic == 877155906 { stride = 27 }
     const length = u32.From(mappedWord(address, 1)) else { return .Err(1) }
-    if stride == 0 || length != item.length - 2 || Validate(address + 8, length, stride) != 0 { return .Err(1) }
+    if stride == 0 || length != item.Length() - 2 || Validate(address + 8, length, stride) != 0 { return .Err(1) }
     if stride == 27 { return .Ok(1) }
     .Ok(0)
 }
 
-fn sceneData(dest u64, dir String, &scene runtime.Composition, hashes [String], &resources [Resource]) bool {
+fn sceneData(dest u64, dir String, &scene runtime.Composition, plan runtime.ScenePlan) bool {
+    var textured [32]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     const camera = scene.Camera()
     var i usize = 0
     while i < 8 {
@@ -44,14 +37,14 @@ fn sceneData(dest u64, dir String, &scene runtime.Composition, hashes [String], 
     }
     i = 0
     while i < scene.Count() {
-        const item = resources[i]
-        if item.owner == i {
-            const mapped = uploadMesh(dest, dir, hashes[i], item) else { return false }
-            resources[i].textured = mapped
+        const item = plan.Range(i)
+        if item.Owner() == i {
+            const mapped = uploadMesh(dest, dir, plan.Hash(i), item) else { return false }
+            textured[i] = mapped
         } else {
-            resources[i].textured = resources[item.owner].textured
+            textured[i] = textured[item.Owner()]
         }
-        const address = dest + u64.From(item.offset + 2) * 4
+        const address = dest + u64.From(item.Offset() + 2) * 4
         const low = [bound(address, 0), bound(address, 2), bound(address, 4)]
         const high = [bound(address, 1), bound(address, 3), bound(address, 5)]
         if !scene.SetBounds(i, low, high) { return false }
@@ -70,8 +63,8 @@ fn sceneData(dest u64, dir String, &scene runtime.Composition, hashes [String], 
             j = j + 1
         }
         const source = node.Source()
-        storeWord(dest, cursor, resources[source].offset + 2)
-        storeWord(dest, cursor + 1, resources[source].textured)
+        storeWord(dest, cursor, plan.Range(source).Offset() + 2)
+        storeWord(dest, cursor + 1, textured[source])
         storeWord(dest, cursor + 2, scene.Finish(source))
         storeWord(dest, cursor + 3, scene.Id(source))
         cursor = cursor + 4
@@ -88,42 +81,12 @@ fn renderComposition(handle u64, mode i32) i32 {
     if path == "" || dir == "" { return -1 }
     const loaded = runtime.LoadComposition(path) else { return -1 }
     var scene = loaded
-    const n = u32.From(scene.Count()) else { return -1 }
-    var total = (n * 2 - 1) * 24 + 8
-    const blank = Resource { offset = 0 length = 0 owner = 0 textured = 0 }
-    var resources = [blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank, blank]
-    var hashes = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""]
-    var i usize = 0
-    while i < scene.Count() {
-        const name = scene.Asset(i)
-        var j usize = 0
-        while j < i && scene.Asset(j) != name { j = j + 1 }
-        if j < i {
-            resources[i] = resources[j]
-        } else {
-            const hash = catalog.Resolve(dir, name)
-            if hash == "" { return -1 }
-            j = 0
-            while j < i && hashes[j] != hash { j = j + 1 }
-            if j < i {
-                resources[i] = resources[j]
-            } else {
-                const size = fs.Size(dir + "/" + hash + ".bvh") else { return -1 }
-                if size < 76 || size % 4 != 0 || size > 42991624 { return -1 }
-                const length = u32.From(size / 4) else { return -1 }
-                if total + length > 25165824 { return -1 }
-                resources[i] = Resource { offset = total length = length owner = i textured = 0 }
-                total = total + length
-                hashes[i] = hash
-            }
-        }
-        i = i + 1
-    }
+    const plan = runtime.PlanScene(scene, dir) else { return -1 }
     const frame u32 = 8294400
-    if storage(handle, frame + total * 4) != 0 { return -1 }
+    if storage(handle, frame + plan.Words() * 4) != 0 { return -1 }
     var dest u64 = 0
     if mapWords(handle, frame, &dest) != 0 { return -1 }
-    const valid = sceneData(dest, dir, &scene, hashes, &resources)
+    const valid = sceneData(dest, dir, &scene, plan)
     unmapCanvas(handle)
     if !valid || makePipeline(handle, 2) != 0 { return -1 }
     startProfile(handle, mode)

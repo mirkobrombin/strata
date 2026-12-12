@@ -56,3 +56,11 @@ fn Resolve(dir String, id String) String {
     if separator != 10 || !ValidId(hash) { return "" }
     hash
 }
+
+fn Publish(root fs.RootWriter, name String, value String) bool {
+    if text.Contains(name, "/") || text.Contains(name, "..") { return false }
+    const check = Digest(bytes.FromText(name + "\n" + value))
+    if check == "" { return false }
+    root.WriteFile(name, bytes.FromText(check + value), 420) else { return false }
+    true
+}
