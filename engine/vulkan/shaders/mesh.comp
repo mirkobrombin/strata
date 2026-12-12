@@ -150,6 +150,14 @@ vec3 render(vec2 uv) {
         ray = normalize(forward*1.52+uv.x*right-uv.y*cross(forward,right));
         press = vec3(0.52*sin(2.5*view.first),1.3,0.35+0.48*cos(3.0*view.first));
     }
+    if (view.mode == 5) {
+        scale = 3.8;
+        low.y = 0.0;
+        eye = vec3(1.7,3.8,-3.6);
+        forward = normalize(vec3(0,1.35,0.12)-eye);
+        right = normalize(cross(vec3(0,1,0),forward));
+        ray = normalize(forward*1.72+uv.x*right-uv.y*cross(forward,right));
+    }
     float plane = ray.y<0 ? (low.y-eye.y)/ray.y : 1e6;
     SurfaceHit hit;
     float t = trace(eye,ray,plane,hit,false);
@@ -170,7 +178,21 @@ vec3 render(vec2 uv) {
     vec3 sky = vec3(0.43,0.59,0.78);
     vec3 base = ground ? vec3(0.28,0.34,0.40) : vec3(0.77,0.43,0.21);
     if (ball) base = vec3(0.94,0.28,0.045);
-    if (!ground && !ball && view.mode == 4) {
+    if (view.mode == 5) {
+        if (ground) {
+            base = vec3(0.24,0.47,0.45);
+        } else {
+            vec2 st = vec2(abs(hit.uv.x-0.5)*2.0,hit.uv.y);
+            base = mix(vec3(0.012,0.023,0.085),vec3(0.015,0.26,0.36),st.x);
+            float eyelet = length((st-vec2(0.56,0.13))*vec2(0.35,1));
+            vec2 cell = fract(vec2(st.x*7.0+sin(st.y*13.0),st.y*11.0))-0.5;
+            float spot = 1.0-smoothstep(0.055,0.125,length(cell));
+            spot *= smoothstep(0.14,0.32,st.y)*(1.0-smoothstep(0.48,0.74,st.y));
+            base = mix(base,vec3(0.55,0.97,1),spot+smoothstep(0.93,0.99,st.x));
+            base = mix(base,vec3(1.0,0.61,0.12),1.0-smoothstep(0.024,0.033,eyelet));
+            base = mix(base,vec3(0.004),1.0-smoothstep(0.012,0.018,eyelet));
+        }
+    } else if (!ground && !ball && view.mode == 4) {
         vec2 edge = min(hit.uv,1.0-hit.uv);
         float hem = min(edge.x,edge.y);
         float stripe = abs(hem-0.045);
@@ -191,6 +213,15 @@ vec3 render(vec2 uv) {
     if (view.mode == 4 && !ball && sphereHit(p,sun,press)<2*scale) diffuse = 0;
     vec3 ambient = mix(vec3(0.08,0.045,0.03),sky*0.48,n.y*0.5+0.5);
     vec3 color = base*ambient + (base+spec*0.52)*diffuse*vec3(1.6,1.37,1.13);
+    if (view.mode == 5) {
+        vec2 q = p.xz + vec2(0,view.first*1.2) + 0.24*p.y;
+        q += 0.26*sin(3.2*q.yx+view.first);
+        float waves = cos(q.x*4.8)+sin(q.y*5.7)+sin(dot(q,vec2(3.5,4.2)));
+        float lines = 1.0-smoothstep(0.0,0.44,abs(waves));
+        color *= vec3(0.25,0.68,0.9)*(0.54+0.46*lines);
+        color += vec3(0.015,0.12,0.16)*pow(1.0-max(dot(n,-ray),0.0),3.0);
+        return mix(color,vec3(0.009,0.11,0.19),smoothstep(3.0,11.0,t));
+    }
     return mix(color,sky,smoothstep(1.8,4.4,t/scale));
 }
 

@@ -41,6 +41,7 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--instances" { mode = 9 }
     if len(args) == 1 && args[0] == "--weather" { mode = 10 }
     if len(args) == 1 && args[0] == "--deform" { mode = 11 }
+    if len(args) == 1 && args[0] == "--swim" { mode = 12 }
     if mode == 0 && len(args) != 0 {
         return 2
     }

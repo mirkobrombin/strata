@@ -24,6 +24,7 @@ fn renderScene(scene Scene) i32 {
 }
 
 fn Run(args [String]) i32 {
+    if len(args) == 1 && args[0] == "--swim" { return swimmer() }
     if len(args) == 1 && args[0] == "--fabric" { return fabricStream() }
     if len(args) == 1 && args[0] == "--cradle" { return cradle() }
     if len(args) == 1 && args[0] == "--drive-audio" { return driveAudio() }

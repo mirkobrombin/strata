@@ -44,6 +44,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     var frameBytes u32 = 960 * 540 * 4
     const mesh = mode == 6 || mode == 9
+    const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }
     if mode == 5 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
@@ -54,8 +55,8 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         if paged { extra = 72 * 33284 }
     }
     if status == 0 {
-        if mesh || mode == 11 { extra = meshBytes(&stride) }
-        if mode == 11 && (extra != 67552 || stride != 25) { status = -1 }
+        if mesh || deforming { extra = meshBytes(&stride) }
+        if deforming && (extra != 67552 || stride != 25) { status = -1 }
         if mesh && extra == 0 { status = -1 }
     }
     if status == 0 {
@@ -76,8 +77,8 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && mode == 8 { status = replayTrial(handle) }
     if status == 0 && mode == 10 { status = weatherFrames(handle) }
     if status == 0 && mode == 9 { status = instanceFrames(handle, frameBytes) }
-    if status == 0 && mode == 11 { status = deformFrames(handle, frameBytes, extra) }
-    if status == 0 && !paged && mode != 9 && mode != 11 {
+    if status == 0 && deforming { status = deformFrames(handle, frameBytes, extra, mode - 7) }
+    if status == 0 && !paged && mode != 9 && !deforming {
         if mode == 4 {
             status = driveFrames(handle)
         } else {

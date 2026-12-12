@@ -1,0 +1,88 @@
+package strata.runtime
+
+fn wingKey(time f64, offset Vec3, angle f64) JointKey {
+    JointKey { time = time offset = offset orientation = rotation(vector(0.0, 0.0, 1.0), angle) }
+}
+
+fn wing(offset Vec3, phase f64, amplitude f64) Affine {
+    const keys = [wingKey(0.0, offset, 0.0), wingKey(0.25, offset, amplitude * 0.72),
+        wingKey(0.5, offset, amplitude), wingKey(0.75, offset, amplitude * 0.72),
+        wingKey(1.0, offset, 0.0), wingKey(1.25, offset, -amplitude * 0.72),
+        wingKey(1.5, offset, -amplitude), wingKey(1.75, offset, -amplitude * 0.72),
+        wingKey(2.0, offset, 0.0)]
+    const key = match sampleTrack(keys, phase, true) {
+        Some(value): value
+        None: panic("invalid wing track")
+    }
+    key.matrix()
+}
+
+fn swimmer() i32 {
+    const zero = vector(0.0, 0.0, 0.0)
+    const rest = translation(zero)
+    const shoulder = vector(0.26, 0.0, 0.0)
+    const forearm = vector(0.66, 0.0, 0.0)
+    var bones = [
+        Node { id = 1 parent = 0 local = rest },
+        Node { id = 2 parent = 1 local = translation(scale(shoulder, -1.0)) },
+        Node { id = 3 parent = 2 local = translation(scale(forearm, -1.0)) },
+        Node { id = 4 parent = 1 local = translation(shoulder) },
+        Node { id = 5 parent = 4 local = translation(forearm) }
+    ]
+    var links = [unbound(), unbound(), unbound(), unbound(), unbound()]
+    var poses = [emptyPose(), emptyPose(), emptyPose(), emptyPose(), emptyPose()]
+    var palette = [rest, rest, rest, rest, rest]
+    bindHierarchy(bones, &links) else { return 2 }
+    propagate(bones, links, &poses) else { return 2 }
+    var inverse = poses
+    var i usize = 0
+    while i < 5 {
+        inverse[i].world = match poses[i].world.Inverse() {
+            Some(m): m
+            None: { return 2 }
+        }
+        i = i + 1
+    }
+    var surface = newSurface()
+    var frame = 0
+    while frame < 96 {
+        const time = f64.From(frame) / 24.0
+        const phase = time * 3.141592653589793
+        const center = vector(0.22 * sine(phase * 0.5), 1.28 - 0.12 * sine(phase), 0.0)
+        bones[0].local = localTransform(center, vector(0.0, 1.0, 0.0), 0.28 * cosine(phase * 0.5), vector(1.0, 1.0, 1.0))
+        bones[1].local = wing(scale(shoulder, -1.0), time, -0.55)
+        bones[2].local = wing(scale(forearm, -1.0), time - 0.42, -0.60)
+        bones[3].local = wing(shoulder, time, 0.55)
+        bones[4].local = wing(forearm, time - 0.42, 0.60)
+        propagate(bones, links, &poses) else { return 2 }
+        if !skinPalette(poses, inverse, &palette) { return 2 }
+        var y usize = 0
+        while y <= 16 {
+            const row = f64.From(y) else { return 2 }
+            const v = saturate(row / 13.0)
+            const tail = saturate((row - 13.0) / 3.0)
+            var x usize = 0
+            while x <= 16 {
+                const col = f64.From(x) else { return 2 }
+                const u = col / 8.0 - 1.0
+                const a = root(u * u)
+                const width = (0.32 + 1.5 * power(sine(v * 3.141592653589793), 1.65) - 0.25 * v) * (1.0 - 0.9 * tail)
+                const crest = 0.28 * power(1.0 - a, 2.0) * sine(v * 3.141592653589793)
+                const wave = sine(phase * 2.0 - v * 3.0 - tail * 2.0)
+                const p = vector(u * width + tail * wave * 0.22, crest + 0.09 * a * wave,
+                    -0.98 + v * 1.84 + 1.14 * tail + 0.45 * a * a * (1.0 - v))
+                var joint usize = 1
+                if x > 8 { joint = 3 }
+                const d = a * width
+                var point = skinPoint(p, palette[0], palette[joint], fade(saturate((d - 0.1) / 0.4)))
+                if d > 0.6 { point = skinPoint(p, palette[joint], palette[joint + 1], fade(saturate((d - 0.6) / 0.65))) }
+                surface.points[y][x] = point
+                x = x + 1
+            }
+            y = y + 1
+        }
+        if !writeSurface(&surface) { return 1 }
+        frame = frame + 1
+    }
+    0
+}
