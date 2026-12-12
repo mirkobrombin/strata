@@ -39,7 +39,8 @@ fn play(handle u64) i32 {
     var frames u64 = 0
     var resolved u64 = 0
     while true {
-        const keys = controls(actions)
+        const input = readInput(actions, true)
+        const keys = input.keys
         if keys < 0 { break }
         var width u32 = 0
         var height u32 = 0
@@ -78,10 +79,11 @@ fn play(handle u64) i32 {
                 Err(reason): { print("Checkpoint unavailable") }
             }
         }
+        const axes = input.pad.Drive(keys)
         while accumulator >= 1000 {
-            const throttle = f64.From(keys & 1)
-            const brake = f64.From((keys >> 1) & 1)
-            const steering = f64.From(((keys >> 3) & 1) - ((keys >> 2) & 1))
+            const throttle = axes[0]
+            const brake = axes[1]
+            const steering = axes[2]
             if trial {
                 const gates = rally.Gates()
                 if !game.Race(&rally, throttle, brake, steering, (keys & 16) != 0) { return -1 }

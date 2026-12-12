@@ -97,3 +97,39 @@ fn LoadActions(path String) Result<ActionMap, DocumentError> {
     const source = fs.ReadTextSync(path, 1024) else { return .Err(.Read) }
     decodeActions(source)
 }
+
+struct Pad {
+    Held i32
+    Pressed i32
+    X i32
+    Y i32
+    LeftTrigger i32
+    RightTrigger i32
+
+    fn Keys(self, keyboard i32, driving bool) i32 {
+        var keys = keyboard
+        if (self.Held & 2048) != 0 || (!driving && self.Y < -12000) { keys = keys | 1 }
+        if (self.Held & 4096) != 0 || (!driving && self.Y > 12000) { keys = keys | 2 }
+        if (self.Held & 8192) != 0 || (!driving && self.X < -12000) { keys = keys | 4 }
+        if (self.Held & 16384) != 0 || (!driving && self.X > 12000) { keys = keys | 8 }
+        if (self.Held & 1) != 0 { keys = keys | 16 }
+        if (self.Pressed & 8) != 0 { keys = keys | 32 }
+        if (self.Pressed & 64) != 0 { keys = keys | 64 }
+        if (self.Pressed & 2) != 0 { keys = keys | 128 }
+        if (self.Pressed & 4) != 0 { keys = keys | 256 }
+        if (self.Pressed & 1024) != 0 { keys = keys | 512 }
+        keys
+    }
+
+    fn Drive(self, keys i32) [3]f64 {
+        var throttle = saturate((f64.From(self.RightTrigger) - 1024.0) / 31743.0)
+        var brake = saturate((f64.From(self.LeftTrigger) - 1024.0) / 31743.0)
+        var steering = 0.0
+        if self.X > 4800 { steering = saturate((f64.From(self.X) - 4800.0) / 27967.0) }
+        if self.X < -4800 { steering = -saturate((-f64.From(self.X) - 4800.0) / 27968.0) }
+        if (keys & 1) != 0 { throttle = 1.0 }
+        if (keys & 2) != 0 { brake = 1.0 }
+        if (keys & 12) != 0 { steering = f64.From(((keys >> 3) & 1) - ((keys >> 2) & 1)) }
+        [throttle, brake, steering]
+    }
+}

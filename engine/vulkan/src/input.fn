@@ -3,7 +3,7 @@ package strata.vulkan
 import strata.runtime
 import std.env
 
-extern c fn pollButtons(&held u32, &pressed u32) i32 as strata_controls
+extern c fn pollButtons(&held u32, &pressed u32, &buttons i32, &edges i32, &x i32, &y i32, &left i32, &right i32) i32 as strata_controls
 
 fn bindings() Result<runtime.ActionMap, i32> {
     const variable = env.Get("STRATA_INPUT") else { return .Err(1) }
@@ -16,9 +16,26 @@ fn bindings() Result<runtime.ActionMap, i32> {
     }
 }
 
-fn controls(actions runtime.ActionMap) i32 {
+struct InputFrame {
+    keys i32
+    pad runtime.Pad
+}
+
+fn readInput(actions runtime.ActionMap, driving bool) InputFrame {
     var held u32 = 0
     var pressed u32 = 0
-    if pollButtons(&held, &pressed) < 0 { return -1 }
-    actions.Resolve(held, pressed)
+    var buttons = 0
+    var edges = 0
+    var x = 0
+    var y = 0
+    var left = 0
+    var right = 0
+    const status = pollButtons(&held, &pressed, &buttons, &edges, &x, &y, &left, &right)
+    const pad = runtime.Pad { Held = buttons Pressed = edges X = x Y = y LeftTrigger = left RightTrigger = right }
+    if status < 0 { return InputFrame { keys = -1 pad = pad } }
+    InputFrame { keys = pad.Keys(actions.Resolve(held, pressed), driving) pad = pad }
+}
+
+fn controls(actions runtime.ActionMap) i32 {
+    readInput(actions, false).keys
 }

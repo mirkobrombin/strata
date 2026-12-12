@@ -12,6 +12,24 @@ static VkExtent2D extent;
 static VkFormat format;
 static VkImage *images;
 static int dirty;
+static SDL_GameController *controller;
+static SDL_JoystickID controller_id = -1;
+
+static void select_controller(void) {
+    if (controller && SDL_GameControllerGetAttached(controller)) return;
+    if (controller) SDL_GameControllerClose(controller);
+    controller = NULL;
+    controller_id = -1;
+    int count = SDL_NumJoysticks();
+    for (int i = 0; i < count; ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        controller = SDL_GameControllerOpen(i);
+        if (controller) {
+            controller_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
+            break;
+        }
+    }
+}
 
 VkResult strata_instance(VkInstance *instance, int windowed) {
     VkInstanceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
@@ -20,6 +38,7 @@ VkResult strata_instance(VkInstance *instance, int windowed) {
     if (windowed) {
         if (SDL_Init(SDL_INIT_VIDEO) < 0)
             goto fail;
+        if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0) select_controller();
         window = SDL_CreateWindow(windowed == 17 ? "Strata / Vault" : windowed == 15 ? "Strata / Relay" : windowed == 13 ? "Strata / Pulse" : "Strata / Valley road", SDL_WINDOWPOS_CENTERED,
             SDL_WINDOWPOS_CENTERED, 960, 540, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (!window || !SDL_Vulkan_GetInstanceExtensions(window, &count, names))
@@ -46,6 +65,9 @@ fail:
 
 void strata_shutdown(VkInstance instance) {
     strata_audio_close();
+    if (controller) SDL_GameControllerClose(controller);
+    controller = NULL;
+    controller_id = -1;
     if (strata_surface)
         vkDestroySurfaceKHR(instance, strata_surface, NULL);
     strata_surface = VK_NULL_HANDLE;
@@ -74,17 +96,36 @@ static uint32_t key_bit(SDL_Scancode code) {
     }
 }
 
-int32_t strata_controls(uint32_t *held, uint32_t *pressed) {
+int32_t strata_controls(uint32_t *held, uint32_t *pressed, int32_t *buttons, int32_t *edges,
+                        int32_t *x, int32_t *y, int32_t *left, int32_t *right) {
     SDL_Event event;
+    *edges = *buttons = *x = *y = *left = *right = 0;
     *pressed = 0;
     *held = 0;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
             return -1;
+        if (event.type == SDL_CONTROLLERDEVICEADDED || event.type == SDL_CONTROLLERDEVICEREMOVED) {
+            SDL_JoystickID previous = controller_id;
+            select_controller();
+            if (previous != controller_id) *edges = 0;
+        }
+        if (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.which == controller_id && event.cbutton.button < 31)
+            *edges |= 1 << event.cbutton.button;
         if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
             dirty = 1;
         if (event.type == SDL_KEYDOWN && !event.key.repeat)
             *pressed |= key_bit(event.key.keysym.scancode);
+    }
+    if (controller && SDL_GetKeyboardFocus() == window) {
+        for (int i = 0; i <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT; ++i)
+            if (SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)i)) *buttons |= 1 << i;
+        *x = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
+        *y = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY);
+        *left = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+        *right = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+    } else {
+        *edges = 0;
     }
     int length;
     const Uint8 *keys = SDL_GetKeyboardState(&length);

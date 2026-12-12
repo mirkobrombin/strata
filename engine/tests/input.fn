@@ -22,3 +22,20 @@ test "invalid input profiles fail atomically" {
         i = i + 1
     }
 }
+
+test "controller steering stays analog in Valley and uses digital movement elsewhere" {
+    const pad = Pad { Held = 1 Pressed = 1024 X = -18784 Y = -15000 LeftTrigger = 800 RightTrigger = 32767 }
+    expect(pad.Keys(0, false) == 533 && pad.Keys(0, true) == 528)
+    const analog = pad.Drive(pad.Keys(0, true))
+    expect(analog[0] == 1.0 && analog[1] == 0.0 && analog[2] == -0.5)
+    expect(pad.Drive(8)[2] == 1.0 && pad.Drive(12)[2] == 0.0)
+}
+
+test "controller neutral zone and signed extrema" {
+    var pad = Pad { Held = 0 Pressed = 0 X = -4800 Y = 0 LeftTrigger = 0 RightTrigger = 1024 }
+    expect(pad.Drive(0)[0] == 0.0 && pad.Drive(0)[2] == 0.0)
+    pad.X = -32768
+    expect(pad.Drive(0)[2] == -1.0)
+    pad.X = 32767
+    expect(pad.Drive(0)[2] == 1.0)
+}
