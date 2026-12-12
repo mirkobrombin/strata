@@ -58,6 +58,7 @@ for compact in (False,True):
     else:
         result["frame"] = difference(frames[-2], reference)
         result["coupe"] = difference(frames[-2,540:1000,720:1200], reference[540:1000,720:1200])
+        assert np.array_equal(frames[-2,874:896,918:1002], reference[874:896,918:1002])
     del frames
 (w/"drive-quality.json").write_text(json.dumps(result, indent=2)+"\n")
 print(result)
