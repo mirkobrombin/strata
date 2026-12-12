@@ -1,0 +1,38 @@
+package strata.runtime
+
+test "cloth keeps its pins and clears the moving sphere for four seconds" {
+    var cloth = fabric()
+    const original = cloth
+    var i = 0
+    var moved = false
+    while i < 480 {
+        const t = f64.From(i) / 120.0
+        const center = press(t)
+        cloth.step(t, center, 0.47)
+        var y usize = 0
+        while y <= 16 {
+            var x usize = 0
+            while x <= 16 {
+                const p = cloth.grid[y][x].current
+                if original.grid[y][x].weight == 0.0 {
+                    expect(closePoint(p, original.grid[y][x].current))
+                }
+                const offset = difference(p, center)
+                expect(dot(offset, offset) >= 0.22089999)
+                if x < 16 {
+                    const edge = difference(p, cloth.grid[y][x + 1].current)
+                    expect(dot(edge, edge) < 0.04)
+                }
+                if y < 16 {
+                    const edge = difference(p, cloth.grid[y + 1][x].current)
+                    expect(dot(edge, edge) < 0.04)
+                }
+                x = x + 1
+            }
+            y = y + 1
+        }
+        if cloth.grid[8][8].current.z < -0.3 { moved = true }
+        i = i + 1
+    }
+    expect(moved)
+}

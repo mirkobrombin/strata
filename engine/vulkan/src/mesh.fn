@@ -95,3 +95,20 @@ fn instanceFrames(handle u64, offset u32) i32 {
     }
     0
 }
+
+fn deformFrames(handle u64, offset u32, length u32) i32 {
+    var frame = 0
+    while frame < 96 {
+        if frame > 0 {
+            var stride u32 = 9
+            if meshBytes(&stride) != length || stride != 25 { return -1 }
+            if upload(handle, offset, length) != 0 { return -1 }
+        }
+        if checkBuffer(handle, offset, 25) != 0 { return -1 }
+        const t = f64.From(frame * 5 + 4) / 120.0
+        if dispatch(handle, 960, 540, t, 0.0, 0.0, 0.0, 0.0, 0.0, 4) != 0 { return -1 }
+        if readback(handle) != 0 { return -1 }
+        frame = frame + 1
+    }
+    0
+}

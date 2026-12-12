@@ -115,6 +115,15 @@ float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shado
     return nearest;
 }
 
+float sphereHit(vec3 origin, vec3 ray, vec3 center) {
+    vec3 d = origin-center;
+    float b = dot(d,ray);
+    float h = b*b-dot(d,d)+0.45*0.45;
+    if (h < 0.0) return 1e6;
+    float t = -b-sqrt(h);
+    return t>0.0001 ? t : 1e6;
+}
+
 vec3 render(vec2 uv) {
     vec3 low = corner(root), high = corner(root+1);
     float scale = max(length(high-low),0.001);
@@ -131,16 +140,44 @@ vec3 render(vec2 uv) {
         right = normalize(cross(vec3(0,1,0),forward));
         ray = normalize(forward*1.72+uv.x*right-uv.y*cross(forward,right));
     }
+    vec3 press = vec3(0);
+    if (view.mode == 4) {
+        scale = 3.2;
+        low.y = 0.0;
+        eye = vec3(2.8,1.67,-4.25);
+        forward = normalize(vec3(0,1.26,-0.15)-eye);
+        right = normalize(cross(vec3(0,1,0),forward));
+        ray = normalize(forward*1.52+uv.x*right-uv.y*cross(forward,right));
+        press = vec3(0.52*sin(2.5*view.first),1.3,0.35+0.48*cos(3.0*view.first));
+    }
     float plane = ray.y<0 ? (low.y-eye.y)/ray.y : 1e6;
     SurfaceHit hit;
     float t = trace(eye,ray,plane,hit,false);
     vec3 n = hit.normal;
+    bool ball = false;
+    if (view.mode == 4) {
+        float nearBall = sphereHit(eye,ray,press);
+        if (nearBall < t) {
+            ball = true;
+            t = nearBall;
+            n = normalize(eye+t*ray-press);
+            hit.face = n;
+        }
+    }
     bool ground = t == plane;
     if (ground) n = vec3(0,1,0);
     vec3 p = eye+ray*t;
     vec3 sky = vec3(0.43,0.59,0.78);
     vec3 base = ground ? vec3(0.28,0.34,0.40) : vec3(0.77,0.43,0.21);
-    if (!ground && hit.material != 0u) {
+    if (ball) base = vec3(0.94,0.28,0.045);
+    if (!ground && !ball && view.mode == 4) {
+        vec2 edge = min(hit.uv,1.0-hit.uv);
+        float hem = min(edge.x,edge.y);
+        float stripe = abs(hem-0.045);
+        base = mix(vec3(0.012,0.13,0.29),vec3(0.016,0.44,0.48),hit.uv.y);
+        base = mix(base,vec3(1,0.68,0.20),1.0-smoothstep(0.005,0.01,stripe));
+        base *= 0.94+0.06*cos(400.0*hit.uv.x)*cos(400.0*hit.uv.y);
+    } else if (!ground && !ball && hit.material != 0u) {
         float key = float(hit.material%127u)/127.0;
         base = 0.34+0.29*cos(6.283185*(key+vec3(0.0,0.33,0.66)));
         float band = abs(fract(hit.uv.x*8.0+hit.uv.y*2.0)-0.5);
@@ -151,6 +188,7 @@ vec3 render(vec2 uv) {
     float spec = pow(max(dot(n,normalize(sun-ray)),0),48);
     if (diffuse>0 && trace(p+(ground?n:hit.face)*scale*0.00002,sun,2*scale,ignored,true)<2*scale)
         diffuse = 0;
+    if (view.mode == 4 && !ball && sphereHit(p,sun,press)<2*scale) diffuse = 0;
     vec3 ambient = mix(vec3(0.08,0.045,0.03),sky*0.48,n.y*0.5+0.5);
     vec3 color = base*ambient + (base+spec*0.52)*diffuse*vec3(1.6,1.37,1.13);
     return mix(color,sky,smoothstep(1.8,4.4,t/scale));
