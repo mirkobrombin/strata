@@ -1,0 +1,25 @@
+package strata.runtime
+
+test "transient targets alias only after the last consumer" {
+    var g = NewFrameGraph()
+    expect(!g.Compile(1024))
+    const color = g.Pass(0, 200)
+    expect(g.Pass(8, 200) == 0)
+    const bright = g.Pass(color, 50)
+    const horizontal = g.Pass(bright, 50)
+    const vertical = g.Pass(horizontal, 50)
+    expect(g.Pass(color | vertical, 100) == 16)
+    expect(!g.Compile(399) && g.Words() == 0)
+    expect(g.Compile(400) && g.Words() == 400)
+    expect(g.Offset(0) == 100 && g.Offset(4) == 0)
+    expect(g.Offset(1) == 300 && g.Offset(2) == 350)
+    expect(g.Offset(3) == g.Offset(1))
+    expect(g.Pass(0, 100) == 0)
+}
+
+test "frame budgets reject arithmetic wrap" {
+    var g = NewFrameGraph()
+    const source = g.Pass(0, 4294967295)
+    expect(g.Pass(source, 1) != 0)
+    expect(!g.Compile(4294967295))
+}

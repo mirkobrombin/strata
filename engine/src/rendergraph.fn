@@ -1,0 +1,70 @@
+package strata.runtime
+
+struct FrameGraph {
+    batch Batch
+    size [16]u32
+    last [16]usize
+    offset [16]u32
+    total u32
+
+    fn Pass(&self, inputs u32, words u32) u32 {
+        if words == 0 || self.total != 0 { return 0 }
+        const index = self.batch.count
+        const resource = self.batch.Add(inputs)
+        if resource == 0 { return 0 }
+        self.size[index] = words
+        self.last[index] = index
+        var bit u32 = 1
+        var i usize = 0
+        while i < index {
+            if (inputs & bit) != 0 { self.last[i] = index }
+            bit = bit * 2
+            i = i + 1
+        }
+        resource
+    }
+
+    fn Compile(&self, budget u32) bool {
+        if self.batch.count == 0 || self.total != 0 { return false }
+        const output = self.batch.count - 1
+        var end = self.size[output]
+        if end > budget { return false }
+        var offsets = self.offset
+        var i usize = 0
+        while i < output {
+            var start = self.size[output]
+            var j usize = 0
+            while j < i {
+                const limit = offsets[j] + self.size[j]
+                if self.last[j] >= i && start < limit && (start >= offsets[j] || self.size[i] > offsets[j] - start) {
+                    start = limit
+                    j = 0
+                } else {
+                    j = j + 1
+                }
+            }
+            if self.size[i] > budget - start { return false }
+            offsets[i] = start
+            if end < start + self.size[i] { end = start + self.size[i] }
+            i = i + 1
+        }
+        self.offset = offsets
+        self.total = end
+        true
+    }
+
+    fn Words(self) u32 { self.total }
+
+    fn Offset(self, index usize) u32 {
+        if self.total == 0 || index >= self.batch.count { return 0 }
+        self.offset[index]
+    }
+}
+
+fn NewFrameGraph() FrameGraph {
+    const zero [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    FrameGraph {
+        batch = NewBatch() size = zero offset = zero total = 0
+        last = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+}
