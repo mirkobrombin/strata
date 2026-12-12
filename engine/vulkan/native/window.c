@@ -20,7 +20,7 @@ VkResult strata_instance(VkInstance *instance, int windowed) {
     if (windowed) {
         if (SDL_Init(SDL_INIT_VIDEO) < 0)
             goto fail;
-        window = SDL_CreateWindow(windowed == 13 ? "Strata / Pulse" : "Strata / Valley road", SDL_WINDOWPOS_CENTERED,
+        window = SDL_CreateWindow(windowed == 15 ? "Strata / Relay" : windowed == 13 ? "Strata / Pulse" : "Strata / Valley road", SDL_WINDOWPOS_CENTERED,
             SDL_WINDOWPOS_CENTERED, 960, 540, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (!window || !SDL_Vulkan_GetInstanceExtensions(window, &count, names))
             goto fail;

@@ -12,7 +12,7 @@ void main() {
     if (any(greaterThanEqual(pixel,view.size))) return;
     float scale = min(view.size.x/960.0,view.size.y/540.0);
     vec2 p = (vec2(pixel)+0.5-vec2(view.size)*0.5)/scale;
-    vec3 color = rgb(view.background);
+    vec3 color = mix(rgb(view.background),rgb(view.z),smoothstep(-230.0,220.0,p.y));
     uint base = words.length()-512;
     float aa = 0.72/scale;
     for (uint j=0;j<uint(view.count);j++) {

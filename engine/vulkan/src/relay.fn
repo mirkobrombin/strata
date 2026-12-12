@@ -1,0 +1,144 @@
+package strata.vulkan
+
+import strata.runtime
+import std.env
+import std.fs
+import std.text
+
+extern c fn oscillate(value f64) f64 as sin
+
+fn drawLevel(handle u64, game runtime.Platform, width u32, height u32, order i32) i32 {
+    var address u64 = 0
+    if mapCanvas(handle, &address) != 0 { return -1 }
+    var c = Canvas { address = address count = 0 failed = false }
+    const a = game.State()
+    const time = f64.From(a[9]) / 60.0
+    const gold = 16765810
+    const mint = 5435855
+    const night = 1251392
+    const mist = 3484018
+    const paper = 16579036
+    c.circle(198.0, -122.0, 76.0, 0.0, 16754782, 44.0)
+    c.circle(228.0, -154.0, 62.0, 0.0, 3540338, 0.0)
+    var k = 0
+    while k < 11 {
+        const seed = f64.From(k)
+        const offset = oscillate(seed * 27.1) * 55.0
+        c.shape(-435.0 + seed * 97.0 - f64.From(a[0]) * 0.006, 320.0 + offset, 72.0, 305.0, 72.0, 0.0, mist, 0.0)
+        k = k + 1
+    }
+    k = 0
+    while k < 6 {
+        const star = f64.From(k)
+        c.circle(-406.0 + 145.0 * star, -191.0 + 58.0 * oscillate(star * 32.0), 1.8 + oscillate(time + star), 0.0, paper, 4.0)
+        k = k + 1
+    }
+    var row = 0
+    var bit = 1
+    while row < 13 {
+        var col = 0
+        while col < 24 {
+            const code = game.Tile(col, row)
+            const x = f64.From(col * 40 - 460)
+            const y = f64.From(row * 40 - 240)
+            if code == 35 || code == 61 {
+                var end = col + 1
+                while end < 24 && game.Tile(end, row) == code { end = end + 1 }
+                const radius = f64.From(end - col) * 20.0
+                const middle = x + radius - 20.0
+                var h = 20.0
+                var tint = 12495599
+                if code == 61 { h = 7.0 }
+                if code == 35 { tint = mint }
+                c.shape(middle, y - 20.0 + h, radius, h, 6.0, 0.0, night, 0.0)
+                c.shape(middle, y - 18.0, radius, 2.0, 2.0, 0.0, tint, 4.0)
+                col = end
+                continue
+            }
+            if code == 42 {
+                if (a[6] & bit) == 0 {
+                    const bob = y + oscillate(time * 4.0 + x) * 4.0
+                    c.circle(x, bob, 10.0, 3.0, gold, 8.0)
+                    c.circle(x, bob, 3.0, 0.0, paper, 0.0)
+                }
+                bit = bit * 2
+            }
+            if code == 67 {
+                var color = 10389437
+                if a[4] == col * 400 + 200 && a[5] == row * 400 + 200 { color = mint }
+                c.shape(x, y, 2.0, 20.0, 2.0, 0.0, paper, 0.0)
+                c.shape(x + 10.0, y - 12.0, 10.0, 7.0, 2.0, 0.0, color, 3.0)
+            }
+            if code == 69 {
+                var tint = 11249040
+                if a[6] == a[7] { tint = gold }
+                c.shape(x, y - 8.0, 19.0, 28.0, 16.0, 4.0, tint, 8.0)
+                if game.Won { c.circle(x, y, 48.0, 3.0, tint, 18.0) }
+            }
+            col = col + 1
+        }
+        row = row + 1
+    }
+    const px = f64.From(a[0]) / 10.0 - 480.0
+    const py = f64.From(a[1]) / 10.0 - 260.0
+    c.shape(px, py, 11.0, 14.0, 7.0, 0.0, paper, 3.0)
+    c.shape(px, py - 4.0, 9.0, 6.0, 5.0, 0.0, night, 0.0)
+    c.circle(px + f64.From(a[2]) * 0.06, py - 4.0, 3.0, 0.0, mint, 3.0)
+    c.shape(px - 6.0, py + 13.0, 4.0, 2.0, 2.0, 0.0, night, 0.0)
+    c.shape(px + 6.0, py + 13.0, 4.0, 2.0, 2.0, 0.0, night, 0.0)
+    c.submit(handle, width, height, order, 3540338, 15104895)
+}
+
+fn relay(handle u64, recorded bool) i32 {
+    const dir = env.Get("STRATA_LEVEL") else { return -1 }
+    const folder = match dir {
+        Some(path): path
+        None: "templates/relay"
+    }
+    const start = runtime.LoadLevel(folder + "/level.txt") else { return -1 }
+    var game = start
+    if recorded {
+        const source = fs.ReadTextSync(folder + "/route.txt", 36000) else { return -1 }
+        var tick u64 = 0
+        while tick + 1 < text.ByteLen(source) {
+            const keys = runtime.ReplayKey(source, tick)
+            if keys < 0 { return -1 }
+            game.Step(keys)
+            if tick % 2 == 0 {
+                if drawLevel(handle, game, 960, 540, 1) != 0 || readback(handle) != 0 { return -1 }
+            }
+            tick = tick + 1
+        }
+        const end = text.ByteAt(source, tick) else { return -1 }
+        if end != 10 || !game.Won { return -1 }
+        return 0
+    }
+    var last = milliseconds()
+    var accumulator u64 = 0
+    while true {
+        const keys = controls()
+        if keys < 0 { break }
+        if (keys & 32) != 0 {
+            match runtime.LoadLevel(folder + "/level.txt") {
+                Ok(level): { game = level }
+                Err(reason): { print("Level reload failed") }
+            }
+        }
+        var width u32 = 0
+        var height u32 = 0
+        var order = 0
+        const ready = displaySize(handle, &width, &height, &order)
+        if ready < 0 { return -1 }
+        const now = milliseconds()
+        const delta = now - last
+        last = now
+        if ready == 0 { continue }
+        if delta < 250 { accumulator = accumulator + delta * 60 }
+        while accumulator >= 1000 {
+            game.Step(keys)
+            accumulator = accumulator - 1000
+        }
+        if drawLevel(handle, game, width, height, order) != 0 || present(handle) < 0 { return -1 }
+    }
+    0
+}

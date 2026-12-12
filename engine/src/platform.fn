@@ -1,0 +1,208 @@
+package strata.runtime
+
+import std.fs
+import std.format
+import std.text
+
+struct Platform {
+    tiles String
+    x i32
+    y i32
+    vx i32
+    vy i32
+    homeX i32
+    homeY i32
+    buffer i32
+    grace i32
+    held bool
+    collected i32
+    total i32
+    falls i32
+    elapsed i32
+    Won bool
+
+    fn Tile(self, x i32, y i32) i32 {
+        if x < 0 || x >= 24 || y < 0 || y >= 13 { return 46 }
+        const offset = u64.From(y * 25 + x) else { return 46 }
+        const code = text.ByteAt(self.tiles, offset) else { return 46 }
+        const value = i32.From(code) else { return 46 }
+        value
+    }
+
+    fn State(self) [10]i32 {
+        [self.x, self.y, self.vx, self.vy, self.homeX, self.homeY,
+            self.collected, self.total, self.falls, self.elapsed]
+    }
+
+    fn blocked(self, x i32, y i32, falling bool) bool {
+        if x < 110 || x > 9490 || y < 150 { return true }
+        var row = (y - 150) / 400
+        while row <= (y + 149) / 400 {
+            var col = (x - 110) / 400
+            while col <= (x + 109) / 400 {
+                const tile = self.Tile(col, row)
+                if tile == 35 || (tile == 61 && falling && self.y + 150 <= row * 400) { return true }
+                col = col + 1
+            }
+            row = row + 1
+        }
+        false
+    }
+
+    fn moveAxis(&self, distance i32, vertical bool) bool {
+        var sign = 1
+        if distance < 0 { sign = -1 }
+        var left = distance * sign
+        while left > 0 {
+            const amount = sign * clampInt(left, 1, 10)
+            var x = self.x
+            var y = self.y
+            if vertical { y = y + amount } else { x = x + amount }
+            if self.blocked(x, y, vertical && sign > 0) { return false }
+            self.x = x
+            self.y = y
+            left = left - 10
+        }
+        true
+    }
+
+    fn triggers(&self) void {
+        if self.y > 5400 {
+            self.x = self.homeX
+            self.y = self.homeY
+            self.vx = 0
+            self.vy = 0
+            self.grace = 0
+            self.buffer = 0
+            if self.falls < 1000000 { self.falls = self.falls + 1 }
+            return
+        }
+        var row = 0
+        var bit = 1
+        while row < 13 {
+            var col = 0
+            while col < 24 {
+                const code = self.Tile(col, row)
+                const x = col * 400 + 200
+                const y = row * 400 + 200
+                const dx = x - self.x
+                const dy = y - self.y
+                if dx * dx + dy * dy < 57600 {
+                    if code == 42 { self.collected = self.collected | bit }
+                    if code == 67 {
+                        self.homeX = x
+                        self.homeY = y
+                    }
+                    if code == 69 && self.collected == self.total { self.Won = true }
+                }
+                if code == 42 { bit = bit * 2 }
+                col = col + 1
+            }
+            row = row + 1
+        }
+    }
+
+    fn Step(&self, keys i32) void {
+        if self.Won { return }
+        if self.elapsed < 100000000 { self.elapsed = self.elapsed + 1 }
+        const jump = (keys & 17) != 0
+        if jump && !self.held { self.buffer = 7 }
+        self.held = jump
+        const axis = ((keys >> 3) & 1) - ((keys >> 2) & 1)
+        self.vx = self.vx + clampInt(axis * 68 - self.vx, -12, 12)
+        if self.grace > 0 && self.buffer > 0 {
+            self.vy = -164
+            self.grace = 0
+            self.buffer = 0
+        }
+        if self.buffer > 0 { self.buffer = self.buffer - 1 }
+        if self.grace > 0 { self.grace = self.grace - 1 }
+        if !jump && self.vy < -70 { self.vy = -70 }
+        self.vy = clampInt(self.vy + 9, -164, 200)
+        if !self.moveAxis(self.vx, false) { self.vx = 0 }
+        if !self.moveAxis(self.vy, true) {
+            if self.vy > 0 { self.grace = 6 }
+            self.vy = 0
+        }
+        self.triggers()
+    }
+}
+
+fn decodeLevel(source String) Result<Platform, DocumentError> {
+    if text.ByteLen(source) != 325 { return .Err(.Invalid) }
+    var game = Platform { tiles = text.Copy(source) x = 0 y = 0 homeX = 0 homeY = 0 vx = 0 vy = 0
+        grace = 0 buffer = 0 held = false collected = 0 total = 0 falls = 0 elapsed = 0 Won = false }
+    var row = 0
+    var exits = 0
+    var cost = 0
+    while row < 13 {
+        const end = u64.From(row * 25 + 24) else { return .Err(.Invalid) }
+        const newline = text.ByteAt(source, end) else { return .Err(.Invalid) }
+        if newline != 10 { return .Err(.Invalid) }
+        var col = 0
+        while col < 24 {
+            const c = game.Tile(col, row)
+            if c != 35 && c != 46 && c != 42 && c != 61 && c != 67 && c != 69 && c != 83 { return .Err(.Invalid) }
+            if c == 35 || c == 61 {
+                if c != game.Tile(col - 1, row) { cost = cost + 2 }
+            }
+            if c == 42 {
+                if game.total >= 255 { return .Err(.Invalid) }
+                game.total = game.total * 2 + 1
+                cost = cost + 2
+            }
+            if c == 83 || c == 67 || c == 69 {
+                const below = game.Tile(col, row + 1)
+                if below != 35 && below != 61 { return .Err(.Invalid) }
+                if c == 83 {
+                    if game.x != 0 { return .Err(.Invalid) }
+                    game.x = col * 400 + 200
+                    game.y = row * 400 + 200
+                    game.homeX = game.x
+                    game.homeY = game.y
+                }
+                if c == 69 { exits = exits + 1 }
+                cost = cost + 2
+            }
+            col = col + 1
+        }
+        row = row + 1
+    }
+    if exits != 1 || game.x == 0 || cost > 40 { return .Err(.Invalid) }
+    .Ok(game)
+}
+
+fn LoadLevel(path String) Result<Platform, DocumentError> {
+    const source = fs.ReadTextSync(path, 325) else { return .Err(.Read) }
+    decodeLevel(source)
+}
+
+fn ReplayKey(source String, tick u64) i32 {
+    const key = text.ByteAt(source, tick) else { return -1 }
+    if key == 46 { return 0 }
+    if key == 97 { return 4 }
+    if key == 100 { return 8 }
+    if key == 65 { return 20 }
+    if key == 68 { return 24 }
+    if key == 106 { return 16 }
+    -1
+}
+
+fn replayLevel(path String, inputs String) i32 {
+    const loaded = LoadLevel(path) else { return 2 }
+    const source = fs.ReadTextSync(inputs, 36000) else { return 2 }
+    var game = loaded
+    var tick u64 = 0
+    while tick + 1 < text.ByteLen(source) {
+        const keys = ReplayKey(source, tick)
+        if keys < 0 { return 2 }
+        game.Step(keys)
+        tick = tick + 1
+        print(format.U64(tick) + " " + format.I32(game.x) + " " + format.I32(game.y) +
+            " " + format.I32(game.collected) + " " + format.I32(game.falls))
+    }
+    const end = text.ByteAt(source, tick) else { return 2 }
+    if end != 10 { return 2 }
+    if game.Won { return 0 }
+    1
+}

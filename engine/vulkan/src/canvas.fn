@@ -30,12 +30,12 @@ struct Canvas {
         self.shape(x, y, r, r, r, stroke, tint, glow)
     }
 
-    fn submit(&self, handle u64, w u32, h u32, order i32, background i32) i32 {
+    fn submit(&self, handle u64, w u32, h u32, order i32, background i32, bottom i32) i32 {
         unmapCanvas(handle)
         const count = self.count
         self.address = 0
         self.count = 64
         if self.failed || w > 3840 || h > 2160 { return -1 }
-        return dispatch(handle, w, h, f64.From(count), f64.From(background), 0.0, 0.0, 0.0, 0.0, order)
+        return dispatch(handle, w, h, f64.From(count), f64.From(background), f64.From(bottom), 0.0, 0.0, 0.0, order)
     }
 }

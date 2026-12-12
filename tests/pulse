@@ -5,24 +5,7 @@ cd "$(dirname "$0")/.."
 build=$TMPDIR
 runtime=${STRATA_TEST_RUNTIME:-$build/devices}
 headless=${STRATA_TEST_HOST:-$build/headless}
-dir=$(mktemp -d "$TMPDIR/g.XXXXXX")
-export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
-mkdir -m 700 "$dir/config"
-touch "$dir/config/autostart"
-export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
-export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=wayland WLR_LIBINPUT_NO_DEVICES=1
-unset WAYLAND_DISPLAY DISPLAY
-labwc -C "$dir/config" >"$dir/lab.log" 2>&1 &
-compositor=$!
-trap 'kill -TERM "$compositor" 2>/dev/null || true' EXIT
-export WAYLAND_DISPLAY=wayland-0
-for i in {1..100}; do
-    [[ -S "$dir/wayland-0" ]] && break
-    sleep .05
-done
-test -S "$dir/wayland-0"
-export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-export VK_LOADER_DEBUG=layer,error
+source tests/compositor
 export STRATA_SEAT="$dir/orange.seat"
 timeout 35 "$headless" --host "$dir" > "$dir/host.log" &
 host=$!

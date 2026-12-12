@@ -70,7 +70,7 @@ fn drawArena(handle u64, state runtime.Arena, waiting bool, width u32, height u3
         c.shape(0.0, 0.0, 455.0, 225.0, 30.0, 6.0, winner, 14.0)
         c.circle(0.0, 0.0, 52.0, 10.0, winner, 10.0)
     }
-    c.submit(handle, width, height, order, 329238)
+    c.submit(handle, width, height, order, 329238, 329238)
 }
 
 fn arena(handle u64) i32 {

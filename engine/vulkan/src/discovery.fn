@@ -44,6 +44,8 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--swim" { mode = 12 }
     if len(args) == 1 && args[0] == "--arena" { mode = 13 }
     if len(args) == 1 && args[0] == "--replay" { mode = 14 }
+    if len(args) == 1 && args[0] == "--relay" { mode = 15 }
+    if len(args) == 1 && args[0] == "--route" { mode = 16 }
     if mode == 0 && len(args) != 0 {
         return 2
     }
