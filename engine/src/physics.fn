@@ -1,0 +1,38 @@
+package strata.runtime
+
+struct Body {
+    height f64
+    speed f64
+    restitution f64
+}
+
+fn step(body Body) Body {
+    const dt = 1.0 / 120.0
+    const gravity = 9.81
+    var next = body
+    next.height = body.height + dt * (body.speed - 0.5 * gravity * dt)
+    next.speed = body.speed - gravity * dt
+    if next.height > 0.0 {
+        return next
+    }
+
+    const impact = root(body.speed * body.speed + 2.0 * gravity * body.height)
+    const rebound = impact * saturate(body.restitution)
+    next.height = 0.0
+    next.speed = 0.0
+    if rebound <= gravity * dt {
+        return next
+    }
+    var hit = (body.speed + impact) / gravity
+    if body.speed < 0.0 {
+        hit = 2.0 * body.height / (impact - body.speed)
+    }
+    const remaining = dt - hit
+    next.height = remaining * (rebound - 0.5 * gravity * remaining)
+    next.speed = rebound - gravity * remaining
+    next
+}
+
+fn sample(body Body, fraction f64) f64 {
+    body.height + saturate(fraction) * (step(body).height - body.height)
+}

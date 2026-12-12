@@ -1,0 +1,39 @@
+package strata.runtime
+
+test "floor impacts retain the unused part of the step" {
+    const fast = Body { height = 0.5 speed = -120.0 restitution = 0.5 }
+    const after = step(fast)
+    expect(after.height > 0.249 && after.height < 0.251)
+    expect(after.speed > 59.9 && after.speed < 60.1)
+}
+
+test "a dissipative drop settles without penetrating the plane" {
+    var body = Body { height = 1.55 speed = 0.0 restitution = 0.8 }
+    var tick = 0
+    while tick < 1200 {
+        body = step(body)
+        expect(body.height >= 0.0)
+        tick = tick + 1
+    }
+    expect(body.height == 0.0 && body.speed == 0.0)
+}
+
+test "render samples interpolate between ticks" {
+    const body = Body { height = 0.5 speed = 2.0 restitution = 0.5 }
+    expect(sample(body, 0.0) == body.height)
+    expect(sample(body, 1.0) == step(body).height)
+    expect(sample(body, 0.5) > body.height)
+    expect(sample(body, 0.5) < step(body).height)
+}
+
+test "rays starting inside a sphere find the exit" {
+    const origin = vector(0.0, 0.0, 0.0)
+    const ball = Sphere { center = origin radius = 2.0 color = origin }
+    expect(intersect(origin, vector(1.0, 0.0, 0.0), ball) == 2.0)
+    expect(intersect(vector(0.0, 3.0, 0.0), vector(1.0, 0.0, 0.0), ball) < 0.0)
+}
+
+test "display conversion stays in byte range" {
+    expect(encodeSRGB(0.0) == 0)
+    expect(encodeSRGB(100.0) == 255)
+}

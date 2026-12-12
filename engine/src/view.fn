@@ -14,10 +14,10 @@ fn encodeSRGB(value f64) i32 {
     result
 }
 
-fn main() i32 {
+fn render(first f64, second f64) i32 {
     const scene = Scene {
-        left = Sphere { center = vector(-0.88, 1.0, 0.25) radius = 1.0 color = vector(0.014, 0.32, 0.32) }
-        right = Sphere { center = vector(0.93, 0.68, -0.5) radius = 0.68 color = vector(0.92, 0.17, 0.035) }
+        left = Sphere { center = vector(-0.88, 1.0 + first, 0.25) radius = 1.0 color = vector(0.014, 0.32, 0.32) }
+        right = Sphere { center = vector(0.93, 0.68 + second, -0.5) radius = 0.68 color = vector(0.92, 0.17, 0.035) }
         light = unit(vector(-0.65, 0.86, -0.48))
     }
     var y = 0
@@ -32,6 +32,33 @@ fn main() i32 {
             x = x + 1
         }
         y = y + 1
+    }
+    0
+}
+
+fn main(args [String]) i32 {
+    if len(args) == 0 {
+        return render(0.0, 0.0)
+    }
+    if len(args) != 1 || args[0] != "--drop" {
+        return 2
+    }
+    var first = Body { height = 0.6 speed = 0.8 restitution = 0.68 }
+    var second = Body { height = 1.55 speed = 0.0 restitution = 0.8 }
+    var frame = 0
+    var tick = 0
+    while frame < 144 {
+        const time = frame * 120
+        while (tick + 1) * 48 <= time {
+            first = step(first)
+            second = step(second)
+            tick = tick + 1
+        }
+        const alpha = f64.From(time - tick * 48) / 48.0
+        if render(sample(first, alpha), sample(second, alpha)) != 0 {
+            return 1
+        }
+        frame = frame + 1
     }
     0
 }
