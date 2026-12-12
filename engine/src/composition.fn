@@ -1,0 +1,239 @@
+package strata.runtime
+
+import strata.catalog
+import std.format
+import std.fs
+import std.parse
+import std.text
+
+struct Placed {
+    node Node
+    asset String
+    finish String
+    packed u32
+    world Affine
+}
+
+fn blankPlaced() Placed {
+    const node = blankPart().node
+    Placed { node = node asset = "" finish = "" packed = 0 world = node.local }
+}
+
+struct Composition {
+    eye Vec3
+    target Vec3
+    focal f64
+    floor f64
+    nodes [32]Placed
+    size usize
+    draws [32]usize
+    count usize
+    bounds [32]Bounds
+
+    fn Count(self) usize { self.count }
+
+    fn Asset(self, index usize) String { text.Copy(self.nodes[self.draws[index]].asset) }
+
+    fn Finish(self, index usize) u32 { self.nodes[self.draws[index]].packed }
+
+    fn Id(self, index usize) u32 {
+        const id = u32.From(self.nodes[self.draws[index]].node.id) else { return 0 }
+        id
+    }
+
+    fn Camera(self) [8]f64 {
+        [self.eye.x, self.eye.y, self.eye.z, self.target.x, self.target.y, self.target.z, self.focal, self.floor]
+    }
+
+    fn SetBounds(&self, index usize, low [3]f64, high [3]f64) bool {
+        if index >= self.count { return false }
+        const a = vector(low[0], low[1], low[2])
+        const b = vector(high[0], high[1], high[2])
+        if !boundedPoint(a) || !boundedPoint(b) || a.x > b.x || a.y > b.y || a.z > b.z { return false }
+        self.bounds[index] = Bounds { low = a high = b }
+        true
+    }
+
+    fn Tree(self) Result< [63]InstanceNode, DocumentError> {
+        const p = emptyPose()
+        var poses = [p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p]
+        var i usize = 0
+        while i < self.count {
+            const at = self.draws[i]
+            poses[i] = Pose { id = self.nodes[at].node.id world = self.nodes[at].world }
+            i = i + 1
+        }
+        const n = emptyInstance()
+        var nodes = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+        if self.count == 0 || !refitRange(self.bounds, poses, &nodes, 0, 0, self.count) { return .Err(.Invalid) }
+        .Ok(nodes)
+    }
+
+    fn solve(&self) bool {
+        var i usize = 0
+        while i < self.size {
+            const node = self.nodes[i].node
+            if node.id == 0 || node.id > 4294967295 || !boundedTransform(node.local) { return false }
+            var matrix = node.local
+            var found = node.parent == 0
+            var j usize = 0
+            while j < i {
+                if self.nodes[j].node.id == node.id { return false }
+                if self.nodes[j].node.id == node.parent {
+                    found = true
+                    matrix = self.nodes[j].world.Compose(node.local)
+                }
+                j = j + 1
+            }
+            if !found || !boundedTransform(matrix) { return false }
+            match matrix.Inverse() {
+                None: { return false }
+                Some(inverse): { if !boundedTransform(inverse) { return false } }
+            }
+            self.nodes[i].world = matrix
+            i = i + 1
+        }
+        true
+    }
+
+    fn encode(self) String {
+        var result = "strata.scene/1\ncamera " + coordinates(self.eye) + coordinates(self.target) +
+            format.F64(self.focal) + " " + format.F64(self.floor) + "\n"
+        var i usize = 0
+        while i < self.size {
+            const node = self.nodes[i].node
+            result = result + format.U64(node.id) + " " + format.U64(node.parent) + " " +
+                self.nodes[i].asset + " " + transformText(node.local) + self.nodes[i].finish + "\n"
+            i = i + 1
+        }
+        result
+    }
+
+    fn Save(self, path String) bool {
+        fs.WriteTextAtomic(path, self.encode(), 65536) else { return false }
+        true
+    }
+
+    fn SetFinish(&self, id u64, value String) bool {
+        if text.ByteLen(value) > 64 || text.Contains(value, "\n") { return false }
+        const code = surfaceCode(value) else { return false }
+        var i usize = 0
+        while i < self.count {
+            const at = self.draws[i]
+            if self.nodes[at].node.id == id {
+                self.nodes[at].finish = text.Copy(value)
+                self.nodes[at].packed = code
+                return true
+            }
+            i = i + 1
+        }
+        false
+    }
+
+    fn Move(&self, id u64, x f64, y f64, z f64) bool {
+        var i usize = 0
+        while i < self.size {
+            if self.nodes[i].node.id == id {
+                const previous = self.nodes[i].node.local.origin
+                self.nodes[i].node.local.origin = vector(x, y, z)
+                if self.solve() { return true }
+                self.nodes[i].node.local.origin = previous
+                if !self.solve() { panic("invalid saved pose") }
+                return false
+            }
+            i = i + 1
+        }
+        false
+    }
+}
+
+fn surfaceCode(finish String) Result<u32, DocumentError> {
+    if finish == "inherit" { return .Ok(0) }
+    var cursor = Cursor { pos = 0 }
+    const source = finish + " "
+    var code u32 = 2147483648
+    var i u32 = 0
+    var shift u32 = 0
+    while i < 5 {
+        const value = cursor.scalar(source) else { return .Err(.Invalid) }
+        if !(value >= 0.0 && value <= 1.0) { return .Err(.Invalid) }
+        var bits u32 = 7
+        var limit = 127.0
+        if i >= 3 { bits = 5 limit = 31.0 }
+        const channel = u32.From(floorReal(value * limit + 0.5)) else { return .Err(.Invalid) }
+        code = code | (channel << shift)
+        shift = shift + bits
+        i = i + 1
+    }
+    if cursor.pos != text.ByteLen(source) { return .Err(.Invalid) }
+    .Ok(code)
+}
+
+fn composition(source String) Result<Composition, DocumentError> {
+    if text.ByteLen(source) > 65536 { return .Err(.Invalid) }
+    var cursor = Cursor { pos = 0 }
+    const header = cursor.next(source, 10) else { return .Err(.Invalid) }
+    const camera = cursor.next(source, 32) else { return .Err(.Invalid) }
+    if header != "strata.scene/1" || camera != "camera" { return .Err(.Invalid) }
+    const eye = cursor.point(source) else { return .Err(.Invalid) }
+    const target = cursor.point(source) else { return .Err(.Invalid) }
+    const focal = cursor.scalar(source) else { return .Err(.Invalid) }
+    const floorToken = cursor.next(source, 10) else { return .Err(.Invalid) }
+    const ground = parse.F64(floorToken) else { return .Err(.Invalid) }
+    const direction = add(target, scale(eye, -1.0))
+    if !(dot(eye, eye) <= 67108864.0) || !(dot(target, target) <= 67108864.0) || !(ground >= -8192.0 && ground <= 8192.0) ||
+        !(focal >= 0.1 && focal <= 20.0) || direction.x * direction.x + direction.z * direction.z < 0.000001 { return .Err(.Invalid) }
+    const b = emptyInstance().bounds
+    var scene = Composition {
+        eye = eye target = target focal = focal floor = ground
+        size = 0 count = 0 nodes = [blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced(), blankPlaced()]
+        draws = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        bounds = [b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b]
+    }
+    while cursor.pos < text.ByteLen(source) {
+        if scene.size == 32 { return .Err(.Invalid) }
+        const key = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const id = parse.U64(key) else { return .Err(.Invalid) }
+        const parentKey = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const parent = parse.U64(parentKey) else { return .Err(.Invalid) }
+        const asset = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const local = cursor.transform(source) else { return .Err(.Invalid) }
+        const finish = cursor.next(source, 10) else { return .Err(.Invalid) }
+        const packed = surfaceCode(finish) else { return .Err(.Invalid) }
+        if asset != "-" {
+            if !catalog.ValidId(asset) { return .Err(.Invalid) }
+            scene.draws[scene.count] = scene.size
+            scene.count = scene.count + 1
+        } else {
+            if packed != 0 { return .Err(.Invalid) }
+        }
+        scene.nodes[scene.size] = Placed { node = Node { id = id parent = parent local = local }
+            asset = asset finish = finish packed = packed world = local }
+        scene.size = scene.size + 1
+    }
+    if scene.count == 0 || !scene.solve() { return .Err(.Invalid) }
+    .Ok(scene)
+}
+
+fn LoadComposition(path String) Result<Composition, DocumentError> {
+    const source = fs.ReadTextSync(path, 65536) else { return .Err(.Read) }
+    composition(source)
+}
+
+fn editScene(args [String]) i32 {
+    const loaded = LoadComposition(args[1]) else { return 3 }
+    var scene = loaded
+    if len(args) == 5 {
+        const id = parse.U64(args[3]) else { return 2 }
+        if !scene.SetFinish(id, args[4]) { return 3 }
+    }
+    if len(args) == 7 {
+        const id = parse.U64(args[3]) else { return 2 }
+        const x = parse.F64(args[4]) else { return 2 }
+        const y = parse.F64(args[5]) else { return 2 }
+        const z = parse.F64(args[6]) else { return 2 }
+        if !scene.Move(id, x, y, z) { return 3 }
+    }
+    if !scene.Save(args[2]) { return 4 }
+    0
+}

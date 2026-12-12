@@ -4,3 +4,4 @@ version 0.1.0
 language 1
 source src
 dependency strata.runtime 0.1.0 path ..
+dependency strata.catalog 0.1.0 path ../catalog

@@ -36,6 +36,9 @@ struct InstanceNode {
     bounds Bounds
     span usize
     inverse Affine
+    leaf usize
+
+    fn Source(self) usize { self.leaf }
 
     fn Packed(self) [20]f64 {
         const b = self.bounds
@@ -48,10 +51,10 @@ struct InstanceNode {
 
 fn emptyInstance() InstanceNode {
     const zero = vector(0.0, 0.0, 0.0)
-    InstanceNode { bounds = Bounds { low = zero high = zero } span = 0 inverse = translation(zero) }
+    InstanceNode { bounds = Bounds { low = zero high = zero } span = 0 leaf = 0 inverse = translation(zero) }
 }
 
-fn refitRange(mesh Bounds, poses [Pose], &nodes [InstanceNode], at usize, first usize, count usize) bool {
+fn refitRange(meshes [Bounds], poses [Pose], &nodes [InstanceNode], at usize, first usize, count usize) bool {
     var node = emptyInstance()
     node.span = 2 * count - 1
     if count == 1 {
@@ -62,12 +65,15 @@ fn refitRange(mesh Bounds, poses [Pose], &nodes [InstanceNode], at usize, first 
         }
         if !boundedTransform(inverse) || !boundedTransform(transform) { return false }
         node.inverse = inverse
+        node.leaf = first
+        var mesh = meshes[0]
+        if len(meshes) > 1 { mesh = meshes[first] }
         node.bounds = mesh.Transformed(transform)
     } else {
         const left = count / 2
         const right = at + 2 * left
-        if !refitRange(mesh, poses, &nodes, at + 1, first, left) { return false }
-        if !refitRange(mesh, poses, &nodes, right, first + left, count - left) { return false }
+        if !refitRange(meshes, poses, &nodes, at + 1, first, left) { return false }
+        if !refitRange(meshes, poses, &nodes, right, first + left, count - left) { return false }
         node.bounds = nodes[at + 1].bounds.Merge(nodes[right].bounds)
     }
     nodes[at] = node
@@ -78,7 +84,7 @@ fn refitInstances(mesh Bounds, poses [Pose], &nodes [InstanceNode]) bool {
     if len(poses) == 0 || len(poses) > 65536 || len(nodes) != 2 * len(poses) - 1 { return false }
     if !boundedPoint(mesh.low) || !boundedPoint(mesh.high) { return false }
     if mesh.low.x > mesh.high.x || mesh.low.y > mesh.high.y || mesh.low.z > mesh.high.z { return false }
-    refitRange(mesh, poses, &nodes, 0, 0, len(poses))
+    refitRange([mesh], poses, &nodes, 0, 0, len(poses))
 }
 
 fn InstanceFrame(low [3]f64, high [3]f64, phase f64) Result< [7]InstanceNode, i32> {

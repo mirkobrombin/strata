@@ -19,6 +19,11 @@ vec3 stripLight(vec3 d,float rough) {
     return env;
 }
 
+float secondary(vec3 origin,vec3 ray,float limit,out SurfaceHit hit,bool shadow) {
+    if(view.mode==7) return trace(origin,ray,limit,hit,shadow);
+    return traceClusters(origin,ray,limit,hit,shadow,false);
+}
+
 vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,float scale,float angle) {
     vec3 sum=vec3(0);
     float alpha=rough*rough;
@@ -31,7 +36,7 @@ vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,floa
         if(view.op!=5u) {
             SurfaceHit hit;
             float limit=2.*scale;
-            float t=traceClusters(origin,d,limit,hit,false,false);
+            float t=secondary(origin,d,limit,hit,false);
             if(t<limit) {
                 if(view.op==6u) { sum+=vec3(1); continue; }
                 Material m=surfaceMaterial(hit);
@@ -42,7 +47,7 @@ vec3 studioBounce(vec3 origin,vec3 n,vec3 face,vec3 eye,vec3 f0,float rough,floa
                 if(dot(normal,keyLight)>0.) {
                     vec3 p=origin+t*d+hit.face*scale*.00005;
                     SurfaceHit blocker;
-                    if(traceClusters(p,keyLight,limit,blocker,true,false)>=limit)
+                    if(secondary(p,keyLight,limit,blocker,true)>=limit)
                         light+=microfacet(m,normal,-d,keyLight,F,vec3(4.2,3.8,3.4));
                 }
             }

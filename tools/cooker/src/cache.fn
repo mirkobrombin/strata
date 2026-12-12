@@ -3,67 +3,25 @@ package strata.importer
 import std.bytes
 import std.fs
 import std.text
-
-fn validId(id String) bool {
-    const size = text.ByteLen(id)
-    if size == 0 || size > 80 { return false }
-    var i u64 = 0
-    while i < size {
-        const c = text.ByteAt(id, i) else { return false }
-        if !(c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return false }
-        i = i + 1
-    }
-    true
-}
-
-fn digest(data bytes.Bytes) String {
-    const sum = bytes.SumSha256(data) else { return "" }
-    var out = text.NewBuilder()
-    var i usize = 0
-    while i < 32 {
-        const x = u64.From(sum[i])
-        const hi = text.ByteAt("0123456789abcdef", x / 16) else { return "" }
-        const lo = text.ByteAt("0123456789abcdef", x % 16) else { return "" }
-        const high = out.WriteCodePoint(hi) else { return "" }
-        const low = out.WriteCodePoint(lo) else { return "" }
-        i = i + 1
-    }
-    const result = out.Finish() else { return "" }
-    result
-}
-
-fn verified(dir String, hash String) Result<own bytes.Bytes, bytes.Error> {
-    if text.ByteLen(hash) != 64 || !validId(hash) { return .Err(.InvalidEncoding) }
-    const data = fs.ReadBytesSync(dir + "/" + hash + ".bvh", 50331648) else { return .Err(.InvalidEncoding) }
-    if digest(data) != hash { return .Err(.InvalidEncoding) }
-    .Ok(data)
-}
-
-fn readRecord(dir String, name String) String {
-    const record = fs.ReadTextSync(dir + "/" + name, 4352) else { return "" }
-    const check = text.Slice(record, 0, 64) else { return "" }
-    const value = text.Slice(record, 64, text.ByteLen(record)) else { return "" }
-    if digest(bytes.FromText(name + "\n" + value)) != check { return "" }
-    value
-}
+import strata.catalog
 
 fn publish(root fs.RootWriter, name String, value String) bool {
-    const check = digest(bytes.FromText(name + "\n" + value))
+    const check = catalog.Digest(bytes.FromText(name + "\n" + value))
     if check == "" { return false }
     root.WriteFile(name, bytes.FromText(check + value), 420) else { return false }
     true
 }
 
 fn cached(dir String, key String) String {
-    const hash = readRecord(dir, key)
-    const data = verified(dir, hash) else { return "" }
+    const hash = catalog.ReadRecord(dir, key)
+    const data = catalog.Verified(dir, hash) else { return "" }
     hash
 }
 
 fn ingest(path String, id String, dir String) i32 {
-    if !validId(id) || text.ByteLen(path) > 4096 || text.Contains(path, "\n") { return 2 }
+    if !catalog.ValidId(id) || text.ByteLen(path) > 4096 || text.Contains(path, "\n") { return 2 }
     const source = fs.ReadBytesSync(path, 16777216) else { return 3 }
-    const input = digest(source)
+    const input = catalog.Digest(source)
     if input == "" { return 3 }
     const root = fs.OpenRoot(dir) else { return 5 }
     var kind = "obj2-"
@@ -73,22 +31,21 @@ fn ingest(path String, id String, dir String) i32 {
     var hash = cached(dir, key)
     if hash == "" {
         const data = cook(source) else { return 4 }
-        hash = digest(data)
+        hash = catalog.Digest(data)
         if hash == "" { return 5 }
         root.WriteFile(hash + ".bvh", data, 420) else { return 5 }
         if !publish(root, key, hash) { return 5 }
     }
     const record = hash + "\n" + key + "\n" + path + "\n"
-    if readRecord(dir, id + ".asset") == record { return 0 }
+    if catalog.ReadRecord(dir, id + ".asset") == record { return 0 }
     if !publish(root, id + ".asset", record) { return 5 }
     0
 }
 
 fn restore(id String, dir String) i32 {
-    if !validId(id) { return 2 }
-    const record = readRecord(dir, id + ".asset")
-    const hash = text.Slice(record, 0, 64) else { return 4 }
-    const data = verified(dir, hash) else { return 4 }
+    if !catalog.ValidId(id) { return 2 }
+    const hash = catalog.Resolve(dir, id)
+    const data = catalog.Verified(dir, hash) else { return 4 }
     if !stream(data) { return 5 }
     0
 }

@@ -41,6 +41,7 @@ for game in "${games[@]}"; do
     fi
     cd "$target"
     printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
+    awk '$1=="package" && $2=="strata.catalog" {print "catalog=" $3 " " $4}' "$build/source/engine/vulkan/foundation.lock" >> VERSION
     if [[ $game == pulse ]]; then
         sha256sum strata headless VERSION pulse pulse.md Foundation-MIT.txt > SHA256SUMS
     elif [[ $game == vault ]]; then

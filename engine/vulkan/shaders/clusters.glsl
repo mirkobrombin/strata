@@ -60,7 +60,7 @@ float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool s
     vec3 inv=1./mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end=root+words[root+6];
     uint i=root;
-    hit=SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
+    hit=SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0),0u);
     while(i<end) {
         vec3 a=(corner(i)-origin)*inv,b=(corner(i+1)-origin)*inv;
         vec3 lo=min(a,b),hi=max(a,b);
@@ -71,7 +71,7 @@ float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool s
         if(flags==0u) { i+=8; continue; }
         uint offset=(flags&2u)!=0u?12u:words[i+9];
         SurfaceHit candidate;
-        float t=traceMesh(i+offset,mat3(1),origin,ray,nearest,candidate,shadow);
+        float t=traceMesh(i+offset,view.pitch>=1.,mat3(1),origin,ray,nearest,candidate,shadow);
         if(t<nearest) {
             if(shadow) return t;
             nearest=t;

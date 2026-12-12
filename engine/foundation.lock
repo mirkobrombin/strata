@@ -1,3 +1,5 @@
 format foundation.lock/v1
 root strata.runtime 0.1.0
 target linux
+package strata.catalog 0.1.0 sha256:7c0e752f96363061fc43ec1d7f44fd9042a8e2435a4e1b1c0a86969d7c539e4c path catalog
+edge strata.runtime strata.catalog

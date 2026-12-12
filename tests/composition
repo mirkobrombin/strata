@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+if [[ ${1:-} != --built ]]; then
+    foundationc build tools/cooker --native-link m --backend c --cc "$PWD/tools/cc" -o "$TMPDIR/cook"
+    foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+    tools/probe --build-only
+fi
+export STRATA_ASSETS="$TMPDIR/still-assets"
+mkdir -p "$STRATA_ASSETS"
+"$TMPDIR/cook" --smooth >"$TMPDIR/smooth.obj"
+"$TMPDIR/cook" --import "$TMPDIR/smooth.obj" loop "$STRATA_ASSETS"
+"$TMPDIR/cook" --import "$TMPDIR/smooth.obj" twin "$STRATA_ASSETS"
+"$TMPDIR/cook" --import templates/still-life/plinth.obj plinth "$STRATA_ASSETS"
+"$TMPDIR/cook" --import evidence/enamel-2b30a3c6-1797106528786123943/enamel.glb glaze "$STRATA_ASSETS"
+python3 tests/composition.py

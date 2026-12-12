@@ -23,17 +23,18 @@ struct SurfaceHit {
     uint material;
     uint image;
     vec2 footprint;
+    uint id;
 };
 
 vec2 uvAt(uint i) {
     return vec2(ivec2(words[i],words[i+1]))/65536.0;
 }
 
-float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
+float traceMesh(uint start, bool mapped, mat3 inverseBasis, vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end = start+words[start+6];
     uint i = start;
-    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0),0u);
     while (i < end) {
         vec3 a = (corner(i)-origin)*inv;
         vec3 b = (corner(i+1)-origin)*inv;
@@ -64,7 +65,7 @@ float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float near
                 if (shadow) return t;
                 nearest = t;
                 vec3 face = normalize(cross(e,f))*sign(det);
-                hit = SurfaceHit(face,face,vec2(0),0u,0u,vec2(0));
+                hit = SurfaceHit(face,face,vec2(0),0u,0u,vec2(0),0u);
                 if (attrs < next) {
                     uint k = attrs+16*j;
                     float w = 1-u-v;
@@ -75,7 +76,7 @@ float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float near
                     }
                     hit.uv = w*uvAt(k)+u*uvAt(k+5)+v*uvAt(k+10);
                     hit.material = words[k+15];
-                    if(((view.mode==0 || view.mode==3) && view.z==1.) || (view.mode==6 && view.pitch>=1.)) {
+                    if(mapped) {
                         uint tree = view.mode==6 ? root : start;
                         uint table = tree+words[tree+6];
                         uint entry = table+1+2*hit.material;
@@ -87,6 +88,7 @@ float traceMesh(uint start, mat3 inverseBasis, vec3 origin, vec3 ray, float near
                             vec3 dv = transpose(inverseBasis)*cross(e,ray);
                             float focal = view.mode==3 ? 1.72 : 1.88;
                             if(view.mode==6) focal*=view.second;
+                            if(view.mode==7) focal=uintBitsToFloat(words[root+6]);
                             hit.footprint = vec2(length(a.x*du+b.x*dv),length(a.y*du+b.y*dv))
                                 *t/(abs(det)*focal*float(view.size.y));
                         }
@@ -106,11 +108,14 @@ vec3 floats(uint i) {
 #include "clusters.glsl"
 float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     if(view.mode==6) return traceClusters(origin,ray,nearest,hit,shadow,!shadow);
-    if (view.mode != 3) return traceMesh(root,mat3(1),origin,ray,nearest,hit,shadow);
-    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
+    bool scene = view.mode==7;
+    if (view.mode != 3 && !scene) return traceMesh(root,view.mode==0 && view.z==1.,mat3(1),origin,ray,nearest,hit,shadow);
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0),0u);
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
-    uint i = root;
-    while (i < root+140) {
+    uint stride = scene ? 24u : 20u;
+    uint i = scene ? root+8 : root;
+    uint end = i+stride*uint(uintBitsToFloat(words[i+6]));
+    while (i < end) {
         uint span = uint(uintBitsToFloat(words[i+6]));
         vec3 a = (floats(i)-origin-0.00001)*inv;
         vec3 b = (floats(i+3)-origin+0.00001)*inv;
@@ -118,23 +123,30 @@ float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shado
         float enter = max(max(lo.x,lo.y),max(lo.z,0.0));
         float leave = min(min(hi.x,hi.y),min(hi.z,nearest));
         if (enter>leave) {
-            i += span*20;
+            i += span*stride;
             continue;
         }
         if (span == 1) {
             mat3 inverseBasis = mat3(floats(i+8),floats(i+11),floats(i+14));
             vec3 local = inverseBasis*origin+floats(i+17);
             SurfaceHit candidate;
-            float t = traceMesh(root+140,inverseBasis,local,inverseBasis*ray,nearest,candidate,shadow);
+            uint mesh = scene ? root+words[i+20] : root+140;
+            bool mapped = scene ? words[i+21]!=0 : view.z==1.;
+            float t = traceMesh(mesh,mapped,inverseBasis,local,inverseBasis*ray,nearest,candidate,shadow);
             if (t < nearest) {
                 if (shadow) return t;
                 nearest = t;
                 hit = candidate;
+                if(scene) {
+                    hit.id=words[i+23];
+                    if(words[i+22]!=0u) hit.material=words[i+22];
+                    if((hit.material&0x80000000u)==0u) hit.material=0xbfd22449u;
+                }
                 hit.normal = normalize(transpose(inverseBasis)*candidate.normal);
                 hit.face = normalize(transpose(inverseBasis)*candidate.face);
             }
         }
-        i += 20;
+        i += stride;
     }
     return nearest;
 }
@@ -166,6 +178,12 @@ float softVisibility(vec3 p, vec3 axis, float radius, float distanceLimit, float
 #include "ggx.glsl"
 #include "studio.glsl"
 
+vec3 sceneRay(vec2 uv) {
+    vec3 forward=normalize(floats(root+3)-floats(root));
+    vec3 right=normalize(cross(vec3(0,1,0),forward));
+    return normalize(forward*uintBitsToFloat(words[root+6])+uv.x*right-uv.y*cross(forward,right));
+}
+
 vec3 render(vec2 uv) {
     vec3 low = corner(root), high = corner(root+1);
     float scale = max(length(high-low),0.001);
@@ -182,6 +200,15 @@ vec3 render(vec2 uv) {
         forward = normalize(-eye);
         right = normalize(cross(vec3(0,1,0),forward));
         ray = normalize(forward*1.72+uv.x*right-uv.y*cross(forward,right));
+    }
+    if (view.mode==7) {
+        low=floats(root+8);
+        high=floats(root+11);
+        scale=max(length(high-low),.001);
+        center=(low+high)*.5;
+        low.y=uintBitsToFloat(words[root+7]);
+        eye=floats(root);
+        ray=sceneRay(uv);
     }
     vec3 press = vec3(0);
     if (view.mode == 4) {
@@ -232,7 +259,7 @@ vec3 render(vec2 uv) {
         vec3 lighting=vec3(.34,.44,.6)*(.11+.89*contact)+vec3(1.63,1.36,1.16)*key;
         float halo=exp(-dot(st,st)*2.6);
         vec3 c=stone*lighting*(.18+.82*halo);
-        if(view.mode==6 && view.op>=4u) {
+        if((view.mode==6 && view.op>=4u) || view.mode==7) {
             vec3 bounce=studioBounce(origin,n,n,-ray,vec3(.042),.153,scale,angle);
             if(view.op==6u) return bounce;
             c=c*.94+bounce*halo;
@@ -247,7 +274,7 @@ vec3 render(vec2 uv) {
         vec3 origin=p+hit.face*scale*.00005;
         vec3 env=stripLight(reflect(ray,n),rough);
         vec3 radiance=albedo*(1.-metal)*mix(vec3(.14,.095,.07),sky*.59,n.y*.5+.5);
-        if(view.mode==6 && view.op>=4u) {
+        if((view.mode==6 && view.op>=4u) || view.mode==7) {
             vec3 bounce=studioBounce(origin,n,hit.face,-ray,f0,rough,scale,angle);
             if(view.op==6u) return bounce;
             radiance+=bounce;
@@ -318,6 +345,15 @@ void main() {
         if(view.op==3) { if(all(equal(pixel,uvec2(0)))) clusterStats(); return; }
     }
     if (any(greaterThanEqual(pixel,view.size))) return;
+    if(view.mode==7 && view.first==1.) {
+        vec3 eye=floats(root);
+        vec3 ray=sceneRay((vec2(pixel)+.5-.5*vec2(view.size))/float(view.size.y));
+        float plane=ray.y<0 ? (uintBitsToFloat(words[root+7])-eye.y)/ray.y : 1e6;
+        SurfaceHit hit;
+        float t=trace(eye,ray,plane,hit,false);
+        words[pixel.y*view.size.x+pixel.x]=t<plane ? hit.id : 0u;
+        return;
+    }
     vec3 color = vec3(0);
     for (int i=0;i<4;i++) {
         vec2 samplePoint = vec2(pixel)+vec2(i&1,i>>1)*0.5+0.25;

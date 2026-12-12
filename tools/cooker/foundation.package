@@ -4,3 +4,4 @@ version 0.1.0
 language 1
 source src
 dependency sinty.numeric 0.1.3 registry foundation
+dependency strata.catalog 0.1.0 path ../../engine/catalog

@@ -1,0 +1,58 @@
+package strata.catalog
+
+import std.bytes
+import std.fs
+import std.text
+
+fn ValidId(id String) bool {
+    const size = text.ByteLen(id)
+    if size == 0 || size > 80 { return false }
+    var i u64 = 0
+    while i < size {
+        const c = text.ByteAt(id, i) else { return false }
+        if !(c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn Digest(data bytes.Bytes) String {
+    const sum = bytes.SumSha256(data) else { return "" }
+    var out = text.NewBuilder()
+    var i usize = 0
+    while i < 32 {
+        const x = u64.From(sum[i])
+        const hi = text.ByteAt("0123456789abcdef", x / 16) else { return "" }
+        const lo = text.ByteAt("0123456789abcdef", x % 16) else { return "" }
+        const high = out.WriteCodePoint(hi) else { return "" }
+        const low = out.WriteCodePoint(lo) else { return "" }
+        i = i + 1
+    }
+    const result = out.Finish() else { return "" }
+    result
+}
+
+fn Verified(dir String, hash String) Result<own bytes.Bytes, bytes.Error> {
+    if text.ByteLen(hash) != 64 || !ValidId(hash) { return .Err(.InvalidEncoding) }
+    const data = fs.ReadBytesSync(dir + "/" + hash + ".bvh", 50331648) else { return .Err(.InvalidEncoding) }
+    if Digest(data) != hash { return .Err(.InvalidEncoding) }
+    .Ok(data)
+}
+
+fn ReadRecord(dir String, name String) String {
+    if text.Contains(name, "/") || text.Contains(name, "..") { return "" }
+    const record = fs.ReadTextSync(dir + "/" + name, 4352) else { return "" }
+    const check = text.Slice(record, 0, 64) else { return "" }
+    const value = text.Slice(record, 64, text.ByteLen(record)) else { return "" }
+    if Digest(bytes.FromText(name + "\n" + value)) != check { return "" }
+    value
+}
+
+fn Resolve(dir String, id String) String {
+    if !ValidId(id) { return "" }
+    const record = ReadRecord(dir, id + ".asset")
+    const hash = text.Slice(record, 0, 64) else { return "" }
+    const separator = text.ByteAt(record, 64) else { return "" }
+    if separator != 10 || !ValidId(hash) { return "" }
+    hash
+}
