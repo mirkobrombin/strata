@@ -224,11 +224,11 @@ struct DrivingSession {
     }
 
     fn Recover(&self, &rally Rally) void {
-        self.car = startVehicle(rally.gateZ() - 125.0)
+        self.car = startVehicle(rally.gateZ() - rally.spacing())
         if rally.gates < 8 {
             rally.missed = false
             rally.ticks = rally.ticks + 360
-            if rally.ticks > 12000 { rally.ticks = 12000 }
+            if rally.ticks > rally.limit() { rally.ticks = rally.limit() }
         }
         self.clock = rally.ticks
     }

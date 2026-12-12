@@ -59,6 +59,7 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--film-proof" { mode = 48 }
     if len(args) == 1 && args[0] == "--film-prints" { mode = 49 }
     if len(args) == 1 && args[0] == "--pages" { mode = 7 }
+    if len(args) == 1 && args[0] == "--endurance" { mode = 52 }
     if len(args) == 1 && args[0] == "--trial" { mode = 8 }
     if len(args) == 1 && args[0] == "--trial-hd" { mode = 22 }
     if len(args) == 1 && args[0] == "--resolve" { mode = 23 }

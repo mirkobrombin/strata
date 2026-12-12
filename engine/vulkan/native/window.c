@@ -72,6 +72,7 @@ int32_t strata_controls(void) {
         if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_r && !event.key.repeat)
             mask |= 32;
         if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+            if (event.key.keysym.sym == SDLK_e) mask |= 512;
             if (event.key.keysym.sym == SDLK_t) mask |= 64;
             if (event.key.keysym.sym == SDLK_c) mask |= 128;
             if (event.key.keysym.sym == SDLK_l) mask |= 256;

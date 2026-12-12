@@ -3,6 +3,7 @@ package strata.vulkan
 import strata.runtime
 import std.format
 import std.env
+import std.fs
 
 extern c fn audioOpen(mode i32) i32 as strata_audio_open
 extern c fn audioPush(left i32, right i32) void as strata_audio_push
@@ -54,12 +55,13 @@ fn play(handle u64) i32 {
             history = newHistory()
             elapsed = 250
         }
-        if (keys & 480) != 0 { history = newHistory() }
+        if (keys & 992) != 0 { history = newHistory() }
         accumulator = accumulator + elapsed * 120
-        if (keys & 96) != 0 {
+        if (keys & 608) != 0 {
             game = runtime.NewDrive()
-            trial = (keys & 64) != 0
+            trial = (keys & 576) != 0
             rally = runtime.NewRally()
+            if (keys & 512) != 0 { rally = runtime.NewEndurance() }
             accumulator = 0
         }
         if trial && (keys & 128) != 0 { game.Recover(&rally) }
@@ -131,25 +133,46 @@ fn showCourse(handle u64, rally runtime.Rally, enabled bool, contacts i32, speed
     }
     const rate = i32.From(floorRow(speed * 64.0 + 0.5)) else { return }
     const wheels = rally.Gates() | (contacts << 4) | (rate << 6)
-    course(handle, target[0], target[1], target[2], state, wheels, rally.Ticks())
+    course(handle, target[0], target[1], target[2], state, wheels, rally.Timer())
 }
 
-fn replayTrial(handle u64, width u32, height u32) i32 {
+fn replayTrial(handle u64, width u32, height u32, endurance bool) i32 {
     var game = runtime.NewDrive()
     var rally = runtime.NewRally()
     var ring = newRing()
+    var lastRow = -4
+    var report = "tick,gate,row,z,uploads\n"
+    if endurance { rally = runtime.NewEndurance() }
     while rally.Running() {
         const previous = rally.Gates()
         if !game.Race(&rally, 0.0, 0.0, 0.0, true) { return -1 }
-        if rally.Ticks() % 120 == 0 || !rally.Running() || previous != rally.Gates() {
-            const pose = game.Pose()
-            const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+        const pose = game.Pose()
+        const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+        var sampleDue = rally.Ticks() % 120 == 0
+        if endurance { sampleDue = row != lastRow }
+        if sampleDue || !rally.Running() || previous != rally.Gates() {
+            lastRow = row
             if !ring.resident(handle, row - 4) { return -1 }
             setWeather(handle, game.WeatherState())
             showCourse(handle, rally, true, game.RearContacts(), game.Speed())
             if !forestPass(handle, width, height, false) { return -1 }
             if dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
             if readback(handle) != 0 { return -1 }
+            if endurance {
+                report = report + format.I32(rally.Ticks()) + "," + format.I32(rally.Gates()) + "," +
+                    format.I32(row) + "," + format.F64(pose[2]) + "," + format.I32(ring.uploads) + "\n"
+                if previous == 3 && rally.Gates() == 4 { game.Recover(&rally) }
+            }
+        }
+    }
+    if endurance {
+        if lastRow != 122 || ring.uploads < 1065 { return -1 }
+        const file = env.Get("STRATA_SPLITS") else { return -1 }
+        match file {
+            None: {}
+            Some(path): {
+                fs.WriteTextAtomic(path, report, 16384) else { return -1 }
+            }
         }
     }
     if rally.Gates() != 8 || ring.uploads < 120 { return -1 }

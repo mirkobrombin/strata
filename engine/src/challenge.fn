@@ -9,6 +9,22 @@ struct Rally {
     gates i32
     ticks i32
     missed bool
+    endurance bool
+
+    fn spacing(self) f64 {
+        if self.endurance { return 2000.0 }
+        125.0
+    }
+
+    fn limit(self) i32 {
+        if self.endurance { return 192000 }
+        12000
+    }
+
+    fn Timer(self) i32 {
+        if self.endurance { return self.ticks / 16 }
+        self.ticks
+    }
 
     fn Gates(self) i32 { self.gates }
 
@@ -16,17 +32,17 @@ struct Rally {
 
     fn State(self) i32 {
         if self.gates == 8 { return 4 }
-        if self.ticks >= 12000 { return 3 }
+        if self.ticks >= self.limit() { return 3 }
         if self.missed { return 2 }
         1
     }
 
     fn Running(self) bool {
-        !self.missed && self.gates < 8 && self.ticks < 12000
+        !self.missed && self.gates < 8 && self.ticks < self.limit()
     }
 
     fn gateZ(self) f64 {
-        -295.0 + f64.From(self.gates + 1) * 125.0
+        -295.0 + f64.From(self.gates + 1) * self.spacing()
     }
 
     fn Target(self) [3]f64 {
@@ -50,7 +66,9 @@ struct Rally {
     }
 
     fn encode(self) String {
-        "strata.rally/1\n" + format.I32(self.gates) + " " + format.I32(self.ticks) + "\n"
+        var version = "strata.rally/1"
+        if self.endurance { version = "strata.endurance/1" }
+        version + "\n" + format.I32(self.gates) + " " + format.I32(self.ticks) + "\n"
     }
 
     fn Save(self, path String) bool {
@@ -61,20 +79,24 @@ struct Rally {
 }
 
 fn NewRally() Rally {
-    Rally { gates = 0 ticks = 0 missed = false }
+    Rally { gates = 0 ticks = 0 missed = false endurance = false }
+}
+
+fn NewEndurance() Rally {
+    Rally { gates = 0 ticks = 0 missed = false endurance = true }
 }
 
 fn decodeRally(source String) Result<Rally, DocumentError> {
     var cursor = Cursor { pos = 0 }
     const version = cursor.next(source, 10) else { return .Err(.Invalid) }
-    if version != "strata.rally/1" { return .Err(.Invalid) }
+    if version != "strata.rally/1" && version != "strata.endurance/1" { return .Err(.Invalid) }
     const key = cursor.next(source, 32) else { return .Err(.Invalid) }
     const split = cursor.next(source, 10) else { return .Err(.Invalid) }
     const gates = parse.I32(key) else { return .Err(.Invalid) }
     const ticks = parse.I32(split) else { return .Err(.Invalid) }
-    if gates < 1 || gates > 8 || ticks < gates || ticks > 12000 { return .Err(.Invalid) }
-    const rally = Rally { gates = gates ticks = ticks missed = false }
-    if rally.encode() != source || (!rally.Running() && gates != 8) { return .Err(.Invalid) }
+    if gates < 1 || gates > 8 || ticks < gates { return .Err(.Invalid) }
+    const rally = Rally { gates = gates ticks = ticks missed = false endurance = version == "strata.endurance/1" }
+    if ticks > rally.limit() || rally.encode() != source || (!rally.Running() && gates != 8) { return .Err(.Invalid) }
     .Ok(rally)
 }
 
@@ -83,9 +105,10 @@ fn LoadRally(path String) Result<Rally, DocumentError> {
     decodeRally(source)
 }
 
-fn runRally(path String) i32 {
+fn runRally(path String, endurance bool) i32 {
     var game = NewDrive()
     var rally = NewRally()
+    if endurance { rally = NewEndurance() }
     var resumed = false
     while rally.Running() {
         const previous = rally.gates

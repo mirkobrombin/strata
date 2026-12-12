@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+runtime=${STRATA_TEST_RUNTIME:-$out/devices}
+test -s "$out/far.save"
+source tests/compositor
+echo "$dir"
+cp "$out/far.save" "$dir/end.save"
+export STRATA_CHECKPOINT="$dir/end.save"
+timeout 60 "$runtime" --play >"$dir/out.log" 2>"$dir/driver.log" &
+game=$!
+for i in {1..300}; do
+    grep -q '^Swapchain ' "$dir/driver.log" && break
+    kill -0 "$game"
+    sleep .05
+done
+sleep 1
+wtype -k r
+sleep .6
+wtype -k e
+sleep 1
+grim "$dir/start.png"
+wtype -k l
+sleep 4
+grim "$dir/finish.png"
+wtype -k Escape
+wait "$game"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
+if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+grep -q '^Audio lost controls=0' "$dir/driver.log"
+grep -E '^Audio delivered=[1-9][0-9]* missing=0 dropped=0' "$dir/driver.log"
+grep -E ' z=15705(\.0+)? uploads=' "$dir/out.log"
+cmp "$out/far.save" "$dir/end.save"
+python3 - "$dir" <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+for name,tint in [("start",bytes([20,227,184])),("finish",bytes([255,207,38]))]:
+    pixels = subprocess.check_output(["ffmpeg","-v","error","-i",Path(sys.argv[1])/(name+".png"),
+                                      "-pix_fmt","rgb24","-f","rawvideo","-"])
+    count = sum(rgb == tuple(tint) for rgb in zip(pixels[::3],pixels[1::3],pixels[2::3]))
+    print(name,count)
+    assert count > 200
+PY

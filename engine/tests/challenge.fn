@@ -42,3 +42,19 @@ test "rally save rejects corrupt and incomplete records" {
     const finish = decodeRally("strata.rally/1\n8 12000\n") else { panic("finish") }
     expect(finish.gates == 8 && !finish.Running())
 }
+
+test "endurance preserves distant checkpoint, weather phase and final deadline" {
+    const saved = decodeRally("strata.endurance/1\n7 191639\n") else { panic("restore") }
+    var rally = saved
+    var game = NewDrive()
+    game.Recover(&rally)
+    expect(rally.ticks == 191999 && rally.Timer() == 11999 && rally.Running())
+    expect(game.Pose()[2] == 13705.0 && game.clock == rally.ticks)
+    const target = rally.Target()
+    expect(target[2] == 15705.0)
+    rally.Step(vector(target[0], 0.0, 15704.9), vector(target[0], 0.0, 15705.1))
+    expect(rally.State() == 4 && rally.Timer() == 12000 && !rally.Running())
+    expect(!invalidRally(rally.encode()))
+    expect(invalidRally("strata.endurance/1\n8 192001\n"))
+    expect(invalidRally("strata.rally/1\n7 191639\n"))
+}

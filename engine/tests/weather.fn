@@ -21,7 +21,7 @@ test "wet grip extends stopping distance and restored split sets daylight" {
     const wet = vehicleStep(car, brake, 1.0, &cache) else { panic("wet") }
     expect(dry.speed < wet.speed)
     var game = NewDrive()
-    var rally = Rally { ticks = 3240 gates = 2 missed = false }
+    var rally = Rally { ticks = 3240 gates = 2 missed = false endurance = false }
     game.Recover(&rally)
     expect(game.WeatherState().rain == 1.0 && game.clock == 3600)
 }

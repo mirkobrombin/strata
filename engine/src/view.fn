@@ -37,7 +37,8 @@ fn Run(args [String]) i32 {
     if len(args) == 1 && args[0] == "--handling" { return handling() }
     if len(args) == 1 && args[0] == "--drive-audio" { return driveAudio() }
     if len(args) == 1 && args[0] == "--vault-audio" { return vaultAudio() }
-    if len(args) == 2 && args[0] == "--rally" { return runRally(args[1]) }
+    if len(args) == 2 && args[0] == "--rally" { return runRally(args[1], false) }
+    if len(args) == 2 && args[0] == "--endurance" { return runRally(args[1], true) }
     if len(args) == 2 && (args[0] == "--prefab" || args[0] == "--save-prefab") {
         return studioPrefab(args[1], args[0] == "--save-prefab")
     }

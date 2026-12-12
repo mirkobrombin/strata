@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
+export STRATA_PROFILE=1 STRATA_SPLITS="$out/splits.csv"
+foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/headless"
+"$out/headless" --endurance "$out/far.save" >"$out/far.log"
+tools/probe --endurance 2>"$out/endurance.log" |
+    ffmpeg -y -v error -f rawvideo -s 1920x1080 -framerate 10 -pix_fmt rgba -i - \
+        -map 0:v -c:v libvpx-vp9 -threads 3 -row-mt 1 -deadline realtime -cpu-used 5 -crf 17 -b:v 0 -pix_fmt yuv420p "$out/endurance.webm" \
+        -map 0:v -vf "select='eq(n,0)+eq(n,66)+eq(n,133)'" -fps_mode passthrough "$out/sector%d.png"
+python3 tests/endurance.py
+ffmpeg -v error -i "$out/sector3.png" -pix_fmt gray -f rawvideo - | python3 tests/finish.py
