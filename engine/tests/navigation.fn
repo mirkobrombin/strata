@@ -1,0 +1,30 @@
+package strata.runtime
+
+test "floor portals reroute and disconnect on gate changes" {
+    var map = NewRegion([7, 5, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    expect(map.Seek(2, 0))
+    expect(map.Steps(0, 0) == 2)
+    expect(map.SetFloor(1, 0, false))
+    expect(map.Next(0, 0) == -1)
+    expect(map.Seek(2, 0))
+    expect(map.Next(0, 0) == 16)
+    expect(map.Steps(0, 0) == 6)
+    expect(map.SetFloor(1, 2, false))
+    expect(map.Seek(2, 0))
+    expect(map.Next(0, 0) == -1)
+    expect(!map.Seek(-1, 0))
+    expect(!map.SetFloor(16, 0, true))
+    expect(map.Steps(2, 0) == -1)
+}
+
+test "all floor cells share a single shortest path field" {
+    const r = 65535
+    var map = NewRegion([r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r])
+    expect(map.Seek(15, 15))
+    var i = 0
+    while i < 256 {
+        expect(map.Steps(i % 16, i / 16) == 30 - i % 16 - i / 16)
+        i = i + 1
+    }
+    expect(map.Next(15, 15) == 255)
+}

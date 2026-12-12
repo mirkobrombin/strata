@@ -1,0 +1,91 @@
+package strata.runtime
+
+struct Region {
+    rows [16]i32
+    distance [16] [16]i32
+    goal i32
+
+    fn Floor(self, x i32, z i32) bool {
+        if x < 0 || z < 0 || x >= 16 || z >= 16 { return false }
+        const row = usize.From(z) else { return false }
+        (self.rows[row] & (1 << x)) != 0
+    }
+
+    fn SetFloor(&self, x i32, z i32, open bool) bool {
+        if x < 0 || z < 0 || x >= 16 || z >= 16 { return false }
+        if self.Floor(x, z) == open { return true }
+        const row = usize.From(z) else { return false }
+        self.rows[row] = self.rows[row] ^ (1 << x)
+        self.goal = -1
+        true
+    }
+
+    fn Steps(self, x i32, z i32) i32 {
+        if self.goal < 0 || !self.Floor(x, z) { return -1 }
+        const row = usize.From(z) else { return -1 }
+        const col = usize.From(x) else { return -1 }
+        self.distance[row][col]
+    }
+
+    fn Seek(&self, x i32, z i32) bool {
+        if !self.Floor(x, z) {
+            self.goal = -1
+            return false
+        }
+        if self.goal == 16 * z + x { return true }
+        self.goal = 16 * z + x
+        var queue = self.distance
+        var row usize = 0
+        while row < 16 {
+            var col usize = 0
+            while col < 16 {
+                self.distance[row][col] = -1
+                col = col + 1
+            }
+            row = row + 1
+        }
+        const a = usize.From(x) else { return false }
+        const b = usize.From(z) else { return false }
+        self.distance[b][a] = 0
+        queue[0][0] = self.goal
+        var head usize = 0
+        var tail usize = 1
+        const dx = [-1, 1, 0, 0]
+        const dz = [0, 0, -1, 1]
+        while head < tail {
+            const cell = queue[head / 16][head % 16]
+            const cost = self.Steps(cell % 16, cell / 16) + 1
+            var k usize = 0
+            while k < 4 {
+                const u = cell % 16 + dx[k]
+                const v = cell / 16 + dz[k]
+                if self.Floor(u, v) && self.Steps(u, v) < 0 {
+                    const i = usize.From(u) else { return false }
+                    const j = usize.From(v) else { return false }
+                    self.distance[j][i] = cost
+                    queue[tail / 16][tail % 16] = v * 16 + u
+                    tail = tail + 1
+                }
+                k = k + 1
+            }
+            head = head + 1
+        }
+        true
+    }
+
+    fn Next(self, x i32, z i32) i32 {
+        const d = self.Steps(x, z)
+        if d < 0 { return -1 }
+        const id = z * 16 + x
+        if d == 0 { return id }
+        if self.Steps(x - 1, z) == d - 1 { return id - 1 }
+        if self.Steps(x + 1, z) == d - 1 { return id + 1 }
+        if self.Steps(x, z - 1) == d - 1 { return id - 16 }
+        id + 16
+    }
+}
+
+fn NewRegion(rows [16]i32) Region {
+    const r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    Region { rows = rows goal = -1 distance = [r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r] }
+}
