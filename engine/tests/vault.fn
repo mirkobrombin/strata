@@ -72,3 +72,33 @@ test "Vault checkpoints rebuild the exact gate set without transient pursuit" {
         i = i + 1
     }
 }
+
+test "diagonal travel matches axial speed within one grid unit" {
+    var game = NewVault()
+    const start = game.hero
+    var tick = 0
+    while tick < 100 {
+        game.Step(5)
+        tick = tick + 1
+    }
+    const d = game.hero.squared(start)
+    expect(d > 799 * 799 && d < 801 * 801)
+    var motion = Motion { x = 0.0 z = 0.0 }
+    var p = start
+    tick = 0
+    while tick < 100 {
+        p = motion.toward(p, center(14, 8), 5.0)
+        tick = tick + 1
+    }
+    expect(p.squared(start) > 499 * 499 && p.squared(start) < 501 * 501)
+}
+
+test "visibility cannot pass through a shared blocked corner in either direction" {
+    const region = NewRegion([1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    expect(!segmentClear(region, 125, 125, 400, 400))
+    expect(!segmentClear(region, 400, 400, 125, 125))
+    expect(segmentClear(region, 125, 125, 399, 400))
+    expect(segmentClear(region, 399, 400, 125, 125))
+    expect(!segmentClear(region, 125, 125, 401, 400))
+    expect(segmentClear(region, 125, 125, 125, 400))
+}

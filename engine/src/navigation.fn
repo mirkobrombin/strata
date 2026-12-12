@@ -89,3 +89,38 @@ fn NewRegion(rows [16]i32) Region {
     const r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     Region { rows = rows goal = -1 distance = [r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r] }
 }
+
+fn rayExit(x i32, step i32) i32 {
+    if step < 0 { return x % 256 }
+    256 - x % 256
+}
+
+fn segmentClear(region Region, x i32, z i32, endX i32, endZ i32) bool {
+    if x < 0 || z < 0 || endX < 0 || endZ < 0 { return false }
+    var col = x / 256
+    var row = z / 256
+    const u = endX / 256
+    const v = endZ / 256
+    if !region.Floor(col, row) || !region.Floor(u, v) { return false }
+    const sx = clampInt(endX - x, -1, 1)
+    const sz = clampInt(endZ - z, -1, 1)
+    const dx = (endX - x) * sx
+    const dz = (endZ - z) * sz
+    var a = rayExit(x, sx) * dz
+    var b = rayExit(z, sz) * dx
+    while col != u || row != v {
+        const crossX = col != u && (row == v || a <= b)
+        const crossZ = row != v && (col == u || b <= a)
+        if crossX && crossZ && (!region.Floor(col + sx, row) || !region.Floor(col, row + sz)) { return false }
+        if crossX {
+            col = col + sx
+            a = a + 256 * dz
+        }
+        if crossZ {
+            row = row + sz
+            b = b + 256 * dx
+        }
+        if !region.Floor(col, row) { return false }
+    }
+    true
+}

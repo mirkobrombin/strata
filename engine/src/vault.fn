@@ -17,8 +17,31 @@ fn center(x i32, z i32) Walker {
     Walker { x = x * 256 + 128 z = z * 256 + 128 }
 }
 
+struct Motion {
+    x f64
+    z f64
+
+    fn toward(&self, p Walker, target Walker, speed f64) Walker {
+        const distance = root(f64.From(p.squared(target)))
+        if distance <= speed {
+            self.x = 0.0
+            self.z = 0.0
+            return target
+        }
+        const x = self.x + speed * f64.From(target.x - p.x) / distance
+        const z = self.z + speed * f64.From(target.z - p.z) / distance
+        const dx = i32.From(floorReal(x + 0.5)) else { return p }
+        const dz = i32.From(floorReal(z + 0.5)) else { return p }
+        self.x = x - f64.From(dx)
+        self.z = z - f64.From(dz)
+        Walker { x = p.x + dx z = p.z + dz }
+    }
+}
+
 struct Vault {
     region Region
+    travel Motion
+    pursue Motion
     hero Walker
     sentry Walker
     home Walker
@@ -53,14 +76,7 @@ struct Vault {
 
     fn sight(self) bool {
         if self.hero.squared(self.sentry) > 1600000 { return false }
-        var k = 1
-        while k < 64 {
-            const x = self.sentry.x + (self.hero.x - self.sentry.x) * k / 64
-            const z = self.sentry.z + (self.hero.z - self.sentry.z) * k / 64
-            if !self.region.Floor(x / 256, z / 256) { return false }
-            k = k + 1
-        }
-        true
+        segmentClear(self.region, self.sentry.x, self.sentry.z, self.hero.x, self.hero.z)
     }
 
     fn chase(&self) void {
@@ -83,16 +99,21 @@ struct Vault {
         if next < 0 { return }
         if next != u + 16 * v {
             target = center(next % 16, next / 16)
-            if !self.clear(self.sentry.x + clampInt(target.x - self.sentry.x, -5, 5),
-                self.sentry.z + clampInt(target.z - self.sentry.z, -5, 5)) {
-                target = center(u, v)
-            }
         }
-        const x = self.sentry.x + clampInt(target.x - self.sentry.x, -5, 5)
-        const z = self.sentry.z + clampInt(target.z - self.sentry.z, -5, 5)
-        if self.clear(x, z) { self.sentry = Walker { x = x z = z } }
+        var motion = self.pursue
+        var position = motion.toward(self.sentry, target, 5.0)
+        if !self.clear(position.x, position.z) {
+            motion = self.pursue
+            position = motion.toward(self.sentry, center(u, v), 5.0)
+        }
+        if self.clear(position.x, position.z) {
+            self.sentry = position
+            self.pursue = motion
+        }
         if self.hero.squared(self.sentry) < 22500 {
             self.hero = self.home
+            self.travel = Motion { x = 0.0 z = 0.0 }
+            self.pursue = self.travel
             self.sentry = center(9, 8)
             self.alert = 0
             self.pulse = 0
@@ -129,13 +150,11 @@ struct Vault {
         self.age = (self.age + 1) % 360000
         const dx = ((keys >> 3) & 1) - ((keys >> 2) & 1)
         const dz = (keys & 1) - ((keys >> 1) & 1)
-        var speed = 8
-        if dx != 0 && dz != 0 { speed = 6 }
         const old = self.hero
-        const x = old.x + dx * speed
-        const z = old.z + dz * speed
-        if self.clear(x, old.z) { self.hero.x = x }
-        if self.clear(self.hero.x, z) { self.hero.z = z }
+        const target = Walker { x = old.x + dx * 16 z = old.z + dz * 16 }
+        const next = self.travel.toward(old, target, 8.0)
+        if self.clear(next.x, old.z) { self.hero.x = next.x }
+        if self.clear(self.hero.x, next.z) { self.hero.z = next.z }
         if old.squared(self.hero) > 0 { self.stride = (self.stride + 1) % 32 }
         if self.pulse > 0 { self.pulse = self.pulse - 1 }
         if (keys & 16) != 0 && self.pulse == 0 {
@@ -159,6 +178,7 @@ fn NewVault() Vault {
     const start = center(7, 1)
     Vault {
         region = NewRegion([0, wide, wide, 14324, wide, wide, 0, hall, hall, hall, hall, 0, wide, 14324, wide, 0])
+        travel = Motion { x = 0.0 z = 0.0 } pursue = Motion { x = 0.0 z = 0.0 }
         hero = start sentry = center(9, 8) memory = start home = start
         stage = 0 age = 0 stride = 0 alert = 0 pulse = 0 freeze = 0 caught = 0 Ending = 0 Won = false
     }
