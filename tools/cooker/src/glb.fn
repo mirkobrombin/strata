@@ -4,16 +4,10 @@ import std.bytes
 import std.json
 import std.format
 
-fn components(data bytes.Bytes, at u64, count i32) bool {
-    var i = 0
-    var offset = at
-    while i < count {
-        const value = binaryFloat(data, offset)
-        if !(value >= -8192.0 && value <= 8192.0) { return false }
-        offset = offset + 4
-        i = i + 1
-    }
-    true
+fn component(data bytes.Bytes, at u64) Result<f64, i32> {
+    const value = binaryFloat(data, at)
+    if !(value >= -8192.0 && value <= 8192.0) { return .Err(1) }
+    .Ok(value)
 }
 
 fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part u64) bool {
@@ -38,6 +32,15 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
         var name = spelling(doc, member(doc, entry, "name"))
         if name == "" { name = "material-" + format.U64(mat) }
         mesh.material = materialKey(name)
+        const alpha = member(doc, entry, "alphaMode")
+        if alpha != missingToken() && spelling(doc, alpha) != "OPAQUE" { return false }
+        if member(doc, entry, "normalTexture") != missingToken() || member(doc, entry, "emissiveTexture") != missingToken() ||
+            member(doc, entry, "occlusionTexture") != missingToken() { return false }
+        const pbr = member(doc, entry, "pbrMetallicRoughness")
+        if pbr != missingToken() {
+            const packed = materialFactors(doc, pbr) else { return false }
+            mesh.material = packed
+        }
     }
     const base = mesh.points.Len()
     const baseUV = mesh.uv.Len()
@@ -47,21 +50,26 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
     var i u64 = 0
     while i < positions.count {
         const p = positions.address(i)
-        if !components(bin, p, 3) { return false }
-        mesh.points.Push(roundDown(binaryFloat(bin, p) * 4096.0 + 0.5))
-        mesh.points.Push(roundDown(binaryFloat(bin, p + 4) * 4096.0 + 0.5))
-        mesh.points.Push(roundDown(binaryFloat(bin, p + 8) * 4096.0 + 0.5))
+        const px = component(bin, p) else { return false }
+        const py = component(bin, p + 4) else { return false }
+        const pz = component(bin, p + 8) else { return false }
+        mesh.points.Push(roundDown(px * 4096.0 + 0.5))
+        mesh.points.Push(roundDown(py * 4096.0 + 0.5))
+        mesh.points.Push(roundDown(pz * 4096.0 + 0.5))
         if uv.count != 0 {
             const t = uv.address(i)
-            if !components(bin, t, 2) { return false }
-            mesh.uv.Push2(roundDown(binaryFloat(bin, t) * 65536.0 + 0.5), roundDown(binaryFloat(bin, t + 4) * 65536.0 + 0.5))
+            const tu = component(bin, t) else { return false }
+            const tv = component(bin, t + 4) else { return false }
+            mesh.uv.Push2(roundDown(tu * 65536.0 + 0.5), roundDown(tv * 65536.0 + 0.5))
         }
         if normals.count != 0 {
             const n = normals.address(i)
-            if !components(bin, n, 3) { return false }
-            mesh.normals.Push(binaryFloat(bin, n))
-            mesh.normals.Push(binaryFloat(bin, n + 4))
-            mesh.normals.Push(binaryFloat(bin, n + 8))
+            const na = component(bin, n) else { return false }
+            const nb = component(bin, n + 4) else { return false }
+            const nc = component(bin, n + 8) else { return false }
+            mesh.normals.Push(na)
+            mesh.normals.Push(nb)
+            mesh.normals.Push(nc)
             if !mesh.normalizeLast() { return false }
         }
         i = i + 1
@@ -84,7 +92,9 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
 }
 
 fn geometry(&mesh Mesh, doc json.Document, bin bytes.Bytes) bool {
-    if spelling(doc, member(doc, member(doc, 0, "asset"), "version")) != "2.0" { return false }
+    const version = member(doc, member(doc, 0, "asset"), "version")
+    const valid = match token(doc, version).Kind { Text: true _: false }
+    if !valid || spelling(doc, version) != "2.0" { return false }
     if member(doc, 0, "extensionsRequired") != missingToken() { return false }
     const buffers = member(doc, 0, "buffers")
     const buffer = item(doc, buffers, 0)

@@ -80,7 +80,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     var frameBytes u32 = 960 * 540 * 4
     if mode == 18 || mode >= 22 { frameBytes = 1920 * 1080 * 4 }
-    const mesh = mode == 6 || mode == 9
+    const mesh = mode == 6 || mode == 9 || mode == 30
     const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }
     if mode == 5 || mode == 13 || mode == 15 || mode == 17 { frameBytes = 3840 * 2160 * 4 }
@@ -145,7 +145,9 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         if mode == 4 || mode == 23 || mode == 24 {
             status = driveFrames(handle, mode)
         } else {
-            status = dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0)
+            var width u32 = 960
+            if mode == 30 { width = 1920 }
+            status = dispatch(handle, width, width * 9 / 16, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0)
             if status == 0 {
                 status = readback(handle)
             }

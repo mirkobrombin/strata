@@ -1,9 +1,11 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "lighting.glsl"
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,std430) buffer Surface { uint words[]; };
 layout(push_constant) uniform View { uvec2 size; float first; float second; float z; float yaw; float pitch; float roll; int mode; } view;
-const uint root = 960*540;
-const vec3 sun = normalize(vec3(-0.75,0.94,-0.38));
+uint root;
+const vec3 keyLight = normalize(vec3(-0.75,0.94,-0.38));
 
 vec3 point(uint i) {
     return vec3(ivec3(words[i],words[i+1],words[i+2]))/4096.0;
@@ -124,6 +126,21 @@ float sphereHit(vec3 origin, vec3 ray, vec3 center) {
     return t>0.0001 ? t : 1e6;
 }
 
+float softVisibility(vec3 p, vec3 axis, float radius, float distanceLimit, float rotation) {
+    vec3 x=normalize(cross(axis,abs(axis.y)>.9?vec3(0,0,1):vec3(0,1,0)));
+    vec3 y=cross(axis,x);
+    float openLight=0.;
+    for(int i=0;i<8;i++) {
+        float a=float(i)*2.399963+rotation;
+        float r=sqrt((float(i)+.5)/8.)*radius;
+        vec3 direction=normalize(axis+(x*cos(a)+y*sin(a))*r);
+        SurfaceHit occluder;
+        float t=trace(p,direction,distanceLimit,occluder,true);
+        openLight+=step(distanceLimit,t);
+    }
+    return openLight/8.;
+}
+
 vec3 render(vec2 uv) {
     vec3 low = corner(root), high = corner(root+1);
     float scale = max(length(high-low),0.001);
@@ -178,6 +195,43 @@ vec3 render(vec2 uv) {
     vec3 sky = vec3(0.43,0.59,0.78);
     vec3 base = ground ? vec3(0.28,0.34,0.40) : vec3(0.77,0.43,0.21);
     if (ball) base = vec3(0.94,0.28,0.045);
+    float angle=hash(uv*vec2(view.size))*6.283185;
+    if(ground && view.size.x==1920u) {
+        vec3 origin=p+n*scale*.00002;
+        vec2 st=(p.xz-center.xz)/scale;
+        float key=softVisibility(origin,keyLight,.23,scale*2.,angle);
+        float contact=softVisibility(origin,n,1.9,scale*.103,angle+.51);
+        float grain=fbm(st*vec2(14.,55.)+noise(st*8.)*.68);
+        vec3 stone=vec3(.105,.085,.081)*(.74+.52*grain+.07*noise(st*730.));
+        vec3 lighting=vec3(.34,.44,.6)*(.11+.89*contact)+vec3(1.63,1.36,1.16)*key;
+        float halo=exp(-dot(st,st)*2.6);
+        vec3 c=stone*lighting*(.18+.82*halo);
+        return mix(c,vec3(.022,.031,.048),smoothstep(.85,3.8,length(st)));
+    }
+    if(!ground && !ball && (hit.material&0x80000000u)!=0u) {
+        uint code=hit.material;
+        vec3 albedo=vec3(uvec3(code,code>>7,code>>14)&127u)/127.;
+        float metal=float((code>>21)&31u)/31.;
+        float rough=max(.055,float((code>>26)&31u)/31.);
+        Material m=Material(albedo,metal,rough);
+        vec3 f0=mix(vec3(.04),m.base,m.metal);
+        vec3 reflected=reflect(ray,n);
+        vec3 env=mix(vec3(.08,.064,.057),vec3(.39,.48,.64),smoothstep(-.4,.75,reflected.y));
+        vec3 strip=abs(reflected-vec3(.15,.55,0));
+        float blur=.04+.45*rough*rough;
+        env+=vec3(7.,4.7,2.4)*(1.-smoothstep(.085,.085+blur,strip.x))*smoothstep(-.2,.35,reflected.y);
+        env+=vec3(5.,6.4,8.)*(1.-smoothstep(.14,.14+blur,strip.z))*smoothstep(.18,.75,reflected.y);
+        vec3 radiance=albedo*(1.-metal)*mix(vec3(.14,.095,.07),sky*.59,n.y*.5+.5);
+        radiance+=env*fresnel(f0,dot(n,-ray))*(1.-.84*rough);
+        vec3 origin=p+hit.face*scale*.00005;
+        float ao=softVisibility(origin,hit.face,1.6,.068*scale,angle+.37);
+        radiance*=.32+.68*ao;
+        if(dot(n,keyLight)>0.) {
+            float visibility=softVisibility(origin,keyLight,.23,scale*2.,angle);
+            radiance+=visibility*microfacet(m,n,-ray,keyLight,f0,vec3(4.2,3.8,3.4));
+        }
+        return radiance;
+    }
     if (view.mode == 5) {
         if (ground) {
             base = vec3(0.24,0.47,0.45);
@@ -206,11 +260,11 @@ vec3 render(vec2 uv) {
         base = mix(base,vec3(0.95,0.72,0.31),1.0-smoothstep(0.022,0.036,band));
     }
     SurfaceHit ignored;
-    float diffuse = max(dot(n,sun),0);
-    float spec = pow(max(dot(n,normalize(sun-ray)),0),48);
-    if (diffuse>0 && trace(p+(ground?n:hit.face)*scale*0.00002,sun,2*scale,ignored,true)<2*scale)
+    float diffuse = max(dot(n,keyLight),0);
+    float spec = pow(max(dot(n,normalize(keyLight-ray)),0),48);
+    if (diffuse>0 && trace(p+(ground?n:hit.face)*scale*0.00002,keyLight,2*scale,ignored,true)<2*scale)
         diffuse = 0;
-    if (view.mode == 4 && !ball && sphereHit(p,sun,press)<2*scale) diffuse = 0;
+    if (view.mode == 4 && !ball && sphereHit(p,keyLight,press)<2*scale) diffuse = 0;
     vec3 ambient = mix(vec3(0.08,0.045,0.03),sky*0.48,n.y*0.5+0.5);
     vec3 color = base*ambient + (base+spec*0.52)*diffuse*vec3(1.6,1.37,1.13);
     if (view.mode == 5) {
@@ -226,6 +280,7 @@ vec3 render(vec2 uv) {
 }
 
 void main() {
+    root=view.size.x*view.size.y;
     uvec2 pixel = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(pixel,view.size))) return;
     vec3 color = vec3(0);

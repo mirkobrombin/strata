@@ -1,0 +1,35 @@
+package strata.importer
+
+import std.json
+import sinty.numeric
+
+fn factor(doc json.Document, at u64, limit i32) Result<i32, i32> {
+    if at == missingToken() { return .Ok(limit) }
+    const valid = match token(doc, at).Kind { Number: true _: false }
+    if !valid { return .Err(1) }
+    const value = match numeric.TryParseDouble(spelling(doc, at)) {
+        Some(x): x
+        None: -1.0
+    }
+    if !(value >= 0.0 && value <= 1.0) { return .Err(1) }
+    const bits = i32.From(roundDown(value * f64.From(limit) + 0.5)) else { return .Err(1) }
+    .Ok(bits)
+}
+
+fn materialFactors(doc json.Document, pbr u64) Result<i32, i32> {
+    if member(doc, pbr, "baseColorTexture") != missingToken() || member(doc, pbr, "metallicRoughnessTexture") != missingToken() { return .Err(1) }
+    const color = member(doc, pbr, "baseColorFactor")
+    var rgb = 2097151
+    if color != missingToken() {
+        if item(doc, color, 3) >= missingToken() || item(doc, color, 4) != missingToken() { return .Err(1) }
+        const red = factor(doc, item(doc, color, 0), 127) else { return .Err(1) }
+        const green = factor(doc, item(doc, color, 1), 127) else { return .Err(1) }
+        const blue = factor(doc, item(doc, color, 2), 127) else { return .Err(1) }
+        const alpha = factor(doc, item(doc, color, 3), 255) else { return .Err(1) }
+        if alpha != 255 { return .Err(1) }
+        rgb = red + green * 128 + blue * 16384
+    }
+    const metal = factor(doc, member(doc, pbr, "metallicFactor"), 31) else { return .Err(1) }
+    const rough = factor(doc, member(doc, pbr, "roughnessFactor"), 31) else { return .Err(1) }
+    .Ok(rgb + metal * 2097152 + rough * 67108864 - 2147483647 - 1)
+}

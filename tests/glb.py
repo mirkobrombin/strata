@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp:
         glb.write_bytes(blob)
         assert run(glb) == expected
     run("--import", glb, "wall", root)
-    assert (root/("glb1-"+hashlib.sha256(blob).hexdigest()+".key")).is_file()
+    assert (root/("glb3-"+hashlib.sha256(blob).hexdigest()+".key")).is_file()
     assert run("--read", "wall", root) == expected
     direct = copy.deepcopy(doc)
     del direct["meshes"][0]["primitives"][0]["indices"]
@@ -75,4 +75,17 @@ with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as tmp:
         run(glb, fail=True)
     run("--import", glb, "wall", root, fail=True)
     assert run("--read", "wall", root) == expected
+    pbr = dict(baseColorFactor=[1, 0, .5, 1], metallicFactor=1, roughnessFactor=.25)
+    doc["materials"][0]["pbrMetallicRoughness"] = pbr
+    glb.write_bytes(pack(doc, data))
+    shaded = run(glb)
+    assert shaded[:-4] == expected[:-4]
+    assert struct.unpack_from("<I", shaded, len(shaded)-4)[0] == 0x80000000 | 127 | 64<<14 | 31<<21 | 8<<26
+    for field, value in [("metallicFactor", 1.1), ("roughnessFactor", True), ("baseColorFactor", [1,1,1]),
+                         ("baseColorFactor", [0,1,0,.4]), ("baseColorTexture", {"index":0})]:
+        bad = copy.deepcopy(doc)
+        bad["materials"][0]["pbrMetallicRoughness"][field] = value
+        glb.write_bytes(pack(bad, data))
+        run(glb, fail=True)
+    print("Packed linear RGB and surface factors, rejected five unsupported materials")
     print("Matched OBJ and four binary layouts, rejected 16 malformed inputs and preserved cached geometry")

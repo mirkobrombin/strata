@@ -67,7 +67,7 @@ fn ingest(path String, id String, dir String) i32 {
     if input == "" { return 3 }
     const root = fs.OpenRoot(dir) else { return 5 }
     var kind = "obj2-"
-    if isGLB(source) { kind = "glb1-" }
+    if isGLB(source) { kind = "glb3-" }
     const key = kind + input + ".key"
     var hash = cached(dir, key)
     if hash == "" {
