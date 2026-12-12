@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 headers=${VK_HEADERS:-/usr/include}
 loader=${VULKAN_LOADER:-/usr/lib/libvulkan.so}
 glslangValidator -V engine/vulkan/shaders/studio.comp --vn studio -o "$TMPDIR/studio.h" >&2
-glslangValidator -V engine/vulkan/shaders/terrain.comp --vn terrain -o "$TMPDIR/terrain.h" >&2
+tileFlags=()
+if [[ ${STRATA_VERIFY_TILES:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_TILES=1); fi
+glslangValidator -V "${tileFlags[@]}" engine/vulkan/shaders/terrain.comp --vn terrain -o "$TMPDIR/terrain.h" >&2
 glslangValidator -V engine/vulkan/shaders/mesh.comp --vn mesh -o "$TMPDIR/mesh.h" >&2
 glslangValidator -V engine/vulkan/shaders/canvas.comp --vn canvas -o "$TMPDIR/canvas.h" >&2
 zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -I "$TMPDIR" -idirafter "$headers" -c engine/vulkan/native/frame.c -o "$TMPDIR/frame.o"

@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+export VK_LOADER_DEBUG=layer,error
+STRATA_VERIFY_TILES=1 tools/probe --trial 2> "$TMPDIR/edges.log" |
+    python3 -c 'import sys
+frame = bytes(960*540*4)
+for i in range(80):
+    data = sys.stdin.buffer.read(len(frame))
+    assert data == frame, (i, len(data), sum(data))
+assert not sys.stdin.buffer.read(1)
+print(80*1024*1024*3, "height comparisons passed")'
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$TMPDIR/edges.log"
+if grep -E 'VUID-|Validation Error|ERROR:' "$TMPDIR/edges.log"; then exit 1; fi
