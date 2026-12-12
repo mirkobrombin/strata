@@ -1,0 +1,123 @@
+package strata.importer
+
+import std.bytes
+import std.json
+import std.format
+
+fn components(data bytes.Bytes, at u64, count i32) bool {
+    var i = 0
+    var offset = at
+    while i < count {
+        const value = binaryFloat(data, offset)
+        if !(value >= -8192.0 && value <= 8192.0) { return false }
+        offset = offset + 4
+        i = i + 1
+    }
+    true
+}
+
+fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part u64) bool {
+    if number(doc, part, "mode", 4) != 4 || member(doc, part, "targets") != missingToken() { return false }
+    const attrs = member(doc, part, "attributes")
+    const positions = accessor(doc, size, number(doc, attrs, "POSITION", invalidToken()), "VEC3") else { return false }
+    const normals = accessor(doc, size, number(doc, attrs, "NORMAL", missingToken()), "VEC3") else { return false }
+    const uv = accessor(doc, size, number(doc, attrs, "TEXCOORD_0", missingToken()), "VEC2") else { return false }
+    const indices = accessor(doc, size, number(doc, part, "indices", missingToken()), "SCALAR") else { return false }
+    if normals.count != 0 && normals.count != positions.count { return false }
+    if uv.count != 0 && uv.count != positions.count { return false }
+    var count = indices.count
+    if count == 0 { count = positions.count }
+    if count % 3 != 0 { return false }
+    mesh.material = 0
+    const mat = number(doc, part, "material", missingToken())
+    if mat != missingToken() {
+        if mat >= 65536 { return false }
+        const entry = item(doc, member(doc, 0, "materials"), mat)
+        const valid = match token(doc, entry).Kind { Object: true _: false }
+        if !valid { return false }
+        var name = spelling(doc, member(doc, entry, "name"))
+        if name == "" { name = "material-" + format.U64(mat) }
+        mesh.material = materialKey(name)
+    }
+    const base = mesh.points.Len()
+    const baseUV = mesh.uv.Len()
+    const baseNormal = mesh.normals.Len()
+    const vertices = i32.From(positions.count) else { return false }
+    if base + vertices * 3 > 786432 * 3 { return false }
+    var i u64 = 0
+    while i < positions.count {
+        const p = positions.address(i)
+        if !components(bin, p, 3) { return false }
+        mesh.points.Push(roundDown(binaryFloat(bin, p) * 4096.0 + 0.5))
+        mesh.points.Push(roundDown(binaryFloat(bin, p + 4) * 4096.0 + 0.5))
+        mesh.points.Push(roundDown(binaryFloat(bin, p + 8) * 4096.0 + 0.5))
+        if uv.count != 0 {
+            const t = uv.address(i)
+            if !components(bin, t, 2) { return false }
+            mesh.uv.Push2(roundDown(binaryFloat(bin, t) * 65536.0 + 0.5), roundDown(binaryFloat(bin, t + 4) * 65536.0 + 0.5))
+        }
+        if normals.count != 0 {
+            const n = normals.address(i)
+            if !components(bin, n, 3) { return false }
+            mesh.normals.Push(binaryFloat(bin, n))
+            mesh.normals.Push(binaryFloat(bin, n + 4))
+            mesh.normals.Push(binaryFloat(bin, n + 8))
+            if !mesh.normalizeLast() { return false }
+        }
+        i = i + 1
+    }
+    var triangle = [blank(), blank(), blank()]
+    i = 0
+    while i < count {
+        var index = i
+        if indices.count != 0 { index = little(bin, indices.address(i), indices.width) }
+        if index >= positions.count { return false }
+        const vertex = i32.From(index) else { return false }
+        const slot = usize.From(i % 3)
+        triangle[slot].position = base + vertex * 3
+        if uv.count != 0 { triangle[slot].uv = baseUV + vertex * 2 }
+        if normals.count != 0 { triangle[slot].normal = baseNormal + vertex * 3 }
+        if slot == 2 && !mesh.triangle(triangle[0], triangle[1], triangle[2]) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn geometry(&mesh Mesh, doc json.Document, bin bytes.Bytes) bool {
+    if spelling(doc, member(doc, member(doc, 0, "asset"), "version")) != "2.0" { return false }
+    if member(doc, 0, "extensionsRequired") != missingToken() { return false }
+    const buffers = member(doc, 0, "buffers")
+    const buffer = item(doc, buffers, 0)
+    if item(doc, buffers, 1) != missingToken() || member(doc, buffer, "uri") != missingToken() { return false }
+    const length = bin.Len() else { return false }
+    const size = number(doc, buffer, "byteLength", 0)
+    if size == 0 || size > length || length - size > 3 { return false }
+    const meshes = member(doc, 0, "meshes")
+    if item(doc, meshes, 1) != missingToken() { return false }
+    const parts = member(doc, item(doc, meshes, 0), "primitives")
+    var i u64 = 0
+    while i < 256 {
+        const part = item(doc, parts, i)
+        if part == missingToken() { return i > 0 }
+        if !readPrimitive(&mesh, doc, bin, size, part) { return false }
+        i = i + 1
+    }
+    item(doc, parts, i) == missingToken()
+}
+
+fn isGLB(data bytes.Bytes) bool { little(data, 0, 4) == 1179937895 }
+
+fn readGLB(&mesh Mesh, data bytes.Bytes) bool {
+    const size = data.Len() else { return false }
+    if size < 32 || size % 4 != 0 || little(data, 4, 4) != 2 || little(data, 8, 4) != size { return false }
+    const end = little(data, 12, 4) + 20
+    if end > size - 8 || end % 4 != 0 || little(data, 16, 4) != 1313821514 { return false }
+    if little(data, end, 4) != size - end - 8 || little(data, end + 4, 4) != 5130562 { return false }
+    const header = data.Slice(20, end) else { return false }
+    const source = header.Text() else { return false }
+    const bin = data.Slice(end + 8, size) else { return false }
+    match json.ParseDocument(source) {
+        Some(doc): geometry(&mesh, doc, bin)
+        None: false
+    }
+}

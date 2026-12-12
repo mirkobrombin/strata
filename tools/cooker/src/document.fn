@@ -1,0 +1,65 @@
+package strata.importer
+
+import std.json
+import std.parse
+
+fn missingToken() u64 { 4294967295 }
+fn invalidToken() u64 { 4294967296 }
+
+fn token(doc json.Document, at u64) json.Token {
+    match doc.TokenAt(at) {
+        Some(t): t
+        None: json.Token { Kind = .Null ByteLen = 0 Next = 0 }
+    }
+}
+
+fn spelling(doc json.Document, at u64) String {
+    match doc.CopyText(at) {
+        Some(value): value
+        None: ""
+    }
+}
+
+fn member(doc json.Document, object u64, name String) u64 {
+    const parent = token(doc, object)
+    const valid = match parent.Kind { Object: true _: false }
+    if !valid { return invalidToken() }
+    var i = object + 1
+    var found u64 = missingToken()
+    while i < parent.Next {
+        if spelling(doc, i) == name {
+            if found != missingToken() { return invalidToken() }
+            found = i + 1
+        }
+        const next = token(doc, i + 1).Next
+        if next <= i + 1 { return invalidToken() }
+        i = next
+    }
+    found
+}
+
+fn item(doc json.Document, array u64, index u64) u64 {
+    const parent = token(doc, array)
+    const valid = match parent.Kind { Array: true _: false }
+    if !valid { return invalidToken() }
+    var i = array + 1
+    var n u64 = 0
+    while i < parent.Next {
+        if n == index { return i }
+        const next = token(doc, i).Next
+        if next <= i { return invalidToken() }
+        i = next
+        n = n + 1
+    }
+    missingToken()
+}
+
+fn number(doc json.Document, object u64, name String, fallback u64) u64 {
+    const at = member(doc, object, name)
+    if at == missingToken() { return fallback }
+    const valid = match token(doc, at).Kind { Number: true _: false }
+    if !valid { return invalidToken() }
+    const value = parse.U64(spelling(doc, at)) else { return invalidToken() }
+    if value > 16777216 { return invalidToken() }
+    value
+}

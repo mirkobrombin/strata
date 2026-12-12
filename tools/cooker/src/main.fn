@@ -169,6 +169,19 @@ struct Mesh {
         true
     }
 
+    fn normalizeLast(&self) bool {
+        const x = self.normals.At(self.normals.Len() - 1)
+        const at = self.normals.Len() - 3
+        const nx = self.normals.At(at)
+        const ny = self.normals.At(at + 1)
+        const size = sqrt(nx * nx + ny * ny + x * x)
+        if size < 1.0e-12 { return false }
+        self.normals.Set(at, roundDown(nx / size * 32767.0 + 0.5))
+        self.normals.Set(at + 1, roundDown(ny / size * 32767.0 + 0.5))
+        self.normals.Set(at + 2, roundDown(x / size * 32767.0 + 0.5))
+        true
+    }
+
     fn line(&self, source String, start u64, end u64) bool {
         var i = start
         var count = 0
@@ -212,16 +225,7 @@ struct Mesh {
                 if kind == "vt" { self.uv.Push(roundDown(x * 65536.0 + 0.5)) }
                 if kind == "vn" {
                     self.normals.Push(x)
-                    if count == 3 {
-                        const at = self.normals.Len() - 3
-                        const nx = self.normals.At(at)
-                        const ny = self.normals.At(at + 1)
-                        const size = sqrt(nx * nx + ny * ny + x * x)
-                        if size < 1.0e-12 { return false }
-                        self.normals.Set(at, roundDown(nx / size * 32767.0 + 0.5))
-                        self.normals.Set(at + 1, roundDown(ny / size * 32767.0 + 0.5))
-                        self.normals.Set(at + 2, roundDown(x / size * 32767.0 + 0.5))
-                    }
+                    if count == 3 && !self.normalizeLast() { return false }
                 }
             }
             if count > 0 && kind == "f" {
@@ -262,17 +266,22 @@ fn main(args [String]) i32 {
         knot(args[0] == "--smooth")
         return 0
     }
-    const source = fs.ReadTextSync(args[0], 16777216) else { return 3 }
+    const source = fs.ReadBytesSync(args[0], 16777216) else { return 3 }
     const data = cook(source) else { return 4 }
     if !stream(data) { return 5 }
     0
 }
 
-fn cook(source String) Result<own bytes.Bytes, bytes.Error> {
+fn cook(source bytes.Bytes) Result<own bytes.Bytes, bytes.Error> {
     var mesh = Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers()
         uv = numeric.NewNumbers() normals = numeric.NewNumbers() attributes = numeric.NewNumbers()
         material = 0 extended = false }
-    if !mesh.read(source) { return .Err(.InvalidEncoding) }
+    if isGLB(source) {
+        if !readGLB(&mesh, source) { return .Err(.InvalidEncoding) }
+    } else {
+        const obj = source.Text() else { return .Err(.InvalidEncoding) }
+        if !mesh.read(obj) { return .Err(.InvalidEncoding) }
+    }
     const buffer = bytes.NewBuilder(50331648) else { return .Err(.TooLarge) }
     var data = buffer
     if !mesh.emit(&data) { return .Err(.TooLarge) }

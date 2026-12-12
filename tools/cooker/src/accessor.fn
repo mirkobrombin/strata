@@ -1,0 +1,78 @@
+package strata.importer
+
+import sinty.numeric
+import std.bytes
+import std.json
+
+fn little(data bytes.Bytes, at u64, size u64) u64 {
+    var value u64 = 0
+    var i = size
+    while i > 0 {
+        i = i - 1
+        const part = data.At(at + i) else { return invalidToken() }
+        value = value * 256 + part
+    }
+    value
+}
+
+fn binaryFloat(data bytes.Bytes, at u64) f64 {
+    const bits = little(data, at, 4)
+    const exponent = (bits >> 23) & 255
+    if bits >= invalidToken() || exponent == 255 { return 10000.0 }
+    const fraction = f64.From(bits & 8388607) else { return 10000.0 }
+    const exp = f64.From(exponent) else { return 10000.0 }
+    var value = fraction * numeric.Pow(2.0, -149.0)
+    if exponent > 0 { value = (fraction + 8388608.0) * numeric.Pow(2.0, exp - 150.0) }
+    if bits >= 2147483648 { return -value }
+    value
+}
+
+struct Accessor {
+    offset u64
+    stride u64
+    count u64
+    width u64
+
+    fn address(self, index u64) u64 { self.offset + index * self.stride }
+}
+
+fn accessor(doc json.Document, binSize u64, index u64, shape String) Result<Accessor, i32> {
+    if index == missingToken() { return .Ok(Accessor { offset = 0 stride = 0 count = 0 width = 0 }) }
+    if index >= 65536 { return .Err(1) }
+    const a = item(doc, member(doc, 0, "accessors"), index)
+    if spelling(doc, member(doc, a, "type")) != shape || member(doc, a, "sparse") != missingToken() {
+        return .Err(1)
+    }
+    const norm = member(doc, a, "normalized")
+    if norm != missingToken() {
+        const disabled = match token(doc, norm).Kind { False: true _: false }
+        if !disabled { return .Err(1) }
+    }
+    const count = number(doc, a, "count", 0)
+    if count == 0 || count > 786432 { return .Err(1) }
+    const component = number(doc, a, "componentType", 0)
+    var width u64 = 4
+    var packed u64 = 12
+    if shape == "SCALAR" {
+        if component != 5121 && component != 5123 && component != 5125 { return .Err(1) }
+        if component == 5121 { width = 1 }
+        if component == 5123 { width = 2 }
+        packed = width
+    } else {
+        if component != 5126 { return .Err(1) }
+        if shape == "VEC2" { packed = 8 }
+    }
+    const viewId = number(doc, a, "bufferView", invalidToken())
+    if viewId >= 65536 { return .Err(1) }
+    const window = item(doc, member(doc, 0, "bufferViews"), viewId)
+    if number(doc, window, "buffer", invalidToken()) != 0 { return .Err(1) }
+    const offset = number(doc, window, "byteOffset", 0)
+    const length = number(doc, window, "byteLength", 0)
+    const start = number(doc, a, "byteOffset", 0)
+    const stride = number(doc, window, "byteStride", packed)
+    if stride > 252 || stride < packed || stride % width != 0 { return .Err(1) }
+    if shape == "SCALAR" && member(doc, window, "byteStride") != missingToken() { return .Err(1) }
+    if offset + length > binSize || offset % width != 0 || start % width != 0 ||
+        start + (count - 1) * stride + packed > length { return .Err(1) }
+    .Ok(Accessor { offset = offset + start stride = stride count = count width = width })
+}

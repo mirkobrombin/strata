@@ -62,11 +62,13 @@ fn cached(dir String, key String) String {
 
 fn ingest(path String, id String, dir String) i32 {
     if !validId(id) || text.ByteLen(path) > 4096 || text.Contains(path, "\n") { return 2 }
-    const source = fs.ReadTextSync(path, 16777216) else { return 3 }
-    const input = digest(bytes.FromText(source))
+    const source = fs.ReadBytesSync(path, 16777216) else { return 3 }
+    const input = digest(source)
     if input == "" { return 3 }
     const root = fs.OpenRoot(dir) else { return 5 }
-    const key = "obj2-" + input + ".key"
+    var kind = "obj2-"
+    if isGLB(source) { kind = "glb1-" }
+    const key = kind + input + ".key"
     var hash = cached(dir, key)
     if hash == "" {
         const data = cook(source) else { return 4 }
