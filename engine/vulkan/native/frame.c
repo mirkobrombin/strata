@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <vulkan/vulkan_core.h>
+#include "window.h"
 #include "studio.h"
 #include "terrain.h"
 
@@ -49,6 +49,11 @@ int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue
     };
+    const char *extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    if (strata_surface) {
+        device.enabledExtensionCount = 1;
+        device.ppEnabledExtensionNames = &extension;
+    }
     VkDevice created;
     CHECK(vkCreateDevice(physical, &device, NULL, &created));
     f->device = created;
@@ -64,7 +69,7 @@ int32_t strata_storage(uint64_t handle, uint32_t size) {
     f->size = size;
     VkBufferCreateInfo buffer = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+        .size = size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
     };
     CHECK(vkCreateBuffer(f->device, &buffer, NULL, &f->buffer));
     VkMemoryRequirements needs;
@@ -213,6 +218,7 @@ void strata_close(uint64_t handle) {
     VkDevice d = f->device;
     if (d) {
         vkDeviceWaitIdle(d);
+        strata_release_swapchain(d);
         vkDestroyFence(d, f->fence, NULL);
         vkDestroyCommandPool(d, f->commands, NULL);
         vkDestroyPipeline(d, f->pipeline, NULL);
@@ -225,4 +231,16 @@ void strata_close(uint64_t handle) {
         vkDestroyDevice(d, NULL);
     }
     free(f);
+}
+
+int32_t strata_display_size(uint64_t handle, uint32_t *width, uint32_t *height, int32_t *order) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    VkResult result = strata_size(f->physical, f->device, width, height, order);
+    if (result == VK_NOT_READY) return 0;
+    return result == VK_SUCCESS ? 1 : -1;
+}
+
+int32_t strata_present(uint64_t handle) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    return strata_swap(f->device, f->queue, f->commands, f->cmd, f->buffer, f->fence);
 }

@@ -7,7 +7,7 @@ const float water = 7.0;
 
 uint sampleWord(ivec2 cell) {
     uint index = uint(cell.y*1025+cell.x);
-    uint packed = words[view.size.x*view.size.y + index/2];
+    uint packed = words[words.length()-525313u + index/2];
     uint value = (packed >> ((index&1u)*16u)) & 65535u;
     return value;
 }
@@ -102,7 +102,7 @@ vec3 land(vec3 p) {
         shadow = min(shadow,clamp(10.0*gap/s,0.0,1.0));
         s += max(1.2,s*0.14);
     }
-    if (view.drive == 1) {
+    if (view.drive != 0) {
         vec2 delta = p.xz-vec2(view.x,view.z);
         vec2 forward = vec2(sin(view.yaw),cos(view.yaw));
         vec2 footprint = vec2(dot(delta,vec2(forward.y,-forward.x)),dot(delta,forward));
@@ -182,7 +182,7 @@ void main() {
     vec2 uv = (vec2(id)+0.5-0.5*vec2(view.size))/float(view.size.y);
     vec3 ray = normalize(vec3(uv.x,-uv.y-0.155,1.04));
     vec3 c;
-    if (view.drive == 1) {
+    if (view.drive != 0) {
         vec3 center = vec3(view.x,view.y,view.z);
         vec3 forward = vec3(sin(view.yaw),0,cos(view.yaw));
         vec3 side = vec3(forward.z,0,-forward.x);
@@ -195,5 +195,6 @@ void main() {
     } else c = render(vec3(-43,57,-300),ray);
     c = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
+    if (view.drive == 2) rgb = rgb.bgr;
     words[id.y*view.size.x+id.x] = packUnorm4x8(vec4(rgb,1.0));
 }

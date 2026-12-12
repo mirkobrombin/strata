@@ -1,0 +1,7 @@
+package strata.headless
+
+import strata.runtime
+
+fn main(args [String]) i32 {
+    runtime.Run(args)
+}

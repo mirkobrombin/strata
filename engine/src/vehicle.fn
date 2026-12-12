@@ -145,3 +145,27 @@ fn drivingStream() i32 {
     }
     0
 }
+
+struct DrivingSession {
+    cache own TileCache
+    car Vehicle
+
+    fn Advance(&self, throttle f64, brake f64, steering f64, assist bool) bool {
+        var controls = Controls { throttle = throttle brake = brake steer = steering }
+        if assist {
+            controls = followRoad(self.car)
+        }
+        const updated = vehicleTick(self.car, controls, &self.cache) else { return false }
+        self.car = updated
+        true
+    }
+
+    fn Pose(self) [6]f64 {
+        const car = self.car
+        [car.position.x, car.position.y, car.position.z, car.yaw, car.pitch, car.roll]
+    }
+}
+
+fn NewDrive() own DrivingSession {
+    own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) }
+}

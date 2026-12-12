@@ -1,0 +1,57 @@
+package strata.vulkan
+
+import strata.runtime
+import std.format
+
+extern c fn controls() i32 as strata_controls
+extern c fn milliseconds() u64 as strata_millis
+extern c fn present(handle u64) i32 as strata_present
+extern c fn displaySize(handle u64, &width u32, &height u32, &order i32) i32 as strata_display_size
+
+fn play(handle u64) i32 {
+    var game = runtime.NewDrive()
+    var last = milliseconds()
+    var accumulator u64 = 0
+    var ticks u64 = 0
+    var frames u64 = 0
+    while true {
+        const keys = controls()
+        if keys < 0 { break }
+        var width u32 = 0
+        var height u32 = 0
+        var order = 0
+        const ready = displaySize(handle, &width, &height, &order)
+        if ready < 0 { return ready }
+        if ready == 0 {
+            last = milliseconds()
+            continue
+        }
+        const now = milliseconds()
+        var elapsed = now - last
+        last = now
+        if elapsed > 250 { elapsed = 250 }
+        accumulator = accumulator + elapsed * 120
+        if (keys & 32) != 0 { game = runtime.NewDrive() }
+        while accumulator >= 1000 {
+            const throttle = f64.From(keys & 1)
+            const brake = f64.From((keys >> 1) & 1)
+            const steering = f64.From(((keys >> 3) & 1) - ((keys >> 2) & 1))
+            if !game.Advance(throttle, brake, steering, (keys & 16) != 0) { return -1 }
+            accumulator = accumulator - 1000
+            ticks = ticks + 1
+        }
+        const pose = game.Pose()
+        if pose[2] > 470.0 || pose[2] < -480.0 || pose[0] < -480.0 || pose[0] > 480.0 {
+            game = runtime.NewDrive()
+            continue
+        }
+        const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
+        if status != 0 { return status }
+        const shown = present(handle)
+        if shown < 0 { return shown }
+        if shown == 0 { frames = frames + 1 }
+    }
+    const pose = game.Pose()
+    print("ticks=" + format.U64(ticks) + " frames=" + format.U64(frames) + " z=" + format.F64(pose[2]))
+    0
+}

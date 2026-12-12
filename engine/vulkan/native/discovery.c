@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <vulkan/vulkan_core.h>
+#include "window.h"
 
 extern int32_t strata_queue(int32_t type, uint32_t flags, uint32_t count);
 
@@ -9,8 +9,7 @@ extern int32_t strata_render(void *, uint32_t, int32_t);
 
 int32_t strata_discover(int32_t mode) {
     VkInstance instance;
-    VkInstanceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
-    VkResult status = vkCreateInstance(&info, NULL, &instance);
+    VkResult status = strata_instance(&instance, mode == 5);
     if (status != VK_SUCCESS)
         return status;
 
@@ -55,6 +54,11 @@ int32_t strata_discover(int32_t mode) {
                 continue;
             if (mode == 2 && props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
                 continue;
+            if (strata_surface) {
+                VkBool32 supported = VK_FALSE;
+                if (vkGetPhysicalDeviceSurfaceSupportKHR(devices[i], j, strata_surface, &supported) != VK_SUCCESS || !supported)
+                    continue;
+            }
             if (score > best) {
                 best = score;
                 selected = devices[i];
@@ -67,6 +71,6 @@ int32_t strata_discover(int32_t mode) {
         status = strata_render(selected, family, mode);
 done:
     free(devices);
-    vkDestroyInstance(instance, NULL);
+    strata_shutdown(instance);
     return status == VK_SUCCESS ? best : (status == VK_INCOMPLETE ? -10000 : status);
 }

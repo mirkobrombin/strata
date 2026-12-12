@@ -23,7 +23,7 @@ fn renderScene(scene Scene) i32 {
     0
 }
 
-fn main(args [String]) i32 {
+fn Run(args [String]) i32 {
     if len(args) == 1 && args[0] == "--drive-stream" {
         return drivingStream()
     }
