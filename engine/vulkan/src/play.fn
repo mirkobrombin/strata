@@ -88,6 +88,7 @@ fn play(handle u64) i32 {
         }
         const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
         if !ring.resident(handle, row - 4) { return -1 }
+        setWeather(handle, game.WeatherState())
         showCourse(handle, rally, trial)
         const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
         if status != 0 { return status }
@@ -122,6 +123,7 @@ fn replayTrial(handle u64) i32 {
             const pose = game.Pose()
             const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
             if !ring.resident(handle, row - 4) { return -1 }
+            setWeather(handle, game.WeatherState())
             showCourse(handle, rally, true)
             if dispatch(handle, 960, 540, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
             if readback(handle) != 0 { return -1 }
@@ -154,4 +156,25 @@ extern c fn AudioWorker() void as strata_audio_worker {
             i = i + 1
         }
     }
+}
+
+extern c fn weather(handle u64, x f64, y f64, z f64, rain f64, wet f64, seconds f64) void as strata_weather
+
+fn setWeather(handle u64, value runtime.Weather) void {
+    const data = value.Uniforms()
+    weather(handle, data[0], data[1], data[2], data[3], data[4], data[5])
+}
+
+fn weatherFrames(handle u64) i32 {
+    var ring = newRing()
+    const times = [0, 1440, 3600, 5520, 6480, 9360]
+    var i usize = 0
+    while i < len(times) {
+        if !ring.resident(handle, -4) { return -1 }
+        setWeather(handle, runtime.Sky(times[i]))
+        if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 { return -1 }
+        if readback(handle) != 0 { return -1 }
+        i = i + 1
+    }
+    0
 }

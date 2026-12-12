@@ -1,0 +1,27 @@
+package strata.runtime
+
+struct Weather {
+    sun Vec3
+    rain f64
+    wet f64
+    seconds f64
+
+    fn Uniforms(self) [6]f64 {
+        [self.sun.x, self.sun.y, self.sun.z, self.rain, self.wet, self.seconds]
+    }
+}
+
+fn rainAt(seconds f64) f64 {
+    const start = fade(saturate((seconds - 16.0) / 10.0))
+    const end = fade(saturate((seconds - 35.0) / 10.0))
+    start * (1.0 - end)
+}
+
+fn Sky(tick i32) Weather {
+    const seconds = f64.From(tick % 14400) / 120.0
+    const angle = 6.283185307179586 * (seconds + 5.0) / 120.0
+    const sun = unit(vector(cosine(angle), sine(angle), 0.48))
+    const rain = rainAt(seconds)
+    const wet = fade(saturate((seconds - 16.0) / 14.0)) * (1.0 - fade(saturate((seconds - 38.0) / 24.0)))
+    Weather { sun = sun rain = rain wet = wet seconds = seconds }
+}

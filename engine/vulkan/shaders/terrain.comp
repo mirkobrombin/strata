@@ -1,8 +1,22 @@
 #version 450
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; } view;
-const vec3 light = normalize(vec3(0.75,0.42,0.48));
+layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; float sx; float sy; float sz; float rain; float wet; float time; } view;
+vec3 light;
+vec3 direct;
+float daylight;
+float dusk;
+bool dynamicSky;
+
+void illumination() {
+    vec3 sun = vec3(view.sx,view.sy,view.sz);
+    dynamicSky = dot(sun,sun)>0.1;
+    daylight = dynamicSky ? smoothstep(-0.18,0.2,sun.y) : 1.0;
+    dusk = dynamicSky ? 1.0-smoothstep(0.0,0.32,abs(sun.y)) : 0.0;
+    light = dynamicSky ? normalize(vec3(sun.x,max(abs(sun.y),0.065),sun.z)) : normalize(vec3(0.75,0.42,0.48));
+    direct = mix(vec3(0.08,0.13,0.24),mix(vec3(3.2,2.4,1.5),vec3(3.5,0.86,0.22),dusk),daylight);
+    direct *= 1.0-view.rain*0.88;
+}
 const float water = 7.0;
 
 uint sampleWord(ivec2 cell) {
@@ -61,11 +75,22 @@ float smoothNoise(vec2 p) {
 vec3 atmosphere(vec3 d) {
     vec3 base = mix(vec3(0.74,0.82,0.94),vec3(0.11,0.33,0.63),smoothstep(-0.02,0.4,d.y));
     if (d.y > 0.0) {
-        vec2 p = d.xz*1.7/(d.y+0.12);
+        vec2 p = d.xz*1.7/(d.y+0.12)+view.time*vec2(0.018,0.008);
         float cloud = smoothNoise(p)*0.6+smoothNoise(p*2.6)*0.27+smoothNoise(p*6.5)*0.13;
         base = mix(base,vec3(1.34,1.27,1.21),smoothstep(0.48,0.78,cloud)*smoothstep(0.0,0.2,d.y));
     }
-    return base+vec3(1.7,1.08,0.5)*pow(max(0.0,dot(d,light)),14.0);
+    if (dynamicSky) {
+        float horizon = exp(-abs(d.y)*5.0);
+        base = mix(base,vec3(1.8,0.46,0.11),horizon*dusk);
+        base = mix(base,vec3(0.23,0.30,0.38)*(0.72+0.5*horizon),view.rain);
+        vec3 night = vec3(0.006,0.015,0.049)*(0.55+horizon);
+        if (d.y>0.02) {
+            float star = detail(floor(d.xz/(d.y+0.35)*440.0));
+            night += vec3(0.56)*smoothstep(0.9988,1.0,star);
+        }
+        base = mix(night,base,daylight);
+    }
+    return base+(dynamicSky ? direct*0.52 : vec3(1.7,1.08,0.5))*pow(max(0.0,dot(d,light)),14.0);
 }
 
 float hit(vec3 eye, vec3 ray, float sea) {
@@ -138,7 +163,16 @@ vec3 land(vec3 p) {
             }
         }
     }
-    vec3 irradiance = vec3(0.29,0.41,0.64)*(0.45+0.55*n.y)+vec3(3.2,2.4,1.5)*max(dot(n,light),0.0)*shadow;
+    vec3 irradiance = vec3(0.29,0.41,0.64)*(0.45+0.55*n.y)*(0.11+0.89*daylight)+direct*max(dot(n,light),0.0)*shadow;
+    if (view.drive != 0 && dynamicSky) {
+        vec2 delta = p.xz-vec2(view.x,view.z);
+        vec2 forward = vec2(sin(view.yaw),cos(view.yaw));
+        float distanceAhead = dot(delta,forward);
+        float offset = abs(dot(delta,vec2(forward.y,-forward.x)));
+        float cone = 1.0-smoothstep(0.10,0.30,abs(offset-0.65)/max(distanceAhead,0.1));
+        irradiance += vec3(3.3,3.0,2.5)*cone*smoothstep(1.5,3.0,distanceAhead)*(1.0-smoothstep(10.0,48.0,distanceAhead))*(1.0-daylight+view.rain*0.3);
+    }
+    color *= 1.0-0.29*view.wet;
     return color*irradiance*(0.52+0.82*grain);
 }
 
@@ -194,7 +228,7 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
             vec3 green = mix(vec3(0.02,0.062,0.033),vec3(0.074,0.21,0.064),q.y/h);
             vec3 albedo = kind<0 ? bark : green;
             float grain = 0.72+0.52*smoothNoise(q.xz*5.0+q.y*2.7);
-            shade = albedo*grain*(vec3(0.32,0.39,0.53)+vec3(3.2,2.4,1.5)*max(0,dot(normal,light)));
+            shade = albedo*grain*(vec3(0.32,0.39,0.53)*(0.09+0.91*daylight)+direct*max(0,dot(normal,light)));
             shade = mix(shade,atmosphere(ray),smoothstep(100.0,168.0,best));
             limit = best;
             nearest = best;
@@ -223,7 +257,7 @@ vec3 render(vec3 eye, vec3 ray) {
             }
         }
     }
-    if (tree) return canopy;
+    if (tree) return mix(canopy,vec3(0.28,0.33,0.41),view.rain*(1.0-exp(-t*0.012)));
     if (t < 0.0) return atmosphere(ray);
     vec3 p = eye+ray*t;
     vec3 color;
@@ -237,8 +271,19 @@ vec3 render(vec3 eye, vec3 ray) {
         if (dist > 0.0) reflection = mix(land(p+r*dist),reflection,1.0-exp(-dist*0.003));
         float depth = water-ground(p.xz);
         vec3 bed = mix(vec3(0.1,0.37,0.30),vec3(0.009,0.078,0.105),smoothstep(0.0,3.8,depth));
-        color = mix(bed,reflection,0.065+0.92*pow(1.0-max(0.0,-dot(ray,n)),5.0));
-    } else color = land(p);
+        color = mix(bed*(0.035+0.965*daylight),reflection,0.065+0.92*pow(1.0-max(0.0,-dot(ray,n)),5.0));
+    } else {
+        color = land(p);
+        if (view.wet>0.0) {
+            float lane = abs(p.x-roadCenter(int(clamp(gridZ(p.z),0.0,1023.0))));
+            float film = view.wet*(1.0-smoothstep(3.9,4.6,lane));
+            vec2 e = vec2(0.5,0);
+            vec3 normal = normalize(vec3(ground(p.xz-e)-ground(p.xz+e),1,ground(p.xz-e.yx)-ground(p.xz+e.yx)));
+            float fresnel = pow(1.0-clamp(-dot(ray,normal),0.0,1.0),5.0);
+            color = mix(color,atmosphere(reflect(ray,normal)),film*(0.05+0.46*fresnel));
+        }
+    }
+    if (view.rain>0.0) color = mix(color,vec3(0.28,0.33,0.41),view.rain*(1.0-exp(-t*0.012)));
     return mix(color,atmosphere(ray),smoothstep(0.0,930.0,t)*0.98);
 }
 
@@ -277,7 +322,7 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
             if (p.z < -2.06 && abs(p.x) < 0.25 && abs(p.y+0.05)<0.07) albedo = vec3(0.6);
             if (p.y > 0.88 && abs(p.x) > 0.48) albedo = vec3(0.03);
             vec3 env = atmosphere(reflect(ray,n));
-            return albedo*(0.39+1.6*max(0.0,dot(n,light)))+env*(glass?0.095:0.028);
+            return albedo*(0.065+daylight*0.325+0.58*direct*max(0.0,dot(n,light)))+env*(glass?0.095:0.028);
         }
         t += 0.79*d;
         if (t > 12.0) break;
@@ -305,6 +350,7 @@ vec3 trialProgress(vec2 uv,vec3 color) {
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(id,view.size))) return;
+    illumination();
     vec2 uv = (vec2(id)+0.5-0.5*vec2(view.size))/float(view.size.y);
     vec3 ray = normalize(vec3(uv.x,-uv.y-0.155,1.04));
     vec3 c;
@@ -319,6 +365,11 @@ void main() {
         vec3 direction = normalize(1.05*forward+uv.x*side+vec3(0,-uv.y-0.28,0));
         c = chase(direction,eye,center,basis);
     } else c = render(vec3(-43,57,-300),ray);
+    if (view.rain>0.0) {
+        vec2 drop = vec2(uv.x-uv.y*0.14,uv.y-view.time*1.55)*vec2(390.0,16.0);
+        float rain = smoothstep(0.89,1.0,detail(floor(drop)))*(1.0-smoothstep(0.0,0.23,abs(fract(drop.x)-0.5)));
+        c += vec3(0.15,0.18,0.21)*rain*view.rain*(1.0-fract(drop.y));
+    }
     c = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
     if (view.state != 0) rgb = trialProgress((vec2(id)+0.5)/vec2(view.size),rgb);

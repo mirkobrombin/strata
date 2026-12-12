@@ -48,7 +48,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if mode == 5 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
     var stride u32 = 9
-    const paged = mode == 5 || mode == 7 || mode == 8
+    const paged = mode == 5 || mode == 7 || mode == 8 || mode == 10
     if mode >= 3 {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
@@ -73,6 +73,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && mode == 5 { status = play(handle) }
     if status == 0 && mode == 7 { status = exercisePages(handle) }
     if status == 0 && mode == 8 { status = replayTrial(handle) }
+    if status == 0 && mode == 10 { status = weatherFrames(handle) }
     if status == 0 && mode == 9 { status = instanceFrames(handle, frameBytes) }
     if status == 0 && !paged && mode != 9 {
         if mode == 4 {

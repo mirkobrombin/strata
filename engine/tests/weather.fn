@@ -1,0 +1,27 @@
+package strata.runtime
+
+test "road remains wet after rain, dries and repeats at day boundary" {
+    const dry = Sky(0)
+    const storm = Sky(3600)
+    const clearing = Sky(5520)
+    const night = Sky(10080)
+    expect(dry.wet == 0.0 && dry.rain == 0.0)
+    expect(storm.rain == 1.0 && storm.wet == 1.0 && storm.sun.y > 0.0)
+    expect(clearing.rain == 0.0 && clearing.wet > 0.5)
+    expect(night.sun.y < 0.0 && night.wet == 0.0)
+    expect(closePoint(dry.sun, Sky(14400).sun))
+}
+
+test "wet grip extends stopping distance and restored split sets daylight" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    car.speed = 16.0
+    const brake = Controls { brake = 1.0 throttle = 0.0 steer = 0.0 }
+    const dry = vehicleStep(car, brake, 0.0, &cache) else { panic("dry") }
+    const wet = vehicleStep(car, brake, 1.0, &cache) else { panic("wet") }
+    expect(dry.speed < wet.speed)
+    var game = NewDrive()
+    var rally = Rally { ticks = 3240 gates = 2 missed = false }
+    game.Recover(&rally)
+    expect(game.WeatherState().rain == 1.0 && game.clock == 3600)
+}

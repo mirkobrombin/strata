@@ -48,6 +48,10 @@ fn axleHeight(&cache TileCache, p Vec3, side Vec3) Result<Vec3, TileError> {
 }
 
 fn vehicleTick(car Vehicle, input Controls, &cache TileCache) Result<Vehicle, TileError> {
+    vehicleStep(car, input, 0.0, &cache)
+}
+
+fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Vehicle, TileError> {
     const dt = 1.0 / 120.0
     const heading = vector(sine(car.yaw), 0.0, cosine(car.yaw))
     const side = vector(heading.z * 0.8, 0.0, -heading.x * 0.8)
@@ -76,7 +80,7 @@ fn vehicleTick(car Vehicle, input Controls, &cache TileCache) Result<Vehicle, Ti
     next.contacts = contacts
     next.heave = car.heave + (load - 9.81) * dt
     next.position.y = car.position.y + next.heave * dt
-    const friction = 0.86 * load
+    const friction = (0.86 - 0.32 * saturate(wet)) * load
     const steer = bounded(input.steer, 1.0) * 0.55
     const demanded = car.speed * car.speed * sine(steer) / (cosine(steer) * 2.7)
     const lateral = bounded(demanded, friction)
@@ -155,19 +159,24 @@ fn drivingStream() i32 {
 struct DrivingSession {
     cache own TileCache
     car Vehicle
+    clock i32
+
+    fn WeatherState(self) Weather { Sky(self.clock) }
 
     fn Advance(&self, throttle f64, brake f64, steering f64, assist bool) bool {
         var controls = Controls { throttle = throttle brake = brake steer = steering }
         if assist {
             controls = followRoad(self.car)
         }
-        const updated = vehicleTick(self.car, controls, &self.cache) else { return false }
+        const updated = vehicleStep(self.car, controls, Sky(self.clock).wet, &self.cache) else { return false }
+        self.clock = (self.clock + 1) % 14400
         self.car = updated
         true
     }
 
     fn Race(&self, &rally Rally, throttle f64, brake f64, steering f64, assist bool) bool {
         if !rally.Running() { return true }
+        self.clock = rally.ticks
         const before = self.car.position
         if !self.Advance(throttle, brake, steering, assist) { return false }
         rally.Step(before, self.car.position)
@@ -181,6 +190,7 @@ struct DrivingSession {
             rally.ticks = rally.ticks + 360
             if rally.ticks > 12000 { rally.ticks = 12000 }
         }
+        self.clock = rally.ticks
     }
 
     fn Obstacle(self) u64 { self.car.obstacle }
@@ -194,5 +204,5 @@ struct DrivingSession {
 }
 
 fn NewDrive() own DrivingSession {
-    own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) }
+    own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) clock = 0 }
 }

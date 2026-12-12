@@ -21,6 +21,11 @@ typedef struct {
 } Course;
 
 typedef struct {
+    float x,y,z,rain,wet,time;
+} Weather;
+
+typedef struct {
+    Weather weather;
     Course course;
     Transfer transfers[2];
     unsigned next;
@@ -49,6 +54,7 @@ typedef struct {
     float first, second, z, yaw, pitch, roll;
     int32_t drive, origin, paged;
     Course course;
+    Weather weather;
 } Parameters;
 
 int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
@@ -202,7 +208,7 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     CHECK(vkBeginCommandBuffer(cmd, &begin));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
-    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course };
+    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course, f->weather };
     vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
     vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
     VkMemoryBarrier barrier = {
@@ -365,4 +371,9 @@ int32_t strata_refit(uint64_t handle, uint32_t offset, double phase) {
     int32_t result = strata_instances(geometry - 560, geometry, phase);
     vkUnmapMemory(f->device, f->memory);
     return result;
+}
+
+void strata_weather(uint64_t handle, double x, double y, double z, double rain, double wet, double time) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    f->weather = (Weather){x, y, z, rain, wet, time};
 }
