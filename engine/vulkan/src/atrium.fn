@@ -29,11 +29,17 @@ fn atriumFrames(handle u64, graph runtime.FrameGraph, preview bool) i32 {
         if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return -1 }
         if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return -1 }
         if recordPass(handle, 5, 1920, 1080, hdr, vertical, graph.Offset(4)) != 0 { return -1 }
-        if dispatch(handle, 1920, 1080, f64.From(i), 1.0, 0.13, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
+        if dispatch(handle, 1920, 1080, f64.From(i), 0.72, 0.085, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
         i = i + 1
         if i == 1 || i == 8 || i == samples {
             if readback(handle) != 0 { return -1 }
         }
     }
     0
+}
+
+fn furnace(handle u64) i32 {
+    if recordPass(handle, 6, 16, 24, 0, 0, 0) != 0 { return -1 }
+    if dispatch(handle, 16, 24, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
+    readback(handle)
 }
