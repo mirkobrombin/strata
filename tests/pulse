@@ -38,7 +38,12 @@ for i in {1..100}; do
     sleep .05
 done
 sleep .3
-grim "$dir/lobby.png"
+for i in {1..20}; do
+    grim "$dir/lobby.png"
+    if python3 tests/canvas.py "$dir/lobby.png" 2> "$dir/colors.log"; then break; fi
+    sleep .2
+done
+python3 tests/canvas.py "$dir/lobby.png"
 wlrctl toplevel maximize "app_id:${runtime##*/}"
 sleep .6
 wtype -k space
@@ -49,6 +54,7 @@ wtype -P w -s 1200 -p w
 wtype -P d -s 500 -p d
 sleep 1
 grim "$dir/live.png"
+python3 tests/canvas.py "$dir/live.png"
 wait "$peer"
 wait "$host"
 wait "$client"
