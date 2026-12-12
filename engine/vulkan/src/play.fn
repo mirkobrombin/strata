@@ -23,7 +23,6 @@ fn play(handle u64) i32 {
     var ring = newRing()
     if !ring.resident(handle, -7) { return -1 }
     const sound = audioOpen() == 1
-    var mixer = runtime.NewMixer()
     var last = milliseconds()
     var accumulator u64 = 0
     var ticks u64 = 0
@@ -76,13 +75,8 @@ fn play(handle u64) i32 {
                 if !game.Advance(throttle, brake, steering, (keys & 16) != 0) { return -1 }
             }
             if sound {
-                mixer.Update(game, rally.Gates())
-                var sample = 0
-                while sample < 400 {
-                    const pair = mixer.Mix()
-                    audioPush(pair[0], pair[1])
-                    sample = sample + 1
-                }
+                const state = game.Pose()
+                audioControl(game.Speed(), state[0], state[2], state[3], game.Obstacle(), rally.Gates())
             }
             accumulator = accumulator - 1000
             ticks = ticks + 1
@@ -135,4 +129,29 @@ fn replayTrial(handle u64) i32 {
     }
     if rally.Gates() != 8 || ring.uploads < 120 { return -1 }
     0
+}
+
+extern c fn audioControl(speed f64, x f64, z f64, yaw f64, obstacle u64, gates i32) void as strata_audio_control
+extern c fn audioNext(&speed f64, &x f64, &z f64, &yaw f64, &obstacle u64, &gates i32) i32 as strata_audio_next
+extern c fn audioDemand() i32 as strata_audio_demand
+
+extern c fn AudioWorker() void as strata_audio_worker {
+    var mixer = runtime.NewMixer()
+    var speed = 0.0
+    var x = 0.0
+    var z = 0.0
+    var yaw = 0.0
+    var obstacle u64 = 0
+    var gates = 0
+    while audioDemand() != 0 {
+        while audioNext(&speed, &x, &z, &yaw, &obstacle, &gates) != 0 {
+            mixer.Control(speed, x, z, yaw, obstacle, gates)
+        }
+        var i = 0
+        while i < 256 {
+            const pair = mixer.Mix()
+            audioPush(pair[0], pair[1])
+            i = i + 1
+        }
+    }
 }

@@ -41,16 +41,19 @@ struct DriveMixer {
 
     fn Update(&self, game DrivingSession, gates i32) void {
         const car = game.car
-        const speed = car.speed
+        self.Control(car.speed, car.position.x, car.position.z, car.yaw, car.obstacle, gates)
+    }
+
+    fn Control(&self, speed f64, x f64, z f64, yaw f64, obstacle u64, gates i32) void {
         self.target = 31.0 + speed * 5.2
         self.volume = saturate(speed / 22.0)
-        const row = floorReal((car.position.z + 8.0) / 16.0)
+        const row = floorReal((z + 8.0) / 16.0)
         const side = row - 2.0 * floorReal(row / 2.0)
-        const offset = vector((2.0 * side - 1.0) * 7.0 + roadX(row * 16.0) - car.position.x, 0.0, row * 16.0 - car.position.z)
-        const right = vector(cosine(car.yaw), 0.0, -sine(car.yaw))
-        const velocity = vector(-sine(car.yaw) * speed, 0.0, -cosine(car.yaw) * speed)
+        const offset = vector((2.0 * side - 1.0) * 7.0 + roadX(row * 16.0) - x, 0.0, row * 16.0 - z)
+        const right = vector(cosine(yaw), 0.0, -sine(yaw))
+        const velocity = vector(-sine(yaw) * speed, 0.0, -cosine(yaw) * speed)
         self.wind = spatial(offset, velocity, right, false)
-        if car.obstacle != 0 && car.obstacle != self.lastObstacle { self.thud = 1.0 }
+        if obstacle != 0 && obstacle != self.lastObstacle { self.thud = 1.0 }
         if gates > self.lastGate {
             self.note = 523.25
             if gates == 8 { self.note = 783.99 }
@@ -58,7 +61,7 @@ struct DriveMixer {
             self.tone = 0.0
         }
         self.lastGate = gates
-        self.lastObstacle = car.obstacle
+        self.lastObstacle = obstacle
     }
 
     fn random(&self) f64 {

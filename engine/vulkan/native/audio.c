@@ -16,6 +16,57 @@ static atomic_uint written, consumed;
 static uint64_t missing, dropped, delivered;
 static unsigned peak;
 static int started;
+static SDL_Thread *producer;
+static atomic_uint closing, queued, applied;
+static unsigned lost;
+
+typedef struct {
+    double a, b, c, d;
+    uint64_t event;
+    int32_t value;
+} Control;
+static Control updates[128];
+
+void strata_audio_control(double a, double b, double c, double d, uint64_t event, int32_t value) {
+    unsigned end = atomic_load_explicit(&queued, memory_order_relaxed);
+    unsigned start = atomic_load_explicit(&applied, memory_order_acquire);
+    if (end - start == 128) {
+        ++lost;
+        return;
+    }
+    updates[end % 128] = (Control){a,b,c,d,event,value};
+    atomic_store_explicit(&queued, end + 1, memory_order_release);
+}
+
+int32_t strata_audio_next(double *a, double *b, double *c, double *d, uint64_t *event, int32_t *value) {
+    unsigned start = atomic_load_explicit(&applied, memory_order_relaxed);
+    if (start == atomic_load_explicit(&queued, memory_order_acquire)) return 0;
+    Control u = updates[start % 128];
+    *a = u.a;
+    *b = u.b;
+    *c = u.c;
+    *d = u.d;
+    *event = u.event;
+    *value = u.value;
+    atomic_store_explicit(&applied, start + 1, memory_order_release);
+    return 1;
+}
+
+int32_t strata_audio_demand(void) {
+    while (!atomic_load_explicit(&closing, memory_order_acquire)) {
+        unsigned end = atomic_load_explicit(&written, memory_order_relaxed);
+        if (end - atomic_load_explicit(&consumed, memory_order_acquire) < 2048) return 1;
+        SDL_Delay(1);
+    }
+    return 0;
+}
+
+extern void strata_audio_worker(void);
+static int SDLCALL mix(void *unused) {
+    (void)unused;
+    strata_audio_worker();
+    return 0;
+}
 
 static void SDLCALL pull(void *context, Uint8 *stream, int length) {
     (void)context;
@@ -43,6 +94,12 @@ int32_t strata_audio_open(void) {
         fprintf(stderr, "Audio disabled: %s\n", SDL_GetError());
         return 0;
     }
+    producer = SDL_CreateThread(mix, "strata-audio", NULL);
+    if (!producer) {
+        SDL_CloseAudioDevice(device);
+        device = 0;
+        return 0;
+    }
     fprintf(stderr, "Audio driver %s\n", SDL_GetCurrentAudioDriver());
     return 1;
 }
@@ -57,7 +114,7 @@ void strata_audio_push(int32_t left, int32_t right) {
     fifo[end % CAPACITY] = (Stereo){(int16_t)left, (int16_t)right};
     atomic_store_explicit(&written, end + 1, memory_order_release);
     if (depth + 1 > peak) peak = depth + 1;
-    if (!started && depth + 1 >= 4096) {
+    if (!started && depth + 1 >= 2048) {
         started = 1;
         SDL_PauseAudioDevice(device, 0);
     }
@@ -65,7 +122,10 @@ void strata_audio_push(int32_t left, int32_t right) {
 
 void strata_audio_close(void) {
     if (!device) return;
+    atomic_store_explicit(&closing, 1, memory_order_release);
+    SDL_WaitThread(producer, NULL);
     SDL_CloseAudioDevice(device);
+    fprintf(stderr, "Audio lost controls=%u\n", lost);
     device = 0;
     fprintf(stderr, "Audio delivered=%llu missing=%llu dropped=%llu peak=%u\n",
             (unsigned long long)delivered, (unsigned long long)missing,

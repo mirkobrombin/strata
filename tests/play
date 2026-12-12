@@ -23,7 +23,12 @@ test -S "$dir/wayland-0"
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer,error
 export STRATA_CHECKPOINT="$dir/gate.save"
-timeout 90 tools/play > "$dir/session.txt" 2> "$dir/driver.log" &
+if [[ -n ${STRATA_TEST_RUNTIME:-} ]]; then
+    test -x "$STRATA_TEST_RUNTIME"
+    (cd "$dir" && exec timeout 90 "$STRATA_TEST_RUNTIME" --play) > "$dir/session.txt" 2> "$dir/driver.log" &
+else
+    timeout 90 tools/play > "$dir/session.txt" 2> "$dir/driver.log" &
+fi
 game=$!
 for i in {1..600}; do
     grep -q '^Swapchain ' "$dir/driver.log" && break
@@ -33,7 +38,8 @@ done
 grep -q '^Swapchain ' "$dir/driver.log" || { tail "$dir/driver.log"; exit 1; }
 sleep .5
 grim "$dir/start.png"
-wlrctl toplevel maximize app_id:devices
+app=${STRATA_TEST_RUNTIME:-devices}
+wlrctl toplevel maximize "app_id:${app##*/}"
 sleep .5
 grim "$dir/resize.png"
 wtype -P w -s 1600 -p w
@@ -58,7 +64,7 @@ if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; 
 test "$(grep '^Swapchain ' "$dir/driver.log" | sort -u | wc -l)" -ge 2
 if cmp -s "$dir/resize.png" "$dir/throttle.png"; then exit 1; fi
 python3 - "$commit" <<'PY'
-import datetime, json, os, re, shutil, sys, time
+import datetime, hashlib, json, os, re, shutil, sys, time
 from pathlib import Path
 w = Path(os.environ["TMPDIR"])
 commit = sys.argv[1]
@@ -71,6 +77,8 @@ if not re.fullmatch(r'strata.rally/1\n1 [0-9]+\n',(w/'gate.save').read_text()) o
     sys.exit('Checkpoint did not restore the car at gate one')
 lines = (w/'driver.log').read_text().splitlines()
 audio = next(line for line in lines if line.startswith("Audio delivered="))
+if "Audio lost controls=0" not in lines or "missing=0 dropped=0" not in audio:
+    sys.exit("Audio loss: "+audio)
 if not re.fullmatch(r'Audio delivered=[1-9]\d+ missing=\d+ dropped=\d+ peak=\d+',audio):
     sys.exit('No audio consumed')
 (w/'audio.txt').write_text(audio+'\n')
@@ -82,9 +90,14 @@ folder.mkdir(parents=True)
 files = ['start.png','resize.png','throttle.png','assist.png','gate.png','resume.png','gate.save','session.txt','audio.txt']
 for name in files:
     shutil.copyfile(w/name,folder/name)
+command = 'tests/play'
+if 'STRATA_TEST_RUNTIME' in os.environ:
+    binary = Path(os.environ['STRATA_TEST_RUNTIME'])
+    command = 'tests/package'
+    summary += ' packaged SHA256 ' + hashlib.sha256(binary.read_bytes()).hexdigest()
 record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07','07.01'],category='Gameplay',
     timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-    commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command='tests/play',
+    commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command=command,
     scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
     artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, start trial, clear one gate, reset and reload with L. '+summary,
     limitations='Private headless labwc and SDL dummy audio. No hardware latency measurement. Longitudinal paging only. Only the first checkpoint was loaded.')

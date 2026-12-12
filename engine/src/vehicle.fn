@@ -183,6 +183,10 @@ struct DrivingSession {
         }
     }
 
+    fn Obstacle(self) u64 { self.car.obstacle }
+
+    fn Speed(self) f64 { self.car.speed }
+
     fn Pose(self) [6]f64 {
         const car = self.car
         [car.position.x, car.position.y, car.position.z, car.yaw, car.pitch, car.roll]
