@@ -7,12 +7,15 @@ import std.fs
 
 extern c fn audioOpen(mode i32) i32 as strata_audio_open
 extern c fn audioPush(left i32, right i32) void as strata_audio_push
-extern c fn controls() i32 as strata_controls
 extern c fn milliseconds() u64 as strata_millis
 extern c fn present(handle u64) i32 as strata_present
 extern c fn displaySize(handle u64, &width u32, &height u32, &order i32) i32 as strata_display_size
 
 fn play(handle u64) i32 {
+    const actions = bindings() else {
+        print("Invalid STRATA_INPUT profile")
+        return -1
+    }
     const variable = env.Get("STRATA_CHECKPOINT") else { return -1 }
     const path = match variable {
         Some(value): value
@@ -36,7 +39,7 @@ fn play(handle u64) i32 {
     var frames u64 = 0
     var resolved u64 = 0
     while true {
-        const keys = controls()
+        const keys = controls(actions)
         if keys < 0 { break }
         var width u32 = 0
         var height u32 = 0

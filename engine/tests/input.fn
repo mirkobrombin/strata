@@ -1,0 +1,24 @@
+package strata.runtime
+
+test "continuous actions ignore edges and one-shot actions ignore held keys" {
+    const keys = DefaultActions()
+    expect(keys.Resolve(button("up") | button("a") | button("space"), button("e")) == 533)
+    expect(keys.Resolve(button("e"), button("w")) == 0)
+    expect(keys.Resolve(button("right") | button("down"), button("r") | button("l")) == 298)
+}
+
+test "partial remapping swaps physical keys and preserves unedited actions" {
+    const keys = decodeActions("strata.input/1\nforward s up\nback w down\nload i\n") else { panic("input") }
+    expect(keys.Resolve(button("s"), button("i")) == 257)
+    expect(keys.Resolve(button("w"), button("l")) == 2)
+    expect(keys.Resolve(button("left"), button("c")) == 132)
+}
+
+test "invalid input profiles fail atomically" {
+    const edits = ["forward s\n","left a a\n","primary x\nprimary y\n","left escape\n","jump x\n","forward x","trial t extra x\n"]
+    var i usize = 0
+    while i < len(edits) {
+        expect(match decodeActions("strata.input/1\n" + edits[i]) { Err(err): true Ok(item): false })
+        i = i + 1
+    }
+}

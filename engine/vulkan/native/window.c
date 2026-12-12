@@ -61,30 +61,36 @@ uint64_t strata_millis(void) {
     return SDL_GetTicks64();
 }
 
-int32_t strata_controls(void) {
+static uint32_t key_bit(SDL_Scancode code) {
+    if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z)
+        return 1u << (code - SDL_SCANCODE_A);
+    switch (code) {
+        case SDL_SCANCODE_SPACE: return 1u << 26;
+        case SDL_SCANCODE_UP: return 1u << 27;
+        case SDL_SCANCODE_DOWN: return 1u << 28;
+        case SDL_SCANCODE_LEFT: return 1u << 29;
+        case SDL_SCANCODE_RIGHT: return 1u << 30;
+        default: return 0;
+    }
+}
+
+int32_t strata_controls(uint32_t *held, uint32_t *pressed) {
     SDL_Event event;
-    int mask = 0;
+    *pressed = 0;
+    *held = 0;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
             return -1;
         if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
             dirty = 1;
-        if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_r && !event.key.repeat)
-            mask |= 32;
-        if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-            if (event.key.keysym.sym == SDLK_e) mask |= 512;
-            if (event.key.keysym.sym == SDLK_t) mask |= 64;
-            if (event.key.keysym.sym == SDLK_c) mask |= 128;
-            if (event.key.keysym.sym == SDLK_l) mask |= 256;
-        }
+        if (event.type == SDL_KEYDOWN && !event.key.repeat)
+            *pressed |= key_bit(event.key.keysym.scancode);
     }
-    const Uint8 *keys = SDL_GetKeyboardState(NULL);
-    if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) mask |= 1;
-    if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) mask |= 2;
-    if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) mask |= 4;
-    if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) mask |= 8;
-    if (keys[SDL_SCANCODE_SPACE]) mask |= 16;
-    return mask;
+    int length;
+    const Uint8 *keys = SDL_GetKeyboardState(&length);
+    for (int i = 0; i < length; ++i)
+        if (keys[i]) *held |= key_bit((SDL_Scancode)i);
+    return 0;
 }
 
 void strata_release_swapchain(VkDevice device) {

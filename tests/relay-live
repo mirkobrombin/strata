@@ -4,6 +4,13 @@ cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 runtime=${STRATA_TEST_RUNTIME:-$TMPDIR/devices}
 source tests/compositor
+move=d
+reset=r
+if [[ ${1:-} == --remap ]]; then
+    export STRATA_INPUT="$PWD/templates/input/ijkl.input"
+    move=l
+    reset=u
+fi
 export STRATA_LEVEL=$dir
 cp templates/relay/level.txt "$dir/"
 timeout 25 "$runtime" --relay >"$dir/out.log" 2>"$dir/driver.log" &
@@ -16,15 +23,20 @@ sleep 1
 wtype -k space
 sleep 1
 grim "$dir/start.png"
-wtype -P d -s 220 -p d
+if [[ ${1:-} == --remap ]]; then
+    wtype -P d -s 220 -p d
+    sleep .3
+    grim "$dir/unbound.png"
+fi
+wtype -P "$move" -s 220 -p "$move"
 sleep .3
 grim "$dir/run.png"
 echo invalid > "$dir/level.txt"
-wtype -k r
+wtype -k "$reset"
 sleep .4
 grim "$dir/invalid.png"
 sed "s/^\.S\.\.\*\./....*S/" templates/relay/level.txt > "$dir/level.txt"
-wtype -k r
+wtype -k "$reset"
 sleep .5
 grim "$dir/reload.png"
 wtype -k Escape

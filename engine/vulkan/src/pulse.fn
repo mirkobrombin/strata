@@ -74,6 +74,10 @@ fn drawArena(handle u64, state runtime.Arena, waiting bool, width u32, height u3
 }
 
 fn arena(handle u64) i32 {
+    const actions = bindings() else {
+        print("Invalid STRATA_INPUT profile")
+        return -1
+    }
     const value = env.Get("STRATA_SEAT") else { return -1 }
     const path = match value {
         Some(file): file
@@ -83,7 +87,7 @@ fn arena(handle u64) i32 {
     var peer = opened
     var end u64 = 0
     while true {
-        const keys = controls()
+        const keys = controls(actions)
         if keys < 0 { break }
         var width u32 = 0
         var height u32 = 0

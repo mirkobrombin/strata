@@ -1,0 +1,8 @@
+strata.input/1
+forward i up
+back k down
+left j left
+right l right
+primary space
+reset u
+load o

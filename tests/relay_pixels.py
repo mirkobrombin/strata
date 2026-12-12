@@ -19,3 +19,7 @@ start, moved, invalid, reload = map(position, ("start", "run", "invalid", "reloa
 print(start, moved, invalid, reload)
 assert abs(start-60) <= 2 and moved > start+30 and abs(invalid-moved) <= 2
 assert abs(reload-220) <= 2 and abs(reload-moved) > 20
+if (Path(sys.argv[1])/"unbound.png").exists():
+    unbound = position("unbound")
+    print("unbound",unbound)
+    assert abs(unbound-start) <= 2

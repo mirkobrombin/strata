@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+runtime=${STRATA_TEST_RUNTIME:-$TMPDIR/devices}
+source tests/compositor
+export STRATA_INPUT="$dir/bindings"
+for reason in absent conflict; do
+    if [[ $reason == conflict ]]; then printf 'strata.input/1\nforward s\n' >"$STRATA_INPUT"; fi
+    if timeout 20 "$runtime" --relay >"$dir/out.log" 2>"$dir/driver.log"; then exit 1; fi
+    grep -q '^Invalid STRATA_INPUT profile' "$dir/out.log"
+done
+echo "$dir"

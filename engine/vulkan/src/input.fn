@@ -1,0 +1,24 @@
+package strata.vulkan
+
+import strata.runtime
+import std.env
+
+extern c fn pollButtons(&held u32, &pressed u32) i32 as strata_controls
+
+fn bindings() Result<runtime.ActionMap, i32> {
+    const variable = env.Get("STRATA_INPUT") else { return .Err(1) }
+    match variable {
+        None: .Ok(runtime.DefaultActions())
+        Some(path): {
+            const profile = runtime.LoadActions(path) else { return .Err(1) }
+            .Ok(profile)
+        }
+    }
+}
+
+fn controls(actions runtime.ActionMap) i32 {
+    var held u32 = 0
+    var pressed u32 = 0
+    if pollButtons(&held, &pressed) < 0 { return -1 }
+    actions.Resolve(held, pressed)
+}
