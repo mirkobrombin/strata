@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+headers=${VK_HEADERS:-/usr/include}
+loader=${VULKAN_LOADER:-/usr/lib/libvulkan.so}
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -c engine/vulkan/native/discovery.c -o "$TMPDIR/discovery.o"
+foundationc build engine/vulkan --backend c --cc "$PWD/tools/cc" \
+    --native "$TMPDIR/discovery.o" --native "$loader" -o "$TMPDIR/devices"
+"$TMPDIR/devices"

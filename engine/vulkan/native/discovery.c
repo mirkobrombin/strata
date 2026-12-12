@@ -1,0 +1,59 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <vulkan/vulkan_core.h>
+
+extern int32_t strata_queue(int32_t type, uint32_t flags, uint32_t count);
+
+int32_t strata_discover(void) {
+    VkInstance instance;
+    VkInstanceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
+    VkResult status = vkCreateInstance(&info, NULL, &instance);
+    if (status != VK_SUCCESS)
+        return status;
+
+    uint32_t count = 0;
+    VkPhysicalDevice *devices = NULL;
+    int32_t best = 0;
+    status = vkEnumeratePhysicalDevices(instance, &count, NULL);
+    if (status != VK_SUCCESS || !count)
+        goto done;
+    devices = calloc(count, sizeof(*devices));
+    if (!devices) {
+        status = VK_ERROR_OUT_OF_HOST_MEMORY;
+        goto done;
+    }
+    status = vkEnumeratePhysicalDevices(instance, &count, devices);
+    if (status != VK_SUCCESS)
+        goto done;
+
+    for (uint32_t i = 0; i < count; ++i) {
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(devices[i], &props);
+        printf("%s Vulkan %u.%u.%u driver %u\n", props.deviceName,
+               VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
+               VK_VERSION_PATCH(props.apiVersion), props.driverVersion);
+        uint32_t families = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, NULL);
+        if (!families)
+            continue;
+        VkQueueFamilyProperties *queues = calloc(families, sizeof(*queues));
+        if (!queues) {
+            status = VK_ERROR_OUT_OF_HOST_MEMORY;
+            goto done;
+        }
+        vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, queues);
+        for (uint32_t j = 0; j < families; ++j) {
+            int32_t score = strata_queue(props.deviceType, queues[j].queueFlags, queues[j].queueCount);
+            printf("  family %u flags %#x queues %u score %d\n", j, queues[j].queueFlags,
+                   queues[j].queueCount, score);
+            if (score > best)
+                best = score;
+        }
+        free(queues);
+    }
+done:
+    free(devices);
+    vkDestroyInstance(instance, NULL);
+    return status == VK_SUCCESS ? best : (status == VK_INCOMPLETE ? -10000 : status);
+}

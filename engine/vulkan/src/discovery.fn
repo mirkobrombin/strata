@@ -1,0 +1,37 @@
+package strata.vulkan
+
+import std.format
+
+extern c fn discover() i32 as strata_discover
+
+extern c fn QueueScore(kind i32, flags u32, count u32) i32 as strata_queue {
+    if count == 0 || (flags & 1) == 0 {
+        return 0
+    }
+    if kind == 4 {
+        return 1
+    }
+    if kind == 2 {
+        return 4
+    }
+    if kind == 1 {
+        return 3
+    }
+    2
+}
+
+fn main() i32 {
+    const score = discover()
+    if score < 0 {
+        print("Vulkan enumeration failed " + format.I32(score))
+        return 1
+    }
+    if score == 0 {
+        print("No graphics queue")
+        return 2
+    }
+    if score == 1 {
+        print("Software Vulkan only")
+    }
+    0
+}
