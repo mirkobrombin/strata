@@ -14,6 +14,7 @@ struct History {
     height u32
     sequence u32
     quality u32
+    compact bool
 
     fn prepare(&self, handle u64, width u32, height u32, x f64, y f64, z f64, yaw f64) bool {
         if width == 0 || height == 0 || width > 1920 || height > 1080 { return false }
@@ -25,12 +26,18 @@ struct History {
             self.sequence = 0
         }
         setHistory(handle, self.x, self.y, self.z, self.yaw, self.sequence | (self.quality << 16))
-        const w = (width * 2 + 2) / 3
-        const h = (height * 2 + 2) / 3
+        var w = (width * 2 + 2) / 3
+        var h = (height * 2 + 2) / 3
+        var pass u32 = 1
+        if self.compact {
+            w = (width + 1) / 2
+            h = (height + 1) / 2
+            pass = 5
+        }
         if !forestPass(handle, width, height, true) { return false }
         if self.quality > 0 && recordPass(handle, 4, 64, 64, 0, 0, 0) != 0 { return false }
-        if recordPass(handle, 1, w, h, w, h, width * height) != 0 { return false }
-        if recordPass(handle, 2, width, height, w, h, 0) != 0 { return false }
+        if recordPass(handle, pass, w, h, w, h, width * height) != 0 { return false }
+        if recordPass(handle, pass + 1, width, height, w, h, 0) != 0 { return false }
         self.x = x
         self.y = y
         self.z = z
@@ -48,7 +55,14 @@ fn historyBytes() u32 {
 }
 
 fn newHistory() History {
-    History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 quality = lightingTier() }
+    const option = env.Get("STRATA_PERFORMANCE") else { return standardHistory() }
+    var result = standardHistory()
+    result.compact = match option { None: false Some(value): value == "1" }
+    result
+}
+
+fn standardHistory() History {
+    History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 quality = lightingTier() compact = false }
 }
 
 fn forestPass(handle u64, width u32, height u32, temporal bool) bool {

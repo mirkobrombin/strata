@@ -107,6 +107,9 @@ if 'STRATA_TEST_RUNTIME' in os.environ:
     command = 'tests/package' if packaged else 'tests/play with STRATA_TEST_RUNTIME'
     summary += (' packaged SHA256 ' if packaged else ' development SHA256 ') + hashlib.sha256(binary.read_bytes()).hexdigest()
 assert folder.name == key
+if os.getenv('STRATA_PERFORMANCE') == '1':
+    command = 'STRATA_PERFORMANCE=1 ' + command
+    sizes.append('Half-resolution scene with temporal reconstruction')
 summary = temporal + ' ' + summary
 record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07','07.01'],category='Gameplay',
     timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),

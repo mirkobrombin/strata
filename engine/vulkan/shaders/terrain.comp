@@ -253,7 +253,7 @@ vec3 land(vec3 p) {
         }
     }
     vec3 ambient=vec3(.37,.45,.58)*(.45+.55*n.y)*(.11+.89*daylight);
-    if(view.op==1u && (view.sequence>>16)!=0u) {
+    if((view.op==1u || view.op==5u) && (view.sequence>>16)!=0u) {
         vec4 probe=indirectLight(p);
         if((view.sequence>>16)==3u) return probe.rgb*3.+vec3(.013,.079,.185)*probe.a;
         ambient=ambient*probe.a+probe.rgb;
@@ -517,7 +517,7 @@ vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
     vec4 c=readPair(count,p+ivec2(0,1),small),d=readPair(count,p+1,small);
     vec3 current=mix(mix(a.rgb,b.rgb,f.x),mix(c.rgb,d.rgb,f.x),f.y);
     float depth=(f.y<.5?(f.x<.5?a.w:b.w):(f.x<.5?c.w:d.w));
-    sceneDistance=depth;
+    sceneDistance=abs(depth);
     uint start=count+2*view.lowWidth*view.lowHeight;
     uint inputBase=start+2*count*((view.sequence+1)&1u);
     uint outputBase=start+2*count*(view.sequence&1u);
@@ -525,7 +525,15 @@ vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
     vec3 prevEye=vec3(view.prevX,view.prevY,view.prevZ)-7.75*forward+vec3(0,2.57,0);
     vec3 prevRay=eye+depth*ray-prevEye;
     float z=dot(prevRay,forward);
-    if((view.sequence&65535u)!=0u && z>.01) {
+    if(depth<0. && (view.sequence&65535u)!=0u) {
+        vec4 prior=readPair(inputBase,ivec2(id),ivec2(view.size));
+        if(prior.w<0. && abs(prior.w-depth)<.12) {
+            vec3 lo=min(min(a.rgb,b.rgb),min(c.rgb,d.rgb));
+            vec3 hi=max(max(a.rgb,b.rgb),max(c.rgb,d.rgb));
+            vec3 clipped=clamp(prior.rgb,lo,hi);
+            current=mix(current,clipped,.74*(1.-smoothstep(.06,.32,length(current-clipped))));
+        }
+    } else if(depth>0. && (view.sequence&65535u)!=0u && z>.01) {
         vec2 pos=vec2(dot(prevRay,vec3(forward.z,0,-forward.x)),-prevRay.y)*(1.05/z);
         vec2 prev=(pos-vec2(0,.178))*float(view.size.y)+.5*vec2(view.size)-.5;
         if(all(greaterThanEqual(prev,vec2(0))) && all(lessThan(prev,vec2(view.size)-1.))) {
@@ -576,7 +584,9 @@ void main() {
         plant(firstStand()+int(id.y),int(id.x));
         return;
     }
-    uvec2 extent=view.op==1 ? uvec2(view.lowWidth,view.lowHeight) : view.size;
+    bool tracePass=view.op==1 || view.op==5;
+    bool resolvePass=view.op==2 || view.op==6;
+    uvec2 extent=tracePass ? uvec2(view.lowWidth,view.lowHeight) : view.size;
     if(any(greaterThanEqual(id,extent))) return;
 #ifdef STRATA_VERIFY_TRUNKS
     if(id.y==0 && id.x<512) {
@@ -601,7 +611,7 @@ void main() {
 #endif
     illumination();
     vec2 uv=(vec2(id)+.5-.5*vec2(extent))/float(extent.y);
-    if(view.op==1) uv+=sampleOffset()/float(extent.y);
+    if(tracePass) uv+=sampleOffset()/float(extent.y);
     vec3 center=vec3(view.x,view.y,view.z);
     vec3 forward=vec3(sin(view.yaw),0,cos(view.yaw));
     vec3 side=vec3(forward.z,0,-forward.x);
@@ -615,12 +625,12 @@ void main() {
         direction=vec3(uv.x,-uv.y-.155,1.04);
     }
     vec3 background=vec3(0);
-    if(view.op==2) background=reconstruct(id,eye,normalize(direction));
+    if(resolvePass) background=reconstruct(id,eye,normalize(direction));
     float rain=0.;
     if(view.rain>0.) {
         rain=view.rain*(streak(uv,vec2(211.,12.),1.81,.135)+.58*streak(uv,vec2(351.,21.),1.16,.093));
     }
-    bool car=view.drive!=0 && view.op!=1 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
+    bool car=view.drive!=0 && view.op!=1 && view.op!=6 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
 #ifdef STRATA_VERIFY_CAR
     marchSteps=0;
     vec3 surface=vec3(0),normal;
@@ -629,7 +639,7 @@ void main() {
     words[id.y*view.size.x+id.x]=packUnorm4x8(vec4(depth>0.?1.:0.,float(marchSteps)/255.,.5+.2*surface.z,1.));
     return;
 #endif
-    int count=car?2:1;
+    int count=car && view.op!=5 ? 2 : 1;
     vec3 rgb=vec3(0);
     float obstacle=10000.;
     for(int i=0;i<count;i++) {
@@ -639,7 +649,7 @@ void main() {
         float t=-1.;
         if(car) t=chase(ray,eye,center,basis,local,n);
         if(t>0.) obstacle=min(obstacle,t);
-        if(t<0. && view.op==2) {
+        if(t<0. && resolvePass) {
             rgb+=background+rain*vec3(.11,.14,.18);
             continue;
         }
@@ -650,8 +660,8 @@ void main() {
             c=render(origin,glass?reflect(ray,n):ray);
         }
         if(t>0.) c=bodywork(local,n,ray,c);
-        if(view.op==1) {
-            writePair(view.target,id.y*extent.x+id.x,display(c),sceneDistance);
+        if(tracePass) {
+            writePair(view.target,id.y*extent.x+id.x,display(c),t>0.?-t:sceneDistance);
             return;
         }
         rgb+=display(c+vec3(.15,.18,.21)*rain);
