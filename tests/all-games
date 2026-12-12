@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+root=$(mktemp -d "$out/games.XXXXXXXX")
+echo "$root"
+for game in strata relay vault pulse; do
+    mkdir "$root/$game"
+    tar -xzf "$out/$game-linux-x86_64.tar.gz" -C "$root/$game"
+    app="$root/$game/strata"
+    (cd "$app" && sha256sum --status -c SHA256SUMS)
+    cmp "$app/ijkl.input" templates/input/ijkl.input
+    cmp "$app/VERSION" "$root/strata/strata/VERSION"
+    export STRATA_TEST_RUNTIME="$app/strata" STRATA_TEST_HOST="$app/headless"
+    case $game in
+        strata)
+            "$app/headless" --endurance "$out/far.save"
+            tests/endurance-live ;;
+        relay)
+            (cd "$app" && ./headless --level templates/relay/level.txt templates/relay/route.txt)
+            tests/relay-live --remap ;;
+        vault) tests/vault-live ;;
+        pulse) tests/pulse ;;
+    esac
+done
