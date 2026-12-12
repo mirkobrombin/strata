@@ -52,3 +52,25 @@ test "vehicle sweep catches a trunk between samples and leaves road center clear
     const clear = roadside(startVehicle(-38.0), startVehicle(-26.0), land) else { panic("clear") }
     expect(clear.obstacle == 0)
 }
+
+test "outer stands have distinct contact ids and match the terrain" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var cell = -48
+    while cell <= 48 {
+        var i = 0
+        while i < 8 {
+            const trunk = roadTree(land, cell, i)
+            const p = trunk.start
+            expect(p.y == land.Surface(p.x, p.z))
+            const offset = (p.x - roadX(p.z)) * f64.From((i % 2) * 2 - 1)
+            expect(offset > 6.74 + 8.0 * f64.From(i / 2))
+            var j = 0
+            while j < i {
+                expect(trunk.id != roadTree(land, cell, j).id)
+                j = j + 1
+            }
+            i = i + 1
+        }
+        cell = cell + 1
+    }
+}

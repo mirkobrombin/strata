@@ -23,6 +23,7 @@ struct History {
         setHistory(handle, self.x, self.y, self.z, self.yaw, self.sequence)
         const w = (width * 2 + 2) / 3
         const h = (height * 2 + 2) / 3
+        if !forestPass(handle, width, height, true) { return false }
         if recordPass(handle, 1, w, h, w, h, width * height) != 0 { return false }
         if recordPass(handle, 2, width, height, w, h, 0) != 0 { return false }
         self.x = x
@@ -43,4 +44,9 @@ fn historyBytes() u32 {
 
 fn newHistory() History {
     History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 }
+}
+
+fn forestPass(handle u64, width u32, height u32, temporal bool) bool {
+    if recordPass(handle, 3, 8, 64, 0, 0, 0) != 0 { return false }
+    temporal || recordPass(handle, 0, width, height, 0, 0, 0) == 0
 }

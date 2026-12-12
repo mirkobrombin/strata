@@ -63,6 +63,7 @@ fn driveFrames(handle u64, mode i32) i32 {
         const pitch = poseValue() else { return -1 }
         const roll = poseValue() else { return -1 }
         if mode == 23 && !history.prepare(handle, width, height, x, y, z, yaw) { return -1 }
+        if mode != 23 && !forestPass(handle, width, height, false) { return -1 }
         const status = dispatch(handle, width, height, x, y, z, yaw, pitch, roll, 1)
         if status != 0 { return status }
         if readback(handle) != 0 { return -1 }
@@ -97,6 +98,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     const canvas = mode >= 13 && mode <= 18
     const hdr = (mode >= 19 && mode <= 21) || mode == 25 || mode == 26 || mode == 27 || mode == 28 || mode == 29 || (mode >= 42 && mode <= 44)
     const graph = atriumGraph()
+    if paged || mode == 3 || mode == 4 || mode == 23 || mode == 24 { frameBytes = frameBytes + 8192 }
     if hdr { frameBytes = graph.Words() * 4 }
     if mode == 19 || mode == 20 || (mode >= 42 && mode <= 44) { extra = 1024 * 512 * 8 }
     if mode == 27 { extra = 1920 * 1080 * 12 }
@@ -156,6 +158,10 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         } else {
             var width u32 = 960
             if mode == 30 { width = 1920 }
+            if mode == 3 && !forestPass(handle, width, width * 9 / 16, false) {
+                closeDevice(handle)
+                return -1
+            }
             status = dispatch(handle, width, width * 9 / 16, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0)
             if status == 0 {
                 status = readback(handle)

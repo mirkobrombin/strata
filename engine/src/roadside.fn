@@ -7,13 +7,13 @@ fn roadTree(land Terrain, row i32, side i32) Capsule {
     const code = (key * 1237 + (key / 256) * 823) & 65535
     const z = f64.From(row) * 16.0 + f64.From(code % 10)
     const center = floorReal(roadX(z) * 1024.0 + 0.5) / 1024.0
-    const sign = f64.From(side * 2 - 1)
-    const x = center + sign * (6.75 + 0.25 * f64.From((code / 256) & 31))
+    const sign = f64.From((side % 2) * 2 - 1)
+    const x = center + sign * (6.75 + f64.From(side / 2) * 8.0 + 0.25 * f64.From((code / 256) & 31))
     const y = land.Surface(x, z)
     const id = u64.From(row + 100000000) else { panic("road cell out of range") }
     const index = u64.From(side) else { panic("road side out of range") }
     Capsule {
-        id = id * 2 + index + 1
+        id = id * 2 + index % 2 + 1 + (index / 2) * 400000000
         layer = 1
         start = vector(x, y, z)
         end = vector(x, y + 4.0, z)
@@ -55,7 +55,7 @@ fn roadside(car Vehicle, predicted Vehicle, land Terrain) Result<Vehicle, TileEr
     var best = noContact()
     while row <= last {
         var side = 0
-        while side < 2 {
+        while side < 8 {
             const trunk = roadTree(land, row, side)
             if trunk.start.z >= low - 2.5 && trunk.start.z <= high + 2.5 {
                 const hit = chassisSweep(car, predicted, trunk)
@@ -87,7 +87,7 @@ fn printTrunks() i32 {
     var cell = -80
     while cell <= 96 {
         var side = 0
-        while side < 2 {
+        while side < 8 {
             const trunk = roadTree(land, cell, side)
             print(format.I32(cell) + " " + format.I32(side) + " " +
                 format.F64(trunk.start.x) + " " + format.F64(trunk.start.y) + " " +

@@ -149,13 +149,32 @@ vec2 treePosition(int cell,int side) {
     float z=float(cell*16+code%10);
     int line=int(gridZ(z));
     if(line<0 || line>1024) return vec2(1e6,z);
-    float x=roadCenter(line)+float(2*side-1)*(6.75+.25*float((code/256)&31));
+    float x=roadCenter(line)+float(2*(side%2)-1)*(6.75+float(side/2)*8.+.25*float((code/256)&31));
     return vec2(x,z);
+}
+
+int firstStand() { return view.paged!=0 ? view.origin*8 : -32; }
+uint standIndex(int cell,int side) {
+    uint tiles=view.paged!=0 ? 72u*8321u : 525313u;
+    return words.length()-tiles-2048u+uint((cell-firstStand())*8+side)*4u;
+}
+void plant(int cell,int side) {
+    vec2 p=treePosition(cell,side);
+    uint index=standIndex(cell,side);
+    words[index]=floatBitsToUint(p.x);
+    words[index+1]=floatBitsToUint(ground(p));
+    words[index+2]=floatBitsToUint(p.y);
+    words[index+3]=floatBitsToUint(trunkRadius);
+}
+vec3 stand(int cell,int side) {
+    if(cell<firstStand() || cell>=firstStand()+64) return vec3(1e6);
+    uint i=standIndex(cell,side);
+    return uintBitsToFloat(uvec3(words[i],words[i+1],words[i+2]));
 }
 
 vec2 species(int cell,int side) {
     vec2 key=vec2(cell,side);
-    return vec2(5.4+5.9*detail(key),.14+.112*detail(key+19.));
+    return vec2(3.2+9.4*detail(key),.135+.102*detail(key+19.));
 }
 
 #include "verge.glsl"
@@ -208,11 +227,12 @@ vec3 land(vec3 p) {
         vec2 projected=max(abs(planar-offset*u)-vec2(.68,1.8),vec2(0));
         shadow*=smoothstep(.06,.48,length(projected));
     }
-    if (lane < 24.0) {
+    if (lane < 48.0) {
         int first=int(floor((p.z-12.)/16.));
         for(int cell=first;cell<=first+1;cell++) {
-            for(int side=0;side<2;side++) {
-                vec2 tree=treePosition(cell,side);
+            for(int side=0;side<8;side++) {
+                vec3 anchor=stand(cell,side);
+                vec2 tree=anchor.xz;
                 vec2 delta=tree-p.xz;
                 float t=dot(delta,light.xz)/max(1e-6,dot(light.xz,light.xz));
                 float width=length(delta-light.xz*t);
@@ -220,7 +240,7 @@ vec3 land(vec3 p) {
                 color*=1.-.77*exp(-radius2*1.72)-.14*exp(-radius2*.17);
                 if(t<0. || width>3.) continue;
                 vec2 shape=species(cell,side);
-                float y=p.y+t*light.y-ground(tree);
+                float y=p.y+t*light.y-anchor.y;
                 float a=y/shape.x;
                 if(a<0. || a>1.) continue;
                 float radius=max(.25,shape.x*shape.y*(1.-a)*smoothstep(.07,.22,a));
@@ -268,8 +288,9 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
     for (int j=0;j<12;++j,cell+=stepZ) {
         float z = float(cell*16+5);
         if (abs(z-eye.z)>abs(ray.z)*limit+8.0) break;
-        for (int side=0;side<2;++side) {
-            vec2 tree=treePosition(cell,side);
+        for (int side=0;side<8;++side) {
+            vec3 anchor=stand(cell,side);
+            vec2 tree=anchor.xz;
             vec2 delta=tree-eye.xz;
             float d2=max(1e-8,dot(ray.xz,ray.xz));
             float along=dot(delta,ray.xz)/d2;
@@ -284,7 +305,7 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
             if(along+chord<=.05 || along-chord>=limit) continue;
             float x=tree.x;
             float z=tree.y;
-            float y=ground(tree);
+            float y=anchor.y;
             vec3 p = eye-vec3(x,y,z);
             float best=branch(p,ray,-1.2,4.,trunkRadius,0.,limit);
             float foliage=max(.05,along-chord);
@@ -523,19 +544,16 @@ float streak(vec2 uv,vec2 grid,float speed,float tilt) {
 #include "spray.glsl"
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
+    if(view.op==3) {
+        plant(firstStand()+int(id.y),int(id.x));
+        return;
+    }
     uvec2 extent=view.op==1 ? uvec2(view.lowWidth,view.lowHeight) : view.size;
     if(any(greaterThanEqual(id,extent))) return;
 #ifdef STRATA_VERIFY_TRUNKS
-    if(id.y==0 && id.x<128) {
-        int row=int(id.x/2);
-        int cell=view.origin*8+row;
-        vec2 tree=treePosition(cell,int(id.x%2));
-        float x=tree.x, z=tree.y;
-        uint start=id.x*4;
-        words[start]=floatBitsToUint(x);
-        words[start+1]=floatBitsToUint(ground(vec2(x,z)));
-        words[start+2]=floatBitsToUint(z);
-        words[start+3]=floatBitsToUint(trunkRadius);
+    if(id.y==0 && id.x<512) {
+        uint index=standIndex(firstStand()+int(id.x/8u),int(id.x%8u));
+        for(uint k=0;k<4;k++) words[4*id.x+k]=words[index+k];
     }
     return;
 #endif

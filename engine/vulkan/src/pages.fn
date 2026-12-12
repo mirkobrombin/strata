@@ -68,10 +68,12 @@ fn exercisePages(handle u64) i32 {
         i = i + 1
     }
     if ring.uploads != 72 { return -1 }
+    if !forestPass(handle, 960, 540, false) { return -1 }
     if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 || readback(handle) != 0 { return -1 }
     if !ring.resident(handle, -3) || ring.uploads != 73 { return -1 }
     if !ring.resident(handle, -2) || ring.uploads != 81 { return -1 }
     if !ring.resident(handle, -4) || ring.uploads != 97 { return -1 }
+    if !forestPass(handle, 960, 540, false) { return -1 }
     if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 { return -1 }
     readback(handle)
 }

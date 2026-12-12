@@ -106,6 +106,7 @@ fn play(handle u64) i32 {
             if !history.prepare(handle, width, height, pose[0], pose[1], pose[2], pose[3]) { return -1 }
             resolved = resolved + 1
         } else {
+            if !forestPass(handle, width, height, false) { return -1 }
             history = newHistory()
         }
         const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
@@ -146,6 +147,7 @@ fn replayTrial(handle u64, width u32, height u32) i32 {
             if !ring.resident(handle, row - 4) { return -1 }
             setWeather(handle, game.WeatherState())
             showCourse(handle, rally, true, game.RearContacts(), game.Speed())
+            if !forestPass(handle, width, height, false) { return -1 }
             if dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
             if readback(handle) != 0 { return -1 }
         }
@@ -199,6 +201,7 @@ fn weatherFrames(handle u64) i32 {
     while i < len(times) {
         if !ring.resident(handle, -4) { return -1 }
         setWeather(handle, runtime.Sky(times[i]))
+        if !forestPass(handle, 960, 540, false) { return -1 }
         if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0) != 0 { return -1 }
         if readback(handle) != 0 { return -1 }
         i = i + 1
@@ -225,6 +228,7 @@ fn sprayFrames(handle u64) i32 {
         var wheels = game.RearContacts()
         var speed = game.Speed()
         if i < 7 {
+            if !forestPass(handle, 1920, 1080, false) { return -1 }
             const masks = [0, 1, 2, 3, 3, 0, 3]
             wheels = masks[i]
             if i == 4 { speed = 0.0 }

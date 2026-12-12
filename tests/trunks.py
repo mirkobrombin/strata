@@ -15,11 +15,11 @@ for i in range(81):
     first = math.floor(struct.unpack_from("<f", frame, 8)[0] / 16)
     assert first % 8 == 0
     origins.add(int(first))
-    for j in range(128):
+    for j in range(512):
         actual = struct.unpack_from('<4f', frame, j*16)
-        expected = reference[int(first)+j//2, j%2]
+        expected = reference[int(first)+j//8, j%8]
         assert all(map(math.isfinite, actual))
         assert actual[::2] == tuple(expected[::2]) and actual[3] == expected[3]
         worst = max(worst, abs(actual[1]-expected[1]))
 assert not sys.stdin.buffer.read(1) and len(origins) >= 8 and worst < .0001
-print(81*128, "trunks", sorted(origins), "max height error", worst)
+print(81*512, "trunks", sorted(origins), "max height error", worst)
