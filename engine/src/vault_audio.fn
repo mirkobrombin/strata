@@ -1,0 +1,124 @@
+package strata.runtime
+
+struct VaultSound {
+    X f64
+    Z f64
+    Frequency f64
+    Stride f64
+    Flags u64
+    Stage i32
+}
+
+fn HearVault(game Vault) VaultSound {
+    var flags u64 = 0
+    var frequency = 93.0
+    if !game.sight() { flags = flags | 1 }
+    if game.alert > 0 { frequency = 185.0 }
+    if game.freeze > 0 { frequency = 46.5 }
+    if game.pulse == 210 { flags = flags | 2 }
+    var stage = game.stage
+    if game.Won { stage = 3 }
+    VaultSound {
+        X = f64.From(game.sentry.x - game.hero.x) / 128.0
+        Z = f64.From(game.sentry.z - game.hero.z) / 128.0
+        Frequency = frequency Stride = f64.From(game.stride / 16) Flags = flags Stage = stage
+    }
+}
+
+struct VaultMixer {
+    drone Spatial
+    frequency f64
+    phase f64
+    note f64
+    bell f64
+    tone f64
+    stage i32
+    stride f64
+    step f64
+    sweep f64
+    pulse f64
+    pad f64
+    music f64
+    effects f64
+
+    fn Gains(&self, music f64, effects f64) bool {
+        if !(music >= 0.0 && music <= 1.0 && effects >= 0.0 && effects <= 1.0) { return false }
+        self.music = music
+        self.effects = effects
+        true
+    }
+
+    fn Control(&self, state VaultSound) void {
+        self.drone = spatial(vector(state.X, 0.0, state.Z), vector(0.0, 0.0, 0.0),
+            vector(1.0, 0.0, 0.0), (state.Flags & 1) != 0)
+        self.frequency = state.Frequency
+        if state.Stage > self.stage {
+            self.note = 440.0
+            if state.Stage == 2 { self.note = 554.365 }
+            if state.Stage == 3 { self.note = 659.255 }
+            self.tone = 0.0
+            self.bell = 1.0
+        }
+        if state.Stride != self.stride { self.step = 1.0 }
+        if (state.Flags & 2) != 0 { self.pulse = 1.0 }
+        self.stage = state.Stage
+        self.stride = state.Stride
+    }
+
+    fn Mix(&self) [2]i32 {
+        const tau = 6.283185307179586
+        self.phase = self.phase + self.frequency / 48000.0
+        if self.phase >= 1.0 { self.phase = self.phase - 1.0 }
+        self.pad = self.pad + 55.0 / 48000.0
+        if self.pad >= 4.0 { self.pad = self.pad - 4.0 }
+        const pad = tau * self.pad
+        const score = self.music * (0.046 * sine(pad * 2.0) + 0.025 * sine(pad * 3.0) + 0.021 * sine(pad * 3.75))
+        const hum = 0.135 * sine(self.phase * tau) + 0.04 * sine(self.phase * tau * 3.0)
+        var cue = 0.0
+        if self.bell > 0.0001 {
+            self.tone = self.tone + self.note / 48000.0
+            cue = self.bell * (0.22 * sine(tau * self.tone) + 0.1 * sine(tau * self.tone * 1.5))
+            self.bell = self.bell * 0.99993
+        }
+        if self.step > 0.0001 {
+            cue = cue + self.step * 0.14 * sine((1.0 - self.step) * 32.0)
+            self.step = self.step * 0.99935
+        }
+        if self.pulse > 0.0001 {
+            self.sweep = self.sweep + (120.0 + self.pulse * 620.0) / 48000.0
+            cue = cue + self.pulse * 0.24 * sine(self.sweep * tau)
+            self.pulse = self.pulse * 0.99982
+            if self.sweep >= 1.0 { self.sweep = self.sweep - 1.0 }
+        }
+        [pcm(score + self.effects * (cue + self.drone.left * hum)),
+            pcm(score + self.effects * (cue + self.drone.right * hum))]
+    }
+}
+
+fn NewVaultMixer() VaultMixer {
+    VaultMixer {
+        drone = Spatial { left = 0.0 right = 0.0 pitch = 1.0 }
+        frequency = 93.0 phase = 0.0 tone = 0.0 bell = 0.0 note = 440.0 stage = 0
+        stride = 0.0 step = 0.0 sweep = 0.0 pulse = 0.0 pad = 0.0 music = 1.0 effects = 1.0
+    }
+}
+
+fn vaultAudio() i32 {
+    var game = NewVault()
+    var mixer = NewVaultMixer()
+    var tick = 0
+    while tick < 860 {
+        game.Step(VaultInput(tick))
+        mixer.Control(HearVault(game))
+        var i = 0
+        while i < 800 {
+            const pair = mixer.Mix()
+            if output(pair[0] & 255) < 0 || output((pair[0] >> 8) & 255) < 0 ||
+                output(pair[1] & 255) < 0 || output((pair[1] >> 8) & 255) < 0 { return 1 }
+            i = i + 1
+        }
+        tick = tick + 1
+    }
+    if !game.Won { return 1 }
+    0
+}

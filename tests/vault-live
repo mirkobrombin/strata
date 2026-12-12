@@ -24,5 +24,7 @@ wtype -k Escape
 wait "$game"
 grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
 if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+grep -q "^Audio lost controls=0" "$dir/driver.log"
+grep -E "^Audio delivered=[1-9][0-9]* missing=0 dropped=0" "$dir/driver.log" > "$dir/audio.txt"
 echo "$dir"
 python3 tests/vault_pixels.py "$dir"

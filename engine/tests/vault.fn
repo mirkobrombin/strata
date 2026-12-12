@@ -36,3 +36,20 @@ test "two switches and pulse unlock the final terrace" {
     }
     expect(game.Won && game.stage == 2 && game.caught == 0)
 }
+
+test "music and spatial effects can be isolated without resetting the mixer" {
+    var mixer = NewVaultMixer()
+    var game = NewVault()
+    game.hero = center(7, 8)
+    mixer.Control(HearVault(game))
+    expect(mixer.Gains(0.0, 1.0))
+    const effect = mixer.Mix()
+    expect(effect[0] == 0 && effect[1] > 0)
+    expect(mixer.Gains(1.0, 0.0))
+    const music = mixer.Mix()
+    expect(music[0] == music[1] && music[0] > 0)
+    expect(mixer.Gains(0.0, 0.0))
+    expect(!mixer.Gains(1.1, 0.5))
+    const silent = mixer.Mix()
+    expect(silent[0] == 0 && silent[1] == 0)
+}

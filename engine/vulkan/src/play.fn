@@ -4,7 +4,7 @@ import strata.runtime
 import std.format
 import std.env
 
-extern c fn audioOpen() i32 as strata_audio_open
+extern c fn audioOpen(mode i32) i32 as strata_audio_open
 extern c fn audioPush(left i32, right i32) void as strata_audio_push
 extern c fn controls() i32 as strata_controls
 extern c fn milliseconds() u64 as strata_millis
@@ -22,7 +22,7 @@ fn play(handle u64) i32 {
     var rally = runtime.NewRally()
     var ring = newRing()
     if !ring.resident(handle, -7) { return -1 }
-    const sound = audioOpen() == 1
+    const sound = audioOpen(5) == 1
     var last = milliseconds()
     var accumulator u64 = 0
     var ticks u64 = 0
@@ -137,8 +137,9 @@ extern c fn audioControl(speed f64, x f64, z f64, yaw f64, obstacle u64, gates i
 extern c fn audioNext(&speed f64, &x f64, &z f64, &yaw f64, &obstacle u64, &gates i32) i32 as strata_audio_next
 extern c fn audioDemand() i32 as strata_audio_demand
 
-extern c fn AudioWorker() void as strata_audio_worker {
+extern c fn AudioWorker(mode i32) void as strata_audio_worker {
     var mixer = runtime.NewMixer()
+    var room = runtime.NewVaultMixer()
     var speed = 0.0
     var x = 0.0
     var z = 0.0
@@ -147,11 +148,16 @@ extern c fn AudioWorker() void as strata_audio_worker {
     var gates = 0
     while audioDemand() != 0 {
         while audioNext(&speed, &x, &z, &yaw, &obstacle, &gates) != 0 {
-            mixer.Control(speed, x, z, yaw, obstacle, gates)
+            if mode == 17 {
+                room.Control(runtime.VaultSound { X = speed Z = x Frequency = z Stride = yaw Flags = obstacle Stage = gates })
+            } else {
+                mixer.Control(speed, x, z, yaw, obstacle, gates)
+            }
         }
         var i = 0
         while i < 256 {
-            const pair = mixer.Mix()
+            var pair = [0, 0]
+            if mode == 17 { pair = room.Mix() } else { pair = mixer.Mix() }
             audioPush(pair[0], pair[1])
             i = i + 1
         }

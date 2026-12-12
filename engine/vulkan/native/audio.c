@@ -61,10 +61,11 @@ int32_t strata_audio_demand(void) {
     return 0;
 }
 
-extern void strata_audio_worker(void);
+static int32_t scene;
+extern void strata_audio_worker(int32_t scene);
 static int SDLCALL mix(void *unused) {
     (void)unused;
-    strata_audio_worker();
+    strata_audio_worker(scene);
     return 0;
 }
 
@@ -85,7 +86,8 @@ static void SDLCALL pull(void *context, Uint8 *stream, int length) {
     delivered += count;
 }
 
-int32_t strata_audio_open(void) {
+int32_t strata_audio_open(int32_t mode) {
+    scene = mode;
     SDL_AudioSpec spec = { .freq = 48000, .format = AUDIO_S16SYS, .channels = 2,
                            .samples = 512, .callback = pull };
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0)
