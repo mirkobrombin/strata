@@ -1,0 +1,14 @@
+package slicecheck
+
+fn read(values [i32]) i32 {
+    values[0]
+}
+
+fn forward(&values [i32]) i32 {
+    read(values)
+}
+
+fn main() i32 {
+    var values = [0]
+    forward(&values)
+}

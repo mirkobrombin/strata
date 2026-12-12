@@ -27,19 +27,22 @@ fn main(args [String]) i32 {
     if len(args) != 1 || args[0] != "--drop" {
         return 2
     }
-    var first = Body { height = 0.6 speed = 0.8 restitution = 0.68 }
-    var second = Body { height = 1.55 speed = 0.0 restitution = 0.8 }
+    var world = World { id = 1 ticks = 0 paused = false }
+    var slots = [emptySlot(), emptySlot()]
+    const first = world.Spawn(&slots, Body { height = 0.6 speed = 0.8 restitution = 0.68 }) else { return 1 }
+    const second = world.Spawn(&slots, Body { height = 1.55 speed = 0.0 restitution = 0.8 }) else { return 1 }
     var frame = 0
     var tick = 0
     while frame < 144 {
         const time = frame * 120
         while (tick + 1) * 48 <= time {
-            first = step(first)
-            second = step(second)
+            world.Tick(&slots, false)
             tick = tick + 1
         }
         const alpha = f64.From(time - tick * 48) / 48.0
-        if render(sample(first, alpha), sample(second, alpha)) != 0 {
+        const left = world.Height(slots, first, alpha) else { return 1 }
+        const right = world.Height(slots, second, alpha) else { return 1 }
+        if render(left, right) != 0 {
             return 1
         }
         frame = frame + 1

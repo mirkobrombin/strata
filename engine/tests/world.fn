@@ -1,0 +1,39 @@
+package strata.runtime
+
+test "recycled slots invalidate stale handles and reject other worlds" {
+    const world = World { id = 42 ticks = 0 paused = false }
+    const other = World { id = 43 ticks = 0 paused = false }
+    var slots = [emptySlot()]
+    const body = Body { height = 1.0 speed = 0.0 restitution = 0.75 }
+    const first = world.Spawn(&slots, body) else { panic("spawn failed") }
+    expect(world.Alive(slots, first))
+    expect(!other.Alive(slots, first))
+    expect(!world.Alive(slots, Entity { world = 42 slot = 1 generation = 1 }))
+    const full = match world.Spawn(&slots, body) {
+        Err(reason): match reason {
+            Full: true
+            InvalidBody: false
+            Stale: false
+        }
+        Ok(value): false
+    }
+    expect(full)
+    expect(world.Remove(&slots, first))
+    const second = world.Spawn(&slots, body) else { panic("reuse failed") }
+    expect(!world.Remove(&slots, first))
+    expect(second.slot == first.slot && second.generation != first.generation)
+    expect(world.Alive(slots, second))
+}
+
+test "paused worlds only advance on an explicit step" {
+    var world = World { id = 5 ticks = 0 paused = true }
+    var slots = [emptySlot()]
+    const body = Body { height = 1.0 speed = 0.0 restitution = 0.75 }
+    const ball = world.Spawn(&slots, body) else { panic("spawn failed") }
+    world.Tick(&slots, false)
+    expect(world.ticks == 0)
+    world.Tick(&slots, true)
+    expect(world.ticks == 1)
+    const height = world.Height(slots, ball, 0.0) else { panic("missing body") }
+    expect(height == step(body).height)
+}

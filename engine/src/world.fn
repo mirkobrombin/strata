@@ -1,0 +1,95 @@
+package strata.runtime
+
+enum WorldError {
+    InvalidBody
+    Full
+    Stale
+}
+
+struct Entity {
+    world u64
+    slot usize
+    generation u64
+}
+
+struct Slot {
+    generation u64
+    active bool
+    body Body
+}
+
+fn emptySlot() Slot {
+    Slot {
+        generation = 1
+        active = false
+        body = Body { height = 0.0 speed = 0.0 restitution = 0.0 }
+    }
+}
+
+struct World {
+    id u64
+    ticks u64
+    paused bool
+
+    fn matches(self, slot Slot, entity Entity) bool {
+        self.id == entity.world && slot.active && slot.generation == entity.generation
+    }
+
+    fn Alive(self, slots [Slot], entity Entity) bool {
+        entity.slot < len(slots) && self.matches(slots[entity.slot], entity)
+    }
+
+    fn Spawn(self, &slots [Slot], body Body) Result<Entity, WorldError> {
+        if body.height < 0.0 || body.restitution < 0.0 || body.restitution > 1.0 {
+            return .Err(.InvalidBody)
+        }
+        var index usize = 0
+        while index < len(slots) {
+            const slot = slots[index]
+            if !slot.active && slot.generation != 0 {
+                slots[index] = Slot { generation = slot.generation active = true body = body }
+                return .Ok(Entity { world = self.id slot = index generation = slot.generation })
+            }
+            index = index + 1
+        }
+        .Err(.Full)
+    }
+
+    fn Remove(self, &slots [Slot], entity Entity) bool {
+        if entity.slot >= len(slots) || !self.matches(slots[entity.slot], entity) {
+            return false
+        }
+        var slot = emptySlot()
+        if entity.generation == 18446744073709551615 {
+            slot.generation = 0
+        } else {
+            slot.generation = entity.generation + 1
+        }
+        slots[entity.slot] = slot
+        true
+    }
+
+    fn Height(self, slots [Slot], entity Entity, fraction f64) Result<f64, WorldError> {
+        if !self.Alive(slots, entity) {
+            return .Err(.Stale)
+        }
+        .Ok(sample(slots[entity.slot].body, fraction))
+    }
+
+    fn Tick(&self, &slots [Slot], single bool) void {
+        if self.paused && !single {
+            return
+        }
+        var index usize = 0
+        while index < len(slots) {
+            var slot = slots[index]
+            if slot.active {
+                slot.body = step(slot.body)
+                slots[index] = slot
+            }
+            index = index + 1
+        }
+        self.ticks = self.ticks + 1
+    }
+}
+
