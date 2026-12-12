@@ -1,0 +1,113 @@
+package strata.importer
+
+import sinty.numeric
+import std.bytes
+import std.json
+
+fn dimension(data bytes.Bytes, at u64) i32 {
+    const n = little(data, at, 4)
+    if (n & 65535) != 0 { return 0 }
+    const value = i32.From((n >> 24) + ((n >> 16) & 255) * 256) else { return 0 }
+    if value > 2048 || (value & (value - 1)) != 0 { return 0 }
+    value
+}
+
+fn downsample(&chain numeric.Numbers, start i32, width i32, height i32) void {
+    var y = 0
+    var dy = width
+    if height == 1 { dy = 0 }
+    var dx = 1
+    if width == 1 { dx = 0 }
+    while y < height {
+        var x = 0
+        while x < width {
+            const i = start + y * width + x
+            var packed = 0
+            var shift = 0
+            while shift <= 20 {
+                var sum = 2
+                for offset in [0, dx, dy, dx + dy] {
+                    const value = i32.From(chain.At(i + offset)) else { return }
+                    sum = sum + ((value >> shift) & 1023)
+                }
+                packed = packed | ((sum / 4) << shift)
+                shift = shift + 10
+            }
+            chain.Push(f64.From(packed))
+            x = x + 2
+        }
+        y = y + 2
+    }
+}
+
+fn mipmaps(&chain numeric.Numbers, data bytes.Bytes, w i32, h i32) bool {
+    const rgb = numeric.OctetsOf(data) else { return false }
+    var lut = numeric.NewNumbers()
+    var i = 0
+    while i < 256 {
+        const c = f64.From(i) / 255.0
+        var linear = c / 12.92
+        if c > 0.04045 { linear = numeric.Pow((c + 0.055) / 1.055, 2.4) }
+        lut.Push(roundDown(linear * 1023.0 + 0.5))
+        i = i + 1
+    }
+    chain.Push2(f64.From(w), f64.From(h))
+    var start = chain.Len()
+    i = 0
+    while i < rgb.Len() {
+        chain.Push(lut.At(rgb.At(i)) + 1024.0 * lut.At(rgb.At(i + 1)) + 1048576.0 * lut.At(rgb.At(i + 2)))
+        i = i + 3
+    }
+    var width = w
+    var height = h
+    while width > 1 || height > 1 {
+        const next = chain.Len()
+        downsample(&chain, start, width, height)
+        start = next
+        if width > 1 { width = width / 2 }
+        if height > 1 { height = height / 2 }
+    }
+    true
+}
+
+fn texture(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, info u64) i32 {
+    if number(doc, info, "texCoord", 0) != 0 || member(doc, info, "extensions") != missingToken() { return -1 }
+    const index = number(doc, info, "index", invalidToken())
+    const tex = item(doc, member(doc, 0, "textures"), index)
+    const sampler = number(doc, tex, "sampler", missingToken())
+    if sampler != missingToken() {
+        const params = item(doc, member(doc, 0, "samplers"), sampler)
+        if number(doc, params, "wrapS", 10497) != 10497 || number(doc, params, "wrapT", 10497) != 10497 ||
+            number(doc, params, "magFilter", 9729) != 9729 || number(doc, params, "minFilter", 9987) != 9987 { return -1 }
+    }
+    const source = number(doc, tex, "source", invalidToken())
+    if source >= 65536 { return -1 }
+    const key = f64.From(source) else { return -1 }
+    var i = 0
+    while i < mesh.images.Len() {
+        if mesh.images.At(i) == key {
+            const offset = i32.From(mesh.images.At(i + 1)) else { return -1 }
+            return offset
+        }
+        i = i + 2
+    }
+    if i >= 32 { return -1 }
+    const image = item(doc, member(doc, 0, "images"), source)
+    const data = imageBytes(doc, bin, size, image) else { return -1 }
+    const length = data.Len() else { return -1 }
+    if length < 45 || little(data, 0, 4) != 1196314761 || little(data, 4, 4) != 169478669 ||
+        little(data, 8, 4) != 218103808 || little(data, 12, 4) != 1380206665 ||
+        little(data, length - 12, 4) != 0 || little(data, length - 8, 4) != 1145980233 { return -1 }
+    const w = dimension(data, 16)
+    const h = dimension(data, 20)
+    const offset = mesh.texels.Len()
+    if w == 0 || h == 0 || offset + w * h > 6291456 { return -1 }
+    const count = u64.From(w * h * 3) else { return -1 }
+    const fd = inputFile(data)
+    if fd < 0 { return -1 }
+    const rgb = pixels(fd, count) else { closeFile(fd) return -1 }
+    closeFile(fd)
+    if !mipmaps(&mesh.texels, rgb, w, h) { return -1 }
+    mesh.images.Push2(key, f64.From(offset))
+    offset
+}

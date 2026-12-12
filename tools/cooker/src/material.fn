@@ -17,7 +17,7 @@ fn factor(doc json.Document, at u64, limit i32) Result<i32, i32> {
 }
 
 fn materialFactors(doc json.Document, pbr u64) Result<i32, i32> {
-    if member(doc, pbr, "baseColorTexture") != missingToken() || member(doc, pbr, "metallicRoughnessTexture") != missingToken() { return .Err(1) }
+    if member(doc, pbr, "metallicRoughnessTexture") != missingToken() { return .Err(1) }
     const color = member(doc, pbr, "baseColorFactor")
     var rgb = 2097151
     if color != missingToken() {

@@ -14,11 +14,15 @@ vec3 corner(uint i) {
     return vec3(ivec3(words[i],words[i+2],words[i+4]))/4096.0;
 }
 
+#include "textures.glsl"
+
 struct SurfaceHit {
     vec3 face;
     vec3 normal;
     vec2 uv;
     uint material;
+    uint image;
+    vec2 footprint;
 };
 
 vec2 uvAt(uint i) {
@@ -29,7 +33,7 @@ float traceMesh(uint start, vec3 origin, vec3 ray, float nearest, out SurfaceHit
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end = start+words[start+6];
     uint i = start;
-    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
     while (i < end) {
         vec3 a = (corner(i)-origin)*inv;
         vec3 b = (corner(i+1)-origin)*inv;
@@ -60,7 +64,7 @@ float traceMesh(uint start, vec3 origin, vec3 ray, float nearest, out SurfaceHit
                 if (shadow) return t;
                 nearest = t;
                 vec3 face = normalize(cross(e,f))*sign(det);
-                hit = SurfaceHit(face,face,vec2(0),0u);
+                hit = SurfaceHit(face,face,vec2(0),0u,0u,vec2(0));
                 if (attrs < next) {
                     uint k = attrs+16*j;
                     float w = 1-u-v;
@@ -71,6 +75,18 @@ float traceMesh(uint start, vec3 origin, vec3 ray, float nearest, out SurfaceHit
                     }
                     hit.uv = w*uvAt(k)+u*uvAt(k+5)+v*uvAt(k+10);
                     hit.material = words[k+15];
+                    if(view.mode==0 && view.z==1.) {
+                        uint table = root+words[root+6];
+                        uint entry = table+1+2*hit.material;
+                        hit.material = words[entry];
+                        if(words[entry+1]!=0xffffffffu) {
+                            hit.image = table+1+words[table]*2+words[entry+1];
+                            vec2 a = uvAt(k+5)-uvAt(k), b = uvAt(k+10)-uvAt(k);
+                            vec3 du = cross(ray,f), dv = cross(e,ray);
+                            hit.footprint = vec2(length(a.x*du+b.x*dv),length(a.y*du+b.y*dv))
+                                *t/(abs(det)*1.88*float(view.size.y));
+                        }
+                    }
                 }
             }
         }
@@ -87,7 +103,7 @@ vec3 floats(uint i) {
 float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     if(view.mode==6) return traceClusters(origin,ray,nearest,hit,shadow,!shadow);
     if (view.mode != 3) return traceMesh(root,origin,ray,nearest,hit,shadow);
-    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint i = root;
     while (i < root+140) {
@@ -220,6 +236,7 @@ vec3 render(vec2 uv) {
     }
     if(!ground && !ball && (hit.material&0x80000000u)!=0u) {
         Material m=decodeMaterial(hit.material);
+        if(hit.image!=0u) m.base*=sampleBase(hit.image,hit.uv,hit.footprint);
         vec3 albedo=m.base;
         float metal=m.metal,rough=m.rough;
         vec3 f0=mix(vec3(.04),m.base,m.metal);

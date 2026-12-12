@@ -60,7 +60,7 @@ float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool s
     vec3 inv=1./mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end=root+words[root+6];
     uint i=root;
-    hit=SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
+    hit=SurfaceHit(vec3(0),vec3(0),vec2(0),0u,0u,vec2(0));
     while(i<end) {
         vec3 a=(corner(i)-origin)*inv,b=(corner(i+1)-origin)*inv;
         vec3 lo=min(a,b),hi=max(a,b);

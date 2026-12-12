@@ -1,0 +1,56 @@
+package strata.vulkan
+
+fn validateTextures(address u64, length u32) bool {
+    const table = subtree(address, 0, length, 0, 25)
+    if table == 0 || table >= length { return false }
+    const parts = u32.From(mappedWord(address, table)) else { return false }
+    if parts == 0 || parts > 256 { return false }
+    const images = table + 1 + parts * 2
+    if images >= length { return false }
+    var cursor u32 = 0
+    while cursor < table {
+        const count = u32.From(mappedWord(address, cursor + 7)) else { return false }
+        cursor = cursor + 8 + count * 9
+        var i u32 = 0
+        while i < count {
+            const material = u32.From(mappedWord(address, cursor + 15)) else { return false }
+            if material >= parts { return false }
+            cursor = cursor + 16
+            i = i + 1
+        }
+    }
+    cursor = images
+    var referenced u32 = 0
+    var chains u32 = 0
+    while cursor < length {
+        if length - cursor < 3 || chains == 16 { return false }
+        var used = false
+        var i u32 = 0
+        while i < parts {
+            const offset = mappedWord(address, table + 2 + i * 2)
+            if offset == -1 && cursor == images { referenced = referenced + 1 }
+            const relative = i32.From(cursor - images) else { return false }
+            if offset == relative {
+                used = true
+                referenced = referenced + 1
+                if mappedWord(address, table + 1 + i * 2) >= 0 { return false }
+            }
+            i = i + 1
+        }
+        if !used { return false }
+        const w = u32.From(mappedWord(address, cursor)) else { return false }
+        const h = u32.From(mappedWord(address, cursor + 1)) else { return false }
+        if w == 0 || h == 0 || w > 2048 || h > 2048 || (w & (w - 1)) != 0 || (h & (h - 1)) != 0 { return false }
+        var width = w
+        var height = h
+        cursor = cursor + 2
+        while width > 1 || height > 1 {
+            cursor = cursor + width * height
+            if width > 1 { width = width / 2 }
+            if height > 1 { height = height / 2 }
+        }
+        cursor = cursor + 1
+        chains = chains + 1
+    }
+    cursor == length && referenced == parts
+}

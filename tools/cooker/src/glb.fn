@@ -23,6 +23,7 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
     var count = indices.count
     if count == 0 { count = positions.count }
     if count % 3 != 0 { return false }
+    var offset = -1
     mesh.material = 0
     const mat = number(doc, part, "material", missingToken())
     if mat != missingToken() {
@@ -41,6 +42,12 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
         if pbr != missingToken() {
             const packed = materialFactors(doc, pbr) else { return false }
             mesh.material = packed
+            const info = member(doc, pbr, "baseColorTexture")
+            if info != missingToken() {
+                if uv.count == 0 { return false }
+                offset = texture(&mesh, doc, bin, size, info)
+                if offset < 0 { return false }
+            }
         }
     }
     const base = mesh.points.Len()
@@ -89,6 +96,8 @@ fn readPrimitive(&mesh Mesh, doc json.Document, bin bytes.Bytes, size u64, part 
         if slot == 2 && !mesh.triangle(triangle[0], triangle[1], triangle[2]) { return false }
         i = i + 1
     }
+    mesh.materials.Push2(f64.From(mesh.material), f64.From(offset))
+    mesh.materials.Push(f64.From(mesh.attributes.Len()))
     true
 }
 

@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+foundationc build tools/cooker --native-link m --backend c --cc "$PWD/tools/cc" -o "$TMPDIR/cook"
+python3 tests/glb.py
+python3 tests/ceramics.py
+tools/probe --build-only
+python3 tests/textures.py 2>"$TMPDIR/texture.log" || { tail "$TMPDIR/texture.log"; exit 1; }
+mkdir -p "$TMPDIR/assets"
+for name in glaze enamel; do
+    "$TMPDIR/cook" --import "$TMPDIR/$name.glb" "$name" "$TMPDIR/assets"
+    "$TMPDIR/cook" --read "$name" "$TMPDIR/assets" > "$TMPDIR/$name.bvh"
+    "$TMPDIR/cook" "$TMPDIR/$name.glb" | cmp - "$TMPDIR/$name.bvh"
+    "$TMPDIR/devices" --mesh-hd <"$TMPDIR/$name.bvh" >"$TMPDIR/$name.rgba" 2>"$TMPDIR/$name.log"
+    test "$(wc -c < "$TMPDIR/$name.rgba")" = 8294400
+    grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$TMPDIR/$name.log"
+    ffmpeg -y -loglevel error -f rawvideo -s 1920x1080 -pix_fmt rgba -i "$TMPDIR/$name.rgba" -frames:v 1 "$TMPDIR/$name.png"
+done
+"$TMPDIR/devices" --mesh-hd <"$TMPDIR/enamel.bvh" 2>>"$TMPDIR/texture.log" | cmp - "$TMPDIR/enamel.rgba"
+if grep -E 'VUID-|Validation Error|ERROR:' "$TMPDIR"/{texture,enamel,glaze}.log; then exit 1; fi
+python3 - <<'PY'
+import os
+from pathlib import Path
+w = Path(os.environ["TMPDIR"])
+a, b = [(w/(key+".rgba")).read_bytes() for key in ("glaze","enamel")]
+changed = sum(abs(x-y)>8 for x,y in zip(a,b))
+assert changed > 100000 and a[:1920*4] == b[:1920*4]
+print(changed, "channels changed by more than 8 levels")
+PY

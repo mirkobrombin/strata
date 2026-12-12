@@ -38,6 +38,9 @@ struct Mesh {
     normals numeric.Numbers
     attributes numeric.Numbers
     directory numeric.Numbers
+    images numeric.Numbers
+    texels numeric.Numbers
+    materials numeric.Numbers
     material i32
     extended bool
 
@@ -136,9 +139,33 @@ struct Mesh {
             if self.triangles.Len() > 160000 * 9 { return false }
             self.extended = true
         }
+        const textured = self.texels.Len() > 0
+        if textured {
+            if clustered { return false }
+            var part = 0
+            var index = 15
+            while part < self.materials.Len() {
+                while f64.From(index) < self.materials.At(part + 2) {
+                    self.attributes.Set(index, f64.From(part / 3))
+                    index = index + 16
+                }
+                part = part + 3
+            }
+        }
         self.build(0, self.triangles.Len(), clustered)
         var magic = 826824258
         if self.extended { magic = 843601474 }
+        if textured {
+            magic = 877155906
+            self.nodes.Push(f64.From(self.materials.Len() / 3))
+            var part = 0
+            while part < self.materials.Len() {
+                self.nodes.Push2(self.materials.At(part), self.materials.At(part + 1))
+                part = part + 3
+            }
+            self.nodes.AppendRange(self.texels, 0, self.texels.Len())
+            if self.nodes.Len() > 10747904 { return false }
+        }
         var size = self.nodes.Len()
         if clustered {
             magic = 860378690
@@ -323,6 +350,7 @@ fn cook(source bytes.Bytes) Result<own bytes.Bytes, bytes.Error> {
 fn newMesh() Mesh {
     Mesh { points = numeric.NewNumbers() triangles = numeric.NewNumbers() nodes = numeric.NewNumbers()
         uv = numeric.NewNumbers() normals = numeric.NewNumbers() attributes = numeric.NewNumbers()
+        images = numeric.NewNumbers() texels = numeric.NewNumbers() materials = numeric.NewNumbers()
         directory = numeric.NewNumbers() material = 0 extended = false }
 }
 

@@ -1,0 +1,74 @@
+package strata.importer
+
+import std.bytes
+import std.process
+import std.format
+import std.json
+import std.text
+
+extern c fn allocate(length u64) *void as malloc
+extern c fn release(ptr *void) void as free
+extern c fn memoryFile(name *const u8, flags u32) i32 as memfd_create
+extern c fn writeFile(fd i32, data *const u8, size u64) i64 as write
+extern c fn closeFile(fd i32) i32 as close
+
+fn inputFile(data bytes.Bytes) i32 {
+    const n = data.Len() else { return -1 }
+    if n < 45 || n > 16777216 { return -1 }
+    const size = i64.From(n) else { return -1 }
+    // SAFETY: the checked allocation spans both the bounded copy and the write.
+    unsafe {
+        const ptr = allocate(n)
+        if isNull(ptr) { return -1 }
+        const buffer = pointerCast<*u8>(ptr)
+        data.CopyToRaw(buffer, n) else { release(ptr) return -1 }
+        const fd = memoryFile(cString("strata-png"), 1)
+        if fd < 0 { release(ptr) return -1 }
+        const written = writeFile(fd, buffer, n)
+        release(ptr)
+        if written != size { closeFile(fd) return -1 }
+        return fd
+    }
+}
+
+fn pixels(fd i32, count u64) Result<own bytes.Bytes, i32> {
+    const opened = process.Open("/usr/bin/ffmpeg", process.Options {
+        WorkingDirectory = .None InheritEnvironment = false OutputLimit = count + 4096
+    }) else { return .Err(1) }
+    var cmd = opened
+    const path = "/proc/" + format.U64(process.CurrentID()) + "/fd/" + format.I32(fd)
+    for arg in ["-nostdin", "-loglevel", "error", "-xerror", "-threads", "1",
+        "-err_detect", "crccheck+explode", "-max_pixels", "4194304", "-f", "png_pipe",
+        "-i", path, "-frames:v", "1", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"] {
+        cmd.AddArgument(arg) else { return .Err(1) }
+    }
+    cmd.SetTimeout(10000) else { return .Err(1) }
+    const result = cmd.Capture() else { return .Err(1) }
+    const length = result.Stdout.Len() else { return .Err(1) }
+    if result.ExitCode != 0 || length != count { return .Err(1) }
+    const copy = result.Stdout.Slice(0, length) else { return .Err(1) }
+    .Ok(copy)
+}
+
+fn imageBytes(doc json.Document, bin bytes.Bytes, size u64, image u64) Result<own bytes.Bytes, i32> {
+    const uri = member(doc, image, "uri")
+    const index = number(doc, image, "bufferView", missingToken())
+    const mime = member(doc, image, "mimeType")
+    if mime != missingToken() && spelling(doc, mime) != "image/png" { return .Err(1) }
+    if uri != missingToken() {
+        const value = spelling(doc, uri)
+        const prefix = "data:image/png;base64,"
+        if index != missingToken() || !text.StartsWith(value, prefix) { return .Err(1) }
+        const payload = text.Slice(value, text.ByteLen(prefix), text.ByteLen(value)) else { return .Err(1) }
+        const decoded = bytes.DecodeBase64(payload) else { return .Err(1) }
+        return .Ok(decoded)
+    }
+    const block = item(doc, member(doc, 0, "bufferViews"), index)
+    if mime == missingToken() || number(doc, block, "buffer", invalidToken()) != 0 ||
+        member(doc, block, "byteStride") != missingToken() { return .Err(1) }
+    const start = number(doc, block, "byteOffset", 0)
+    const length = number(doc, block, "byteLength", 0)
+    if start > size || length > size - start { return .Err(1) }
+    const data = bin.Slice(start, start + length) else { return .Err(1) }
+    .Ok(data)
+}
