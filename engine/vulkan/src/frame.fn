@@ -46,7 +46,14 @@ fn poseValue() Result<f64, i32> {
     .Ok(f64.From(lo + 256 * mid + 65536 * hi - 8388608) / 4096.0)
 }
 
-fn driveFrames(handle u64) i32 {
+fn driveFrames(handle u64, mode i32) i32 {
+    var history = newHistory()
+    var width u32 = 960
+    var height u32 = 540
+    if mode == 23 || mode == 24 {
+        width = 1920
+        height = 1080
+    }
     var frame = 0
     while frame < 144 {
         const x = poseValue() else { return -1 }
@@ -55,7 +62,8 @@ fn driveFrames(handle u64) i32 {
         const yaw = poseValue() else { return -1 }
         const pitch = poseValue() else { return -1 }
         const roll = poseValue() else { return -1 }
-        const status = dispatch(handle, 960, 540, x, y, z, yaw, pitch, roll, 1)
+        if mode == 23 && !history.prepare(handle, width, height, x, y, z, yaw) { return -1 }
+        const status = dispatch(handle, width, height, x, y, z, yaw, pitch, roll, 1)
         if status != 0 { return status }
         if readback(handle) != 0 { return -1 }
         frame = frame + 1
@@ -71,12 +79,13 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         status = openDevice(device, family, &handle)
     }
     var frameBytes u32 = 960 * 540 * 4
-    if mode == 18 || mode == 22 { frameBytes = 1920 * 1080 * 4 }
+    if mode == 18 || mode >= 22 { frameBytes = 1920 * 1080 * 4 }
     const mesh = mode == 6 || mode == 9
     const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }
     if mode == 5 || mode == 13 || mode == 15 || mode == 17 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
+    if mode == 23 { frameBytes = frameBytes + historyBytes() }
     var stride u32 = 9
     const paged = mode == 5 || mode == 7 || mode == 8 || mode == 10 || mode == 22
     const canvas = mode >= 13 && mode <= 18
@@ -105,7 +114,13 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         }
     }
     if status == 0 {
-        status = makePipeline(handle, mode)
+        var program = 0
+        if mode >= 3 { program = 1 }
+        if mesh || deforming { program = 2 }
+        if canvas { program = 3 }
+        if mode == 17 || mode == 18 { program = 4 }
+        if hdr { program = 5 }
+        status = makePipeline(handle, program)
         if status == 0 { startProfile(handle, mode) }
     }
     if status == 0 && mode == 21 { status = furnace(handle) }
@@ -122,8 +137,8 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && mode == 9 { status = instanceFrames(handle, frameBytes) }
     if status == 0 && deforming { status = deformFrames(handle, frameBytes, extra, mode - 7) }
     if status == 0 && !paged && !hdr && !canvas && mode != 9 && !deforming {
-        if mode == 4 {
-            status = driveFrames(handle)
+        if mode == 4 || mode == 23 || mode == 24 {
+            status = driveFrames(handle, mode)
         } else {
             status = dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0)
             if status == 0 {

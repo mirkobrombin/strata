@@ -3,7 +3,12 @@
 #include "lighting.glsl"
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; float sx; float sy; float sz; float rain; float wet; float time; } view;
+layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; float sx; float sy; float sz; float rain; float wet; float time;
+    uint op, lowWidth, lowHeight, target;
+    float prevX, prevY, prevZ, prevYaw;
+    uint sequence;
+} view;
+float sceneDistance;
 vec3 light;
 vec3 direct;
 float daylight;
@@ -291,12 +296,14 @@ vec3 render(vec3 eye, vec3 ray) {
     float t = hit(eye,ray,water);
     vec3 canopy;
     bool tree = forest(eye,ray,t,canopy);
+    sceneDistance=t<0.?10000.:t;
     if (view.state == 1 && abs(ray.z) > 0.0001) {
         float distanceToGate = (view.gateZ-eye.z)/ray.z;
         if (distanceToGate > 0.0 && (t < 0.0 || distanceToGate < t)) {
             vec2 gate = (eye+ray*distanceToGate).xy-vec2(view.gateX,view.gateY);
             float x = abs(gate.x);
             if (x < 4.35 && gate.y > -1.0 && gate.y < 5.2) {
+                if(gate.y>4.6 || x>4. || gate.y<.09) sceneDistance=distanceToGate;
                 if (gate.y > 4.6) {
                     float check = mod(floor(x*3.0)+floor((gate.y-4.6)*6.0),2.0);
                     return mix(vec3(0.018),vec3(2.0),check);
@@ -411,7 +418,7 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
     vec3 origin = transpose(basis)*(eye-center);
     vec3 dir = transpose(basis)*ray;
     float t = -dot(origin,dir);
-    if (length(origin+t*dir) > 2.6) return render(eye,ray);
+    if (length(origin+t*dir) > 2.6) return view.op==2 ? vec3(-1.) : render(eye,ray);
     t -= 2.6;
     for (int i=0;i<50;++i) {
         vec3 p = origin + dir*t;
@@ -425,7 +432,7 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
         t += 0.79*d;
         if (t > 12.0) break;
     }
-    return render(eye,ray);
+    return view.op==2 ? vec3(-1.) : render(eye,ray);
 }
 
 vec3 trialProgress(vec2 uv,vec3 color) {
@@ -445,9 +452,71 @@ vec3 trialProgress(vec2 uv,vec3 color) {
     return background;
 }
 
+vec2 sampleOffset() {
+    const vec2 sequence[8]=vec2[](vec2(.5,.33333),vec2(.25,.66667),vec2(.75,.11111),
+        vec2(.125,.44444),vec2(.625,.77778),vec2(.375,.22222),vec2(.875,.55556),vec2(.0625,.88889));
+    return sequence[view.sequence%8]-.5;
+}
+vec4 readPair(uint base,ivec2 p,ivec2 size) {
+    p=clamp(p,ivec2(0),size-1);
+    uint index=base+2*uint(p.y*size.x+p.x);
+    return vec4(unpackUnorm4x8(words[index]).rgb,uintBitsToFloat(words[index+1]));
+}
+void writePair(uint base,uint pixel,vec3 rgb,float distanceToHit) {
+    words[base+pixel*2]=packUnorm4x8(vec4(rgb,1));
+    words[base+pixel*2+1]=floatBitsToUint(distanceToHit);
+}
+vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
+    uint count=view.size.x*view.size.y;
+    ivec2 small=ivec2(view.lowWidth,view.lowHeight);
+    vec2 samplePos=(vec2(id)+.5)*vec2(small)/vec2(view.size)-.5-sampleOffset();
+    ivec2 p=ivec2(floor(samplePos));
+    vec2 f=fract(samplePos);
+    vec4 a=readPair(count,p,small),b=readPair(count,p+ivec2(1,0),small);
+    vec4 c=readPair(count,p+ivec2(0,1),small),d=readPair(count,p+1,small);
+    vec3 current=mix(mix(a.rgb,b.rgb,f.x),mix(c.rgb,d.rgb,f.x),f.y);
+    float depth=(f.y<.5?(f.x<.5?a.w:b.w):(f.x<.5?c.w:d.w));
+    uint start=count+2*view.lowWidth*view.lowHeight;
+    uint inputBase=start+2*count*((view.sequence+1)&1u);
+    uint outputBase=start+2*count*(view.sequence&1u);
+    vec3 forward=vec3(sin(view.prevYaw),0,cos(view.prevYaw));
+    vec3 prevEye=vec3(view.prevX,view.prevY,view.prevZ)-8.6*forward+vec3(0,3.45,0);
+    vec3 prevRay=eye+depth*ray-prevEye;
+    float z=dot(prevRay,forward);
+    if(view.sequence!=0 && z>.01) {
+        vec2 pos=vec2(dot(prevRay,vec3(forward.z,0,-forward.x)),-prevRay.y)*(1.05/z);
+        vec2 prev=(pos-vec2(0,.28))*float(view.size.y)+.5*vec2(view.size)-.5;
+        if(all(greaterThanEqual(prev,vec2(0))) && all(lessThan(prev,vec2(view.size)-1.))) {
+            ivec2 q=ivec2(floor(prev));
+            vec2 uv=fract(prev);
+            float threshold=max(.085,.021*depth);
+            float expected=length(prevRay);
+            vec3 history=vec3(0);
+            float weight=0.;
+            for(int i=0;i<4;i++) {
+                ivec2 delta=ivec2(i%2,i/2);
+                vec4 past=readPair(inputBase,q+delta,ivec2(view.size));
+                if(abs(past.w-expected)>threshold) continue;
+                vec2 w=1.-abs(uv-vec2(delta));
+                history+=past.rgb*w.x*w.y;
+                weight+=w.x*w.y;
+            }
+            if(weight>.05) {
+                vec3 lo=min(min(a.rgb,b.rgb),min(c.rgb,d.rgb));
+                vec3 hi=max(max(a.rgb,b.rgb),max(c.rgb,d.rgb));
+                vec3 clipped=clamp(history/weight,lo-.012,hi+.012);
+                float trust=1.-smoothstep(.055,.36,length(current-clipped));
+                current=mix(current,clipped,.84*trust*weight);
+            }
+        }
+    }
+    writePair(outputBase,id.y*view.size.x+id.x,current,depth);
+    return current;
+}
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
-    if (any(greaterThanEqual(id,view.size))) return;
+    uvec2 extent=view.op==1 ? uvec2(view.lowWidth,view.lowHeight) : view.size;
+    if(any(greaterThanEqual(id,extent))) return;
 #ifdef STRATA_VERIFY_TRUNKS
     if(id.y==0 && id.x<128) {
         int row=int(id.x/2);
@@ -477,7 +546,8 @@ void main() {
     return;
 #endif
     illumination();
-    vec2 uv = (vec2(id)+0.5-0.5*vec2(view.size))/float(view.size.y);
+    vec2 uv=(vec2(id)+.5-.5*vec2(extent))/float(extent.y);
+    if(view.op==1) uv+=sampleOffset()/float(extent.y);
     vec3 ray = normalize(vec3(uv.x,-uv.y-0.155,1.04));
     vec3 c;
     if (view.drive != 0) {
@@ -489,7 +559,26 @@ void main() {
         mat3 basis = mat3(cross(up,nose),up,nose);
         vec3 eye = center-8.6*forward+vec3(0,3.45,0);
         vec3 direction = normalize(1.05*forward+uv.x*side+vec3(0,-uv.y-0.28,0));
-        c = chase(direction,eye,center,basis);
+        if(view.op==1) {
+            vec3 landColor=render(eye,direction);
+            writePair(view.target,id.y*extent.x+id.x,display(landColor),sceneDistance);
+            return;
+        }
+        if(view.op==2) {
+            vec3 result=reconstruct(id,eye,direction);
+            if(abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49) {
+                vec3 base=1.05*forward+uv.x*side+vec3(0,-uv.y-.28,0);
+                vec3 offset=(side*.28+vec3(0,.21,0))/float(extent.y);
+                vec3 a=chase(normalize(base-offset),eye,center,basis);
+                vec3 b=chase(normalize(base+offset),eye,center,basis);
+                result=.5*((a.r<0.?result:display(a))+(b.r<0.?result:display(b)));
+            }
+            if(view.state!=0) result=trialProgress((vec2(id)+.5)/vec2(view.size),result);
+            if(view.drive==2) result=result.bgr;
+            words[id.y*view.size.x+id.x]=packUnorm4x8(vec4(result,1));
+            return;
+        }
+        c=chase(direction,eye,center,basis);
     } else c = render(vec3(-43,57,-300),ray);
     if (view.rain>0.0) {
         vec2 drop = vec2(uv.x-uv.y*0.14,uv.y-view.time*1.55)*vec2(390.0,16.0);

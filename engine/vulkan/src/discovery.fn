@@ -39,6 +39,8 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--pages" { mode = 7 }
     if len(args) == 1 && args[0] == "--trial" { mode = 8 }
     if len(args) == 1 && args[0] == "--trial-hd" { mode = 22 }
+    if len(args) == 1 && args[0] == "--resolve" { mode = 23 }
+    if len(args) == 1 && args[0] == "--drive-hd" { mode = 24 }
     if len(args) == 1 && args[0] == "--instances" { mode = 9 }
     if len(args) == 1 && args[0] == "--weather" { mode = 10 }
     if len(args) == 1 && args[0] == "--deform" { mode = 11 }

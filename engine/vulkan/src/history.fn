@@ -1,0 +1,46 @@
+package strata.vulkan
+
+extern c fn setHistory(handle u64, x f64, y f64, z f64, yaw f64, sequence u32) void as strata_history
+
+struct History {
+    x f64
+    y f64
+    z f64
+    yaw f64
+    width u32
+    height u32
+    sequence u32
+
+    fn prepare(&self, handle u64, width u32, height u32, x f64, y f64, z f64, yaw f64) bool {
+        if width == 0 || height == 0 || width > 1920 || height > 1080 { return false }
+        const dx = x - self.x
+        const dy = y - self.y
+        const dz = z - self.z
+        const turn = yaw - self.yaw
+        if width != self.width || height != self.height || dx * dx + dy * dy + dz * dz > 16.0 || turn * turn > 0.04 {
+            self.sequence = 0
+        }
+        setHistory(handle, self.x, self.y, self.z, self.yaw, self.sequence)
+        const w = (width * 2 + 2) / 3
+        const h = (height * 2 + 2) / 3
+        if recordPass(handle, 1, w, h, w, h, width * height) != 0 { return false }
+        if recordPass(handle, 2, width, height, w, h, 0) != 0 { return false }
+        self.x = x
+        self.y = y
+        self.z = z
+        self.yaw = yaw
+        self.width = width
+        self.height = height
+        self.sequence = self.sequence + 1
+        if self.sequence > 1024 { self.sequence = 1 }
+        true
+    }
+}
+
+fn historyBytes() u32 {
+    (1920 * 1080 * 4 + 1280 * 720 * 2) * 4
+}
+
+fn newHistory() History {
+    History { x = 0.0 y = 0.0 z = 0.0 yaw = 0.0 width = 0 height = 0 sequence = 0 }
+}

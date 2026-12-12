@@ -15,6 +15,11 @@ typedef struct {
 } Kernel;
 
 typedef struct {
+    float x, y, z, yaw;
+    uint32_t sequence;
+} History;
+
+typedef struct {
     Kernel kernel;
     uint32_t width, height;
 } Dispatch;
@@ -40,6 +45,7 @@ typedef struct {
 typedef struct {
     Weather weather;
     Course course;
+    History history;
     Dispatch passes[16];
     uint32_t passCount;
     Transfer transfers[2];
@@ -76,9 +82,15 @@ typedef struct {
     Course course;
     Weather weather;
     Kernel kernel;
+    History history;
 } Parameters;
 
-_Static_assert(sizeof(Parameters) == 108, "shader parameter layout");
+_Static_assert(sizeof(Parameters) == 128, "shader parameter layout");
+
+void strata_history(uint64_t handle, double x, double y, double z, double yaw, uint32_t sequence) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    f->history = (History){x, y, z, yaw, sequence};
+}
 
 int32_t strata_pass(uint64_t handle, uint32_t op, uint32_t width, uint32_t height,
                     uint32_t source, uint32_t aux, uint32_t target) {
@@ -165,6 +177,9 @@ void strata_measurement(uint64_t handle, uint64_t start, uint64_t end, uint32_t 
 
 int32_t strata_storage(uint64_t handle, uint32_t size) {
     Frame *f = (Frame *)(uintptr_t)handle;
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(f->physical, &props);
+    if (!size || size > props.limits.maxStorageBufferRange) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     f->size = size;
     VkBufferCreateInfo buffer = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -236,10 +251,16 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
         .pushConstantRangeCount = 1, .pPushConstantRanges = &range
     };
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
+    static const struct { const uint32_t *code; size_t bytes; } programs[] = {
+        {studio, sizeof(studio)}, {terrain, sizeof(terrain)}, {mesh, sizeof(mesh)},
+        {canvas, sizeof(canvas)}, {vault, sizeof(vault)}, {atrium, sizeof(atrium)}
+    };
+    if (mode < 0 || (size_t)mode >= sizeof(programs)/sizeof(programs[0]))
+        return VK_ERROR_INITIALIZATION_FAILED;
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = mode == 22 ? sizeof(terrain) : mode >= 19 ? sizeof(atrium) : mode >= 17 ? sizeof(vault) : (mode >= 13 && mode <= 16) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
-        .pCode = mode == 22 ? terrain : mode >= 19 ? atrium : mode >= 17 ? vault : (mode >= 13 && mode <= 16) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
+        .codeSize = programs[mode].bytes,
+        .pCode = programs[mode].code
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -283,7 +304,7 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     CHECK(vkBeginCommandBuffer(cmd, &begin));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
-    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course, f->weather };
+    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course, f->weather, {0}, f->history };
     if (f->queries) {
         vkCmdResetQueryPool(cmd, f->queries, 0, 2);
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f->queries, 0);
