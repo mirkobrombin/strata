@@ -507,7 +507,7 @@ void writePair(uint base,uint pixel,vec3 rgb,float distanceToHit) {
     words[base+pixel*2]=packUnorm4x8(vec4(rgb,1));
     words[base+pixel*2+1]=floatBitsToUint(distanceToHit);
 }
-vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
+vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray,out bool edge,out vec3 exterior) {
     uint count=view.size.x*view.size.y;
     ivec2 small=ivec2(view.lowWidth,view.lowHeight);
     vec2 samplePos=(vec2(id)+.5)*vec2(small)/vec2(view.size)-.5-sampleOffset();
@@ -515,6 +515,9 @@ vec3 reconstruct(uvec2 id,vec3 eye,vec3 ray) {
     vec2 f=fract(samplePos);
     vec4 a=readPair(count,p,small),b=readPair(count,p+ivec2(1,0),small);
     vec4 c=readPair(count,p+ivec2(0,1),small),d=readPair(count,p+1,small);
+    vec4 depths=vec4(a.w,b.w,c.w,d.w);
+    edge=any(lessThan(depths,vec4(0))) && any(greaterThan(depths,vec4(0)));
+    exterior=a.w>0. ? a.rgb : b.w>0. ? b.rgb : c.w>0. ? c.rgb : d.rgb;
     vec3 current=mix(mix(a.rgb,b.rgb,f.x),mix(c.rgb,d.rgb,f.x),f.y);
     float depth=(f.y<.5?(f.x<.5?a.w:b.w):(f.x<.5?c.w:d.w));
     sceneDistance=abs(depth);
@@ -625,12 +628,22 @@ void main() {
         direction=vec3(uv.x,-uv.y-.155,1.04);
     }
     vec3 background=vec3(0);
-    if(resolvePass) background=reconstruct(id,eye,normalize(direction));
+    bool edge=false;
+    vec3 exterior=vec3(0);
+    if(resolvePass) background=reconstruct(id,eye,normalize(direction),edge,exterior);
+    bool refine=false;
+    if(view.op==6) {
+        vec3 localEye=transpose(basis)*(eye-center);
+        vec3 localRay=transpose(basis)*direction;
+        vec2 point=localEye.xy+localRay.xy*((-2.117-localEye.z)/max(.001,localRay.z));
+        refine=edge || (abs(point.x)<.282 && abs(point.y+.113)<.088);
+        if(edge) background=exterior;
+    }
     float rain=0.;
     if(view.rain>0.) {
         rain=view.rain*(streak(uv,vec2(211.,12.),1.81,.135)+.58*streak(uv,vec2(351.,21.),1.16,.093));
     }
-    bool car=view.drive!=0 && view.op!=1 && view.op!=6 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
+    bool car=view.drive!=0 && view.op!=1 && (view.op!=6 || refine) && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
 #ifdef STRATA_VERIFY_CAR
     marchSteps=0;
     vec3 surface=vec3(0),normal;
