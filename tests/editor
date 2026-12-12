@@ -1,0 +1,76 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+dir=$(mktemp -d "$TMPDIR/workspace.XXXXXXXX")
+export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
+editor/build
+foundationc build engine --cc "$PWD/tools/cc" --backend c --native-link m -o "$dir/runtime"
+cd "$dir"
+mkdir -m 700 run config
+touch config/autostart
+export XDG_RUNTIME_DIR="$dir/run" WLR_BACKENDS=headless WLR_RENDERER=pixman
+export GDK_BACKEND=wayland GSK_RENDERER=cairo WLR_LIBINPUT_NO_DEVICES=1
+unset WAYLAND_DISPLAY DISPLAY
+labwc -C "$dir/config" >lab.log 2>&1 &
+compositor=$!
+trap 'kill -TERM "$compositor" 2>/dev/null || true' EXIT
+export WAYLAND_DISPLAY=wayland-0
+for i in {1..100}; do
+    [[ -S run/wayland-0 ]] && break
+    sleep .05
+done
+test -S run/wayland-0
+dbus-run-session -- ./strata-editor >editor.log 2>&1 &
+editor=$!
+for i in {1..100}; do
+    if wlrctl toplevel list | grep -q org.strata.Editor; then break; fi
+    sleep .1
+done
+sleep .5
+click() {
+    wlrctl pointer move -2500 -2500
+    wlrctl pointer move "$1" "$2"
+    sleep .12
+    wlrctl pointer click
+    sleep .5
+}
+grim start.png
+click 305 75
+click 1046 27
+click 295 75
+grim save.png
+printf 'strata.studio/1\njade=4\namber=8\n' | cmp - studio.strata
+./runtime --scene studio.strata > saved.rgb
+test "$(wc -c < saved.rgb)" = 1555200
+click 463 75
+grim undo.png
+click 542 75
+grim redo.png
+click 1223 214
+grim edit.png
+click 378 75
+grim load.png
+printf 'strata.studio/2\njade=4\namber=8\n' >studio.strata
+click 378 75
+grim invalid.png
+status=0
+./runtime --scene studio.strata > invalid.rgb || status=$?
+test "$status" = 3
+test ! -s invalid.rgb
+click 1230 28
+wait "$editor"
+python3 - <<'PY'
+from PIL import Image
+
+def viewport(name):
+    with Image.open(name + '.png') as image:
+        assert image.size == (1280,720)
+        return image.crop((242,120,965,520)).tobytes()
+
+assert viewport('start') != viewport('save')
+assert viewport('start') == viewport('undo')
+assert viewport('save') == viewport('redo') == viewport('load') == viewport('invalid')
+assert viewport('edit') != viewport('load')
+print('Wayland edits and scene round trip passed')
+PY
