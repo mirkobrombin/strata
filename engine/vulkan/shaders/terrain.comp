@@ -433,12 +433,19 @@ int marchSteps;
 float chase(vec3 ray,vec3 eye,vec3 center,mat3 basis,out vec3 local,out vec3 normal) {
     vec3 origin = transpose(basis)*(eye-center);
     vec3 dir = transpose(basis)*ray;
+    vec3 inv=1./mix(dir,vec3(.000001),lessThan(abs(dir),vec3(.000001)));
+    vec3 a=(vec3(-1.16,-.77,-2.16)-origin)*inv;
+    vec3 b=(vec3(1.16,.60,2.31)-origin)*inv;
+    vec3 nearPlane=min(a,b),farPlane=max(a,b);
+    float entry=max(nearPlane.x,max(nearPlane.y,nearPlane.z));
+    float exitBox=min(farPlane.x,min(farPlane.y,farPlane.z));
+    if(entry>exitBox) return -1.;
     float t = -dot(origin,dir);
     vec3 nearest=origin+t*dir;
     float chord=2.6*2.6-dot(nearest,nearest);
     if(chord<=0.) return -1.;
     float radius=sqrt(chord);
-    float exitTime=t+radius;
+    float exitTime=min(exitBox,t+radius);
     t-=radius;
     float previous=t;
     for(int i=0;i<400 && t<=exitTime;++i) {
