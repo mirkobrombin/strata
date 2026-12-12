@@ -1,0 +1,30 @@
+package strata.runtime
+
+test "studio heights round trip at every inspector value" {
+    var jade = 0
+    while jade <= 20 {
+        var amber = 0
+        while amber <= 20 {
+            const original = StudioDocument { jade = jade amber = amber }
+            const doc = decodeStudio(original.encode()) else { panic("invalid round trip") }
+            expect(doc.jade == jade && doc.amber == amber)
+            amber = amber + 1
+        }
+        jade = jade + 1
+    }
+}
+
+fn rejected(source String) bool {
+    const doc = decodeStudio(source) else { return true }
+    discard doc
+    false
+}
+
+test "scene decoder rejects bad versions, excess data and invalid heights" {
+    expect(rejected(""))
+    expect(rejected("strata.studio/2\njade=0\namber=8\n"))
+    expect(rejected("strata.studio/1\njade=0\namber=8\nextra"))
+    expect(rejected("strata.studio/1\njade=-1\namber=8\n"))
+    expect(rejected("strata.studio/1\njade=0\namber=21\n"))
+    expect(rejected("strata.studio/1\njade=00\namber=8\n"))
+}

@@ -1,0 +1,59 @@
+package strata.runtime
+
+import std.format
+import std.fs
+import std.parse
+import std.text
+
+struct StudioDocument {
+    jade i32
+    amber i32
+
+    fn valid(self) bool {
+        self.jade >= 0 && self.jade <= 20 && self.amber >= 0 && self.amber <= 20
+    }
+
+    fn encode(self) String {
+        "strata.studio/1\njade=" + format.I32(self.jade) + "\namber=" + format.I32(self.amber) + "\n"
+    }
+
+    fn Save(self, path String) bool {
+        if !self.valid() {
+            return false
+        }
+        fs.WriteTextAtomic(path, self.encode(), 128) else {
+            return false
+        }
+        true
+    }
+}
+
+enum DocumentError {
+    Read
+    Invalid
+}
+
+fn decodeStudio(source String) Result<StudioDocument, DocumentError> {
+    const split u64 = match text.Find(source, "\namber=") {
+        None: 0
+        Some(index): index
+    }
+    const size = text.ByteLen(source)
+    if split < 21 || size <= split + 8 || size > 128 {
+        return .Err(.Invalid)
+    }
+    const left = text.Slice(source, 21, split) else { return .Err(.Invalid) }
+    const right = text.Slice(source, split + 7, size - 1) else { return .Err(.Invalid) }
+    const jade = parse.I32(left) else { return .Err(.Invalid) }
+    const amber = parse.I32(right) else { return .Err(.Invalid) }
+    const document = StudioDocument { jade = jade amber = amber }
+    if !document.valid() || document.encode() != source {
+        return .Err(.Invalid)
+    }
+    .Ok(document)
+}
+
+fn loadStudio(path String) Result<StudioDocument, DocumentError> {
+    const source = fs.ReadTextSync(path, 128) else { return .Err(.Read) }
+    decodeStudio(source)
+}

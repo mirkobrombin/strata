@@ -1,0 +1,142 @@
+package strata.runtime
+
+extern c fn queueNew() *void as g_queue_new
+extern c fn queueFree(queue *void) void as g_queue_free
+extern c fn push(queue *void, item *void) void as g_queue_push_head
+extern c fn pop(queue *void) *void as g_queue_pop_head
+extern c fn oldest(queue *void) *void as g_queue_pop_tail
+extern c fn queueSize(queue *void) u32 as g_queue_get_length
+extern c fn clearHistory(queue *void) void as g_queue_clear
+extern c fn retainQueue(win *void, key *const u8, queue *void, free extern c fn(*void) void) void as g_object_set_data_full
+
+fn decimeters(field *void) i32 {
+    // SAFETY: The spin control lives in the current window.
+    unsafe {
+        const value = i32.From(floorReal(readSpin(field) * 10.0 + 0.5)) else {
+            panic("invalid height")
+        }
+        return value
+    }
+}
+
+fn current(win *void) StudioDocument {
+    // SAFETY: Both fields are installed before any edit signal.
+    unsafe {
+        return StudioDocument {
+            jade = decimeters(lookup(win, cString("strata-first")))
+            amber = decimeters(lookup(win, cString("strata-second")))
+        }
+    }
+}
+
+fn snapshot(doc StudioDocument) *void {
+    const key = usize.From(1 + doc.jade * 21 + doc.amber) else { panic("invalid snapshot") }
+    // SAFETY: GLib stores this integer token without dereferencing it. Zero means no entry.
+    unsafe {
+        return pointerFromAddress<*void>(key)
+    }
+}
+
+fn applyDocument(win *void, doc StudioDocument) void {
+    // SAFETY: All controls belong to win. Suppress synchronous callbacks until both edits land.
+    unsafe {
+        store(win, cString("applying"), win)
+        writeSlider(lookup(win, cString("strata-timeline")), 0.0)
+        writeSpin(lookup(win, cString("strata-first")), f64.From(doc.jade) / 10.0)
+        writeSpin(lookup(win, cString("strata-second")), f64.From(doc.amber) / 10.0)
+        store(win, cString("applying"), null<*void>())
+        refresh(win, win)
+    }
+}
+
+fn recordEdit(win *void) void {
+    // SAFETY: The window owns the queues. Snapshot values are opaque integers.
+    unsafe {
+        const last = lookup(win, cString("last"))
+        const next = snapshot(current(win))
+        if last == next {
+            return
+        }
+        if last != null<*void>() {
+            const history = lookup(win, cString("undo"))
+            push(history, last)
+            if queueSize(history) > 128 {
+                discard oldest(history)
+            }
+            clearHistory(lookup(win, cString("redo")))
+            title(win, cString("Studio floor *"))
+        }
+        store(win, cString("last"), next)
+    }
+}
+
+fn replay(win *void, from *const u8, to *const u8) void {
+    // SAFETY: Only snapshot tokens are ever inserted in either window-owned queue.
+    unsafe {
+        const item = pop(lookup(win, from))
+        if item == null<*void>() {
+            return
+        }
+        const value = i32.From(pointerAddress(item)) else { panic("invalid history") }
+        push(lookup(win, to), lookup(win, cString("last")))
+        store(win, cString("last"), item)
+        const key = value - 1
+        applyDocument(win, StudioDocument { jade = key / 21 amber = key % 21 })
+        title(win, cString("Studio floor *"))
+    }
+}
+
+extern c fn undoEdit(source *void, win *void) void as strata_undo {
+    discard source
+    // SAFETY: Both keys are static strings.
+    unsafe {
+        replay(win, cString("undo"), cString("redo"))
+    }
+}
+
+extern c fn redoEdit(source *void, win *void) void as strata_redo {
+    discard source
+    // SAFETY: Both keys are static strings.
+    unsafe {
+        replay(win, cString("redo"), cString("undo"))
+    }
+}
+
+extern c fn saveScene(source *void, win *void) void as strata_save {
+    discard source
+    // SAFETY: The ribbon callback borrows its owning window.
+    unsafe {
+        const doc = current(win)
+        if doc.Save("studio.strata") {
+            title(win, cString("Saved studio.strata"))
+        } else {
+            title(win, cString("Cannot save studio.strata"))
+        }
+    }
+}
+
+extern c fn loadScene(source *void, win *void) void as strata_load {
+    discard source
+    // SAFETY: The ribbon callback borrows its owning window.
+    unsafe {
+        const doc = loadStudio("studio.strata") else {
+            title(win, cString("Cannot read studio.strata"))
+            return
+        }
+        applyDocument(win, doc)
+        title(win, cString("Loaded studio.strata"))
+    }
+}
+
+fn bindHistory(win *void, bar *void) void {
+    // SAFETY: Each queue transfers to the window with its matching destructor.
+    unsafe {
+        retainQueue(win, cString("undo"), queueNew(), queueFree)
+        retainQueue(win, cString("redo"), queueNew(), queueFree)
+        const group = context(bar, cString("scene"), cString("Scene"), cString("document-open-symbolic"))
+        command(group, cString("document-save-symbolic"), cString("Save"), saveScene, win)
+        command(group, cString("document-open-symbolic"), cString("Load"), loadScene, win)
+        command(group, cString("edit-undo-symbolic"), cString("Undo"), undoEdit, win)
+        command(group, cString("edit-redo-symbolic"), cString("Redo"), redoEdit, win)
+    }
+}

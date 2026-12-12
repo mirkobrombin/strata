@@ -21,6 +21,10 @@ fn render(first f64, second f64) i32 {
 }
 
 fn main(args [String]) i32 {
+    if len(args) == 2 && args[0] == "--scene" {
+        const document = loadStudio(args[1]) else { return 3 }
+        return render(f64.From(document.jade) / 10.0, f64.From(document.amber) / 10.0)
+    }
     if len(args) == 0 {
         return render(0.0, 0.0)
     }

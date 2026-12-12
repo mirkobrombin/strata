@@ -14,6 +14,10 @@ extern c fn refresh(source *void, data *void) void as strata_refresh {
     discard source
     // SAFETY: Each signal belongs to a widget in the same live window.
     unsafe {
+        if lookup(data, cString("applying")) != null<*void>() {
+            return
+        }
+        recordEdit(data)
         const tick = readSlider(lookup(data, cString("strata-timeline")))
         const left = heightAt(readSpin(lookup(data, cString("strata-first"))), 0.68, tick)
         const right = heightAt(readSpin(lookup(data, cString("strata-second"))), 0.8, tick)
@@ -134,6 +138,7 @@ fn bindScene(win *void, viewport *void, outliner *void, panel *void, pages *void
         command(tools, cString("go-up-symbolic"), cString("Raise"), lift, data)
         command(tools, cString("go-down-symbolic"), cString("Lower"), lowerObject, data)
         command(tools, cString("document-revert-symbolic"), cString("On floor"), groundObject, data)
+        bindHistory(win, bar)
         selectObject(left, data)
         refresh(left, data)
     }
