@@ -362,7 +362,7 @@ float vehicle(vec3 p) {
     return min(min(cabin,chassis),min(min(mirror,tire),min(bumper,trim)));
 }
 
-vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 point) {
+vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 reflection) {
     float x=abs(p.x);
     vec3 paint=vec3(.58,.066,.009);
     vec3 black=vec3(.009,.012,.017);
@@ -400,7 +400,7 @@ vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 point) {
     vec3 reflected=reflect(ray,n);
     vec3 env=atmosphere(reflected);
     if(p.y>.365 && p.y<.803 && p.z<-.48) {
-        env=render(point+.018*n,reflected);
+        env=reflection;
         env*=1.-.41*smoothstep(.39,.49,abs(fract(p.y*18.)-.5));
     } else {
         env=mix(vec3(.048,.059,.046)*(.12+.88*daylight),env,smoothstep(.01,.23,reflected.y));
@@ -414,11 +414,11 @@ vec3 bodywork(vec3 p,vec3 n,vec3 ray,vec3 point) {
     return c+F*env*(.19+.57*coat);
 }
 
-vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
+float chase(vec3 ray,vec3 eye,vec3 center,mat3 basis,out vec3 local,out vec3 normal) {
     vec3 origin = transpose(basis)*(eye-center);
     vec3 dir = transpose(basis)*ray;
     float t = -dot(origin,dir);
-    if (length(origin+t*dir) > 2.6) return view.op==2 ? vec3(-1.) : render(eye,ray);
+    if (length(origin+t*dir) > 2.6) return -1.;
     t -= 2.6;
     for (int i=0;i<50;++i) {
         vec3 p = origin + dir*t;
@@ -427,12 +427,14 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
             vec2 e = vec2(0.003,0);
             vec3 n = basis*normalize(vec3(vehicle(p+e.xyy)-vehicle(p-e.xyy),
                 vehicle(p+e.yxy)-vehicle(p-e.yxy),vehicle(p+e.yyx)-vehicle(p-e.yyx)));
-            return bodywork(p,n,ray,eye+ray*t);
+            local=p;
+            normal=n;
+            return t;
         }
         t += 0.79*d;
         if (t > 12.0) break;
     }
-    return view.op==2 ? vec3(-1.) : render(eye,ray);
+    return -1.;
 }
 
 vec3 trialProgress(vec2 uv,vec3 color) {
@@ -548,46 +550,54 @@ void main() {
     illumination();
     vec2 uv=(vec2(id)+.5-.5*vec2(extent))/float(extent.y);
     if(view.op==1) uv+=sampleOffset()/float(extent.y);
-    vec3 ray = normalize(vec3(uv.x,-uv.y-0.155,1.04));
-    vec3 c;
-    if (view.drive != 0) {
-        vec3 center = vec3(view.x,view.y,view.z);
-        vec3 forward = vec3(sin(view.yaw),0,cos(view.yaw));
-        vec3 side = vec3(forward.z,0,-forward.x);
-        vec3 nose = normalize(forward+vec3(0,view.pitch,0));
-        vec3 up = normalize(cross(nose,side+vec3(0,view.roll,0)));
-        mat3 basis = mat3(cross(up,nose),up,nose);
-        vec3 eye = center-8.6*forward+vec3(0,3.45,0);
-        vec3 direction = normalize(1.05*forward+uv.x*side+vec3(0,-uv.y-0.28,0));
-        if(view.op==1) {
-            vec3 landColor=render(eye,direction);
-            writePair(view.target,id.y*extent.x+id.x,display(landColor),sceneDistance);
-            return;
-        }
-        if(view.op==2) {
-            vec3 result=reconstruct(id,eye,direction);
-            if(abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49) {
-                vec3 base=1.05*forward+uv.x*side+vec3(0,-uv.y-.28,0);
-                vec3 offset=(side*.28+vec3(0,.21,0))/float(extent.y);
-                vec3 a=chase(normalize(base-offset),eye,center,basis);
-                vec3 b=chase(normalize(base+offset),eye,center,basis);
-                result=.5*((a.r<0.?result:display(a))+(b.r<0.?result:display(b)));
-            }
-            if(view.state!=0) result=trialProgress((vec2(id)+.5)/vec2(view.size),result);
-            if(view.drive==2) result=result.bgr;
-            words[id.y*view.size.x+id.x]=packUnorm4x8(vec4(result,1));
-            return;
-        }
-        c=chase(direction,eye,center,basis);
-    } else c = render(vec3(-43,57,-300),ray);
-    if (view.rain>0.0) {
-        vec2 drop = vec2(uv.x-uv.y*0.14,uv.y-view.time*1.55)*vec2(390.0,16.0);
-        float rain = smoothstep(0.89,1.0,detail(floor(drop)))*(1.0-smoothstep(0.0,0.23,abs(fract(drop.x)-0.5)));
-        c += vec3(0.15,0.18,0.21)*rain*view.rain*(1.0-fract(drop.y));
+    vec3 center=vec3(view.x,view.y,view.z);
+    vec3 forward=vec3(sin(view.yaw),0,cos(view.yaw));
+    vec3 side=vec3(forward.z,0,-forward.x);
+    vec3 nose=normalize(forward+vec3(0,view.pitch,0));
+    vec3 up=normalize(cross(nose,side+vec3(0,view.roll,0)));
+    mat3 basis=mat3(cross(up,nose),up,nose);
+    vec3 eye=center-8.6*forward+vec3(0,3.45,0);
+    vec3 direction=1.05*forward+uv.x*side+vec3(0,-uv.y-.28,0);
+    if(view.drive==0) {
+        eye=vec3(-43,57,-300);
+        direction=vec3(uv.x,-uv.y-.155,1.04);
     }
-    c = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
-    vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
-    if (view.state != 0) rgb = trialProgress((vec2(id)+0.5)/vec2(view.size),rgb);
-    if (view.drive == 2) rgb = rgb.bgr;
-    words[id.y*view.size.x+id.x] = packUnorm4x8(vec4(rgb,1.0));
+    vec3 background=vec3(0);
+    if(view.op==2) background=reconstruct(id,eye,normalize(direction));
+    float rain=0.;
+    if(view.rain>0.) {
+        vec2 drop=vec2(uv.x-uv.y*.14,uv.y-view.time*1.55)*vec2(390.,16.);
+        rain=smoothstep(.89,1.,detail(floor(drop)))*(1.-smoothstep(0.,.23,abs(fract(drop.x)-.5)));
+        rain*=view.rain*(1.-fract(drop.y));
+    }
+    bool car=view.drive!=0 && view.op!=1 && abs(uv.x)<.22 && uv.y>-.11 && uv.y<.49;
+    int count=view.op==2 && car?2:1;
+    vec3 rgb=vec3(0);
+    for(int i=0;i<count;i++) {
+        vec3 offset=count>1?(side*.28+vec3(0,.21,0))/float(extent.y):vec3(0);
+        vec3 ray=normalize(direction+(i==0?-offset:offset));
+        vec3 local=vec3(0),n=vec3(0);
+        float t=-1.;
+        if(car) t=chase(ray,eye,center,basis,local,n);
+        if(t<0. && view.op==2) {
+            rgb+=background+rain*vec3(.11,.14,.18);
+            continue;
+        }
+        bool glass=t>0. && local.y>.365 && local.y<.803 && local.z<-.48;
+        vec3 c=vec3(0);
+        if(t<0. || glass) {
+            vec3 origin=glass?eye+ray*t+.018*n:eye;
+            c=render(origin,glass?reflect(ray,n):ray);
+        }
+        if(t>0.) c=bodywork(local,n,ray,c);
+        if(view.op==1) {
+            writePair(view.target,id.y*extent.x+id.x,display(c),sceneDistance);
+            return;
+        }
+        rgb+=display(c+vec3(.15,.18,.21)*rain);
+    }
+    rgb/=float(count);
+    if(view.state!=0) rgb=trialProgress((vec2(id)+.5)/vec2(view.size),rgb);
+    if(view.drive==2) rgb=rgb.bgr;
+    words[id.y*view.size.x+id.x]=packUnorm4x8(vec4(rgb,1));
 }
