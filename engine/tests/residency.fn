@@ -1,0 +1,30 @@
+package strata.runtime
+
+test "touching a resident page protects it from the next eviction" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var cache = newCache(land)
+    var i = 0
+    while i < 4 {
+        const x = f64.From(i) * 128.0
+        const height = cache.Height(x, 0.0) else { panic("load failed") }
+        expect(height == land.Surface(x, 0.0))
+        i = i + 1
+    }
+    const a = cache.Height(0.5, 0.0) else { panic("hit failed") }
+    const b = cache.Height(-0.1, 0.0) else { panic("boundary load failed") }
+    expect(b == land.Surface(-0.1, 0.0))
+    const c = cache.Height(0.5, 0.0) else { panic("touch failed") }
+    expect(a == c && cache.loads == 5 && cache.evictions == 1)
+    const d = cache.Height(128.0, 0.0) else { panic("reload failed") }
+    expect(d == land.Surface(128.0, 0.0))
+    expect(cache.loads == 6 && cache.evictions == 2)
+}
+
+test "invalid coordinates do not change residency" {
+    var cache = newCache(Terrain { seed = 4 spacing = 1.0 })
+    const rejected = match cache.Height(1000000001.0, 0.0) {
+        Ok(value): false
+        Err(reason): true
+    }
+    expect(rejected && cache.loads == 0 && cache.clock == 0)
+}

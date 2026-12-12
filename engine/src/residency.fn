@@ -1,0 +1,141 @@
+package strata.runtime
+
+import std.bytes
+import std.format
+
+enum TileError {
+    Storage
+    Coordinate
+}
+
+struct Tile {
+    x f64
+    z f64
+    stamp u64
+    samples own bytes.Bytes
+
+    fn Read(self, i u64) Result<f64, TileError> {
+        const lo = self.samples.At(2 * i) else { return .Err(.Storage) }
+        const hi = self.samples.At(2 * i + 1) else { return .Err(.Storage) }
+        const dm = i32.From(hi * 256 + lo) else { return .Err(.Storage) }
+        .Ok(f64.From(dm) / 10.0)
+    }
+
+    fn Surface(self, x f64, z f64) Result<f64, TileError> {
+        if !(x >= self.x && x < self.x + 128.0 && z >= self.z && z < self.z + 128.0) {
+            return .Err(.Coordinate)
+        }
+        const i = floorReal(x)
+        const j = floorReal(z)
+        const index = u64.From((j - self.z) * 129.0 + (i - self.x)) else { return .Err(.Coordinate) }
+        const a = self.Read(index) else { return .Err(.Storage) }
+        const b = self.Read(index + 1) else { return .Err(.Storage) }
+        const c = self.Read(index + 129) else { return .Err(.Storage) }
+        const d = self.Read(index + 130) else { return .Err(.Storage) }
+        .Ok(lerp(lerp(a, b, x - i), lerp(c, d, x - i), z - j))
+    }
+}
+
+fn buildTile(land Terrain, x f64, z f64, stamp u64) Result<own Tile, TileError> {
+    const builder = bytes.NewBuilder(33282) else { return .Err(.Storage) }
+    var data = builder
+    var j = 0
+    while j <= 128 {
+        var i = 0
+        while i <= 128 {
+            const h = land.Elevation((x + f64.From(i)) * land.spacing, (z + f64.From(j)) * land.spacing)
+            const value = u64.From(floorReal(h * 10.0 + 0.5)) else { return .Err(.Coordinate) }
+            data.WriteByte(value % 256) else { return .Err(.Storage) }
+            data.WriteByte(value / 256) else { return .Err(.Storage) }
+            i = i + 1
+        }
+        j = j + 1
+    }
+    const samples = data.Finish() else { return .Err(.Storage) }
+    .Ok(own Tile { x = x z = z stamp = stamp samples = samples })
+}
+
+struct TileCache {
+    land Terrain
+    slots [4]Option<own Tile>
+    clock u64
+    loads u64
+    evictions u64
+
+    fn Height(&self, x f64, z f64) Result<f64, TileError> {
+        if !(self.land.spacing > 0.0) {
+            return .Err(.Coordinate)
+        }
+        const u = x / self.land.spacing
+        const v = z / self.land.spacing
+        if !(u >= -1000000000.0 && u <= 1000000000.0 && v >= -1000000000.0 && v <= 1000000000.0) {
+            return .Err(.Coordinate)
+        }
+        const tx = floorReal(u / 128.0) * 128.0
+        const tz = floorReal(v / 128.0) * 128.0
+        self.clock = self.clock + 1
+        var oldest = self.clock
+        var index usize = 0
+        var i usize = 0
+        while i < 4 {
+            const entry = replace self.slots[i] with .None
+            match entry {
+                None: {
+                    oldest = 0
+                    index = i
+                }
+                Some(loaded): {
+                    var tile = loaded
+                    if tile.x == tx && tile.z == tz {
+                        tile.stamp = self.clock
+                        const result = tile.Surface(u, v)
+                        self.slots[i] = .Some(tile)
+                        return result
+                    }
+                    if tile.stamp < oldest {
+                        oldest = tile.stamp
+                        index = i
+                    }
+                    self.slots[i] = .Some(tile)
+                }
+            }
+            i = i + 1
+        }
+        const fresh = buildTile(self.land, tx, tz, self.clock) else reason { return .Err(reason) }
+        const result = fresh.Surface(u, v)
+        self.slots[index] = .Some(fresh)
+        if oldest != 0 {
+            self.evictions = self.evictions + 1
+        }
+        self.loads = self.loads + 1
+        result
+    }
+}
+
+fn newCache(land Terrain) own TileCache {
+    own TileCache {
+        land = land
+        slots = [.None, .None, .None, .None]
+        clock = 0
+        loads = 0
+        evictions = 0
+    }
+}
+
+fn traverse() i32 {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var cache = newCache(land)
+    var i = 0
+    while i < 4096 {
+        const z = f64.From(i) - 2048.25
+        const x = 65.0 * sine(z / 118.0)
+        const value = cache.Height(x, z) else { return 1 }
+        if value != land.Surface(x, z) {
+            print(format.I32(i) + " " + format.F64(value) + " " + format.F64(land.Surface(x, z)))
+            return 2
+        }
+        i = i + 1
+    }
+    print("queries=" + format.U64(cache.clock) + " loads=" + format.U64(cache.loads) + " evictions=" + format.U64(cache.evictions))
+    0
+}
