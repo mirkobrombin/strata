@@ -1,0 +1,77 @@
+package strata.runtime
+
+struct Sphere {
+    center Vec3
+    radius f64
+    color Vec3
+}
+
+struct Scene {
+    left Sphere
+    right Sphere
+    light Vec3
+}
+
+fn intersect(origin Vec3, ray Vec3, sphere Sphere) f64 {
+    const delta = add(origin, scale(sphere.center, -1.0))
+    const b = dot(delta, ray)
+    const d = b * b - dot(delta, delta) + sphere.radius * sphere.radius
+    if d < 0.0 {
+        return -1.0
+    }
+    const half = root(d)
+    if -b - half > 0.0001 {
+        return -b - half
+    }
+    - b + half
+}
+
+fn sky(ray Vec3) Vec3 {
+    const t = saturate(ray.y * 2.2)
+    add(scale(vector(1.7, 1.25, 0.95), 1.0 - t), scale(vector(0.055, 0.18, 0.34), t))
+}
+
+fn shade(scene Scene, origin Vec3, ray Vec3, bounce bool) Vec3 {
+    var distance = intersect(origin, ray, scene.left)
+    var sphere = scene.left
+    const right = intersect(origin, ray, scene.right)
+    if right > 0.0001 && (distance <= 0.0001 || right < distance) {
+        sphere = scene.right
+        distance = right
+    }
+    var ground = false
+    if ray.y < 0.0 {
+        const plane = -origin.y / ray.y
+        if plane > 0.0001 && (distance <= 0.0001 || plane < distance) {
+            distance = plane
+            ground = true
+        }
+    }
+    if distance <= 0.0001 {
+        return sky(ray)
+    }
+    const point = add(origin, scale(ray, distance))
+    var normal = unit(add(point, scale(sphere.center, -1.0)))
+    var color = sphere.color
+    if ground {
+        normal = vector(0.0, 1.0, 0.0)
+        color = vector(0.14, 0.18, 0.22)
+        if point.x - floorReal(point.x) < 0.012 || point.z - floorReal(point.z) < 0.012 {
+            color = scale(color, 0.42)
+        }
+    }
+    const start = add(point, scale(normal, 0.0002))
+    var sunlight = saturate(dot(normal, scene.light))
+    if intersect(start, scene.light, scene.left) > 0.0 || intersect(start, scene.light, scene.right) > 0.0 {
+        sunlight = 0.0
+    }
+    const spec = power(saturate(dot(normal, unit(add(scene.light, scale(ray, -1.0))))), 96.0)
+    var lit = add(scale(color, 0.16 + normal.y * 0.1 + 2.0 * sunlight), scale(vector(8.0, 6.5, 5.0), spec * sunlight))
+    if bounce {
+        const reflected = add(ray, scale(normal, -2.0 * dot(normal, ray)))
+        const fresnel = 0.065 + 0.82 * power(1.0 - saturate(-dot(normal, ray)), 5.0)
+        lit = add(scale(lit, 1.0 - fresnel), scale(shade(scene, start, reflected, false), fresnel))
+    }
+    const haze = saturate(distance * 0.012)
+    add(scale(lit, 1.0 - haze), scale(sky(ray), haze))
+}
