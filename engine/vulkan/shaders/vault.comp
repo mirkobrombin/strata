@@ -11,21 +11,28 @@ layout(push_constant) uniform View {
 } v;
 
 float get(int i) { return uintBitsToFloat(words[words.length()-512+i]); }
-float hash(vec2 p) {
-    vec3 a = fract(p.xyx*vec3(.1031,.1030,.0973));
-    a += dot(a,a.yzx+33.33);
-    return fract((a.x+a.y)*a.z);
-}
+#extension GL_GOOGLE_include_directive : require
+#include "lighting.glsl"
 bool solid(ivec2 cell) {
     if (any(lessThan(cell,ivec2(0))) || any(greaterThan(cell,ivec2(15)))) return false;
     return (int(get(cell.y)) & (1<<cell.x)) == 0;
 }
-const vec3 sun = vec3(-.48,.72,.50);
-const vec3 gold = vec3(1,.54,.15);
-const vec3 mint = vec3(.23,1,.90);
-const vec3 ink = vec3(.064,.061,.14);
+const vec3 key = normalize(vec3(-.82,.65,.32));
+const vec3 gold = vec3(1,.41,.068);
+const vec3 mint = vec3(.022,1,.84);
+const vec3 ink = vec3(.009,.013,.024);
 vec3 ro,rd,color;
 float depth;
+void finishHit(float t,vec3 n,vec3 tint,float glow) {
+    float metal = tint.r>.4 ? .57 : .16;
+    Material m=Material(tint,metal,.31);
+    vec3 f0=mix(vec3(.04),tint,metal);
+    vec3 rim=fresnel(f0,max(0.,dot(n,-rd)));
+    color=tint*(glow+.17+.085*n.y)+direct(m,n,-rd,key,f0);
+    color+=rim*(vec3(.22,.38,.57)+gold*pow(max(dot(reflect(rd,n),key),0.),6.)*2.);
+    color+=.035*tint*max(0.,dot(n,-key));
+    depth = t;
+}
 void ellipsoid(vec3 center, vec3 r, vec3 tint, float glow) {
     vec3 q = (ro-center)/r;
     vec3 d = rd/r;
@@ -35,28 +42,124 @@ void ellipsoid(vec3 center, vec3 r, vec3 tint, float glow) {
     float t = (-b-sqrt(h))/a;
     if (t <= 0. || t >= depth) return;
     vec3 n = normalize((q+t*d)/r);
-    float light = .55+.24*n.y+.42*max(dot(sun,n),0.);
-    color = tint*(light+glow)+.40*gold*pow(max(0.,1.+dot(n,rd)),3.);
-    depth = t;
+    finishHit(t,n,tint,glow);
+}
+void plate(vec3 center,vec3 size,vec3 tint,float bevel) {
+    vec3 o=ro-center;
+    vec3 inv=1./rd;
+    vec3 a=(-size-o)*inv,b=(size-o)*inv;
+    vec3 lo=min(a,b),hi=max(a,b);
+    float t=max(max(lo.x,lo.y),lo.z);
+    if(t<0. || t>=depth || t>min(min(hi.x,hi.y),hi.z)) return;
+    vec3 q=o+t*rd;
+    vec3 inner=size-bevel;
+    vec3 n=normalize(q-clamp(q,-inner,inner));
+    finishHit(t,n,tint,0.);
+}
+void suit(float stride) {
+    vec3 p=vec3(v.hero.x,.384+.015*abs(stride),v.hero.y);
+    vec3 shell=vec3(.69,.61,.48);
+    vec3 fabric=vec3(.032,.067,.088);
+    vec3 trim=vec3(.31,.09,.019);
+    vec3 strap=vec3(.052,.031,.023);
+    for(int i=-1;i<=1;i+=2) {
+        float side=float(i);
+        float walk=side*stride;
+        vec3 hip=p+vec3(side*.069,-.161,walk*.052);
+        vec3 boot=p+vec3(side*.073,-.33+.038*max(walk,0.),walk*.109);
+        ellipsoid(hip,vec3(.056,.118,.069),fabric,0.);
+        ellipsoid((hip+boot)*.5,vec3(.054,.103,.057),trim,0.);
+        plate(boot+vec3(0,.001,.012),vec3(.059,.045,.089),strap,.019);
+        plate(boot+vec3(0,-.038,.012),vec3(.06,.013,.091),ink,.009);
+        plate(boot+vec3(0,.062,-.01),vec3(.055,.014,.052),bronze,.008);
+        vec3 arm=p+vec3(side*.151,.064,-walk*.044);
+        ellipsoid(arm,vec3(.052,.132,.064),fabric,0.);
+        ellipsoid(arm+vec3(.008*side,.062,0),vec3(.066,.065,.077),shell,0.);
+        ellipsoid(arm+vec3(.01*side,-.107,-walk*.05),vec3(.052,.088,.052),trim,0.);
+        ellipsoid(arm+vec3(.01*side,-.175,-walk*.066),vec3(.045,.054,.047),strap,0.);
+        plate(p+vec3(side*.105,.05,-.083),vec3(.022,.142,.019),strap,.008);
+        plate(p+vec3(side*.103,.087,-.103),vec3(.024,.024,.009),bronze,.005);
+    }
+    ellipsoid(p+vec3(0,.032,0),vec3(.146,.196,.113),fabric,0.);
+    plate(p+vec3(0,-.071,0),vec3(.139,.028,.104),strap,.016);
+    plate(p+vec3(0,.049,-.117),vec3(.091,.118,.051),trim,.025);
+    plate(p+vec3(0,.047,-.169),vec3(.078,.088,.015),ink,.008);
+    for(int i=0;i<4;i++)
+        plate(p+vec3(0,-.018+float(i)*.014,-.186),vec3(.053,.003,.004),bronze,.002);
+    ellipsoid(p+vec3(0,.086,-.185),vec3(.053,.054,.014),bronze,0.);
+    ellipsoid(p+vec3(0,.086,-.192),vec3(.04,.04,.016),get(17)>0.?ink:mint,1.3);
+    ellipsoid(p+vec3(0,.19,0),vec3(.133,.042,.131),trim,.04);
+    vec3 head=p+vec3(0,.303,0);
+    ellipsoid(head,vec3(.129,.143,.132),shell,0.);
+    ellipsoid(head+vec3(0,-.005,0),vec3(.135,.059,.139),strap,0.);
+    ellipsoid(head+vec3(0,.03,0),vec3(.132,.019,.138),bronze,0.);
+    for(int i=-1;i<=1;i+=2) {
+        vec3 ear=head+vec3(i*.122,-.002,0);
+        ellipsoid(ear,vec3(.028,.063,.064),trim,0.);
+        ellipsoid(ear+vec3(i*.013,0,0),vec3(.022,.045,.045),bronze,0.);
+    }
+    plate(head+vec3(0,-.009,-.14),vec3(.047,.021,.009),ink,.006);
+    ellipsoid(head+vec3(0,-.008,-.15),vec3(.028,.004,.004),gold,.85);
+    plate(head+vec3(-.111,.11,.015),vec3(.005,.102,.005),ink,.003);
+    ellipsoid(head+vec3(-.111,.211,.015),vec3(.012),gold,.8);
 }
 float ring(float x,float w) { return 1.-smoothstep(w,w+.012,abs(x)); }
-vec3 stone(vec2 uv, bool wall, bool indoors) {
-    vec2 tiles = uv*(wall ? vec2(1.5,3.) : vec2(2.));
-    if (wall) tiles.x += .5*mod(floor(tiles.y),2.);
-    vec2 f = abs(fract(tiles)-.5);
-    float line = smoothstep(.47,.5,max(f.x,f.y));
-    float speck = hash(floor(tiles))*.14+.055*hash(floor(uv*130.));
-    vec3 base = indoors ? vec3(.15,.21,.33) : vec3(.60,.36,.33);
-    return (base+speck)*(1.-line*.32);
+float wallHeight(ivec2 cell) {
+    if(cell.y==6 || cell.y==11) return 2.25+.32*mod(float(cell.x),2.);
+    if(cell.y==15) return .35;
+    return cell.y==0?.1:1.15;
+}
+float shadow(vec2 p) {
+    vec2 dir=key.xz/key.y;
+    float occ=0.;
+    ivec2 origin=ivec2(floor(p));
+    for(int j=0;j<=2;j++) {
+        for(int i=0;i<=4;i++) {
+            ivec2 cell=origin+ivec2(-i,j);
+            if(!solid(cell) || cell==origin) continue;
+            vec2 lo=(vec2(cell)-p)/dir;
+            vec2 hi=(vec2(cell+1)-p)/dir;
+            float enter=max(hi.x,lo.y);
+            float leave=min(min(lo.x,hi.y),wallHeight(cell));
+            float penumbra=.01+.043*max(enter,0.);
+            occ=max(occ,smoothstep(-penumbra,penumbra,leave-enter));
+        }
+    }
+    vec2 axis=v.hero-p;
+    float t=clamp(dot(axis,dir)/dot(dir,dir),0.,.72);
+    occ=max(occ,1.-smoothstep(.122,.196,length(axis-t*dir)));
+    return 1.-occ;
+}
+vec3 stone(vec2 uv,vec3 normal,bool inside,float visibility) {
+    vec2 tiles=uv*(normal.y>.5?vec2(1.7,1.3):vec2(1.32,2.4));
+    if(normal.y<.5) tiles.x+=.5*mod(floor(tiles.y),2.);
+    vec2 f=fract(tiles)-.5;
+    vec2 edge=smoothstep(.467,.5,abs(f));
+    vec2 grit=vec2(noise(uv*83.),noise(uv*78.+5.))-.5;
+    vec2 bump=sign(f)*edge*.29+grit*.052;
+    vec3 tangent=abs(normal.x)>.5?vec3(0,0,1):vec3(1,0,0);
+    vec3 bitangent=normal.y>.5?vec3(0,0,1):vec3(0,1,0);
+    vec3 n=normalize(normal+bump.x*tangent+bump.y*bitangent);
+    float strata=fbm(uv*vec2(4.,14.));
+    float stoneTint=.47+.35*strata+.23*hash(floor(tiles))+.2*grit.x;
+    vec3 base=inside?vec3(.061,.098,.139):vec3(.372,.265,.191);
+    if(normal.y>.5) base*=vec3(.43,.58,.67);
+    base*=stoneTint*(1.-.73*max(edge.x,edge.y));
+    Material m=Material(base,0.,normal.y>.5?.175+.29*strata:.65);
+    vec3 lightDir=inside?normalize(vec3(.4,.8,-.25)):key;
+    vec3 sunlit=direct(m,n,-rd,lightDir,vec3(.04));
+    vec3 fill=inside?vec3(.28,.44,.69):vec3(.31,.38,.46);
+    vec3 reflectance=fresnel(vec3(.04),dot(n,-rd));
+    vec3 reflected=vec3(.055,.078,.115);
+    if(normal.y>.5) {
+        float band=abs(fract(uv.x+.15*grit.x)-.5);
+        reflected+=gold*.32*exp(-band*band*30.)*smoothstep(.4,.92,rd.z);
+    }
+    return base*fill+sunlit*visibility*(inside?vec3(.22,.52,.9):vec3(1))+reflected*reflectance;
 }
 void architecture(vec2 beacon, vec3 light) {
-    vec3 sky = mix(vec3(1,.71,.46),vec3(.30,.39,.69),smoothstep(.0,.32,rd.y));
-    float az = rd.x/rd.z;
-    float ridge = .065+.037*sin(az*12.)+.014*cos(az*39.)+.007*sin(az*75.);
-    if (rd.y < ridge) sky = vec3(.68,.42,.49);
-    if (rd.y < ridge*.55-.04) sky = vec3(.40,.27,.39);
-    float disc = length(vec2(az+.36,rd.y-.14));
-    color = sky+gold*(.27*exp(-disc*6.)+1.-smoothstep(.075,.078,disc));
+    vec3 haze=vec3(.56,.39,.255);
+    color=haze;
     depth = 60.;
     float pulse = get(17);
     if (rd.y < -.001) {
@@ -65,11 +168,20 @@ void architecture(vec2 beacon, vec3 light) {
         if (p.y < 15.95 && p.y > .1 && p.x > .1 && p.x < 15.9) {
             depth = t;
             bool inside = p.y > 6. && p.y < 12.;
-            color = stone(p,false,inside);
+            float shade=shadow(p);
+            color=stone(p,vec3(0,1,0),inside,shade);
+            vec2 uv=fract(p);
+            ivec2 c=ivec2(floor(p));
+            vec2 nearWall=vec2(1);
+            if(solid(c+ivec2(-1,0))) nearWall.x=uv.x;
+            if(solid(c+ivec2(1,0))) nearWall.x=1.-uv.x;
+            if(solid(c+ivec2(0,-1))) nearWall.y=uv.y;
+            if(solid(c+ivec2(0,1))) nearWall.y=1.-uv.y;
+            color*=1.-.66*exp(-min(nearWall.x,nearWall.y)*8.);
             vec2 tile = abs(fract(p)-.5);
             float trim = abs(abs(p.x-7.5)-.44);
             color *= inside ? .74 : 1.-.25*smoothstep(.15,.5,tile.x);
-            color += (.15+.55*ring(trim,.007))*gold*float(abs(p.x-7.5)<.46);
+            color += (.033+.48*ring(trim,.003))*gold*float(abs(p.x-7.5)<.46);
             float dist = length(p-beacon);
             color += light*(.33*exp(-dist*2.)+ring(dist-.42,.014)+.65*ring(dist-.34,.004));
             color *= 1.-.66*exp(-length((p-v.hero)*vec2(4,7)));
@@ -87,11 +199,10 @@ void architecture(vec2 beacon, vec3 light) {
     bool lateral = false;
     for (int j=0;j<28 && t<depth;j++) {
         if (cell.y>=16) break;
-        if (solid(cell) && float(cell.y+1)>v.hero.y-.45) {
+        if (solid(cell) && float(cell.y)>=floor(v.hero.y)) {
             bool gate = cell.x==7 && (cell.y==6 || cell.y==11);
             bool tower = cell.y==6 || cell.y==11;
-            float top = tower ? 2.25+.32*mod(float(cell.x),2.) : cell.y==15 ? .35 : 1.15;
-            if (cell.y==0) top=.1;
+            float top=wallHeight(cell);
             float hit = t;
             if (ro.y+t*rd.y > top && rd.y < -.001) hit = (top-ro.y)/rd.y;
             vec3 p = ro+rd*hit;
@@ -99,8 +210,10 @@ void architecture(vec2 beacon, vec3 light) {
                 depth = hit;
                 bool indoors = p.z>6.99 && p.z<12.;
                 float u = lateral ? p.z : p.x;
-                color = stone(vec2(u,p.y),true,indoors)*(lateral ? .74 : .94);
-                if (hit>t) color = stone(p.xz,false,indoors)*1.15;
+                vec3 normal=lateral?vec3(-sign(rd.x),0,0):vec3(0,0,-1);
+                if(hit>t) color=stone(p.xz,vec3(0,1,0),indoors,1.);
+                else color=stone(vec2(u,p.y),normal,indoors,1.);
+                color*=1.-.7*exp(-p.y*6.);
                 if (p.y<.14 || p.y>top-.12) color *= .63;
                 if (tower && hit==t) {
                     float f = abs(fract(u)-.5);
@@ -108,11 +221,14 @@ void architecture(vec2 beacon, vec3 light) {
                     color *= 1.-.37*flute;
                     color += gold*(.42*ring(f-.42,.014)+.66*ring(p.y-1.89,.016));
                     if (gate) {
-                        color = ink + gold*(ring(f-.39,.012)+ring(f,.004)+ring(abs(p.y-1.)+f-.28,.021));
+                        color = vec3(.005,.007,.018) + gold*(ring(f-.39,.012)+ring(f,.004)+ring(abs(p.y-1.)+f-.28,.021));
                     } else {
                         float slot = length(vec2(f*2.,p.y-.97));
                         color = mix(color,ink,1.-smoothstep(.31,.33,slot));
-                        color += gold*(.94*ring(slot-.32,.009)+exp(-slot*7.));
+                        color+=gold*(.38*ring(slot-.32,.004)+.37*exp(-slot*6.));
+                        color+=gold*.33*ring(max(f,abs(p.y-.97)*.47)-.091,.002);
+                        color+=vec3(1.,.66,.25)*2.1*ring(f,.004)*float(abs(p.y-.97)<.153);
+                        color*=.73+.27*smoothstep(.01,.115,abs(fract(u)-.1));
                     }
                 }
                 color += light*.4*exp(-length(p-vec3(beacon.x,.6,beacon.y))*1.6);
@@ -123,12 +239,11 @@ void architecture(vec2 beacon, vec3 light) {
         if (lateral) { t=side.x; side.x+=delta.x; cell.x+=stepDir.x; }
         else { t=side.y; side.y+=delta.y; cell.y++; }
     }
-    if (depth < 60.) color = mix(color,sky,.48*smoothstep(4.,14.,depth));
+    if(depth<60.) color=mix(color,haze,.46*smoothstep(4.,14.,depth));
+    else color=environment(rd,true);
 }
-void main() {
-    uvec2 pixel = gl_GlobalInvocationID.xy;
-    if (any(greaterThanEqual(pixel,v.size))) return;
-    vec2 uv = (vec2(pixel)+.5-.5*vec2(v.size))/v.size.y;
+vec3 scene(vec2 samplePos) {
+    vec2 uv=(samplePos-.5*vec2(v.size))/v.size.y;
     float outside = smoothstep(11.25,13.,v.hero.y);
     float ending = smoothstep(0.,1.,get(20));
     float pitch = .44 - .245*outside;
@@ -150,18 +265,17 @@ void main() {
     for (int i=-1;i<=1;i+=2)
         ellipsoid(drone+vec3(i*.29,.03,0),vec3(.055,.185,.16),eye,.25);
     float walk = sin(v.stride*.19635);
-    vec3 player = vec3(v.hero.x,.36+.025*abs(walk),v.hero.y);
-    for (int i=-1;i<=1;i+=2) {
-        ellipsoid(player+vec3(i*.073,-.207,i*.094*walk),vec3(.061,.164,.081),ink,0.);
-        ellipsoid(player+vec3(i*.16,.014,-i*.082*walk),vec3(.054,.155,.077),gold,.08);
-    }
-    ellipsoid(player,vec3(.16,.214,.123),vec3(.1,.27,.37),0.);
-    ellipsoid(player+vec3(0,.026,-.111),vec3(.12,.17,.048),vec3(.62,.085,.12),.05);
-    ellipsoid(player+vec3(0,.076,-.155),vec3(.032,.045,.02),get(17)>0.?ink:mint,.75);
-    ellipsoid(player+vec3(0,.264,0),vec3(.169,.171,.158),vec3(.97,.84,.62),.1);
-    ellipsoid(player+vec3(0,.145,0),vec3(.19,.059,.172),vec3(.90,.15,.13),.2);
+    if(abs(uv.x)<.16) suit(walk);
     color *= 1.-.22*dot(uv,uv);
     color = mix(color,gold,.18*ending);
-    if (v.order==2) color = color.bgr;
-    words[pixel.y*v.size.x+pixel.x] = packUnorm4x8(vec4(color,1));
+    return color;
+}
+void main() {
+    uvec2 pixel=gl_GlobalInvocationID.xy;
+    if(any(greaterThanEqual(pixel,v.size))) return;
+    vec3 a=scene(vec2(pixel)+vec2(.24,.38));
+    vec3 b=scene(vec2(pixel)+vec2(.76,.62));
+    vec3 result=display(.48*(a+b));
+    if(v.order==2) result=result.bgr;
+    words[pixel.y*v.size.x+pixel.x]=packUnorm4x8(vec4(result,1));
 }

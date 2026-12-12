@@ -33,7 +33,7 @@ fn vault(handle u64, recorded bool) i32 {
         while tick < 860 {
             game.Step(runtime.VaultInput(tick))
             if tick % 5 == 0 {
-                if drawVault(handle, game, 960, 540, 1) != 0 || readback(handle) != 0 { return -1 }
+                if drawVault(handle, game, 1920, 1080, 1) != 0 || readback(handle) != 0 { return -1 }
             }
             tick = tick + 1
         }
