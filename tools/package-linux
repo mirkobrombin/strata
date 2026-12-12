@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 test "$(uname -m)" = x86_64
 test -z "$(git status --porcelain -- engine tools docs/driving.md licenses)"
 commit=$(git rev-parse HEAD)
+export STRATA_RELEASE=1
 export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
 build=$(mktemp -d "$TMPDIR/package.XXXXXXXX")
 target="$build/strata"
