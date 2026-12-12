@@ -28,15 +28,22 @@ fn atriumFrames(handle u64, graph runtime.FrameGraph, mode i32) i32 {
     }
     var samples = 64
     var kernel u32 = 1
-    if mode == 27 {
+    if mode == 27 || mode == 28 {
         kernel = 8
         samples = 256
+        if mode == 28 {
+            samples = 64
+            kernel = 9
+        }
         indirect = graph.Words()
     }
     if mode == 20 { samples = 1 }
     var i = 0
     while i < samples {
         if recordPass(handle, kernel, 1920, 1080, 0, indirect, hdr) != 0 { return -1 }
+        if mode == 28 && (i == 7 || i == 63) {
+            if recordPass(handle, 10, 1920, 1080, 0, indirect, hdr) != 0 { return -1 }
+        }
         if recordPass(handle, 2, 960, 540, hdr, 0, bright) != 0 { return -1 }
         if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return -1 }
         if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return -1 }

@@ -228,7 +228,9 @@ void saveColor(uint base,ivec2 p,ivec2 size,vec3 c) {
 void main() {
     ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     ivec2 full=ivec2(v.size), halfSize=full/2;
-    if(v.op==8) {
+    if(v.op==10) {
+        saveColor(v.target,p,full,filterPaths(p));
+    } else if(v.op==8 || v.op==9) {
         saveColor(v.target,p,full,pathSample(p));
     } else if(v.op==7) {
         vec2 uv=2.*(vec2(p)+.5)/vec2(dome)-1.;
