@@ -74,11 +74,11 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     const mesh = mode == 6 || mode == 9
     const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }
-    if mode == 5 || mode == 13 || mode == 15 { frameBytes = 3840 * 2160 * 4 }
+    if mode == 5 || mode == 13 || mode == 15 || mode == 17 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
     var stride u32 = 9
     const paged = mode == 5 || mode == 7 || mode == 8 || mode == 10
-    const canvas = mode >= 13 && mode <= 16
+    const canvas = mode >= 13 && mode <= 18
     if mode >= 3 {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
@@ -107,6 +107,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 && mode == 13 { status = arena(handle) }
     if status == 0 && mode == 14 { status = replay(handle) }
     if status == 0 && (mode == 15 || mode == 16) { status = relay(handle, mode == 16) }
+    if status == 0 && (mode == 17 || mode == 18) { status = vault(handle, mode == 18) }
     if status == 0 && mode == 7 { status = exercisePages(handle) }
     if status == 0 && mode == 8 { status = replayTrial(handle) }
     if status == 0 && mode == 10 { status = weatherFrames(handle) }

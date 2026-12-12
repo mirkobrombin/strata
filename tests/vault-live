@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+runtime=${STRATA_TEST_RUNTIME:-$TMPDIR/devices}
+source tests/compositor
+timeout 25 "$runtime" --vault >"$dir/out.log" 2>"$dir/driver.log" &
+game=$!
+for i in {1..120}; do
+    grep -q '^Swapchain ' "$dir/driver.log" && break
+    sleep .05
+done
+sleep 1
+wtype -k r
+sleep .5
+grim "$dir/start.png"
+wtype -P a -s 520 -p a
+sleep .4
+grim "$dir/walk.png"
+wtype -k r
+sleep .4
+grim "$dir/reset.png"
+wtype -k Escape
+wait "$game"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
+if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+echo "$dir"
+python3 tests/vault_pixels.py "$dir"

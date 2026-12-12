@@ -7,6 +7,7 @@
 #include "terrain.h"
 #include "mesh.h"
 #include "canvas.h"
+#include "vault.h"
 
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
@@ -210,8 +211,8 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = (mode >= 13 && mode <= 16) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
-        .pCode = (mode >= 13 && mode <= 16) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
+        .codeSize = mode >= 17 ? sizeof(vault) : (mode >= 13 && mode <= 16) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
+        .pCode = mode >= 17 ? vault : (mode >= 13 && mode <= 16) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {

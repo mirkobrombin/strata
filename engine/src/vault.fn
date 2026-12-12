@@ -28,6 +28,7 @@ struct Vault {
     pulse i32
     freeze i32
     caught i32
+    Ending i32
     Won bool
 
     fn State(self) [12]i32 {
@@ -98,7 +99,10 @@ struct Vault {
     }
 
     fn Step(&self, keys i32) void {
-        if self.Won { return }
+        if self.Won {
+            self.Ending = clampInt(self.Ending + 1, 0, 60)
+            return
+        }
         self.age = (self.age + 1) % 360000
         const dx = ((keys >> 3) & 1) - ((keys >> 2) & 1)
         const dz = (keys & 1) - ((keys >> 1) & 1)
@@ -135,9 +139,9 @@ fn NewVault() Vault {
     const hall = 8184
     const start = center(7, 1)
     Vault {
-        region = NewRegion([0, wide, wide, 15324, wide, wide, 0, hall, hall, hall, hall, 0, wide, 15324, wide, 0])
+        region = NewRegion([0, wide, wide, 14324, wide, wide, 0, hall, hall, hall, hall, 0, wide, 14324, wide, 0])
         hero = start sentry = center(9, 8) memory = start home = start
-        stage = 0 age = 0 stride = 0 alert = 0 pulse = 0 freeze = 0 caught = 0 Won = false
+        stage = 0 age = 0 stride = 0 alert = 0 pulse = 0 freeze = 0 caught = 0 Ending = 0 Won = false
     }
 }
 

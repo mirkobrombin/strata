@@ -1,0 +1,167 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) buffer Surface { uint words[]; };
+layout(push_constant) uniform View {
+    uvec2 size;
+    vec2 hero;
+    vec2 sentry;
+    float tick;
+    float stride;
+    int order;
+} v;
+
+float get(int i) { return uintBitsToFloat(words[words.length()-512+i]); }
+float hash(vec2 p) {
+    vec3 a = fract(p.xyx*vec3(.1031,.1030,.0973));
+    a += dot(a,a.yzx+33.33);
+    return fract((a.x+a.y)*a.z);
+}
+bool solid(ivec2 cell) {
+    if (any(lessThan(cell,ivec2(0))) || any(greaterThan(cell,ivec2(15)))) return false;
+    return (int(get(cell.y)) & (1<<cell.x)) == 0;
+}
+const vec3 sun = vec3(-.48,.72,.50);
+const vec3 gold = vec3(1,.54,.15);
+const vec3 mint = vec3(.23,1,.90);
+const vec3 ink = vec3(.064,.061,.14);
+vec3 ro,rd,color;
+float depth;
+void ellipsoid(vec3 center, vec3 r, vec3 tint, float glow) {
+    vec3 q = (ro-center)/r;
+    vec3 d = rd/r;
+    float a = dot(d,d), b = dot(q,d);
+    float h = b*b-a*(dot(q,q)-1);
+    if (h < 0.) return;
+    float t = (-b-sqrt(h))/a;
+    if (t <= 0. || t >= depth) return;
+    vec3 n = normalize((q+t*d)/r);
+    float light = .55+.24*n.y+.42*max(dot(sun,n),0.);
+    color = tint*(light+glow)+.40*gold*pow(max(0.,1.+dot(n,rd)),3.);
+    depth = t;
+}
+float ring(float x,float w) { return 1.-smoothstep(w,w+.012,abs(x)); }
+vec3 stone(vec2 uv, bool wall, bool indoors) {
+    vec2 tiles = uv*(wall ? vec2(1.5,3.) : vec2(2.));
+    if (wall) tiles.x += .5*mod(floor(tiles.y),2.);
+    vec2 f = abs(fract(tiles)-.5);
+    float line = smoothstep(.47,.5,max(f.x,f.y));
+    float speck = hash(floor(tiles))*.14+.055*hash(floor(uv*130.));
+    vec3 base = indoors ? vec3(.15,.21,.33) : vec3(.60,.36,.33);
+    return (base+speck)*(1.-line*.32);
+}
+void architecture(vec2 beacon, vec3 light) {
+    vec3 sky = mix(vec3(1,.71,.46),vec3(.30,.39,.69),smoothstep(.0,.32,rd.y));
+    float az = rd.x/rd.z;
+    float ridge = .065+.037*sin(az*12.)+.014*cos(az*39.)+.007*sin(az*75.);
+    if (rd.y < ridge) sky = vec3(.68,.42,.49);
+    if (rd.y < ridge*.55-.04) sky = vec3(.40,.27,.39);
+    float disc = length(vec2(az+.36,rd.y-.14));
+    color = sky+gold*(.27*exp(-disc*6.)+1.-smoothstep(.075,.078,disc));
+    depth = 60.;
+    float pulse = get(17);
+    if (rd.y < -.001) {
+        float t = -ro.y/rd.y;
+        vec2 p = ro.xz+t*rd.xz;
+        if (p.y < 15.95 && p.y > .1 && p.x > .1 && p.x < 15.9) {
+            depth = t;
+            bool inside = p.y > 6. && p.y < 12.;
+            color = stone(p,false,inside);
+            vec2 tile = abs(fract(p)-.5);
+            float trim = abs(abs(p.x-7.5)-.44);
+            color *= inside ? .74 : 1.-.25*smoothstep(.15,.5,tile.x);
+            color += (.15+.55*ring(trim,.007))*gold*float(abs(p.x-7.5)<.46);
+            float dist = length(p-beacon);
+            color += light*(.33*exp(-dist*2.)+ring(dist-.42,.014)+.65*ring(dist-.34,.004));
+            color *= 1.-.66*exp(-length((p-v.hero)*vec2(4,7)));
+            color *= 1.-.54*exp(-length(p-v.sentry)*5.);
+            if (pulse>180.) color += mint*ring(length(p-v.hero)-(210.-pulse)*.1,.033)*(pulse-180.)*.033;
+        }
+    }
+    float start = (v.hero.y-.53-ro.z)/rd.z;
+    vec2 ori = ro.xz+rd.xz*start;
+    ivec2 cell = ivec2(floor(ori));
+    ivec2 stepDir = ivec2(sign(rd.x),1);
+    vec2 delta = 1./max(abs(rd.xz),vec2(.00001));
+    vec2 side = (0.5+sign(rd.xz)*(0.5-fract(ori)))*delta+start;
+    float t = start;
+    bool lateral = false;
+    for (int j=0;j<28 && t<depth;j++) {
+        if (cell.y>=16) break;
+        if (solid(cell) && float(cell.y+1)>v.hero.y-.45) {
+            bool gate = cell.x==7 && (cell.y==6 || cell.y==11);
+            bool tower = cell.y==6 || cell.y==11;
+            float top = tower ? 2.25+.32*mod(float(cell.x),2.) : cell.y==15 ? .35 : 1.15;
+            if (cell.y==0) top=.1;
+            float hit = t;
+            if (ro.y+t*rd.y > top && rd.y < -.001) hit = (top-ro.y)/rd.y;
+            vec3 p = ro+rd*hit;
+            if (hit < depth && hit < min(side.x,side.y) && p.y<=top+.0001 && p.y>=0.) {
+                depth = hit;
+                bool indoors = p.z>6.99 && p.z<12.;
+                float u = lateral ? p.z : p.x;
+                color = stone(vec2(u,p.y),true,indoors)*(lateral ? .74 : .94);
+                if (hit>t) color = stone(p.xz,false,indoors)*1.15;
+                if (p.y<.14 || p.y>top-.12) color *= .63;
+                if (tower && hit==t) {
+                    float f = abs(fract(u)-.5);
+                    float flute = smoothstep(.36,.4,f);
+                    color *= 1.-.37*flute;
+                    color += gold*(.42*ring(f-.42,.014)+.66*ring(p.y-1.89,.016));
+                    if (gate) {
+                        color = ink + gold*(ring(f-.39,.012)+ring(f,.004)+ring(abs(p.y-1.)+f-.28,.021));
+                    } else {
+                        float slot = length(vec2(f*2.,p.y-.97));
+                        color = mix(color,ink,1.-smoothstep(.31,.33,slot));
+                        color += gold*(.94*ring(slot-.32,.009)+exp(-slot*7.));
+                    }
+                }
+                color += light*.4*exp(-length(p-vec3(beacon.x,.6,beacon.y))*1.6);
+                break;
+            }
+        }
+        lateral = side.x<side.y;
+        if (lateral) { t=side.x; side.x+=delta.x; cell.x+=stepDir.x; }
+        else { t=side.y; side.y+=delta.y; cell.y++; }
+    }
+    if (depth < 60.) color = mix(color,sky,.48*smoothstep(4.,14.,depth));
+}
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel,v.size))) return;
+    vec2 uv = (vec2(pixel)+.5-.5*vec2(v.size))/v.size.y;
+    float outside = smoothstep(11.25,13.,v.hero.y);
+    float ending = smoothstep(0.,1.,get(20));
+    float pitch = .44 - .245*outside;
+    float back = 2.25+1.6*ending;
+    ro = vec3(v.hero.x,2.-.63*outside+.72*ending,v.hero.y-back);
+    rd = normalize(vec3(uv.x,-sin(pitch)-cos(pitch)*uv.y,cos(pitch)-sin(pitch)*uv.y));
+    float stage = get(19);
+    vec2 beacon = stage<1. ? vec2(4.5,4.5) : stage<2. ? vec2(10.5,9.5) : vec2(7.5,14.5);
+    vec3 light = stage<2. ? mint : gold;
+    architecture(beacon,light);
+    float wave = sin(v.tick*.055);
+    vec3 marker = vec3(beacon.x,.60+.08*wave,beacon.y);
+    ellipsoid(marker,vec3(.105,.32,.105),light,1.1);
+    ellipsoid(marker,vec3(.22,.017,.22),light,.8);
+    vec3 drone = vec3(v.sentry.x,.57+.045*wave,v.sentry.y);
+    vec3 eye = get(18)>0. ? mint : get(16)>0. ? vec3(1,.11,.08) : gold;
+    ellipsoid(drone,vec3(.24,.205,.24),ink,0.);
+    ellipsoid(drone,vec3(.25,.05,.25),eye,1.);
+    for (int i=-1;i<=1;i+=2)
+        ellipsoid(drone+vec3(i*.29,.03,0),vec3(.055,.185,.16),eye,.25);
+    float walk = sin(v.stride*.19635);
+    vec3 player = vec3(v.hero.x,.36+.025*abs(walk),v.hero.y);
+    for (int i=-1;i<=1;i+=2) {
+        ellipsoid(player+vec3(i*.073,-.207,i*.094*walk),vec3(.061,.164,.081),ink,0.);
+        ellipsoid(player+vec3(i*.16,.014,-i*.082*walk),vec3(.054,.155,.077),gold,.08);
+    }
+    ellipsoid(player,vec3(.16,.214,.123),vec3(.1,.27,.37),0.);
+    ellipsoid(player+vec3(0,.026,-.111),vec3(.12,.17,.048),vec3(.62,.085,.12),.05);
+    ellipsoid(player+vec3(0,.076,-.155),vec3(.032,.045,.02),get(17)>0.?ink:mint,.75);
+    ellipsoid(player+vec3(0,.264,0),vec3(.169,.171,.158),vec3(.97,.84,.62),.1);
+    ellipsoid(player+vec3(0,.145,0),vec3(.19,.059,.172),vec3(.90,.15,.13),.2);
+    color *= 1.-.22*dot(uv,uv);
+    color = mix(color,gold,.18*ending);
+    if (v.order==2) color = color.bgr;
+    words[pixel.y*v.size.x+pixel.x] = packUnorm4x8(vec4(color,1));
+}

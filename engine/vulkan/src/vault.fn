@@ -1,0 +1,65 @@
+package strata.vulkan
+
+import strata.runtime
+
+fn drawVault(handle u64, game runtime.Vault, width u32, height u32, order i32) i32 {
+    if width > 3840 || height > 2160 { return -1 }
+    var address u64 = 0
+    if mapCanvas(handle, &address) != 0 { return -1 }
+    const a = game.State()
+    var i usize = 0
+    while i < 16 {
+        const offset = u32.From(i) else { panic("row") }
+        storeFloat(address, offset, f64.From(game.Row(i)))
+        i = i + 1
+    }
+    storeFloat(address, 16, f64.From(a[7]))
+    storeFloat(address, 17, f64.From(a[8]))
+    storeFloat(address, 18, f64.From(a[9]))
+    storeFloat(address, 19, f64.From(a[4]))
+    var done = 0.0
+    if game.Won { done = f64.From(game.Ending) / 60.0 }
+    storeFloat(address, 20, done)
+    unmapCanvas(handle)
+    return dispatch(handle, width, height, f64.From(a[0]) / 256.0, f64.From(a[1]) / 256.0,
+        f64.From(a[2]) / 256.0, f64.From(a[3]) / 256.0, f64.From(a[5]), f64.From(a[6]), order)
+}
+
+fn vault(handle u64, recorded bool) i32 {
+    var game = runtime.NewVault()
+    if recorded {
+        var tick = 0
+        while tick < 860 {
+            game.Step(runtime.VaultInput(tick))
+            if tick % 5 == 0 {
+                if drawVault(handle, game, 960, 540, 1) != 0 || readback(handle) != 0 { return -1 }
+            }
+            tick = tick + 1
+        }
+        if !game.Won { return -1 }
+        return 0
+    }
+    var last = milliseconds()
+    var accumulator u64 = 0
+    while true {
+        const keys = controls()
+        if keys < 0 { break }
+        if (keys & 32) != 0 { game = runtime.NewVault() }
+        var width u32 = 0
+        var height u32 = 0
+        var order = 0
+        const ready = displaySize(handle, &width, &height, &order)
+        if ready < 0 { return -1 }
+        const now = milliseconds()
+        const delta = now - last
+        last = now
+        if ready == 0 { continue }
+        if delta < 250 { accumulator = accumulator + delta * 60 }
+        while accumulator >= 1000 {
+            game.Step(keys)
+            accumulator = accumulator - 1000
+        }
+        if drawVault(handle, game, width, height, order) != 0 || present(handle) < 0 { return -1 }
+    }
+    0
+}

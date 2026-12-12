@@ -9,7 +9,7 @@ extern int32_t strata_render(void *, uint32_t, int32_t);
 
 int32_t strata_discover(int32_t mode) {
     VkInstance instance;
-    VkResult status = strata_instance(&instance, (mode == 5 || mode == 13 || mode == 15) ? mode : 0);
+    VkResult status = strata_instance(&instance, (mode == 5 || mode == 13 || mode == 15 || mode == 17) ? mode : 0);
     if (status != VK_SUCCESS)
         return status;
 
