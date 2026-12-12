@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+tests/composition
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
+export STRATA_ASSETS="$TMPDIR/still-assets" STRATA_PROFILE=1
+export STRATA_SCENE=templates/still-life/still.scene STRATA_MOTION=templates/still-life/orbit.motion
+unset STRATA_FRAME
+python3 tests/motion.py --gpu
+"$TMPDIR/devices" --motion 2>"$TMPDIR/orbit.log" | ffmpeg -loglevel error -f rawvideo \
+    -pix_fmt rgba -s 1920x1080 -framerate 24 -i - -c:v libvpx-vp9 -crf 15 -b:v 0 \
+    -threads 3 -row-mt 1 -cpu-used 3 -pix_fmt yuv420p -y "$TMPDIR/orbit.webm"
+python3 tests/orbit.py
