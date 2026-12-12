@@ -2,6 +2,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "window.h"
 #include "studio.h"
 #include "terrain.h"
@@ -48,6 +49,7 @@ typedef struct {
     History history;
     Dispatch passes[16];
     uint32_t passCount;
+    int32_t *archive;
     Transfer transfers[2];
     unsigned next;
     int32_t origin, paged;
@@ -376,6 +378,7 @@ void strata_close(uint64_t handle) {
         vkFreeMemory(d, f->memory, NULL);
         vkDestroyDevice(d, NULL);
     }
+    free(f->archive);
     free(f);
 }
 
@@ -508,4 +511,30 @@ int32_t strata_map_canvas(uint64_t handle, uint64_t *address) {
 void strata_unmap_canvas(uint64_t handle) {
     Frame *f = (Frame *)(uintptr_t)handle;
     vkUnmapMemory(f->device, f->memory);
+}
+
+int32_t strata_archive(uint64_t handle, uint32_t bytes, uint64_t *address) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (f->archive || !bytes || bytes % 4) return -1;
+    f->archive = malloc(bytes);
+    if (!f->archive || fread(f->archive, 1, bytes, stdin) != bytes || ferror(stdin)) return -1;
+    *address = (uintptr_t)f->archive;
+    return 0;
+}
+
+int32_t strata_map_words(uint64_t handle, uint32_t offset, uint64_t *address) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (offset >= f->size || offset % 4) return -1;
+    void *base;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &base));
+    *address = (uintptr_t)base + offset;
+    return 0;
+}
+
+void strata_copy_words(uint64_t dest, uint32_t at, uint64_t src, uint32_t from, uint32_t count) {
+    memcpy((uint32_t *)(uintptr_t)dest + at, (const uint32_t *)(uintptr_t)src + from, count * sizeof(uint32_t));
+}
+
+void strata_store_word(uint64_t dest, uint32_t index, uint32_t value) {
+    ((uint32_t *)(uintptr_t)dest)[index] = value;
 }

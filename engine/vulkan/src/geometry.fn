@@ -1,0 +1,145 @@
+package strata.vulkan
+
+extern c fn archiveMesh(handle u64, bytes u32, &address u64) i32 as strata_archive
+extern c fn mapWords(handle u64, offset u32, &address u64) i32 as strata_map_words
+extern c fn copyWords(dest u64, at u32, source u64, start u32, count u32) void as strata_copy_words
+extern c fn storeWord(dest u64, index u32, value u32) void as strata_store_word
+
+fn fieldAt(address u64, index u32) u32 {
+    const n = u32.From(mappedWord(address, index)) else { panic("negative cluster field") }
+    n
+}
+
+fn packTree(host u64, dest u64, root u32, src u32, dst u32, &index [u32]) u32 {
+    const span = fieldAt(host, src + 6)
+    if mappedWord(host, src + 7) == 0 {
+        copyWords(dest, dst, host, src, 8)
+        const right = src + 8 + fieldAt(host, src + 14)
+        const middle = packTree(host, dest, root, src + 8, dst + 8, &index)
+        const end = packTree(host, dest, root, right, middle, &index)
+        storeWord(dest, dst + 6, end - dst)
+        return end
+    }
+    storeWord(dest, index[0], dst - root)
+    index[0] = index[0] + 1
+    const fine = fieldAt(host, src + 9)
+    if fine == 12 {
+        copyWords(dest, dst, host, src, span)
+        return dst + span
+    }
+    copyWords(dest, dst, host, src, fine)
+    storeWord(dest, dst + 6, fine)
+    storeWord(dest, dst + 9, 0)
+    dst + fine
+}
+
+struct DetailPool {
+    ranks [128]u32
+    uploads i32
+    evictions i32
+
+    fn update(&self, host u64, dest u64, root u32, base u32) void {
+        self.evictions = 0
+        self.uploads = 0
+        var count usize = 0
+        var i u32 = 1
+        while i < root {
+            const node = root + fieldAt(dest, i)
+            const rank = fieldAt(dest, node + 7) >> 4
+            if rank != 0 && (count < 128 || rank > self.ranks[127]) {
+                if count < 128 { count = count + 1 }
+                var pos = count - 1
+                while pos > 0 && self.ranks[pos - 1] < rank {
+                    self.ranks[pos] = self.ranks[pos - 1]
+                    pos = pos - 1
+                }
+                self.ranks[pos] = rank
+            }
+            i = i + 1
+        }
+
+        var used [4]u32 = [0, 0, 0, 0]
+        i = 1
+        while i < root {
+            const node = root + fieldAt(dest, i)
+            const offset = fieldAt(dest, node + 9)
+            if offset > 12 {
+                const rank = fieldAt(dest, node + 7) >> 4
+                if count == 0 || rank < self.ranks[count - 1] {
+                    storeWord(dest, node + 9, 0)
+                    self.evictions = self.evictions + 1
+                } else {
+                    const page = (node + offset - base) / 2624
+                    const group = usize.From(page / 32)
+                    used[group] = used[group] | (1 << (page % 32))
+                }
+            }
+            i = i + 1
+        }
+
+        var slot u32 = 0
+        var k usize = 0
+        while k < count && self.uploads < 64 {
+            const id = self.ranks[k] & 32767
+            i = 32768 - id
+            const node = root + fieldAt(dest, i)
+            if fieldAt(dest, node + 9) == 0 {
+                while slot < 128 && (used[usize.From(slot / 32)] & (1 << (slot % 32))) != 0 { slot = slot + 1 }
+                if slot == 128 { panic("detail pool overflow") }
+                const start = base + slot * 2624
+                const src = root + fieldAt(host, i)
+                const fine = fieldAt(host, src + 9)
+                copyWords(dest, start, host, src + fine, fieldAt(host, src + 6) - fine)
+                storeWord(dest, node + 9, start - node)
+                self.uploads = self.uploads + 1
+                slot = slot + 1
+            }
+            k = k + 1
+        }
+    }
+}
+
+fn streamGeometry(handle u64, mode i32) i32 {
+    var stride u32 = 9
+    const size = meshBytes(&stride)
+    var host u64 = 0
+    if size == 0 || stride != 26 || archiveMesh(handle, size, &host) != 0 { return -1 }
+    if inputByte() >= 0 || !validateClusters(host, size / 4) { return -1 }
+    const root = fieldAt(host, 0) + 1
+    var base = size / 4
+    var i u32 = 1
+    while i < root {
+        const node = root + fieldAt(host, i)
+        const fine = fieldAt(host, node + 9)
+        if fine > 12 { base = base - (fieldAt(host, node + 6) - fine) }
+        i = i + 1
+    }
+    if storage(handle, (base + 128 * 2624 + 1920 * 1080) * 4) != 0 || makePipeline(handle, 2) != 0 { return -1 }
+    startProfile(handle, mode)
+    var pool = DetailPool {
+        ranks = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        uploads = 0
+        evictions = 0
+    }
+    var frame = 0
+    while frame < 9 {
+        var dest u64 = 0
+        if mapWords(handle, 8294400, &dest) != 0 { return -1 }
+        if frame == 0 {
+            storeWord(dest, 0, root - 1)
+            var index [1]u32 = [1]
+            if packTree(host, dest, root, root, root, &index) != base {
+                unmapCanvas(handle)
+                return -1
+            }
+        } else {
+            pool.update(host, dest, root, base)
+        }
+        unmapCanvas(handle)
+        var zoom = 1.0
+        if frame >= 3 && frame < 6 { zoom = 3.2 }
+        if clusterView(handle, 5.0, zoom, mode == 38, pool.uploads, pool.evictions) != 0 { return -1 }
+        frame = frame + 1
+    }
+    0
+}

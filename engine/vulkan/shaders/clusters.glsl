@@ -18,18 +18,24 @@ void selectCluster(uint id) {
     float displacement=float(words[node+8])/4096.;
     float z=max(.00001,depth-radius-displacement);
     float error=displacement*(1080.*1.88*view.second)/z*sqrt(1.+pow((length(spread)+radius)/z,2.));
-    uint flags=error<=view.first && words[node+9]>12u ? 2u : 1u;
-    words[node+7]=flags|(outside?4u:0u);
+    uint offset=words[node+9];
+    bool request=offset==0u && error>view.first;
+    uint flags=offset==0u || (error<=view.first && offset>12u) ? 2u : 1u;
+    uint rank=outside || error<=view.first || offset==12u ? 0u : (uint(min(4095.,error*32.))<<15)|(32767u-id);
+    words[node+7]=(rank<<4)|flags|(outside?4u:0u)|(request?8u:0u);
 }
 
 void clusterStats() {
     uint count=words[directory];
+    uint misses=0,resident=0;
     uint total=0,activeTriangles=0,fine=0,coarse=0,culled=0;
     for(uint j=0;j<count;j++) {
         uint node=root+words[directory+1+j];
         uint flags=words[node+7];
         total+=words[node+10];
+        if(words[node+9]>12u) resident++;
         if((flags&4u)!=0u) { culled++; continue; }
+        if((flags&8u)!=0u) misses++;
         if((flags&2u)!=0u) {
             coarse++;
             activeTriangles+=words[node+11];
@@ -44,6 +50,10 @@ void clusterStats() {
     words[3]=fine;
     words[4]=coarse;
     words[5]=culled;
+    words[6]=misses;
+    words[7]=resident;
+    words[8]=uint(view.z);
+    words[9]=uint(view.yaw);
 }
 
 float traceClusters(vec3 origin,vec3 ray,float nearest,out SurfaceHit hit,bool shadow) {

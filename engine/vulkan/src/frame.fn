@@ -78,6 +78,11 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     unsafe {
         status = openDevice(device, family, &handle)
     }
+    if mode == 37 || mode == 38 {
+        if status == 0 { status = streamGeometry(handle, mode) }
+        closeDevice(handle)
+        return status
+    }
     var frameBytes u32 = 960 * 540 * 4
     if mode == 18 || mode >= 22 { frameBytes = 1920 * 1080 * 4 }
     const clusters = mode >= 31 && mode <= 36
