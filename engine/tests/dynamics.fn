@@ -47,3 +47,36 @@ test "invalid joints fail before gravity and disjoint masks ignore overlap" {
     expect(dynamics(&bodies, links, zero))
     expect(closePoint(bodies[0].position, vector(1.0, 0.0, 0.0)))
 }
+
+test "tower rests without exhausting the continuous impact budget" {
+    expect(stackStress() == 0)
+}
+
+test "resting contacts apply friction and allow separation" {
+    const base = ball(vector(0.0, 0.0, 0.0), 0.5, 0.0)
+    var rider = ball(vector(0.0, 1.0, 0.0), 0.5, 1.0)
+    rider.velocity.x = 0.5
+    var bodies = [base, rider]
+    const links [0]Rod = []
+    expect(dynamics(&bodies, links, vector(0.0, -9.81, 0.0)))
+    expect(bodies[1].velocity.x > 0.49 && bodies[1].velocity.x < 0.493)
+    rider.velocity.y = 0.12
+    bodies[1] = rider
+    expect(dynamics(&bodies, links, vector(0.0, 0.0, 0.0)))
+    expect(bodies[1].velocity.x == 0.5 && bodies[1].position.y > 1.0)
+}
+
+test "failed impact step preserves the entire input state" {
+    var a = ball(vector(-1.01, 0.0, 0.0), 0.5, 0.0)
+    var b = ball(vector(0.0, 0.0, 0.0), 0.5, 1.0)
+    var c = ball(vector(1.01, 0.0, 0.0), 0.5, 0.0)
+    a.bounce = 1.0
+    b.bounce = 1.0
+    c.bounce = 1.0
+    b.velocity.x = 1000.0
+    var bodies = [a, b, c]
+    const links [0]Rod = []
+    expect(!dynamics(&bodies, links, vector(0.0, 0.0, 0.0)))
+    expect(closePoint(bodies[1].position, b.position))
+    expect(closePoint(bodies[1].velocity, b.velocity))
+}

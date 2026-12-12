@@ -34,6 +34,7 @@ fn impactTime(a Ball, b Ball, dt f64) f64 {
     const offset = difference(a.position, b.position)
     const velocity = difference(a.velocity, b.velocity)
     const radius = a.radius + b.radius
+    if dot(velocity, velocity) < 0.04 && dot(velocity, velocity) * dt * dt < 0.0004 * radius * radius { return 2.0 }
     if dot(offset, velocity) >= -1.0e-10 { return 2.0 }
     if dot(offset, offset) <= radius * radius { return 0.0 }
     firstRoot(offset, scale(velocity, dt), radius)
@@ -85,14 +86,34 @@ fn dynamics(&bodies [Ball], links [Rod], gravity Vec3) bool {
             body.bounce >= 0.0 && body.bounce <= 1.0) { return false }
         i = i + 1
     }
-    var remaining = 1.0 / 120.0
+    if len(bodies) == 0 { return true }
+    const b = bodies[0]
+    const row = [b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b]
+    var before = [row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row]
     i = 0
+    while i < len(bodies) {
+        before[i / 16][i % 16] = bodies[i]
+        i = i + 1
+    }
+    if advanceBalls(&bodies, links, gravity) { return true }
+    i = 0
+    while i < len(bodies) {
+        bodies[i] = before[i / 16][i % 16]
+        i = i + 1
+    }
+    false
+}
+
+fn advanceBalls(&bodies [Ball], links [Rod], gravity Vec3) bool {
+    var i usize = 0
+    var remaining = 1.0 / 120.0
     while i < len(bodies) {
         if bodies[i].inverseMass > 0.0 {
             bodies[i].velocity = add(bodies[i].velocity, scale(gravity, remaining))
         }
         i = i + 1
     }
+    supports(&bodies)
     var impacts = 0
     while remaining > 0.0 {
         var time = 2.0

@@ -1,0 +1,77 @@
+package strata.runtime
+
+struct Support {
+    a usize
+    b usize
+    normal Vec3
+    impulse f64
+}
+
+fn supports(&bodies [Ball]) void {
+    const zero = Support { a = 0 b = 0 normal = vector(0.0, 0.0, 0.0) impulse = 0.0 }
+    const row = [zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero, zero]
+    var contacts = [row, row, row, row, row, row, row, row, row, row, row, row, row, row, row, row]
+    var count usize = 0
+    var i usize = 0
+    while i < len(bodies) {
+        const a = bodies[i]
+        var j = i + 1
+        while j < len(bodies) {
+            const b = bodies[j]
+            const offset = difference(a.position, b.position)
+            const radius = a.radius + b.radius
+            const d2 = dot(offset, offset)
+            if mobilePair(a, b) && d2 > 0.0 && d2 <= radius * radius {
+                const relative = difference(a.velocity, b.velocity)
+                const n = scale(offset, 1.0 / root(d2))
+                const speed = dot(relative, n)
+                if speed > -0.2 && speed < 0.2 {
+                    if count == 256 { return }
+                    contacts[count / 16][count % 16] = Support { a = i b = j normal = n impulse = 0.0 }
+                    count = count + 1
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    var pass = 0
+    while pass < 64 {
+        var changed = false
+        i = 0
+        while i < count {
+            const c = contacts[i / 16][i % 16]
+            const a = bodies[c.a]
+            const b = bodies[c.b]
+            const speed = dot(difference(a.velocity, b.velocity), c.normal)
+            var impulse = c.impulse - 1.65 * speed / (a.inverseMass + b.inverseMass)
+            if impulse < 0.0 { impulse = 0.0 }
+            const delta = impulse - c.impulse
+            if delta != 0.0 {
+                contacts[i / 16][i % 16].impulse = impulse
+                bodies[c.a].velocity = add(a.velocity, scale(c.normal, delta * a.inverseMass))
+                bodies[c.b].velocity = add(b.velocity, scale(c.normal, -delta * b.inverseMass))
+                if speed * speed > 1.0e-18 { changed = true }
+            }
+            i = i + 1
+        }
+        if !changed { break }
+        pass = pass + 1
+    }
+    i = 0
+    while i < count {
+        const c = contacts[i / 16][i % 16]
+        const a = bodies[c.a]
+        const b = bodies[c.b]
+        const v = difference(a.velocity, b.velocity)
+        const tangent = difference(v, scale(c.normal, dot(v, c.normal)))
+        const speed = root(dot(tangent, tangent))
+        if speed > 0.0 {
+            const limit = c.impulse * root(a.drag * b.drag)
+            const drag = scale(tangent, bounded(1.0 / (a.inverseMass + b.inverseMass), limit / speed))
+            bodies[c.a].velocity = difference(a.velocity, scale(drag, a.inverseMass))
+            bodies[c.b].velocity = add(b.velocity, scale(drag, b.inverseMass))
+        }
+        i = i + 1
+    }
+}
