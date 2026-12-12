@@ -1,5 +1,7 @@
 package strata.runtime
 
+import std.format
+
 fn roadTree(land Terrain, row i32, side i32) Capsule {
     const z = f64.From(row) * 16.0
     const center = floorReal(roadX(z) * 1024.0 + 0.5) / 1024.0
@@ -77,4 +79,21 @@ fn roadside(car Vehicle, predicted Vehicle, land Terrain) Result<Vehicle, TileEr
         next.slip = add(vector(post.x, 0.0, post.z), scale(forward, -next.speed))
     }
     .Ok(next)
+}
+
+fn printTrunks() i32 {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    var cell = -80
+    while cell <= 96 {
+        var side = 0
+        while side < 2 {
+            const trunk = roadTree(land, cell, side)
+            print(format.I32(cell) + " " + format.I32(side) + " " +
+                format.F64(trunk.start.x) + " " + format.F64(trunk.start.y) + " " +
+                format.F64(trunk.start.z) + " " + format.F64(trunk.radius))
+            side = side + 1
+        }
+        cell = cell + 1
+    }
+    0
 }

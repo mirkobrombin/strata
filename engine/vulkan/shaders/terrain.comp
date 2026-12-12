@@ -126,6 +126,11 @@ float hit(vec3 eye, vec3 ray, float sea) {
     return -1.0;
 }
 
+const float trunkRadius=.25;
+float treeCenter(float center,int cell,int side) {
+    return center+float(2*side-1)*(6.5+0.5*float((cell+side)&3));
+}
+
 vec3 land(vec3 p) {
     vec2 d = vec2(0.65,0);
     vec3 n = normalize(vec3(ground(p.xz-d)-ground(p.xz+d),1.3,ground(p.xz-d.yx)-ground(p.xz+d.yx)));
@@ -171,7 +176,7 @@ vec3 land(vec3 p) {
         float treeRow = gridZ(treeZ);
         if (treeRow>=0.0 && treeRow<=1024.0) {
             for (int side=0;side<2;++side) {
-                float treeX = roadCenter(int(treeRow))+float(2*side-1)*(6.5+0.5*float((cell+side)&3));
+                float treeX = treeCenter(roadCenter(int(treeRow)),cell,side);
                 vec2 offset = vec2(treeX,treeZ)-p.xz;
                 float t = dot(offset,light.xz)/dot(light.xz,light.xz);
                 float width = length(offset-light.xz*t);
@@ -223,7 +228,7 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
         if (line<0 || line>1024) continue;
         float center = roadCenter(line);
         for (int side=0;side<2;++side) {
-            float x = center+float(2*side-1)*(6.5+0.5*float((cell+side)&3));
+            float x = treeCenter(center,cell,side);
             vec2 delta = vec2(x,z)-eye.xz;
             float along = clamp(dot(delta,ray.xz)/max(1e-8,dot(ray.xz,ray.xz)),0.0,limit);
             vec2 lateral = delta-ray.xz*along;
@@ -231,7 +236,7 @@ bool forest(vec3 eye, vec3 ray, inout float nearest, out vec3 shade) {
             float y = ground(vec2(x,z));
             vec3 p = eye-vec3(x,y,z);
             float h = 6.4+3.2*detail(vec2(cell,side));
-            float best=branch(p,ray,-.25,4.,.25,0.,limit);
+            float best=branch(p,ray,-.25,4.,trunkRadius,0.,limit);
             float d2=max(1e-6,dot(ray.xz,ray.xz));
             float crown=.25*h;
             float chord=sqrt(max(0.,(crown*crown-dot(lateral,lateral))/d2));
@@ -443,6 +448,20 @@ vec3 trialProgress(vec2 uv,vec3 color) {
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(id,view.size))) return;
+#ifdef STRATA_VERIFY_TRUNKS
+    if(id.y==0 && id.x<128) {
+        int row=int(id.x/2);
+        int cell=view.origin*8+row;
+        float z=float(cell*16);
+        float x=treeCenter(roadCenter(row*16),cell,int(id.x%2));
+        uint start=id.x*4;
+        words[start]=floatBitsToUint(x);
+        words[start+1]=floatBitsToUint(ground(vec2(x,z)));
+        words[start+2]=floatBitsToUint(z);
+        words[start+3]=floatBitsToUint(trunkRadius);
+    }
+    return;
+#endif
 #ifdef STRATA_VERIFY_TILES
     uint pixel = id.y*view.size.x+id.x;
     uint mismatches = 0u;
