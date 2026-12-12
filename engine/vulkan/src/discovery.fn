@@ -2,7 +2,7 @@ package strata.vulkan
 
 import std.format
 
-extern c fn discover() i32 as strata_discover
+extern c fn discover(mode i32) i32 as strata_discover
 
 extern c fn QueueScore(kind i32, flags u32, count u32) i32 as strata_queue {
     if count == 0 || (flags & 1) == 0 {
@@ -20,8 +20,24 @@ extern c fn QueueScore(kind i32, flags u32, count u32) i32 as strata_queue {
     2
 }
 
-fn main() i32 {
-    const score = discover()
+fn main(args [String]) i32 {
+    var mode = 0
+    if len(args) == 1 && args[0] == "--frame" {
+        mode = 1
+    }
+    if len(args) == 1 && args[0] == "--software" {
+        mode = 2
+    }
+    if mode == 0 && len(args) != 0 {
+        return 2
+    }
+    const score = discover(mode)
+    if mode != 0 {
+        if score <= 0 {
+            return 1
+        }
+        return 0
+    }
     if score < 0 {
         print("Vulkan enumeration failed " + format.I32(score))
         return 1

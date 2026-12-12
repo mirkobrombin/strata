@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 headers=${VK_HEADERS:-/usr/include}
 loader=${VULKAN_LOADER:-/usr/lib/libvulkan.so}
+glslangValidator -V engine/vulkan/shaders/studio.comp --vn studio -o "$TMPDIR/studio.h" >&2
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -I "$TMPDIR" -idirafter "$headers" -c engine/vulkan/native/frame.c -o "$TMPDIR/frame.o"
 zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -c engine/vulkan/native/discovery.c -o "$TMPDIR/discovery.o"
 foundationc build engine/vulkan --backend c --cc "$PWD/tools/cc" \
-    --native "$TMPDIR/discovery.o" --native "$loader" -o "$TMPDIR/devices"
-"$TMPDIR/devices"
+    --native "$TMPDIR/discovery.o" --native "$TMPDIR/frame.o" --native "$loader" -o "$TMPDIR/devices"
+"$TMPDIR/devices" "$@"

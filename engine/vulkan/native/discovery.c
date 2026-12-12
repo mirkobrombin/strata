@@ -5,7 +5,9 @@
 
 extern int32_t strata_queue(int32_t type, uint32_t flags, uint32_t count);
 
-int32_t strata_discover(void) {
+extern int32_t strata_render(void *, uint32_t);
+
+int32_t strata_discover(int32_t mode) {
     VkInstance instance;
     VkInstanceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
     VkResult status = vkCreateInstance(&info, NULL, &instance);
@@ -15,6 +17,8 @@ int32_t strata_discover(void) {
     uint32_t count = 0;
     VkPhysicalDevice *devices = NULL;
     int32_t best = 0;
+    VkPhysicalDevice selected = NULL;
+    uint32_t family = 0;
     status = vkEnumeratePhysicalDevices(instance, &count, NULL);
     if (status != VK_SUCCESS || !count)
         goto done;
@@ -30,7 +34,7 @@ int32_t strata_discover(void) {
     for (uint32_t i = 0; i < count; ++i) {
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(devices[i], &props);
-        printf("%s Vulkan %u.%u.%u driver %u\n", props.deviceName,
+        fprintf(stderr, "%s Vulkan %u.%u.%u driver %u\n", props.deviceName,
                VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
                VK_VERSION_PATCH(props.apiVersion), props.driverVersion);
         uint32_t families = 0;
@@ -45,13 +49,22 @@ int32_t strata_discover(void) {
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, queues);
         for (uint32_t j = 0; j < families; ++j) {
             int32_t score = strata_queue(props.deviceType, queues[j].queueFlags, queues[j].queueCount);
-            printf("  family %u flags %#x queues %u score %d\n", j, queues[j].queueFlags,
+            fprintf(stderr, "  family %u flags %#x queues %u score %d\n", j, queues[j].queueFlags,
                    queues[j].queueCount, score);
-            if (score > best)
+            if (mode && !(queues[j].queueFlags & VK_QUEUE_COMPUTE_BIT))
+                continue;
+            if (mode == 2 && props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+                continue;
+            if (score > best) {
                 best = score;
+                selected = devices[i];
+                family = j;
+            }
         }
         free(queues);
     }
+    if (mode && selected)
+        status = strata_render(selected, family);
 done:
     free(devices);
     vkDestroyInstance(instance, NULL);

@@ -1,0 +1,31 @@
+package strata.vulkan
+
+extern c fn openDevice(device *void, family u32, &handle u64) i32 as strata_open
+extern c fn storage(handle u64, size u32) i32 as strata_storage
+extern c fn makePipeline(handle u64) i32 as strata_pipeline
+extern c fn dispatch(handle u64, width u32, height u32, first f32, second f32) i32 as strata_dispatch
+extern c fn readback(handle u64) i32 as strata_readback
+extern c fn closeDevice(handle u64) void as strata_close
+
+extern c fn Render(device *void, family u32) i32 as strata_render {
+    var handle u64 = 0
+    var status = 0
+    // SAFETY: The discovery callback retains the instance for this entire call.
+    unsafe {
+        status = openDevice(device, family, &handle)
+    }
+    if status == 0 {
+        status = storage(handle, 960 * 540 * 4)
+    }
+    if status == 0 {
+        status = makePipeline(handle)
+    }
+    if status == 0 {
+        status = dispatch(handle, 960, 540, 1.0, 0.68)
+    }
+    if status == 0 {
+        status = readback(handle)
+    }
+    closeDevice(handle)
+    status
+}

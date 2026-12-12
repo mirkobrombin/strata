@@ -1,0 +1,207 @@
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <vulkan/vulkan_core.h>
+#include "studio.h"
+
+#define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
+    fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
+
+typedef struct {
+    VkPhysicalDevice physical;
+    VkDevice device;
+    VkQueue queue;
+    uint32_t family;
+    VkBuffer buffer;
+    VkDeviceMemory memory;
+    VkDeviceSize size;
+    VkDescriptorSetLayout bindings;
+    VkDescriptorPool descriptors;
+    VkDescriptorSet set;
+    VkPipelineLayout layout;
+    VkShaderModule shader;
+    VkPipeline pipeline;
+    VkCommandPool commands;
+    VkFence fence;
+} Frame;
+
+typedef struct {
+    uint32_t width, height;
+    float first, second;
+} Parameters;
+
+int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
+    Frame *f = calloc(1, sizeof(*f));
+    if (!f)
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    *handle = (uintptr_t)f;
+    f->physical = physical;
+    f->family = family;
+    float priority = 1;
+    VkDeviceQueueCreateInfo queue = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority
+    };
+    VkDeviceCreateInfo device = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue
+    };
+    VkDevice created;
+    CHECK(vkCreateDevice(physical, &device, NULL, &created));
+    f->device = created;
+    vkGetDeviceQueue(created, family, 0, &f->queue);
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(physical, &props);
+    fprintf(stderr, "Dispatch device %s\n", props.deviceName);
+    return VK_SUCCESS;
+}
+
+int32_t strata_storage(uint64_t handle, uint32_t size) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    f->size = size;
+    VkBufferCreateInfo buffer = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+    };
+    CHECK(vkCreateBuffer(f->device, &buffer, NULL, &f->buffer));
+    VkMemoryRequirements needs;
+    vkGetBufferMemoryRequirements(f->device, f->buffer, &needs);
+    VkPhysicalDeviceMemoryProperties memory;
+    vkGetPhysicalDeviceMemoryProperties(f->physical, &memory);
+    VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+        if (!(needs.memoryTypeBits & (1u << i)) || (memory.memoryTypes[i].propertyFlags & flags) != flags)
+            continue;
+        VkMemoryAllocateInfo alloc = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = needs.size, .memoryTypeIndex = i
+        };
+        CHECK(vkAllocateMemory(f->device, &alloc, NULL, &f->memory));
+        return vkBindBufferMemory(f->device, f->buffer, f->memory, 0);
+    }
+    return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
+int32_t strata_pipeline(uint64_t handle) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    VkDescriptorSetLayoutBinding binding = {
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT
+    };
+    VkDescriptorSetLayoutCreateInfo bindings = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1, .pBindings = &binding
+    };
+    CHECK(vkCreateDescriptorSetLayout(f->device, &bindings, NULL, &f->bindings));
+    VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
+    VkDescriptorPoolCreateInfo pool = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &size
+    };
+    CHECK(vkCreateDescriptorPool(f->device, &pool, NULL, &f->descriptors));
+    VkDescriptorSetAllocateInfo alloc = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = f->descriptors, .descriptorSetCount = 1, .pSetLayouts = &f->bindings
+    };
+    CHECK(vkAllocateDescriptorSets(f->device, &alloc, &f->set));
+    VkDescriptorBufferInfo target = { f->buffer, 0, f->size };
+    VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = f->set, .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &target
+    };
+    vkUpdateDescriptorSets(f->device, 1, &write, 0, NULL);
+    VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Parameters) };
+    VkPipelineLayoutCreateInfo layout = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &f->bindings,
+        .pushConstantRangeCount = 1, .pPushConstantRanges = &range
+    };
+    CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
+    VkShaderModuleCreateInfo shader = {
+        .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = sizeof(studio), .pCode = studio
+    };
+    CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
+    VkComputePipelineCreateInfo pipeline = {
+        .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .layout = f->layout,
+        .stage = {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = f->shader, .pName = "main"
+        }
+    };
+    return vkCreateComputePipelines(f->device, VK_NULL_HANDLE, 1, &pipeline, NULL, &f->pipeline);
+}
+
+int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, float first, float second) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (!w || !h || f->size / 4 != (uint64_t)w * h)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    VkCommandPoolCreateInfo pool = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .queueFamilyIndex = f->family
+    };
+    CHECK(vkCreateCommandPool(f->device, &pool, NULL, &f->commands));
+    VkCommandBufferAllocateInfo alloc = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = f->commands, .commandBufferCount = 1
+    };
+    VkCommandBuffer cmd;
+    CHECK(vkAllocateCommandBuffers(f->device, &alloc, &cmd));
+    VkCommandBufferBeginInfo begin = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
+    };
+    CHECK(vkBeginCommandBuffer(cmd, &begin));
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
+    Parameters params = { w, h, first, second };
+    vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+    vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
+    VkMemoryBarrier barrier = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                         0, 1, &barrier, 0, NULL, 0, NULL);
+    CHECK(vkEndCommandBuffer(cmd));
+    VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+    CHECK(vkCreateFence(f->device, &fence, NULL, &f->fence));
+    VkSubmitInfo submit = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &cmd
+    };
+    CHECK(vkQueueSubmit(f->queue, 1, &submit, f->fence));
+    return vkWaitForFences(f->device, 1, &f->fence, VK_TRUE, UINT64_MAX);
+}
+
+int32_t strata_readback(uint64_t handle) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    void *bytes;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
+    size_t written = fwrite(bytes, 1, f->size, stdout);
+    vkUnmapMemory(f->device, f->memory);
+    return written == f->size && fflush(stdout) == 0 ? 0 : -1;
+}
+
+void strata_close(uint64_t handle) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (!f)
+        return;
+    VkDevice d = f->device;
+    if (d) {
+        vkDeviceWaitIdle(d);
+        vkDestroyFence(d, f->fence, NULL);
+        vkDestroyCommandPool(d, f->commands, NULL);
+        vkDestroyPipeline(d, f->pipeline, NULL);
+        vkDestroyShaderModule(d, f->shader, NULL);
+        vkDestroyPipelineLayout(d, f->layout, NULL);
+        vkDestroyDescriptorPool(d, f->descriptors, NULL);
+        vkDestroyDescriptorSetLayout(d, f->bindings, NULL);
+        vkDestroyBuffer(d, f->buffer, NULL);
+        vkFreeMemory(d, f->memory, NULL);
+        vkDestroyDevice(d, NULL);
+    }
+    free(f);
+}
