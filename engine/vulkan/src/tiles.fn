@@ -1,0 +1,185 @@
+package strata.vulkan
+
+import std.env
+import std.format
+import std.fs
+import std.parse
+
+fn tileBudget(key String, fallback u32) u32 {
+    const input = env.Get(key) else { return 0 }
+    match input {
+        None: fallback
+        Some(value): {
+            const count = parse.U32(value) else { return 0 }
+            if count > 64 { return 0 }
+            count
+        }
+    }
+}
+
+struct TileCache {
+    first u32
+    pages u32
+    capacity u32
+    transfers u32
+    report String
+
+    fn layout(&self, host u64, dest u64, table u32, length u32, output u32) u32 {
+        const parts = fieldAt(host, table)
+        const header = parts * 2 + 1
+        if dest != 0 { copyWords(dest, output, host, table, header) }
+        var src = table + header
+        var dst = output + header
+        var last u32 = 0
+        var count u32 = 0
+        while src < length {
+            var width = fieldAt(host, src)
+            var height = fieldAt(host, src + 1)
+            if dest != 0 {
+                var i u32 = 0
+                while i < parts {
+                    const slot = i * 2 + 2
+                    const relative = i32.From(src - table - header) else { panic("image offset") }
+                    if mappedWord(host, table + slot) == relative {
+                        storeWord(dest, output + slot, dst - output - header)
+                    }
+                    i = i + 1
+                }
+                copyWords(dest, dst, host, src, 2)
+            }
+            src = src + 2
+            dst = dst + 2
+            while width >= 64 && height >= 64 && width * height > 4096 {
+                const parentLevel = dst + (width * height / 4096) * 7
+                var y u32 = 0
+                while y < height {
+                    var x u32 = 0
+                    while x < width {
+                        if dest != 0 {
+                            if last == 0 { self.first = dst } else { storeWord(dest, last + 4, dst) }
+                            storeWord(dest, dst, 0)
+                            storeWord(dest, dst + 1, 0)
+                            storeWord(dest, dst + 2, src + y * width + x)
+                            storeWord(dest, dst + 3, width)
+                            storeWord(dest, dst + 4, 0)
+                            storeWord(dest, dst + 5, 0)
+                            var parent u32 = 0
+                            if width >= 128 && height >= 128 && width * height > 16384 {
+                                parent = parentLevel + (y / 128 * (width / 128) + x / 128) * 7
+                            }
+                            storeWord(dest, dst + 6, parent)
+                        }
+                        last = dst
+                        dst = dst + 7
+                        count = count + 1
+                        x = x + 64
+                    }
+                    y = y + 64
+                }
+                src = src + width * height
+                width = width / 2
+                height = height / 2
+            }
+            const start = src
+            while width > 1 || height > 1 {
+                src = src + width * height
+                if width > 1 { width = width / 2 }
+                if height > 1 { height = height / 2 }
+            }
+            src = src + 1
+            if dest != 0 { copyWords(dest, dst, host, start, src - start) }
+            dst = dst + src - start
+        }
+        self.pages = dst
+        if count < self.capacity { self.capacity = count }
+        dst + self.capacity * 4096
+    }
+
+    fn update(&self, host u64, dest u64) void {
+        var chosen [64]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        const limit = usize.From(self.capacity)
+        var count usize = 0
+        var tile = self.first
+        var requests u32 = 0
+        var missed u32 = 0
+        while tile != 0 {
+            const hits = fieldAt(dest, tile + 1)
+            const priority = hits + fieldAt(dest, tile + 5)
+            storeWord(dest, tile + 5, priority)
+            const parent = fieldAt(dest, tile + 6)
+            if parent != 0 {
+                storeWord(dest, parent + 5, fieldAt(dest, parent + 5) + priority)
+            }
+            if priority > 0 {
+                requests = requests + hits
+                if fieldAt(dest, tile) == 0 { missed = missed + hits }
+                var pos = count
+                while pos > 0 && priority >= fieldAt(dest, chosen[pos - 1] + 5) {
+                    if pos < limit { chosen[pos] = chosen[pos - 1] }
+                    pos = pos - 1
+                }
+                if pos < limit { chosen[pos] = tile }
+                if count < limit { count = count + 1 }
+            }
+            tile = fieldAt(dest, tile + 4)
+        }
+
+        var used [2]u32 = [0, 0]
+        var evicted u32 = 0
+        tile = self.first
+        while tile != 0 {
+            const page = fieldAt(dest, tile)
+            if page != 0 {
+                var k usize = 0
+                while k < count && chosen[k] != tile { k = k + 1 }
+                if k == count {
+                    storeWord(dest, tile, 0)
+                    evicted = evicted + 1
+                } else {
+                    const slot = (page - self.pages) / 4096
+                    const group = usize.From(slot / 32)
+                    used[group] = used[group] | (1 << (slot % 32))
+                }
+            }
+            storeWord(dest, tile + 1, 0)
+            storeWord(dest, tile + 5, 0)
+            tile = fieldAt(dest, tile + 4)
+        }
+
+        var uploads u32 = 0
+        var slot u32 = 0
+        var i usize = 0
+        while i < count && uploads < self.transfers {
+            tile = chosen[i]
+            if fieldAt(dest, tile) == 0 {
+                while slot < self.capacity && (used[usize.From(slot / 32)] & (1 << (slot % 32))) != 0 { slot = slot + 1 }
+                if slot == self.capacity { panic("texture pool overflow") }
+                const offset = self.pages + slot * 4096
+                const src = fieldAt(dest, tile + 2)
+                const width = fieldAt(dest, tile + 3)
+                var row u32 = 0
+                while row < 64 {
+                    copyWords(dest, offset + row * 64, host, src + row * width, 64)
+                    row = row + 1
+                }
+                storeWord(dest, tile, offset)
+                uploads = uploads + 1
+                slot = slot + 1
+            }
+            i = i + 1
+        }
+        self.report = self.report + format.U32(requests) + "," + format.U32(missed) + "," +
+            format.U32(uploads) + "," + format.U32(evicted) + "\n"
+    }
+
+    fn save(self) i32 {
+        const file = env.Get("STRATA_TILE_REPORT") else { return -1 }
+        match file {
+            None: {}
+            Some(path): {
+                fs.WriteTextAtomic(path, self.report, 16384) else { return -1 }
+            }
+        }
+        0
+    }
+}

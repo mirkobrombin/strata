@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tests/texture-lod
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
+unset STRATA_TILE_PAGES STRATA_TILE_UPLOADS
+export STRATA_TILE_REPORT="$TMPDIR/tiles.csv"
+"$TMPDIR/devices" --stream-textures <"$TMPDIR/enamel.cl" >"$TMPDIR/tiles.raw" 2>"$TMPDIR/tiles.log"
+export STRATA_TILE_PAGES=16 STRATA_TILE_UPLOADS=8 STRATA_TILE_REPORT="$TMPDIR/small.csv"
+"$TMPDIR/devices" --stream-textures <"$TMPDIR/enamel.cl" >"$TMPDIR/small.raw" 2>"$TMPDIR/small.log"
+python3 tests/texture-pages.py
+python3 tests/texture-layout.py

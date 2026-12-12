@@ -116,6 +116,15 @@ fn streamGeometry(handle u64, mode i32) i32 {
         if fine > 12 { base = base - (fieldAt(host, node + 6) - fine) }
         i = i + 1
     }
+    const packed = base - tail
+    var cache = TileCache { first = 0 pages = 0 capacity = 0 transfers = 0 report = "requests,misses,uploads,evictions\n" }
+    if mode == 53 {
+        if stride != 28 { return -1 }
+        cache.capacity = tileBudget("STRATA_TILE_PAGES", 64)
+        cache.transfers = tileBudget("STRATA_TILE_UPLOADS", 32)
+        if cache.capacity == 0 || cache.transfers == 0 { return -1 }
+        base = cache.layout(host, 0, table, size / 4, packed)
+    }
     if storage(handle, (base + 128 * 2624 + 1920 * 1080) * 4) != 0 || makePipeline(handle, 2) != 0 { return -1 }
     startProfile(handle, mode)
     var pool = DetailPool {
@@ -130,13 +139,21 @@ fn streamGeometry(handle u64, mode i32) i32 {
         if frame == 0 {
             storeWord(dest, 0, root - 1)
             var index [1]u32 = [1]
-            if packTree(host, dest, root, root, root, &index) != base - tail {
+            if packTree(host, dest, root, root, root, &index) != packed {
                 unmapCanvas(handle)
                 return -1
             }
-            if tail > 0 { copyWords(dest, base - tail, host, table, tail) }
+            if mode == 53 {
+                if cache.layout(host, dest, table, size / 4, packed) != base {
+                    unmapCanvas(handle)
+                    return -1
+                }
+            } else {
+                if tail > 0 { copyWords(dest, packed, host, table, tail) }
+            }
         } else {
             pool.update(host, dest, root, base)
+            if mode == 53 { cache.update(host, dest) }
         }
         unmapCanvas(handle)
         var zoom = 1.0
@@ -144,5 +161,6 @@ fn streamGeometry(handle u64, mode i32) i32 {
         if clusterView(handle, 5.0, zoom, mode, pool.uploads, pool.evictions, stride == 28) != 0 { return -1 }
         frame = frame + 1
     }
+    if mode == 53 { return cache.save() }
     0
 }

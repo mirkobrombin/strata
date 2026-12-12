@@ -84,7 +84,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         closeDevice(handle)
         return status
     }
-    if mode == 37 || mode == 38 {
+    if mode == 37 || mode == 38 || mode == 53 {
         if status == 0 { status = streamGeometry(handle, mode) }
         closeDevice(handle)
         return status
