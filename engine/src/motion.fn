@@ -1,0 +1,145 @@
+package strata.runtime
+
+import std.fs
+import std.parse
+import std.text
+
+struct SceneMotion {
+    keys Sequence
+    nodes [32]Node
+    size usize
+    eye Vec3
+    target Vec3
+    focal f64
+
+    fn Length(self) i32 { self.keys.Length() }
+}
+
+fn motionTrack(scene Composition, id u64, name String) i32 {
+    if id == 0 {
+        if name == "eye-x" { return 0 }
+        if name == "eye-y" { return 1 }
+        if name == "eye-z" { return 2 }
+        if name == "target-x" { return 3 }
+        if name == "target-y" { return 4 }
+        if name == "target-z" { return 5 }
+        if name == "focal" { return 6 }
+        return -1
+    }
+    var i usize = 0
+    while i < scene.size {
+        if scene.nodes[i].node.id == id {
+            const index = i32.From(i) else { return -1 }
+            const base = 7 + index * 4
+            if name == "x" { return base }
+            if name == "y" { return base + 1 }
+            if name == "z" { return base + 2 }
+            if name == "yaw" { return base + 3 }
+            return -1
+        }
+        i = i + 1
+    }
+    - 1
+}
+
+fn sceneMotion(scene Composition, source String) Result<SceneMotion, DocumentError> {
+    var cursor = Cursor { pos = 0 }
+    const header = cursor.next(source, 32) else { return .Err(.Invalid) }
+    const frames = cursor.next(source, 10) else { return .Err(.Invalid) }
+    const length = parse.I32(frames) else { return .Err(.Invalid) }
+    if header != "strata.motion/1" || length < 1 || length > 768 { return .Err(.Invalid) }
+    const k = Cue { track = 0 frame = 0 value = 0.0 curve = 0 }
+    var keys = Sequence {
+        length = length count = 0
+        keys = [k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k]
+    }
+    while cursor.pos < text.ByteLen(source) {
+        const node = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const id = parse.U64(node) else { return .Err(.Invalid) }
+        const name = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const track = motionTrack(scene, id, name)
+        const at = cursor.next(source, 32) else { return .Err(.Invalid) }
+        const frame = parse.I32(at) else { return .Err(.Invalid) }
+        const value = cursor.scalar(source) else { return .Err(.Invalid) }
+        const kind = cursor.next(source, 10) else { return .Err(.Invalid) }
+        if track < 0 || !(value >= -8192.0 && value <= 8192.0) { return .Err(.Invalid) }
+        if track == 6 && (value < 0.1 || value > 20.0) { return .Err(.Invalid) }
+        const key = Cue { track = track frame = frame value = value curve = interpolation(kind) }
+        if !keys.append(key) { return .Err(.Invalid) }
+    }
+    if keys.count == 0 { return .Err(.Invalid) }
+    const n = blankPart().node
+    var nodes = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    var i usize = 0
+    while i < scene.size {
+        nodes[i] = scene.nodes[i].node
+        i = i + 1
+    }
+    .Ok(SceneMotion { keys = keys nodes = nodes size = scene.size eye = scene.eye target = scene.target focal = scene.focal })
+}
+
+fn LoadMotion(scene Composition, path String) Result<SceneMotion, DocumentError> {
+    const source = fs.ReadTextSync(path, 4096) else { return .Err(.Read) }
+    sceneMotion(scene, source)
+}
+
+fn PoseScene(&scene Composition, input SceneMotion, frame i32) bool {
+    if frame < 0 || frame >= input.Length() { return false }
+    const keys = input.keys
+    const t = f64.From(frame)
+    if scene.size != input.size { return false }
+    const eye = vector(keys.sample(0, t, input.eye.x), keys.sample(1, t, input.eye.y), keys.sample(2, t, input.eye.z))
+    const target = vector(keys.sample(3, t, input.target.x), keys.sample(4, t, input.target.y), keys.sample(5, t, input.target.z))
+    const focal = keys.sample(6, t, input.focal)
+    const direction = add(target, scale(eye, -1.0))
+    if dot(eye, eye) > 67108864.0 || dot(target, target) > 67108864.0 ||
+        direction.x * direction.x + direction.z * direction.z < 0.000001 { return false }
+    var previous = input.nodes
+    var i usize = 0
+    while i < scene.size {
+        const node = scene.nodes[i].node
+        if input.nodes[i].id != node.id || input.nodes[i].parent != node.parent { return false }
+        previous[i] = node
+        i = i + 1
+    }
+    i = 0
+    while i < scene.size {
+        const index = i32.From(i) else { return false }
+        const base = 7 + index * 4
+        var local = input.nodes[i].local
+        const p = local.origin
+        local.origin = vector(keys.sample(base, t, p.x), keys.sample(base + 1, t, p.y), keys.sample(base + 2, t, p.z))
+        const yaw = keys.sample(base + 3, t, 0.0)
+        if yaw != 0.0 {
+            const up = vector(0.0, 1.0, 0.0)
+            local.x = rotated(up, local.x, yaw)
+            local.y = rotated(up, local.y, yaw)
+            local.z = rotated(up, local.z, yaw)
+        }
+        scene.nodes[i].node.local = local
+        i = i + 1
+    }
+    if !scene.solve() {
+        i = 0
+        while i < scene.size {
+            scene.nodes[i].node = previous[i]
+            i = i + 1
+        }
+        if !scene.solve() { panic("invalid saved pose") }
+        return false
+    }
+    scene.eye = eye
+    scene.target = target
+    scene.focal = focal
+    true
+}
+
+fn sampleScene(args [String]) i32 {
+    const scene = LoadComposition(args[1]) else { return 3 }
+    const motion = LoadMotion(scene, args[2]) else { return 3 }
+    const frame = parse.I32(args[3]) else { return 2 }
+    var result = scene
+    if !PoseScene(&result, motion, frame) { return 3 }
+    if !result.Save(args[4]) { return 4 }
+    0
+}

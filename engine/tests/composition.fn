@@ -30,3 +30,18 @@ test "composition refits distinct geometry under parent edits and rolls back inv
     const copy = composition(saved) else { panic("restore") }
     expect(copy.encode() == saved && copy.nodes[1].world.origin.x == 6.0)
 }
+
+test "motion seeks use the bound pose and refit descendants without accumulating rotations" {
+    const input = composition(compositionExample()) else { panic("scene") }
+    const keys = sceneMotion(input, "strata.motion/1 11\n12 yaw 0 0 linear\n12 yaw 10 3.141592653589793 hold\n0 eye-x 0 1 ease\n0 eye-x 10 5 hold\n") else { panic("clip") }
+    const initial = input.encode()
+    var scene = input
+    expect(PoseScene(&scene, keys, 5))
+    const middle = scene.encode()
+    expect(scene.eye.x == 3.0 && scene.nodes[1].world.origin.z < -0.99999)
+    expect(PoseScene(&scene, keys, 10))
+    expect(scene.nodes[1].world.origin.x == 2.0)
+    expect(PoseScene(&scene, keys, 0) && scene.encode() == initial)
+    expect(PoseScene(&scene, keys, 5) && scene.encode() == middle)
+    expect(!PoseScene(&scene, keys, 11) && scene.encode() == middle)
+}

@@ -1,0 +1,13 @@
+strata.motion/1 72
+0 eye-x 0 1.15 ease
+0 eye-x 71 -2.35 hold
+0 eye-y 0 2.9 ease
+0 eye-y 71 2.12 hold
+0 eye-z 0 -9.45 ease
+0 eye-z 71 -8.65 hold
+0 target-x 0 0 ease
+0 target-x 71 0.63 hold
+5 yaw 0 0 ease
+5 yaw 71 2.1 hold
+2 yaw 0 0 linear
+2 yaw 71 -0.57 hold

@@ -25,6 +25,11 @@ struct Sequence {
         if key.track == 3 && key.value > 2.0 { return false }
         if (key.track == 4 || key.track == 5) && (key.value < 0.0 || key.value > 1.0) { return false }
         if key.track == 6 && (key.curve != 0 || key.value < 1.0 || floorReal(key.value) != key.value) { return false }
+        return self.append(key)
+    }
+
+    fn append(&self, key Cue) bool {
+        if self.count >= 32 || key.frame < 0 || key.frame >= self.length || key.curve < 0 || key.curve > 2 { return false }
         var i usize = 0
         while i < self.count {
             const previous = self.keys[i]
@@ -108,6 +113,13 @@ struct Exposure {
     }
 }
 
+fn interpolation(kind String) i32 {
+    if kind == "hold" { return 0 }
+    if kind == "linear" { return 1 }
+    if kind == "ease" { return 2 }
+    -1
+}
+
 fn sequence(source String) Result<Sequence, DocumentError> {
     if text.ByteLen(source) > 4096 { return .Err(.Invalid) }
     var cursor = Cursor { pos = 0 }
@@ -134,10 +146,7 @@ fn sequence(source String) Result<Sequence, DocumentError> {
         if name == "paint" { track = 4 }
         if name == "gain" { track = 5 }
         if name == "event" { track = 6 }
-        var curve = -1
-        if kind == "hold" { curve = 0 }
-        if kind == "linear" { curve = 1 }
-        if kind == "ease" { curve = 2 }
+        const curve = interpolation(kind)
         const key = Cue { track = track frame = frame value = value curve = curve }
         if !result.insert(key) { return .Err(.Invalid) }
     }
