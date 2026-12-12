@@ -1,12 +1,40 @@
 package strata.vulkan
 
+import std.env
+import std.time
+
 extern c fn openDevice(device *void, family u32, &handle u64) i32 as strata_open
 extern c fn storage(handle u64, size u32) i32 as strata_storage
 extern c fn upload(handle u64, offset u32, length u32) i32 as strata_upload
 extern c fn makePipeline(handle u64, mode i32) i32 as strata_pipeline
-extern c fn dispatch(handle u64, width u32, height u32, first f64, second f64, z f64, yaw f64, pitch f64, roll f64, drive i32) i32 as strata_dispatch
+extern c fn submitCompute(handle u64, width u32, height u32, first f64, second f64, z f64, yaw f64, pitch f64, roll f64, drive i32) i32 as strata_dispatch
 extern c fn readback(handle u64) i32 as strata_readback
 extern c fn closeDevice(handle u64) void as strata_close
+
+extern c fn profile(handle u64, mode i32) void as strata_profile
+extern c fn profiling(handle u64) i32 as strata_profiling
+extern c fn measurement(handle u64, start u64, end u64, w u32, h u32) void as strata_measurement
+
+fn dispatch(handle u64, width u32, height u32, first f64, second f64, z f64, yaw f64, pitch f64, roll f64, drive i32) i32 {
+    const enabled = profiling(handle) != 0
+    var start u64 = 0
+    if enabled { start = time.MonotonicNow().Nanoseconds() }
+    const result = submitCompute(handle, width, height, first, second, z, yaw, pitch, roll, drive)
+    if enabled && result == 0 {
+        measurement(handle, start, time.MonotonicNow().Nanoseconds(), width, height)
+    }
+    result
+}
+
+fn startProfile(handle u64, mode i32) void {
+    const setting = env.Get("STRATA_PROFILE") else { return }
+    match setting {
+        None: {}
+        Some(value): {
+            if value == "1" { profile(handle, mode) }
+        }
+    }
+}
 
 extern c fn inputByte() i32 as getchar
 
@@ -73,6 +101,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     if status == 0 {
         status = makePipeline(handle, mode)
+        if status == 0 { startProfile(handle, mode) }
     }
     if status == 0 && mode == 5 { status = play(handle) }
     if status == 0 && mode == 13 { status = arena(handle) }

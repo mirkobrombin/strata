@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "window.h"
@@ -45,6 +46,11 @@ typedef struct {
     VkPipelineLayout layout;
     VkShaderModule shader;
     VkPipeline pipeline;
+    VkQueryPool queries;
+    float period;
+    uint64_t mask;
+    uint32_t samples;
+    int32_t mode;
     VkCommandPool commands;
     VkFence fence;
     VkCommandBuffer cmd;
@@ -87,6 +93,46 @@ int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
     vkGetPhysicalDeviceProperties(physical, &props);
     fprintf(stderr, "Dispatch device %s\n", props.deviceName);
     return VK_SUCCESS;
+}
+
+void strata_profile(uint64_t handle, int32_t mode) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    uint32_t count = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(f->physical, &count, NULL);
+    if (f->family >= count) return;
+    VkQueueFamilyProperties *families = calloc(count, sizeof(*families));
+    if (!families) return;
+    vkGetPhysicalDeviceQueueFamilyProperties(f->physical, &count, families);
+    uint32_t bits = families[f->family].timestampValidBits;
+    free(families);
+    if (!bits || bits > 64) return;
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(f->physical, &props);
+    VkQueryPoolCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2
+    };
+    VkQueryPool queries;
+    if (vkCreateQueryPool(f->device, &info, NULL, &queries) != VK_SUCCESS) return;
+    f->queries = queries;
+    f->period = props.limits.timestampPeriod;
+    f->mask = UINT64_MAX >> (64 - bits);
+    f->mode = mode;
+    fprintf(stderr, "Timestamp bits=%u ns_per_tick=%.9g\n", bits, f->period);
+}
+
+int32_t strata_profiling(uint64_t handle) {
+    return ((Frame *)(uintptr_t)handle)->queries != VK_NULL_HANDLE;
+}
+
+void strata_measurement(uint64_t handle, uint64_t start, uint64_t end, uint32_t w, uint32_t h) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    uint64_t values[2];
+    if (vkGetQueryPoolResults(f->device, f->queries, 0, 2, sizeof(values), values,
+            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    double elapsed = (double)((values[1] - values[0]) & f->mask) * f->period;
+    fprintf(stderr, "DispatchTime %d %u %u %u %" PRIu64 " %" PRIu64 " %.0f %" PRIu64 "\n",
+            f->mode, f->samples++, w, h, start, end - start, elapsed, (uint64_t)f->size);
 }
 
 int32_t strata_storage(uint64_t handle, uint32_t size) {
@@ -211,7 +257,13 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
     Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course, f->weather };
     vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+    if (f->queries) {
+        vkCmdResetQueryPool(cmd, f->queries, 0, 2);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f->queries, 0);
+    }
     vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
+    if (f->queries)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f->queries, 1);
     VkMemoryBarrier barrier = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT
@@ -250,6 +302,7 @@ void strata_close(uint64_t handle) {
         }
         vkDestroyFence(d, f->fence, NULL);
         vkDestroyCommandPool(d, f->commands, NULL);
+        vkDestroyQueryPool(d, f->queries, NULL);
         vkDestroyPipeline(d, f->pipeline, NULL);
         vkDestroyShaderModule(d, f->shader, NULL);
         vkDestroyPipelineLayout(d, f->layout, NULL);
