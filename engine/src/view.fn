@@ -24,6 +24,9 @@ fn renderScene(scene Scene) i32 {
 }
 
 fn main(args [String]) i32 {
+    if len(args) == 1 && args[0] == "--terrain" {
+        return writeTile(Terrain { seed = 41 spacing = 1.0 }, -512, -512, 1024)
+    }
     if len(args) == 1 && args[0] == "--turntable" {
         return turntable()
     }

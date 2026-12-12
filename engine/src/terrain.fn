@@ -1,0 +1,92 @@
+package strata.runtime
+
+fn lerp(a f64, b f64, t f64) f64 {
+    a + (b - a) * t
+}
+
+fn fade(t f64) f64 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn lattice(x f64, z f64, seed i32) f64 {
+    const n = sine(x * 127.1 + z * 311.7 + f64.From(seed) * 17.13) * 43758.5453
+    n - floorReal(n)
+}
+
+fn noise(x f64, z f64, seed i32) f64 {
+    const i = floorReal(x)
+    const j = floorReal(z)
+    const u = fade(x - i)
+    const v = fade(z - j)
+    const south = lerp(lattice(i, j, seed), lattice(i + 1.0, j, seed), u)
+    const north = lerp(lattice(i, j + 1.0, seed), lattice(i + 1.0, j + 1.0, seed), u)
+    lerp(south, north, v)
+}
+
+struct Terrain {
+    seed i32
+    spacing f64
+
+    fn Elevation(self, x f64, z f64) f64 {
+        const warp = noise(x / 180.0, z / 180.0, self.seed) * 90.0
+        var u = (x + warp) / 230.0
+        var v = (z - warp) / 230.0
+        var height = 0.0
+        var weight = 66.0
+        var octave = 0
+        while octave < 7 {
+            var ridge = 2.0 * noise(u, v, self.seed) - 1.0
+            if ridge < 0.0 {
+                ridge = -ridge
+            }
+            height = height + weight * (1.0 - ridge) * (1.0 - ridge)
+            const next = 1.6 * u - 1.2 * v
+            v = 1.2 * u + 1.6 * v
+            u = next
+            weight = weight * 0.49
+            octave = octave + 1
+        }
+        const river = x - 65.0 * sine(z / 118.0) - 0.38 * (warp - 45.0)
+        const bank = fade(saturate((root(river * river) - 15.0) / 115.0))
+        const bed = 1.0 + 0.0019 * river * river + height * 0.05 + 3.0 * noise(x / 37.0, z / 37.0, self.seed)
+        return lerp(bed, 12.0 + height, bank)
+    }
+
+    fn Vertex(self, x f64, z f64) f64 {
+        floorReal(self.Elevation(x * self.spacing, z * self.spacing) * 10.0 + 0.5) / 10.0
+    }
+
+    fn Surface(self, x f64, z f64) f64 {
+        const u = x / self.spacing
+        const v = z / self.spacing
+        const i = floorReal(u)
+        const j = floorReal(v)
+        const a = lerp(self.Vertex(i, j), self.Vertex(i + 1.0, j), u - i)
+        const b = lerp(self.Vertex(i, j + 1.0), self.Vertex(i + 1.0, j + 1.0), u - i)
+        lerp(a, b, v - j)
+    }
+}
+
+fn writeTile(terrain Terrain, startX i32, startZ i32, cells i32) i32 {
+    if cells < 1 || cells > 4096 || terrain.spacing <= 0.0 {
+        return 2
+    }
+    var z = 0
+    while z <= cells {
+        var x = 0
+        while x <= cells {
+            const height = terrain.Elevation((f64.From(startX) + f64.From(x)) * terrain.spacing,
+                (f64.From(startZ) + f64.From(z)) * terrain.spacing)
+            const value = i32.From(floorReal(height * 10.0 + 0.5)) else { return 3 }
+            if value < 0 || value > 65535 {
+                return 3
+            }
+            if output(value % 256) < 0 || output(value / 256) < 0 {
+                return 1
+            }
+            x = x + 1
+        }
+        z = z + 1
+    }
+    0
+}

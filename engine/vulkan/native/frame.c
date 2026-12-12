@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <vulkan/vulkan_core.h>
 #include "studio.h"
+#include "terrain.h"
 
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
@@ -14,7 +15,7 @@ typedef struct {
     uint32_t family;
     VkBuffer buffer;
     VkDeviceMemory memory;
-    VkDeviceSize size;
+    VkDeviceSize size, output;
     VkDescriptorSetLayout bindings;
     VkDescriptorPool descriptors;
     VkDescriptorSet set;
@@ -82,7 +83,18 @@ int32_t strata_storage(uint64_t handle, uint32_t size) {
     return VK_ERROR_FEATURE_NOT_PRESENT;
 }
 
-int32_t strata_pipeline(uint64_t handle) {
+int32_t strata_upload(uint64_t handle, uint32_t offset, uint32_t length) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if ((uint64_t)offset + length > f->size)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    void *bytes;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
+    size_t read = fread((uint8_t *)bytes + offset, 1, length, stdin);
+    vkUnmapMemory(f->device, f->memory);
+    return read == length && fgetc(stdin) == EOF && !ferror(stdin) ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+}
+
+int32_t strata_pipeline(uint64_t handle, _Bool useTerrain) {
     Frame *f = (Frame *)(uintptr_t)handle;
     VkDescriptorSetLayoutBinding binding = {
         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1,
@@ -120,7 +132,8 @@ int32_t strata_pipeline(uint64_t handle) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = sizeof(studio), .pCode = studio
+        .codeSize = useTerrain ? sizeof(terrain) : sizeof(studio),
+        .pCode = useTerrain ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -136,8 +149,9 @@ int32_t strata_pipeline(uint64_t handle) {
 
 int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, float first, float second) {
     Frame *f = (Frame *)(uintptr_t)handle;
-    if (!w || !h || f->size / 4 != (uint64_t)w * h)
+    if (!w || !h || f->size / 4 < (uint64_t)w * h)
         return VK_ERROR_INITIALIZATION_FAILED;
+    f->output = (uint64_t)w * h * 4;
     VkCommandPoolCreateInfo pool = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .queueFamilyIndex = f->family
@@ -180,9 +194,9 @@ int32_t strata_readback(uint64_t handle) {
     Frame *f = (Frame *)(uintptr_t)handle;
     void *bytes;
     CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
-    size_t written = fwrite(bytes, 1, f->size, stdout);
+    size_t written = fwrite(bytes, 1, f->output, stdout);
     vkUnmapMemory(f->device, f->memory);
-    return written == f->size && fflush(stdout) == 0 ? 0 : -1;
+    return written == f->output && fflush(stdout) == 0 ? 0 : -1;
 }
 
 void strata_close(uint64_t handle) {

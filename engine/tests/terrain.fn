@@ -1,0 +1,21 @@
+package strata.runtime
+
+test "height queries use quantized vertices across cell boundaries" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    expect(land.Surface(-32.0, 0.0) == land.Vertex(-32.0, 0.0))
+    const left = land.Surface(-32.000001, 0.5)
+    const right = land.Surface(-31.999999, 0.5)
+    expect(left - right < 0.0001 && right - left < 0.0001)
+    const corner = land.Vertex(-32.0, 0.0)
+    const midpoint = land.Surface(-31.5, 0.0)
+    expect(midpoint == lerp(corner, land.Vertex(-31.0, 0.0), 0.5))
+}
+
+test "terrain seeds are reproducible and tile size is bounded" {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    const other = Terrain { seed = 42 spacing = 1.0 }
+    expect(land.Surface(30.0, 51.0) == land.Surface(30.0, 51.0))
+    expect(land.Surface(30.0, 51.0) != other.Surface(30.0, 51.0))
+    expect(writeTile(land, 0, 0, 4097) == 2)
+    expect(writeTile(land, 0, 0, 0) == 2)
+}

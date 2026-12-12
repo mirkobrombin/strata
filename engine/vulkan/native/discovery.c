@@ -5,7 +5,7 @@
 
 extern int32_t strata_queue(int32_t type, uint32_t flags, uint32_t count);
 
-extern int32_t strata_render(void *, uint32_t);
+extern int32_t strata_render(void *, uint32_t, int32_t);
 
 int32_t strata_discover(int32_t mode) {
     VkInstance instance;
@@ -64,7 +64,7 @@ int32_t strata_discover(int32_t mode) {
         free(queues);
     }
     if (mode && selected)
-        status = strata_render(selected, family);
+        status = strata_render(selected, family, mode);
 done:
     free(devices);
     vkDestroyInstance(instance, NULL);
