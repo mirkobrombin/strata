@@ -1,0 +1,39 @@
+package strata.vulkan
+
+import strata.runtime
+
+extern c fn recordPass(handle u64, op u32, width u32, height u32, source u32, aux u32, target u32) i32 as strata_pass
+
+fn atriumGraph() runtime.FrameGraph {
+    var graph = runtime.NewFrameGraph()
+    const hdr = graph.Pass(0, 1920 * 1080 * 2)
+    const bright = graph.Pass(hdr, 960 * 540 * 2)
+    const horizontal = graph.Pass(bright, 960 * 540 * 2)
+    const vertical = graph.Pass(horizontal, 960 * 540 * 2)
+    discard graph.Pass(hdr | vertical, 1920 * 1080)
+    if !graph.Compile(8294400) { panic("atrium budget") }
+    graph
+}
+
+fn atriumFrames(handle u64, graph runtime.FrameGraph, preview bool) i32 {
+    const hdr = graph.Offset(0)
+    const bright = graph.Offset(1)
+    const horizontal = graph.Offset(2)
+    const vertical = graph.Offset(3)
+    var samples = 64
+    if preview { samples = 1 }
+    var i = 0
+    while i < samples {
+        if recordPass(handle, 1, 1920, 1080, 0, 0, hdr) != 0 { return -1 }
+        if recordPass(handle, 2, 960, 540, hdr, 0, bright) != 0 { return -1 }
+        if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return -1 }
+        if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return -1 }
+        if recordPass(handle, 5, 1920, 1080, hdr, vertical, graph.Offset(4)) != 0 { return -1 }
+        if dispatch(handle, 1920, 1080, f64.From(i), 1.0, 0.13, 0.0, 0.0, 0.0, 1) != 0 { return -1 }
+        i = i + 1
+        if i == 1 || i == 8 || i == samples {
+            if readback(handle) != 0 { return -1 }
+        }
+    }
+    0
+}

@@ -48,6 +48,8 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--route" { mode = 16 }
     if len(args) == 1 && args[0] == "--vault" { mode = 17 }
     if len(args) == 1 && args[0] == "--crossing" { mode = 18 }
+    if len(args) == 1 && args[0] == "--atrium" { mode = 19 }
+    if len(args) == 1 && args[0] == "--atrium-preview" { mode = 20 }
     if mode == 0 && len(args) != 0 {
         return 2
     }

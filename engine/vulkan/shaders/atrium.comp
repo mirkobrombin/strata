@@ -1,0 +1,258 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) buffer Surface { uint words[]; };
+layout(push_constant) uniform View {
+    uvec2 size;
+    float frame, exposure, bloom;
+    layout(offset=92) uint op;
+    uint source, aux, target;
+} v;
+
+const float pi=3.14159265;
+const vec3 sun=normalize(vec3(.414,.196,1.));
+const vec3 power=vec3(8.9,5.35,2.85);
+const vec3 bronze=vec3(.69,.31,.095);
+const vec3 sky=vec3(.26,.39,.62);
+
+float hash(vec2 p) {
+    vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
+    a+=dot(a,a.yzx+33.33);
+    return fract((a.x+a.y)*a.z);
+}
+float noise(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+}
+float fbm(vec2 p) {
+    float a=0.;
+    float w=.52;
+    for(int i=0;i<5;i++) {
+        a+=noise(p)*w;
+        p=mat2(1.71,1.1,-1.1,1.71)*p+4.57;
+        w*=.5;
+    }
+    return a;
+}
+vec2 sample2(vec2 px,float salt) {
+    vec2 r=vec2(hash(px+salt),hash(px.yx-salt-21.3));
+    return fract(r+v.frame*vec2(.754877666,.569840296));
+}
+vec3 environment(vec3 d) {
+    float h=max(d.y,0.);
+    float a=atan(d.x,d.z);
+    float mu=length(d-sun);
+    vec3 haze=vec3(1.06,.73,.49);
+    vec3 c=mix(haze,sky,1.-exp(-h*4.8));
+    if(h>.005) {
+        float cloud=fbm(d.xz/(h+.12)*vec2(1.6,4.6));
+        c=mix(c,vec3(1.85,1.18,.75),smoothstep(.48,.81,cloud)*.48);
+    }
+    c+=power*(.006/(mu*mu+.013)+2.4*(1.-smoothstep(.012,.015,mu)));
+    for(int j=0;j<4;j++) {
+        float k=float(j);
+        float ridge=.035+.17*fbm(vec2(a*(4.+k*1.6),k*8.3+2.7))-.034*k;
+        if(d.y<ridge) c=mix(vec3(.53,.395,.326),vec3(.054,.09,.13),k*.31)
+            *(.87+.25*noise(vec2(a*105.,k)))+vec3(.42,.23,.09)*exp(-mu*3.1);
+    }
+    return c;
+}
+
+struct Hit {float t; vec3 n; int id;};
+void box(inout Hit h,vec3 o,vec3 inv,vec3 lo,vec3 hi,int id) {
+    vec3 a=(lo-o)*inv,b=(hi-o)*inv;
+    vec3 near=min(a,b), far=max(a,b);
+    float t=max(max(near.x,near.y),near.z);
+    if(t>.0002 && t<h.t && t<=min(min(far.x,far.y),far.z)) {
+        h=Hit(t,-sign(inv)*step(vec3(t),near),id);
+    }
+}
+void ring(inout Hit h,vec3 o,vec3 d) {
+    o-=vec3(.1,1.94,4.2);
+    mat2 rot=mat2(.959,.2834,-.2834,.959);
+    o.xz=rot*o.xz;
+    d.xz=rot*d.xz;
+    float a=dot(d.xy,d.xy), b=dot(o.xy,d.xy);
+    for(int i=0;i<2;i++) {
+        float s=i==0?1.:-1.;
+        float radius=i==0?1.65:1.415;
+        float det=b*b-a*(dot(o.xy,o.xy)-radius*radius);
+        if(det>0. && a>.000001) {
+            float t=(-b-s*sqrt(det))/a;
+            vec3 q=o+t*d;
+            if(t>.0002 && t<h.t && abs(q.z)<.25) {
+                vec3 n=vec3(normalize(q.xy)*s,0.);
+                n.xz=transpose(rot)*n.xz;
+                h=Hit(t,n,3);
+            }
+        }
+        if(abs(d.z)>.000001) {
+            float t=(s*.25-o.z)/d.z;
+            float r=length(o.xy+t*d.xy);
+            if(t>.0002 && t<h.t && r>=1.415 && r<=1.65) {
+                vec3 n=vec3(0,0,s);
+                n.xz=transpose(rot)*n.xz;
+                h=Hit(t,n,(r>1.635 || r<1.43) ? 6 : 3);
+            }
+        }
+    }
+}
+Hit trace(vec3 o,vec3 d) {
+    Hit h=Hit(150.,vec3(0),0);
+    vec3 inv=1./mix(d,vec3(.0000001),lessThan(abs(d),vec3(.0000001)));
+    box(h,o,inv,vec3(-7,-.5,-8),vec3(7,0,9),1);
+    box(h,o,inv,vec3(-6,0,-8),vec3(-1.75,.215,9),2);
+    box(h,o,inv,vec3(-1.75,0,-8),vec3(-1.58,.23,9),4);
+    box(h,o,inv,vec3(-1.6,0,3.38),vec3(1.78,.24,5.1),4);
+    box(h,o,inv,vec3(-1.28,.24,3.55),vec3(1.48,.31,4.94),3);
+    box(h,o,inv,vec3(-5.4,0,-8),vec3(-4.8,5.8,5.4),5);
+    box(h,o,inv,vec3(-5,.215,1.1),vec3(-3.9,.68,4.65),4);
+    box(h,o,inv,vec3(-5,.68,.94),vec3(-3.75,.79,4.8),7);
+    box(h,o,inv,vec3(-5.3,4.9,-8),vec3(-2.95,5.6,6),4);
+    box(h,o,inv,vec3(4.55,0,-8),vec3(5.5,5.55,2.3),5);
+    box(h,o,inv,vec3(3.92,.0,2.2),vec3(4.52,5.25,2.82),4);
+    box(h,o,inv,vec3(-5.1,4.82,4.7),vec3(5.4,5.62,5.25),4);
+    box(h,o,inv,vec3(-5.1,4.8,-6.8),vec3(5.4,5.62,-6.2),4);
+    for(int i=0;i<17;i++) {
+        float z=float(i)*.67-6.2;
+        box(h,o,inv,vec3(-4.9,4.92,z),vec3(5.2,5.52,z+.17),7);
+    }
+    for(int i=0;i<12;i++) {
+        float x=-4.5+.174*float(i);
+        box(h,o,inv,vec3(x,.0,5.15),vec3(x+.074,5.1,5.48),7);
+    }
+    ring(h,o,d);
+    return h;
+}
+
+struct Material {vec3 base;float metal;float rough;};
+Material surface(Hit h,vec3 p,inout vec3 n) {
+    vec2 uv=abs(n.y)>.7?p.xz:(abs(n.x)>.7?p.zy:p.xy);
+    if(h.id==1) {
+        vec2 st=p.xz*vec2(2.,11.);
+        st.y+=noise(st*.24)*1.45;
+        vec2 ripple=vec2(noise(st),noise(st+17.))-.5;
+        n=normalize(n+vec3(ripple.x*.016,0,ripple.y*.033));
+        return Material(vec3(.009,.058,.068),0.,.07);
+    }
+    float grain=hash(floor(uv*480.));
+    float vein=fbm(uv*vec2(2.,10.));
+    float pores=noise(uv*105.);
+    if(h.id==3 || h.id==6) {
+        float wear=fbm(uv*vec2(6.,72.));
+        if(h.id==6) return Material(vec3(.98,.61,.23),1.,.165);
+        return Material(bronze*(.52+.72*wear),1.,.21+.23*wear);
+    }
+    if(h.id==7) return Material(vec3(.21,.072,.026)*(.42+vein+.21*grain),0.,.41);
+    vec2 size=h.id==5?vec2(1.4,.74):vec2(.96,1.5);
+    vec2 tile=uv/size;
+    vec2 edge=min(fract(tile),1.-fract(tile))*size;
+    vec2 seam=step(edge,vec2(.006));
+    float tint=hash(floor(tile));
+    vec3 albedo=h.id==4?vec3(.075,.079,.084):vec3(.45,.388,.312);
+    albedo*=.56+.21*tint+.35*vein+.26*pores+.12*grain;
+    albedo*=1.-.62*max(seam.x,seam.y);
+    if(h.id==5) {
+        float bore=length((fract(tile*2.)-.5)*size);
+        albedo*=.42+.58*smoothstep(.021,.026,bore);
+    }
+    return Material(albedo,0.,h.id==2?.27+.18*vein:.69);
+}
+
+vec3 fresnel(vec3 f0,float cosTheta) {
+    return f0+(1.-f0)*pow(clamp(1.-cosTheta,0.,1.),5.);
+}
+vec3 direct(Material m,vec3 n,vec3 eye,vec3 l,vec3 f0) {
+    vec3 h=normalize(eye+l);
+    float nv=max(.0001,dot(n,eye)),nl=max(0.,dot(n,l)),nh=max(0.,dot(n,h));
+    float a=m.rough*m.rough, a2=a*a;
+    float den=nh*nh*(a2-1.)+1.;
+    float D=a2/(pi*den*den);
+    float V=.5/max(.00001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
+    vec3 F=fresnel(f0,dot(eye,h));
+    return nl*power*((1.-F)*(1.-m.metal)*m.base/pi+D*V*F);
+}
+vec3 hemisphere(vec2 u,vec3 n) {
+    vec3 x=normalize(cross(n,abs(n.y)>.9?vec3(1,0,0):vec3(0,1,0)));
+    float a=u.x*2.*pi;
+    return sqrt(u.y)*(x*cos(a)+cross(n,x)*sin(a))+n*sqrt(1.-u.y);
+}
+vec3 integrate(vec3 o,vec3 d,vec2 px) {
+    vec3 energy=vec3(1),sum=vec3(0);
+    vec2 disk=sample2(px,17.);
+    float angle=disk.x*2.*pi;
+    vec3 l=normalize(sun+.019*sqrt(disk.y)*vec3(cos(angle),sin(angle),0));
+    for(int bounce=0;bounce<3;bounce++) {
+        Hit h=trace(o,d);
+        if(h.id==0) {sum+=energy*environment(d);break;}
+        vec3 p=o+h.t*d;
+        vec3 n=h.n;
+        Material m=surface(h,p,n);
+        vec3 f0=mix(vec3(h.id==1?.0204:.04),m.base,m.metal);
+        vec3 F=fresnel(f0,max(0.,dot(-d,n)));
+        vec3 diff=m.base*(1.-m.metal)*(1.-F);
+        vec3 q=p+.0006*h.n;
+        vec3 lighting=vec3(0);
+        if(dot(n,l)>0. && trace(q,l).id==0) lighting+=direct(m,n,-d,l,f0);
+        vec3 ray=hemisphere(sample2(px,31.+float(bounce)),n);
+        Hit occ=trace(q,ray);
+        float ao=smoothstep(.0,1.8,occ.t);
+        vec3 indirect=mix(vec3(.064,.046,.032),sky,.47+.47*ray.y);
+        if(occ.id!=0) indirect=mix(vec3(.065,.046,.03),vec3(.25,.182,.123),ao);
+        lighting+=diff*indirect;
+        sum+=energy*lighting;
+        energy*=F;
+        if(max(energy.r,max(energy.g,energy.b))<.009) break;
+        vec3 r=reflect(d,n);
+        vec3 glossy=hemisphere(sample2(px,44.+float(bounce)),r);
+        d=normalize(r+glossy*m.rough*m.rough);
+        if(dot(d,h.n)<=0.) break;
+        o=q;
+    }
+    return min(sum,vec3(20.));
+}
+
+vec3 loadColor(uint base,ivec2 p,ivec2 size) {
+    p=clamp(p,ivec2(0),size-1);
+    uint index=base+uint(p.y*size.x+p.x)*2;
+    return vec3(unpackHalf2x16(words[index]),unpackHalf2x16(words[index+1]).x);
+}
+void saveColor(uint base,ivec2 p,ivec2 size,vec3 c) {
+    uint index=base+uint(p.y*size.x+p.x)*2;
+    words[index]=packHalf2x16(c.rg);
+    words[index+1]=packHalf2x16(vec2(c.b,1));
+}
+vec3 display(vec3 x) {
+    x=clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
+    return mix(x*12.92,1.055*pow(x,vec3(1./2.4))-.055,greaterThan(x,vec3(.0031308)));
+}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 full=ivec2(v.size), halfSize=full/2;
+    if(v.op==1) {
+        vec2 uv=(vec2(p)+sample2(vec2(p),1.)-.5*vec2(full))/float(full.y);
+        vec3 o=vec3(-.72,1.47,-5.75);
+        vec3 d=normalize(vec3(uv.x+.098,.012-uv.y,1.07));
+        vec3 c=integrate(o,d,vec2(p));
+        if(v.frame>0.) c=mix(loadColor(v.target,p,full),c,1./(v.frame+1.));
+        saveColor(v.target,p,full,c);
+    } else if(v.op==2) {
+        vec3 b=vec3(0);
+        for(int i=0;i<4;i++) b+=max(loadColor(v.source,p*2+ivec2(i%2,i/2),full)-1.,0.);
+        saveColor(v.target,p,halfSize,b*.25);
+    } else if(v.op<5) {
+        vec3 b=vec3(0);
+        float w=0.;
+        for(int i=-12;i<=12;i++) {
+            float k=exp(-float(i*i)/61.);
+            b+=loadColor(v.source,p+(v.op==3?ivec2(i,0):ivec2(0,i)),halfSize)*k;
+            w+=k;
+        }
+        saveColor(v.target,p,halfSize,b/w);
+    } else {
+        vec3 c=loadColor(v.source,p,full)+v.bloom*loadColor(v.aux,p/2,halfSize);
+        vec2 uv=vec2(p)/vec2(full)-.5;
+        c=display(v.exposure*c*(1.-.56*dot(uv,uv)));
+        words[v.target+p.y*v.size.x+p.x]=packUnorm4x8(vec4(c,1));
+    }
+}

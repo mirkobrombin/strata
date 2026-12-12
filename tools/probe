@@ -11,6 +11,7 @@ glslangValidator -V "${tileFlags[@]}" engine/vulkan/shaders/terrain.comp --vn te
 glslangValidator -V engine/vulkan/shaders/mesh.comp --vn mesh -o "$TMPDIR/mesh.h" >&2
 glslangValidator -V engine/vulkan/shaders/canvas.comp --vn canvas -o "$TMPDIR/canvas.h" >&2
 glslangValidator -V engine/vulkan/shaders/vault.comp --vn vault -o "$TMPDIR/vault.h" >&2
+glslangValidator -V engine/vulkan/shaders/atrium.comp --vn atrium -o "$TMPDIR/atrium.h" >&2
 zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -I "$TMPDIR" -idirafter "$headers" -c engine/vulkan/native/frame.c -o "$TMPDIR/frame.o"
 zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -c engine/vulkan/native/discovery.c -o "$TMPDIR/discovery.o"
 sdl=${SDL_HEADERS:-/usr/include}

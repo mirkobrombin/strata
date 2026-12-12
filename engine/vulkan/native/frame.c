@@ -8,6 +8,16 @@
 #include "mesh.h"
 #include "canvas.h"
 #include "vault.h"
+#include "atrium.h"
+
+typedef struct {
+    uint32_t op, source, aux, target;
+} Kernel;
+
+typedef struct {
+    Kernel kernel;
+    uint32_t width, height;
+} Dispatch;
 
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
@@ -30,6 +40,8 @@ typedef struct {
 typedef struct {
     Weather weather;
     Course course;
+    Dispatch passes[16];
+    uint32_t passCount;
     Transfer transfers[2];
     unsigned next;
     int32_t origin, paged;
@@ -63,7 +75,22 @@ typedef struct {
     int32_t drive, origin, paged;
     Course course;
     Weather weather;
+    Kernel kernel;
 } Parameters;
+
+_Static_assert(sizeof(Parameters) == 108, "shader parameter layout");
+
+int32_t strata_pass(uint64_t handle, uint32_t op, uint32_t width, uint32_t height,
+                    uint32_t source, uint32_t aux, uint32_t target) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    uint64_t words = f->size / 4;
+    if (f->passCount >= 16 || !width || !height || width > 3840 || height > 2160 ||
+        source >= words || aux >= words || target >= words ||
+        (uint64_t)target + (uint64_t)width * height > words)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    f->passes[f->passCount++] = (Dispatch){{op, source, aux, target}, width, height};
+    return VK_SUCCESS;
+}
 
 int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
     Frame *f = calloc(1, sizeof(*f));
@@ -211,8 +238,8 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = mode >= 17 ? sizeof(vault) : (mode >= 13 && mode <= 16) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
-        .pCode = mode >= 17 ? vault : (mode >= 13 && mode <= 16) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
+        .codeSize = mode >= 19 ? sizeof(atrium) : mode >= 17 ? sizeof(vault) : (mode >= 13 && mode <= 16) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
+        .pCode = mode >= 19 ? atrium : mode >= 17 ? vault : (mode >= 13 && mode <= 16) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -257,12 +284,27 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
     Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course, f->weather };
-    vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
     if (f->queries) {
         vkCmdResetQueryPool(cmd, f->queries, 0, 2);
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, f->queries, 0);
     }
-    vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
+    if (!f->passCount) f->passes[f->passCount++] = (Dispatch){{0}, w, h};
+    for (uint32_t i = 0; i < f->passCount; ++i) {
+        Dispatch pass = f->passes[i];
+        if (i) {
+            VkMemoryBarrier memory = {
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+            };
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memory, 0, NULL, 0, NULL);
+        }
+        params.kernel = pass.kernel;
+        vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
+        vkCmdDispatch(cmd, (pass.width + 7) / 8, (pass.height + 7) / 8, 1);
+    }
+    f->passCount = 0;
     if (f->queries)
         vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f->queries, 1);
     VkMemoryBarrier barrier = {
