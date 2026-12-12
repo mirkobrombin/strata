@@ -93,8 +93,9 @@ for name in files:
 command = 'tests/play'
 if 'STRATA_TEST_RUNTIME' in os.environ:
     binary = Path(os.environ['STRATA_TEST_RUNTIME'])
-    command = 'tests/package'
-    summary += ' packaged SHA256 ' + hashlib.sha256(binary.read_bytes()).hexdigest()
+    packaged = (binary.parent / 'VERSION').is_file()
+    command = 'tests/package' if packaged else 'tests/play with STRATA_TEST_RUNTIME'
+    summary += (' packaged SHA256 ' if packaged else ' development SHA256 ') + hashlib.sha256(binary.read_bytes()).hexdigest()
 record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07','07.01'],category='Gameplay',
     timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command=command,
