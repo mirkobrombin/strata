@@ -17,6 +17,12 @@ fn play(handle u64) i32 {
         Some(value): value
         None: ""
     }
+    const override = env.Get("STRATA_NATIVE") else { return -1 }
+    const native = match override {
+        Some(setting): setting == "1"
+        None: false
+    }
+    var history = newHistory()
     var game = runtime.NewDrive()
     var trial = false
     var rally = runtime.NewRally()
@@ -27,6 +33,7 @@ fn play(handle u64) i32 {
     var accumulator u64 = 0
     var ticks u64 = 0
     var frames u64 = 0
+    var resolved u64 = 0
     while true {
         const keys = controls()
         if keys < 0 { break }
@@ -36,13 +43,18 @@ fn play(handle u64) i32 {
         const ready = displaySize(handle, &width, &height, &order)
         if ready < 0 { return ready }
         if ready == 0 {
+            history = newHistory()
             last = milliseconds()
             continue
         }
         const now = milliseconds()
         var elapsed = now - last
         last = now
-        if elapsed > 250 { elapsed = 250 }
+        if elapsed > 250 {
+            history = newHistory()
+            elapsed = 250
+        }
+        if (keys & 480) != 0 { history = newHistory() }
         accumulator = accumulator + elapsed * 120
         if (keys & 96) != 0 {
             game = runtime.NewDrive()
@@ -90,6 +102,12 @@ fn play(handle u64) i32 {
         if !ring.resident(handle, row - 4) { return -1 }
         setWeather(handle, game.WeatherState())
         showCourse(handle, rally, trial)
+        if !native && width >= 1280 && width <= 1920 && height >= 540 && height <= 1080 {
+            if !history.prepare(handle, width, height, pose[0], pose[1], pose[2], pose[3]) { return -1 }
+            resolved = resolved + 1
+        } else {
+            history = newHistory()
+        }
         const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
         if status != 0 { return status }
         const shown = present(handle)
@@ -97,6 +115,7 @@ fn play(handle u64) i32 {
         if shown == 0 { frames = frames + 1 }
     }
     const pose = game.Pose()
+    print("Temporal frames=" + format.U64(resolved))
     print("ticks=" + format.U64(ticks) + " frames=" + format.U64(frames) + " z=" + format.F64(pose[2]) + " uploads=" + format.I32(ring.uploads))
     0
 }
