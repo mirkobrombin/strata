@@ -1,0 +1,138 @@
+package strata.runtime
+
+struct Rotation {
+    axis Vec3
+    w f64
+
+    fn apply(self, p Vec3) Vec3 {
+        const d = scale(cross(self.axis, p), 2.0)
+        add(p, add(scale(d, self.w), cross(self.axis, d)))
+    }
+
+    fn scaled(self, k f64) Rotation {
+        Rotation { axis = scale(self.axis, k) w = self.w * k }
+    }
+
+    fn norm(self) f64 {
+        dot(self.axis, self.axis) + self.w * self.w
+    }
+}
+
+fn rotation(axis Vec3, radians f64) Rotation {
+    if dot(axis, axis) == 0.0 { return Rotation { axis = axis w = 1.0 } }
+    Rotation { axis = scale(unit(axis), sine(radians * 0.5)) w = cosine(radians * 0.5) }
+}
+
+fn slerp(a Rotation, b Rotation, fraction f64) Rotation {
+    const t = saturate(fraction)
+    var d = dot(a.axis, b.axis) + a.w * b.w
+    var sign = 1.0
+    if d < 0.0 {
+        d = -d
+        sign = -1.0
+    }
+    var u = 1.0 - t
+    var v = t
+    if d < 0.9995 {
+        const h = root(1.0 - d * d)
+        const angle = angleOf(h, d)
+        u = sine(u * angle) / h
+        v = sine(v * angle) / h
+    }
+    const q = Rotation { axis = add(scale(a.axis, u), scale(b.axis, sign * v)) w = a.w * u + b.w * sign * v }
+    q.scaled(1.0 / root(q.norm()))
+}
+
+struct JointKey {
+    time f64
+    offset Vec3
+    orientation Rotation
+
+    fn matrix(self) Affine {
+        const q = self.orientation
+        Affine { origin = self.offset x = q.apply(vector(1.0, 0.0, 0.0))
+            y = q.apply(vector(0.0, 1.0, 0.0)) z = q.apply(vector(0.0, 0.0, 1.0)) }
+    }
+}
+
+fn blendJoint(a JointKey, b JointKey, weight f64) JointKey {
+    const t = saturate(weight)
+    JointKey { time = lerp(a.time, b.time, t)
+        offset = add(scale(a.offset, 1.0 - t), scale(b.offset, t))
+        orientation = slerp(a.orientation, b.orientation, t) }
+}
+
+fn sampleTrack(keys [JointKey], seconds f64, looping bool) Option<JointKey> {
+    if len(keys) == 0 || keys[0].time != 0.0 || !(seconds >= -1.0e9 && seconds <= 1.0e9) { return .None }
+    var i usize = 0
+    while i < len(keys) {
+        const q = keys[i].orientation.norm()
+        if !(q >= 0.999999 && q <= 1.000001 && keys[i].time <= 1.0e9) ||
+            !boundedPoint(keys[i].offset) || (i > 0 && !(keys[i].time > keys[i - 1].time)) { return .None }
+        i = i + 1
+    }
+    const last = keys[len(keys) - 1]
+    var t = seconds
+    if looping && last.time > 0.0 { t = t - last.time * floorReal(t / last.time) }
+    if t <= 0.0 { return .Some(keys[0]) }
+    i = 1
+    while i < len(keys) {
+        const b = keys[i]
+        if t <= b.time {
+            const a = keys[i - 1]
+            return .Some(blendJoint(a, b, (t - a.time) / (b.time - a.time)))
+        }
+        i = i + 1
+    }
+    .Some(last)
+}
+
+fn skinPalette(poses [Pose], inverseBind [Pose], &palette [Affine]) bool {
+    if len(poses) != len(inverseBind) || len(palette) != len(poses) { return false }
+    var i usize = 0
+    while i < len(poses) {
+        if poses[i].id == 0 || poses[i].id != inverseBind[i].id { return false }
+        i = i + 1
+    }
+    i = 0
+    while i < len(poses) {
+        palette[i] = poses[i].world.Compose(inverseBind[i].world)
+        i = i + 1
+    }
+    true
+}
+
+fn skinPoint(p Vec3, a Affine, b Affine, weight f64) Vec3 {
+    const t = saturate(weight)
+    add(scale(a.Point(p), 1.0 - t), scale(b.Point(p), t))
+}
+
+struct Limb {
+    elbow Vec3
+    end Vec3
+}
+
+fn solveLimb(start Vec3, target Vec3, pole Vec3, upper f64, lower f64) Option<Limb> {
+    if !(upper > 0.0 && lower > 0.0 && upper <= 1.0e6 && lower <= 1.0e6) ||
+        !boundedPoint(start) || !boundedPoint(target) || !boundedPoint(pole) { return .None }
+    const delta = difference(target, start)
+    var axis = unit(delta)
+    var length = root(dot(delta, delta))
+    if length == 0.0 { axis = vector(1.0, 0.0, 0.0) }
+    var side = cross(axis, difference(pole, start))
+    if dot(side, side) < 1.0e-12 {
+        side = cross(axis, vector(0.0, 1.0, 0.0))
+        if dot(side, side) < 1.0e-12 { side = cross(axis, vector(0.0, 0.0, 1.0)) }
+    }
+    const bend = unit(cross(side, axis))
+    if length > upper + lower { length = upper + lower }
+    if length < upper - lower { length = upper - lower }
+    if length < lower - upper { length = lower - upper }
+    var along = 0.0
+    if length > 0.0 {
+        along = 0.5 * (length + (upper - lower) * (upper + lower) / length)
+    }
+    var height = 0.0
+    if upper * upper > along * along { height = root(upper * upper - along * along) }
+    .Some(Limb { elbow = add(start, add(scale(axis, along), scale(bend, height))) end = add(start, scale(axis, length)) })
+}

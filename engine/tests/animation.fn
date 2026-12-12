@@ -1,0 +1,58 @@
+package strata.runtime
+
+test "looping track blends equivalent quaternion signs along the short arc" {
+    const zero = vector(0.0, 0.0, 0.0)
+    const up = vector(0.0, 1.0, 0.0)
+    const a = JointKey { time = 0.0 offset = zero orientation = rotation(up, 0.0) }
+    const b = JointKey { time = 1.0 offset = up orientation = rotation(up, 1.5707963267948966).scaled(-1.0) }
+    const keys = [a, b]
+    match sampleTrack(keys, -0.5, true) {
+        None: { expect(false) }
+        Some(k): {
+            const p = k.matrix().Point(vector(1.0, 0.0, 0.0))
+            expect(closePoint(p, vector(0.70710678, 0.5, -0.70710678)))
+        }
+    }
+    const wrong = [a, a]
+    match sampleTrack(wrong, 0.0, false) {
+        None: { expect(true) }
+        Some(k): { expect(false) }
+    }
+    const q = slerp(b.orientation, b.orientation.scaled(-1.0), 0.5)
+    expect(closePoint(q.apply(up), up))
+}
+
+test "inverse bind preserves rest pose and two influences blend translations" {
+    const x = vector(1.0, 0.0, 0.0)
+    const zero = vector(0.0, 0.0, 0.0)
+    var joints = [Pose { id = 1 world = translation(zero) }, Pose { id = 2 world = translation(x) }]
+    const inverse = [joints[0], Pose { id = 2 world = translation(scale(x, -1.0)) }]
+    var palette = [translation(zero), translation(zero)]
+    expect(skinPalette(joints, inverse, &palette))
+    expect(closePoint(skinPoint(x, palette[0], palette[1], 0.75), x))
+    joints[1].world.origin.y = 2.0
+    expect(skinPalette(joints, inverse, &palette))
+    expect(closePoint(skinPoint(x, palette[0], palette[1], 0.25), vector(1.0, 0.5, 0.0)))
+    joints[1].id = 3
+    expect(!skinPalette(joints, inverse, &palette))
+}
+
+test "limb solver handles pole alignment, folded and unreachable targets" {
+    const zero = vector(0.0, 0.0, 0.0)
+    const y = vector(0.0, 1.0, 0.0)
+    const goals = [zero, y, scale(y, 8.0)]
+    var i usize = 0
+    while i < 3 {
+        match solveLimb(zero, goals[i], y, 1.0, 1.0) {
+            None: { expect(false) }
+            Some(limb): {
+                const v = difference(limb.end, limb.elbow)
+                const length = f64.From(i) else { panic("index") }
+                expect(closePoint(limb.end, scale(y, length)))
+                expect(dot(v, v) > 0.99999 && dot(v, v) < 1.00001)
+                expect(dot(limb.elbow, limb.elbow) > 0.99999 && dot(limb.elbow, limb.elbow) < 1.00001)
+            }
+        }
+        i = i + 1
+    }
+}

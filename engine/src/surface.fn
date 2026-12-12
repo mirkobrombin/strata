@@ -1,0 +1,87 @@
+package strata.runtime
+
+struct SurfaceGrid {
+    points [17][17]Vec3
+}
+
+fn newSurface() SurfaceGrid {
+    const p = vector(0.0, 0.0, 0.0)
+    const r = [p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p]
+    SurfaceGrid { points = [r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r] }
+}
+
+fn writeSurface(&surface SurfaceGrid) bool {
+    meshWord(843601474) && meshWord(16888) && writePatch(&surface, 0, 0, 16, 16)
+}
+
+fn meshWord(word i32) bool {
+    output(word & 255) >= 0 && output((word >> 8) & 255) >= 0 &&
+        output((word >> 16) & 255) >= 0 && output((word >> 24) & 255) >= 0
+}
+
+fn meshValue(value f64, factor f64) bool {
+    const word = i32.From(floorReal(value * factor + 0.5)) else { return false }
+    meshWord(word)
+}
+
+fn meshVector(value Vec3, factor f64) bool {
+    meshValue(value.x, factor) && meshValue(value.y, factor) && meshValue(value.z, factor)
+}
+
+fn writePatch(&surface SurfaceGrid, x usize, y usize, width usize, height usize) bool {
+    const p = surface.points[y][x]
+    var bounds = Bounds { low = p high = p }
+    var j = y
+    while j <= y + height {
+        var i = x
+        while i <= x + width {
+            const v = surface.points[j][i]
+            bounds = bounds.Merge(Bounds { low = v high = v })
+            i = i + 1
+        }
+        j = j + 1
+    }
+    const span = i32.From(width * height * 66 - 8) else { return false }
+    if !meshValue(bounds.low.x, 4096.0) || !meshValue(bounds.high.x, 4096.0) ||
+        !meshValue(bounds.low.y, 4096.0) || !meshValue(bounds.high.y, 4096.0) ||
+        !meshValue(bounds.low.z, 4096.0) || !meshValue(bounds.high.z, 4096.0) || !meshWord(span) { return false }
+    if width > 1 || height > 1 {
+        if !meshWord(0) { return false }
+        if width >= height {
+            return writePatch(&surface, x, y, width / 2, height) &&
+                writePatch(&surface, x + width / 2, y, width / 2, height)
+        }
+        return writePatch(&surface, x, y, width, height / 2) &&
+            writePatch(&surface, x, y + height / 2, width, height / 2)
+    }
+    if !meshWord(2) { return false }
+    const cols = [x, x + 1, x + 1, x, x + 1, x]
+    const rows = [y, y, y + 1, y, y + 1, y + 1]
+    var corner usize = 0
+    while corner < 6 {
+        if !meshVector(surface.points[rows[corner]][cols[corner]], 4096.0) { return false }
+        corner = corner + 1
+    }
+    corner = 0
+    while corner < 6 {
+        const col = cols[corner]
+        const row = rows[corner]
+        var left = col
+        var right = col
+        var top = row
+        var bottom = row
+        if left > 0 { left = left - 1 }
+        if right < 16 { right = right + 1 }
+        if top > 0 { top = top - 1 }
+        if bottom < 16 { bottom = bottom + 1 }
+        const u = difference(surface.points[row][right], surface.points[row][left])
+        const v = difference(surface.points[bottom][col], surface.points[top][col])
+        const s = i32.From(col) else { return false }
+        const t = i32.From(row) else { return false }
+        if !meshWord(s * 4096) || !meshWord(t * 4096) || !meshVector(unit(cross(u, v)), 32767.0) { return false }
+        if corner % 3 == 2 && !meshWord(43) { return false }
+        corner = corner + 1
+    }
+    true
+}
+

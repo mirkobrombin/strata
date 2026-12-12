@@ -94,86 +94,25 @@ fn press(time f64) Vec3 {
     vector(0.52 * sine(2.5 * time), 1.3, 0.35 + 0.48 * cosine(3.0 * time))
 }
 
-fn meshWord(word i32) bool {
-    output(word & 255) >= 0 && output((word >> 8) & 255) >= 0 &&
-        output((word >> 16) & 255) >= 0 && output((word >> 24) & 255) >= 0
-}
-
-fn meshValue(value f64, factor f64) bool {
-    const word = i32.From(floorReal(value * factor + 0.5)) else { return false }
-    meshWord(word)
-}
-
-fn meshVector(value Vec3, factor f64) bool {
-    meshValue(value.x, factor) && meshValue(value.y, factor) && meshValue(value.z, factor)
-}
-
-fn writePatch(&cloth Fabric, x usize, y usize, width usize, height usize) bool {
-    const p = cloth.grid[y][x].current
-    var bounds = Bounds { low = p high = p }
-    var j = y
-    while j <= y + height {
-        var i = x
-        while i <= x + width {
-            const v = cloth.grid[j][i].current
-            bounds = bounds.Merge(Bounds { low = v high = v })
-            i = i + 1
-        }
-        j = j + 1
-    }
-    const span = i32.From(width * height * 66 - 8) else { return false }
-    if !meshValue(bounds.low.x, 4096.0) || !meshValue(bounds.high.x, 4096.0) ||
-        !meshValue(bounds.low.y, 4096.0) || !meshValue(bounds.high.y, 4096.0) ||
-        !meshValue(bounds.low.z, 4096.0) || !meshValue(bounds.high.z, 4096.0) || !meshWord(span) { return false }
-    if width > 1 || height > 1 {
-        if !meshWord(0) { return false }
-        if width >= height {
-            return writePatch(&cloth, x, y, width / 2, height) &&
-                writePatch(&cloth, x + width / 2, y, width / 2, height)
-        }
-        return writePatch(&cloth, x, y, width, height / 2) &&
-            writePatch(&cloth, x, y + height / 2, width, height / 2)
-    }
-    if !meshWord(2) { return false }
-    const cols = [x, x + 1, x + 1, x, x + 1, x]
-    const rows = [y, y, y + 1, y, y + 1, y + 1]
-    var corner usize = 0
-    while corner < 6 {
-        if !meshVector(cloth.grid[rows[corner]][cols[corner]].current, 4096.0) { return false }
-        corner = corner + 1
-    }
-    corner = 0
-    while corner < 6 {
-        const col = cols[corner]
-        const row = rows[corner]
-        var left = col
-        var right = col
-        var top = row
-        var bottom = row
-        if left > 0 { left = left - 1 }
-        if right < 16 { right = right + 1 }
-        if top > 0 { top = top - 1 }
-        if bottom < 16 { bottom = bottom + 1 }
-        const u = difference(cloth.grid[row][right].current, cloth.grid[row][left].current)
-        const v = difference(cloth.grid[bottom][col].current, cloth.grid[top][col].current)
-        const s = i32.From(col) else { return false }
-        const t = i32.From(row) else { return false }
-        if !meshWord(s * 4096) || !meshWord(t * 4096) || !meshVector(unit(cross(u, v)), 32767.0) { return false }
-        if corner % 3 == 2 && !meshWord(43) { return false }
-        corner = corner + 1
-    }
-    true
-}
-
 fn fabricStream() i32 {
     var cloth = fabric()
+    var surface = newSurface()
     var tick = 0
     while tick < 480 {
         const time = f64.From(tick) / 120.0
         cloth.step(time, press(time), 0.47)
         tick = tick + 1
         if tick % 5 == 0 {
-            if !meshWord(843601474) || !meshWord(16888) || !writePatch(&cloth, 0, 0, 16, 16) { return 1 }
+            var y usize = 0
+            while y <= 16 {
+                var x usize = 0
+                while x <= 16 {
+                    surface.points[y][x] = cloth.grid[y][x].current
+                    x = x + 1
+                }
+                y = y + 1
+            }
+            if !writeSurface(&surface) { return 1 }
         }
     }
     0
