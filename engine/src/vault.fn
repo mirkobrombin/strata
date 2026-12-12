@@ -1,0 +1,156 @@
+package strata.runtime
+
+struct Walker {
+    x i32
+    z i32
+
+    fn squared(self, other Walker) i32 {
+        const dx = self.x - other.x
+        const dz = self.z - other.z
+        dx * dx + dz * dz
+    }
+}
+
+fn center(x i32, z i32) Walker {
+    Walker { x = x * 256 + 128 z = z * 256 + 128 }
+}
+
+struct Vault {
+    region Region
+    hero Walker
+    sentry Walker
+    home Walker
+    memory Walker
+    stage i32
+    age i32
+    stride i32
+    alert i32
+    pulse i32
+    freeze i32
+    caught i32
+    Won bool
+
+    fn State(self) [12]i32 {
+        [self.hero.x, self.hero.z, self.sentry.x, self.sentry.z, self.stage, self.age,
+            self.stride, self.alert, self.pulse, self.freeze, self.caught, self.region.goal]
+    }
+
+    fn Row(self, row usize) i32 {
+        if row >= 16 { return 0 }
+        self.region.rows[row]
+    }
+
+    fn clear(self, x i32, z i32) bool {
+        if x < 42 || z < 42 { return false }
+        self.region.Floor((x - 42) / 256, (z - 42) / 256) &&
+            self.region.Floor((x + 42) / 256, (z - 42) / 256) &&
+            self.region.Floor((x - 42) / 256, (z + 42) / 256) &&
+            self.region.Floor((x + 42) / 256, (z + 42) / 256)
+    }
+
+    fn sight(self) bool {
+        if self.hero.squared(self.sentry) > 1600000 { return false }
+        var k = 1
+        while k < 64 {
+            const x = self.sentry.x + (self.hero.x - self.sentry.x) * k / 64
+            const z = self.sentry.z + (self.hero.z - self.sentry.z) * k / 64
+            if !self.region.Floor(x / 256, z / 256) { return false }
+            k = k + 1
+        }
+        true
+    }
+
+    fn chase(&self) void {
+        if self.freeze > 0 {
+            self.freeze = self.freeze - 1
+            return
+        }
+        if self.sight() {
+            self.memory = self.hero
+            self.alert = 180
+        } else {
+            if self.alert > 0 { self.alert = self.alert - 1 }
+        }
+        var target = center(9, 8)
+        if self.alert > 0 { target = self.memory }
+        if !self.region.Seek(target.x / 256, target.z / 256) { return }
+        const u = self.sentry.x / 256
+        const v = self.sentry.z / 256
+        const next = self.region.Next(u, v)
+        if next < 0 { return }
+        if next != u + 16 * v {
+            target = center(next % 16, next / 16)
+            if !self.clear(self.sentry.x + clampInt(target.x - self.sentry.x, -5, 5),
+                self.sentry.z + clampInt(target.z - self.sentry.z, -5, 5)) {
+                target = center(u, v)
+            }
+        }
+        const x = self.sentry.x + clampInt(target.x - self.sentry.x, -5, 5)
+        const z = self.sentry.z + clampInt(target.z - self.sentry.z, -5, 5)
+        if self.clear(x, z) { self.sentry = Walker { x = x z = z } }
+        if self.hero.squared(self.sentry) < 22500 {
+            self.hero = self.home
+            self.sentry = center(9, 8)
+            self.alert = 0
+            self.pulse = 0
+            self.caught = clampInt(self.caught + 1, 0, 1000000)
+        }
+    }
+
+    fn Step(&self, keys i32) void {
+        if self.Won { return }
+        self.age = (self.age + 1) % 360000
+        const dx = ((keys >> 3) & 1) - ((keys >> 2) & 1)
+        const dz = (keys & 1) - ((keys >> 1) & 1)
+        var speed = 8
+        if dx != 0 && dz != 0 { speed = 6 }
+        const old = self.hero
+        const x = old.x + dx * speed
+        const z = old.z + dz * speed
+        if self.clear(x, old.z) { self.hero.x = x }
+        if self.clear(self.hero.x, z) { self.hero.z = z }
+        if old.squared(self.hero) > 0 { self.stride = (self.stride + 1) % 32 }
+        if self.pulse > 0 { self.pulse = self.pulse - 1 }
+        if (keys & 16) != 0 && self.pulse == 0 {
+            self.pulse = 210
+            if self.sight() && self.hero.squared(self.sentry) <= 589824 { self.freeze = 165 }
+        }
+        if self.stage == 0 && self.hero.squared(center(4, 4)) < 16384 {
+            self.stage = 1
+            self.home = center(4, 4)
+            discard self.region.SetFloor(7, 6, true)
+        }
+        if self.stage == 1 && self.hero.squared(center(10, 9)) < 16384 {
+            self.stage = 2
+            self.home = center(10, 9)
+            discard self.region.SetFloor(7, 11, true)
+        }
+        self.chase()
+        self.Won = self.stage == 2 && self.hero.squared(center(7, 14)) < 16384
+    }
+}
+
+fn NewVault() Vault {
+    const wide = 16380
+    const hall = 8184
+    const start = center(7, 1)
+    Vault {
+        region = NewRegion([0, wide, wide, 15324, wide, wide, 0, hall, hall, hall, hall, 0, wide, 15324, wide, 0])
+        hero = start sentry = center(9, 8) memory = start home = start
+        stage = 0 age = 0 stride = 0 alert = 0 pulse = 0 freeze = 0 caught = 0 Won = false
+    }
+}
+
+fn VaultInput(tick i32) i32 {
+    if tick < 96 { return 1 }
+    if tick < 192 { return 4 }
+    if tick < 288 { return 8 }
+    if tick < 448 {
+        if tick == 390 { return 17 }
+        return 1
+    }
+    if tick < 544 { return 8 }
+    if tick < 640 { return 4 }
+    if tick < 800 { return 17 }
+    0
+}

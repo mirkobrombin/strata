@@ -1,0 +1,38 @@
+package strata.runtime
+
+test "courtyard blocks sight and traversal before the first switch" {
+    var game = NewVault()
+    var i = 0
+    while i < 300 {
+        game.Step(1)
+        i = i + 1
+    }
+    expect(game.hero.z < 1536 && game.alert == 0 && game.stage == 0)
+    expect(!game.sight())
+}
+
+test "sentry pursues then restores the active checkpoint on contact" {
+    var game = NewVault()
+    var tick = 0
+    while tick < 380 {
+        game.Step(VaultInput(tick))
+        tick = tick + 1
+    }
+    expect(game.stage == 1 && game.alert > 0)
+    while tick < 530 && game.caught == 0 {
+        game.Step(0)
+        tick = tick + 1
+    }
+    expect(game.caught == 1 && game.hero.squared(center(4, 4)) == 0)
+}
+
+test "two switches and pulse unlock the final terrace" {
+    var game = NewVault()
+    var tick = 0
+    while tick < 800 {
+        game.Step(VaultInput(tick))
+        if tick == 400 { expect(game.freeze > 0) }
+        tick = tick + 1
+    }
+    expect(game.Won && game.stage == 2 && game.caught == 0)
+}
