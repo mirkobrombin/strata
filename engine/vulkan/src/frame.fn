@@ -4,9 +4,36 @@ extern c fn openDevice(device *void, family u32, &handle u64) i32 as strata_open
 extern c fn storage(handle u64, size u32) i32 as strata_storage
 extern c fn upload(handle u64, offset u32, length u32) i32 as strata_upload
 extern c fn makePipeline(handle u64, terrain bool) i32 as strata_pipeline
-extern c fn dispatch(handle u64, width u32, height u32, first f32, second f32) i32 as strata_dispatch
+extern c fn dispatch(handle u64, width u32, height u32, first f64, second f64, z f64, yaw f64, pitch f64, roll f64, drive i32) i32 as strata_dispatch
 extern c fn readback(handle u64) i32 as strata_readback
 extern c fn closeDevice(handle u64) void as strata_close
+
+extern c fn inputByte() i32 as getchar
+
+fn poseValue() Result<f64, i32> {
+    const lo = inputByte()
+    const mid = inputByte()
+    const hi = inputByte()
+    if lo < 0 || mid < 0 || hi < 0 { return .Err(-1) }
+    .Ok(f64.From(lo + 256 * mid + 65536 * hi - 8388608) / 4096.0)
+}
+
+fn driveFrames(handle u64) i32 {
+    var frame = 0
+    while frame < 144 {
+        const x = poseValue() else { return -1 }
+        const y = poseValue() else { return -1 }
+        const z = poseValue() else { return -1 }
+        const yaw = poseValue() else { return -1 }
+        const pitch = poseValue() else { return -1 }
+        const roll = poseValue() else { return -1 }
+        const status = dispatch(handle, 960, 540, x, y, z, yaw, pitch, roll, 1)
+        if status != 0 { return status }
+        if readback(handle) != 0 { return -1 }
+        frame = frame + 1
+    }
+    0
+}
 
 extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     var handle u64 = 0
@@ -17,7 +44,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     const frameBytes u32 = 960 * 540 * 4
     var extra u32 = 0
-    if mode == 3 {
+    if mode >= 3 {
         extra = 1025 * 1025 * 2
     }
     if status == 0 {
@@ -27,14 +54,19 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         status = upload(handle, frameBytes, extra)
     }
     if status == 0 {
-        status = makePipeline(handle, mode == 3)
+        status = makePipeline(handle, mode >= 3)
     }
     if status == 0 {
-        status = dispatch(handle, 960, 540, 1.0, 0.68)
+        if mode == 4 {
+            status = driveFrames(handle)
+        } else {
+            status = dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 0)
+            if status == 0 {
+                status = readback(handle)
+            }
+        }
     }
-    if status == 0 {
-        status = readback(handle)
-    }
+    if status == 0 && mode >= 3 && inputByte() >= 0 { status = -1 }
     closeDevice(handle)
     status
 }

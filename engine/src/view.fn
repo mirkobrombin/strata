@@ -24,6 +24,12 @@ fn renderScene(scene Scene) i32 {
 }
 
 fn main(args [String]) i32 {
+    if len(args) == 1 && args[0] == "--drive-stream" {
+        return drivingStream()
+    }
+    if len(args) == 1 && args[0] == "--drive" {
+        return driveRoute()
+    }
     if len(args) == 1 && args[0] == "--traverse" {
         return traverse()
     }

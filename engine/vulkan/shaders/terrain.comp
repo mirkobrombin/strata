@@ -1,14 +1,26 @@
 #version 450
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float first; float second; } view;
+layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; } view;
 const vec3 light = normalize(vec3(0.75,0.42,0.48));
 const float water = 7.0;
 
-float vertex(ivec2 cell) {
+uint sampleWord(ivec2 cell) {
     uint index = uint(cell.y*1025+cell.x);
     uint packed = words[view.size.x*view.size.y + index/2];
-    return 0.1*float((packed >> ((index&1u)*16u)) & 65535u);
+    uint value = (packed >> ((index&1u)*16u)) & 65535u;
+    return value;
+}
+
+float vertex(ivec2 cell) {
+    return 0.1*float(sampleWord(cell)&2047u);
+}
+
+float roadCenter(int row) {
+    uint bits = 0;
+    for (int col=3;col>=0;--col)
+        bits = (bits<<5u) | (sampleWord(ivec2(col,row))>>11u);
+    return (float(bits)-524288.0)/1024.0;
 }
 
 float ground(vec2 pos) {
@@ -18,6 +30,8 @@ float ground(vec2 pos) {
     return mix(mix(vertex(cell),vertex(cell+ivec2(1,0)),uv.x),
                mix(vertex(cell+ivec2(0,1)),vertex(cell+ivec2(1,1)),uv.x),uv.y);
 }
+
+
 
 float detail(vec2 p) {
     vec3 q = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -73,6 +87,13 @@ vec3 land(vec3 p) {
     vec3 color = mix(cliff,grass,smoothstep(0.62,0.86,n.y));
     color = mix(color,vec3(0.75,0.82,0.91),smoothstep(86.0,101.0,p.y+10.0*n.y+grain*5.0));
     color = mix(vec3(0.44,0.32,0.18),color,smoothstep(water+0.2,water+2.5,p.y));
+    float row = clamp(p.z+512.0,0.0,1023.999);
+    float lane = abs(p.x-mix(roadCenter(int(row)),roadCenter(int(row)+1),fract(row)));
+    float edge = smoothstep(3.55,3.7,lane)*(1.0-smoothstep(3.8,3.95,lane));
+    float stripe = (1.0-smoothstep(0.045,0.12,lane))*step(0.45,fract(p.z/7.0));
+    vec3 asphalt = mix(vec3(0.062,0.067,0.078),vec3(0.81,0.77,0.63),edge);
+    asphalt = mix(asphalt,vec3(0.92,0.56,0.12),stripe);
+    color = mix(asphalt,color,smoothstep(4.0,4.7,lane));
     float shadow = 1.0;
     float s = 1.5;
     for (int k=0;k<36;++k) {
@@ -80,6 +101,13 @@ vec3 land(vec3 p) {
         float gap = q.y-ground(q.xz);
         shadow = min(shadow,clamp(10.0*gap/s,0.0,1.0));
         s += max(1.2,s*0.14);
+    }
+    if (view.drive == 1) {
+        vec2 delta = p.xz-vec2(view.x,view.z);
+        vec2 forward = vec2(sin(view.yaw),cos(view.yaw));
+        vec2 footprint = vec2(dot(delta,vec2(forward.y,-forward.x)),dot(delta,forward));
+        shadow *= smoothstep(0.7,1.3,length(footprint/vec2(1.3,2.6)));
+        color *= mix(0.32,1.0,smoothstep(0.55,1.1,length(footprint/vec2(1.3,2.6))));
     }
     vec3 irradiance = vec3(0.29,0.41,0.64)*(0.45+0.55*n.y)+vec3(3.2,2.4,1.5)*max(dot(n,light),0.0)*shadow;
     return color*irradiance*(0.52+0.82*grain);
@@ -105,12 +133,66 @@ vec3 render(vec3 eye, vec3 ray) {
     return mix(color,atmosphere(ray),smoothstep(0.0,930.0,t)*0.98);
 }
 
+float box(vec3 p, vec3 b) {
+    vec3 d = abs(p)-b;
+    return length(max(d,0.0))+min(max(d.x,max(d.y,d.z)),0.0);
+}
+
+float vehicle(vec3 p) {
+    float chassis = box(p-vec3(0,-0.01,0),vec3(0.87,0.25,1.97))-0.11;
+    vec3 top = p-vec3(0,0.54,-0.14);
+    float cabin = box(top,vec3(0.77-0.18*top.y,0.29,1.28-0.65*top.y))-0.075;
+    vec3 tire = abs(vec3(p.x,p.y+0.38,p.z))-vec3(0.88,0,1.35);
+    float wheel = max(abs(tire.x)-0.125,length(tire.yz)-0.36)-0.028;
+    return min(wheel,min(cabin,chassis));
+}
+
+vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
+    vec3 origin = transpose(basis)*(eye-center);
+    vec3 dir = transpose(basis)*ray;
+    float t = -dot(origin,dir);
+    if (length(origin+t*dir) > 2.6) return render(eye,ray);
+    t -= 2.6;
+    for (int i=0;i<50;++i) {
+        vec3 p = origin + dir*t;
+        float d = vehicle(p);
+        if (d < 0.002) {
+            vec2 e = vec2(0.003,0);
+            vec3 n = basis*normalize(vec3(vehicle(p+e.xyy)-vehicle(p-e.xyy),
+                vehicle(p+e.yxy)-vehicle(p-e.yxy),vehicle(p+e.yyx)-vehicle(p-e.yyx)));
+            vec3 albedo = vec3(0.89,0.14,0.025);
+            bool glass = p.y > 0.39 && p.y < 0.78 && abs(p.x) < 0.76;
+            if (glass) albedo = vec3(0.016,0.035,0.046);
+            if (p.y < -0.16 || (abs(p.x)>0.96 && abs(abs(p.z)-1.35)<0.39)) albedo = vec3(0.016);
+            if (p.z < -2.0 && abs(p.x) > 0.43 && abs(p.y-0.10) < 0.065) return vec3(2.2,0.015,0.002);
+            if (p.z < -2.06 && abs(p.x) < 0.25 && abs(p.y+0.05)<0.07) albedo = vec3(0.6);
+            if (p.y > 0.88 && abs(p.x) > 0.48) albedo = vec3(0.03);
+            vec3 env = atmosphere(reflect(ray,n));
+            return albedo*(0.39+1.6*max(0.0,dot(n,light)))+env*(glass?0.095:0.028);
+        }
+        t += 0.79*d;
+        if (t > 12.0) break;
+    }
+    return render(eye,ray);
+}
+
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(id,view.size))) return;
     vec2 uv = (vec2(id)+0.5-0.5*vec2(view.size))/float(view.size.y);
     vec3 ray = normalize(vec3(uv.x,-uv.y-0.155,1.04));
-    vec3 c = render(vec3(-43,57,-300),ray);
+    vec3 c;
+    if (view.drive == 1) {
+        vec3 center = vec3(view.x,view.y,view.z);
+        vec3 forward = vec3(sin(view.yaw),0,cos(view.yaw));
+        vec3 side = vec3(forward.z,0,-forward.x);
+        vec3 nose = normalize(forward+vec3(0,view.pitch,0));
+        vec3 up = normalize(cross(nose,side+vec3(0,view.roll,0)));
+        mat3 basis = mat3(cross(up,nose),up,nose);
+        vec3 eye = center-8.6*forward+vec3(0,3.45,0);
+        vec3 direction = normalize(1.05*forward+uv.x*side+vec3(0,-uv.y-0.28,0));
+        c = chase(direction,eye,center,basis);
+    } else c = render(vec3(-43,57,-300),ray);
     c = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
     words[id.y*view.size.x+id.x] = packUnorm4x8(vec4(rgb,1.0));

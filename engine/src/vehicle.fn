@@ -1,0 +1,147 @@
+package strata.runtime
+
+import std.format
+extern c fn angleOf(y f64, x f64) f64 as atan2
+
+struct Controls {
+    throttle f64
+    brake f64
+    steer f64
+}
+
+struct Vehicle {
+    position Vec3
+    yaw f64
+    speed f64
+    heave f64
+    pitch f64
+    roll f64
+    contacts i32
+}
+
+fn startVehicle(z f64) Vehicle {
+    return Vehicle {
+        position = vector(roadX(z), roadY(z) + 0.75, z)
+        yaw = angleOf(roadX(z + 0.5) - roadX(z - 0.5), 1.0)
+        speed = 0.0
+        heave = 0.0
+        pitch = 0.0
+        roll = 0.0
+        contacts = 0
+    }
+}
+
+fn bounded(value f64, limit f64) f64 {
+    if value < -limit { return -limit }
+    if value > limit { return limit }
+    value
+}
+
+fn axleHeight(&cache TileCache, p Vec3, side Vec3) Result<Vec3, TileError> {
+    const left = cache.Height(p.x - side.x, p.z - side.z) else reason { return .Err(reason) }
+    const right = cache.Height(p.x + side.x, p.z + side.z) else reason { return .Err(reason) }
+    .Ok(vector(left, (left + right) * 0.5, right))
+}
+
+fn vehicleTick(car Vehicle, input Controls, &cache TileCache) Result<Vehicle, TileError> {
+    const dt = 1.0 / 120.0
+    const heading = vector(sine(car.yaw), 0.0, cosine(car.yaw))
+    const side = vector(heading.z * 0.8, 0.0, -heading.x * 0.8)
+    const front = axleHeight(&cache, add(car.position, scale(heading, 1.35)), side) else reason { return .Err(reason) }
+    const rear = axleHeight(&cache, add(car.position, scale(heading, -1.35)), side) else reason { return .Err(reason) }
+    const grade = (front.y - rear.y) / 2.7
+    const bank = (front.z + rear.z - front.x - rear.x) / 3.2
+    const heights = [front.x, front.z, rear.x, rear.z]
+    const along = [1.35, 1.35, -1.35, -1.35]
+    const across = [-0.8, 0.8, -0.8, 0.8]
+    var load = 0.0
+    var contacts = 0
+    var wheel usize = 0
+    while wheel < 4 {
+        const clearance = car.position.y + along[wheel] * car.pitch + across[wheel] * car.roll - heights[wheel]
+        if clearance < 0.95 {
+            const spring = 49.05 * (0.95 - clearance) - 5.8 * (car.heave - grade * car.speed)
+            if spring > 0.0 {
+                load = load + 0.25 * spring
+                contacts = contacts + 1
+            }
+        }
+        wheel = wheel + 1
+    }
+    var next = car
+    next.contacts = contacts
+    next.heave = car.heave + (load - 9.81) * dt
+    next.position.y = car.position.y + next.heave * dt
+    const friction = 0.86 * load
+    const steer = bounded(input.steer, 1.0) * 0.55
+    const demanded = car.speed * car.speed * sine(steer) / (cosine(steer) * 2.7)
+    const lateral = bounded(demanded, friction)
+    const traction = root(friction * friction - lateral * lateral)
+    const drive = saturate(input.throttle) * 5.5 - saturate(input.brake) * 10.0
+    var acceleration = bounded(drive, traction) - 0.006 * car.speed * car.speed
+    if contacts > 0 {
+        acceleration = acceleration - grade * 9.81 - 0.16
+        next.pitch = lerp(car.pitch, grade + acceleration * 0.005, 0.065)
+        next.roll = lerp(car.roll, bank + lateral * 0.009, 0.065)
+    }
+    next.speed = car.speed + acceleration * dt
+    if next.speed < 0.0 { next.speed = 0.0 }
+    if car.speed > 0.0001 {
+        next.yaw = car.yaw + lateral / car.speed * dt
+    }
+    next.position.x = car.position.x + sine(next.yaw) * next.speed * dt
+    next.position.z = car.position.z + cosine(next.yaw) * next.speed * dt
+    .Ok(next)
+}
+
+fn followRoad(car Vehicle) Controls {
+    const target = car.position.z + 12.0
+    const dx = roadX(target) - car.position.x
+    const offset = dx * cosine(car.yaw) - 12.0 * sine(car.yaw)
+    const turn = 2.0 * 2.7 * offset / (dx * dx + 144.0)
+    Controls { throttle = saturate(15.0 - car.speed) brake = 0.0 steer = turn / 0.55 }
+}
+
+fn driveRoute() i32 {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(-390.0)
+    var tick = 0
+    var error = 0.0
+    while tick < 7200 {
+        const result = vehicleTick(car, followRoad(car), &cache) else { return 1 }
+        car = result
+        const delta = car.position.x - roadX(car.position.z)
+        if delta * delta > error { error = delta * delta }
+        tick = tick + 1
+    }
+    print("position=" + format.F64(car.position.x) + "," + format.F64(car.position.y) + "," + format.F64(car.position.z))
+    print("maxOffset=" + format.F64(root(error)) + " speed=" + format.F64(car.speed) + " loads=" + format.U64(cache.loads))
+    if error > 20.25 || car.position.z < 300.0 { return 2 }
+    0
+}
+
+fn poseWord(value f64) bool {
+    const word = i32.From(floorReal(value * 4096.0 + 0.5) + 8388608.0) else { return false }
+    if word < 0 || word > 16777215 { return false }
+    return output(word % 256) >= 0 && output((word / 256) % 256) >= 0 && output(word / 65536) >= 0
+}
+
+fn drivingStream() i32 {
+    const land = Terrain { seed = 41 spacing = 1.0 }
+    if writeTile(land, -512, -512, 1024) != 0 { return 1 }
+    var cache = newCache(land)
+    var car = startVehicle(-295.0)
+    var tick = 0
+    while tick < 1200 {
+        const updated = vehicleTick(car, followRoad(car), &cache) else { return 1 }
+        car = updated
+        tick = tick + 1
+        if tick > 480 && tick % 5 == 0 {
+            if !poseWord(car.position.x) || !poseWord(car.position.y) || !poseWord(car.position.z) ||
+                !poseWord(car.yaw) || !poseWord(car.pitch) || !poseWord(car.roll) {
+                return 1
+            }
+        }
+    }
+    0
+}

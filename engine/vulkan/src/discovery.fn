@@ -31,6 +31,9 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--terrain" {
         mode = 3
     }
+    if len(args) == 1 && args[0] == "--drive" {
+        mode = 4
+    }
     if mode == 0 && len(args) != 0 {
         return 2
     }

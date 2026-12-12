@@ -24,11 +24,13 @@ typedef struct {
     VkPipeline pipeline;
     VkCommandPool commands;
     VkFence fence;
+    VkCommandBuffer cmd;
 } Frame;
 
 typedef struct {
     uint32_t width, height;
-    float first, second;
+    float first, second, z, yaw, pitch, roll;
+    int32_t drive;
 } Parameters;
 
 int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
@@ -91,7 +93,7 @@ int32_t strata_upload(uint64_t handle, uint32_t offset, uint32_t length) {
     CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
     size_t read = fread((uint8_t *)bytes + offset, 1, length, stdin);
     vkUnmapMemory(f->device, f->memory);
-    return read == length && fgetc(stdin) == EOF && !ferror(stdin) ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+    return read == length && !ferror(stdin) ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
 }
 
 int32_t strata_pipeline(uint64_t handle, _Bool useTerrain) {
@@ -147,22 +149,29 @@ int32_t strata_pipeline(uint64_t handle, _Bool useTerrain) {
     return vkCreateComputePipelines(f->device, VK_NULL_HANDLE, 1, &pipeline, NULL, &f->pipeline);
 }
 
-int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, float first, float second) {
+int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, double second, double z, double yaw, double pitch, double roll, int32_t drive) {
     Frame *f = (Frame *)(uintptr_t)handle;
     if (!w || !h || f->size / 4 < (uint64_t)w * h)
         return VK_ERROR_INITIALIZATION_FAILED;
     f->output = (uint64_t)w * h * 4;
-    VkCommandPoolCreateInfo pool = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .queueFamilyIndex = f->family
-    };
-    CHECK(vkCreateCommandPool(f->device, &pool, NULL, &f->commands));
-    VkCommandBufferAllocateInfo alloc = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = f->commands, .commandBufferCount = 1
-    };
-    VkCommandBuffer cmd;
-    CHECK(vkAllocateCommandBuffers(f->device, &alloc, &cmd));
+    if (!f->commands) {
+        VkCommandPoolCreateInfo pool = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+            .queueFamilyIndex = f->family
+        };
+        CHECK(vkCreateCommandPool(f->device, &pool, NULL, &f->commands));
+        VkCommandBufferAllocateInfo alloc = {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = f->commands, .commandBufferCount = 1
+        };
+        CHECK(vkAllocateCommandBuffers(f->device, &alloc, &f->cmd));
+        VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
+        CHECK(vkCreateFence(f->device, &fence, NULL, &f->fence));
+    } else {
+        CHECK(vkResetFences(f->device, 1, &f->fence));
+        CHECK(vkResetCommandPool(f->device, f->commands, 0));
+    }
+    VkCommandBuffer cmd = f->cmd;
     VkCommandBufferBeginInfo begin = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
@@ -170,7 +179,7 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, float first, fl
     CHECK(vkBeginCommandBuffer(cmd, &begin));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
-    Parameters params = { w, h, first, second };
+    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive };
     vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
     vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
     VkMemoryBarrier barrier = {
@@ -180,8 +189,6 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, float first, fl
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                          0, 1, &barrier, 0, NULL, 0, NULL);
     CHECK(vkEndCommandBuffer(cmd));
-    VkFenceCreateInfo fence = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
-    CHECK(vkCreateFence(f->device, &fence, NULL, &f->fence));
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1, .pCommandBuffers = &cmd

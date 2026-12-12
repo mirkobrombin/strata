@@ -23,6 +23,14 @@ fn noise(x f64, z f64, seed i32) f64 {
     lerp(south, north, v)
 }
 
+fn roadX(z f64) f64 {
+    65.0 * sine(z / 118.0) + 60.0 + 5.0 * sine(z / 42.0)
+}
+
+fn roadY(z f64) f64 {
+    21.0 + 5.0 * sine(z / 92.0) + 1.5 * sine(z / 39.0)
+}
+
 struct Terrain {
     seed i32
     spacing f64
@@ -49,7 +57,9 @@ struct Terrain {
         const river = x - 65.0 * sine(z / 118.0) - 0.38 * (warp - 45.0)
         const bank = fade(saturate((root(river * river) - 15.0) / 115.0))
         const bed = 1.0 + 0.0019 * river * river + height * 0.05 + 3.0 * noise(x / 37.0, z / 37.0, self.seed)
-        return lerp(bed, 12.0 + height, bank)
+        const lateral = x - roadX(z)
+        const blend = fade(saturate((root(lateral * lateral) - 5.0) / 18.0))
+        return lerp(roadY(z), lerp(bed, 12.0 + height, bank), blend)
     }
 
     fn Vertex(self, x f64, z f64) f64 {
@@ -73,15 +83,20 @@ fn writeTile(terrain Terrain, startX i32, startZ i32, cells i32) i32 {
     }
     var z = 0
     while z <= cells {
+        const encoded = i32.From(floorReal(roadX((f64.From(startZ) + f64.From(z)) * terrain.spacing) * 1024.0 + 524288.5)) else { return 3 }
+        var center = encoded
         var x = 0
         while x <= cells {
             const height = terrain.Elevation((f64.From(startX) + f64.From(x)) * terrain.spacing,
                 (f64.From(startZ) + f64.From(z)) * terrain.spacing)
             const value = i32.From(floorReal(height * 10.0 + 0.5)) else { return 3 }
-            if value < 0 || value > 65535 {
+            if value < 0 || value > 2047 {
                 return 3
             }
-            if output(value % 256) < 0 || output(value / 256) < 0 {
+            // The first four high five-bit fields carry the row centre in 1/1024 m units.
+            const lane = center % 32
+            center = center / 32
+            if output(value % 256) < 0 || output(value / 256 + lane * 8) < 0 {
                 return 1
             }
             x = x + 1

@@ -1,0 +1,44 @@
+package strata.runtime
+
+test "four suspension contacts accelerate and brake on a graded road" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    var tick = 0
+    while tick < 240 {
+        const updated = vehicleTick(car, followRoad(car), &cache) else { panic("terrain query") }
+        car = updated
+        tick = tick + 1
+    }
+    expect(car.contacts == 4)
+    expect(car.speed > 5.0)
+    const brake = Controls { throttle = 0.0 brake = 1.0 steer = 0.0 }
+    while tick < 480 {
+        const updated = vehicleTick(car, brake, &cache) else { panic("terrain query") }
+        car = updated
+        tick = tick + 1
+    }
+    expect(car.speed == 0.0)
+    expect(car.position.y > roadY(car.position.z))
+}
+
+test "airborne steering cannot create traction" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    car.position.y = 90.0
+    car.speed = 8.0
+    const input = Controls { throttle = 1.0 brake = 0.0 steer = 1.0 }
+    const next = vehicleTick(car, input, &cache) else { panic("terrain query") }
+    expect(next.contacts == 0 && next.yaw == car.yaw)
+    expect(next.speed < car.speed && next.heave < 0.0)
+}
+
+test "a vehicle outside the supported coordinate range cannot step" {
+    var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
+    var car = startVehicle(0.0)
+    car.position.z = 1000000100.0
+    const bad = match vehicleTick(car, followRoad(car), &cache) {
+        Ok(value): false
+        Err(reason): true
+    }
+    expect(bad)
+}
