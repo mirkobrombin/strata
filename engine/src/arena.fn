@@ -80,6 +80,8 @@ struct Arena {
         }
     }
 
+    fn Cells(self) [12]i32 { self.fields() }
+
     fn fields(self) [12]i32 {
         [self.tick, self.left.x, self.left.y, self.left.score, self.right.x, self.right.y,
             self.right.score, self.x, self.y, self.vx, self.vy, self.countdown]
@@ -123,4 +125,8 @@ fn readArena(line String) Result<Arena, DocumentError> {
         x = fields[7] y = fields[8] vx = fields[9] vy = fields[10] countdown = fields[11] }
     if state.Snapshot() != line || state.vx == 0 { return .Err(.Invalid) }
     .Ok(state)
+}
+
+fn ArenaFrame(source String) Result<Arena, DocumentError> {
+    readArena(source)
 }

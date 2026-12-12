@@ -1,0 +1,41 @@
+package strata.vulkan
+
+extern c fn mapCanvas(handle u64, &address u64) i32 as strata_map_canvas
+extern c fn unmapCanvas(handle u64) void as strata_unmap_canvas
+
+struct Canvas {
+    address u64
+    count u32
+    failed bool
+
+    fn shape(&self, x f64, y f64, w f64, h f64, radius f64, stroke f64, color i32, glow f64) void {
+        if self.count >= 64 || !(w > 0.0 && h > 0.0 && radius >= 0.0 && radius <= w && radius <= h &&
+            stroke >= 0.0 && glow >= 0.0 && color >= 0 && color <= 16777215) {
+            self.failed = true
+            return
+        }
+        const offset = self.count * 8
+        storeFloat(self.address, offset, x)
+        storeFloat(self.address, offset + 1, y)
+        storeFloat(self.address, offset + 2, w)
+        storeFloat(self.address, offset + 3, h)
+        storeFloat(self.address, offset + 4, radius)
+        storeFloat(self.address, offset + 5, stroke)
+        storeFloat(self.address, offset + 6, f64.From(color))
+        storeFloat(self.address, offset + 7, glow)
+        self.count = self.count + 1
+    }
+
+    fn circle(&self, x f64, y f64, r f64, stroke f64, tint i32, glow f64) void {
+        self.shape(x, y, r, r, r, stroke, tint, glow)
+    }
+
+    fn submit(&self, handle u64, w u32, h u32, order i32, background i32) i32 {
+        unmapCanvas(handle)
+        const count = self.count
+        self.address = 0
+        self.count = 64
+        if self.failed || w > 3840 || h > 2160 { return -1 }
+        return dispatch(handle, w, h, f64.From(count), f64.From(background), 0.0, 0.0, 0.0, 0.0, order)
+    }
+}

@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+build=$TMPDIR
+runtime=${STRATA_TEST_RUNTIME:-$build/devices}
+headless=${STRATA_TEST_HOST:-$build/headless}
+dir=$(mktemp -d "$TMPDIR/g.XXXXXX")
+export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
+mkdir -m 700 "$dir/config"
+touch "$dir/config/autostart"
+export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
+export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=wayland WLR_LIBINPUT_NO_DEVICES=1
+unset WAYLAND_DISPLAY DISPLAY
+labwc -C "$dir/config" >"$dir/lab.log" 2>&1 &
+compositor=$!
+trap 'kill -TERM "$compositor" 2>/dev/null || true' EXIT
+export WAYLAND_DISPLAY=wayland-0
+for i in {1..100}; do
+    [[ -S "$dir/wayland-0" ]] && break
+    sleep .05
+done
+test -S "$dir/wayland-0"
+export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+export VK_LOADER_DEBUG=layer,error
+export STRATA_SEAT="$dir/orange.seat"
+timeout 35 "$headless" --host "$dir" > "$dir/host.log" &
+host=$!
+for i in {1..100}; do
+    [[ -s "$STRATA_SEAT" ]] && break
+    sleep .02
+done
+test -s "$STRATA_SEAT"
+timeout 33 "$runtime" --arena > "$dir/client.log" 2> "$dir/driver.log" &
+client=$!
+for i in {1..100}; do
+    grep -q '^Swapchain ' "$dir/driver.log" && break
+    sleep .05
+done
+sleep .3
+grim "$dir/lobby.png"
+wlrctl toplevel maximize "app_id:${runtime##*/}"
+sleep .6
+wtype -k space
+sleep .4
+timeout 30 "$headless" --peer "$dir/blue.seat" > "$dir/blue.log" &
+peer=$!
+wtype -P w -s 1200 -p w
+wtype -P d -s 500 -p d
+sleep 1
+grim "$dir/live.png"
+wait "$peer"
+wait "$host"
+wait "$client"
+grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
+if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; then exit 1; fi
+result=$(grep '^pulse/1 ' "$dir/host.log")
+test "$result" = "$(grep '^pulse/1 ' "$dir/client.log")"
+test "$result" = "$(grep '^pulse/1 ' "$dir/blue.log" | tail -1)"
+grep -q ' 410 -178 ' "$dir/blue.log"
+echo "$dir $result"

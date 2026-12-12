@@ -5,6 +5,7 @@
 #include "studio.h"
 #include "terrain.h"
 #include "mesh.h"
+#include "canvas.h"
 
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #call, r); return r; } } while (0)
@@ -163,8 +164,8 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
-        .pCode = (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
+        .codeSize = (mode == 13 || mode == 14) ? sizeof(canvas) : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
+        .pCode = (mode == 13 || mode == 14) ? canvas : (mode == 6 || mode == 9 || mode == 11 || mode == 12) ? mesh : mode >= 3 ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -376,4 +377,18 @@ int32_t strata_refit(uint64_t handle, uint32_t offset, double phase) {
 void strata_weather(uint64_t handle, double x, double y, double z, double rain, double wet, double time) {
     Frame *f = (Frame *)(uintptr_t)handle;
     f->weather = (Weather){x, y, z, rain, wet, time};
+}
+
+int32_t strata_map_canvas(uint64_t handle, uint64_t *address) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (f->size < 2048) return VK_ERROR_INITIALIZATION_FAILED;
+    void *bytes;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
+    *address = (uintptr_t)bytes + f->size - 2048;
+    return 0;
+}
+
+void strata_unmap_canvas(uint64_t handle) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    vkUnmapMemory(f->device, f->memory);
 }

@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 w = Path(os.environ["TMPDIR"])
-binary = w / "headless"
+binary = Path(os.environ.get("STRATA_TEST_HOST", w / "headless"))
 processes = []
 
 

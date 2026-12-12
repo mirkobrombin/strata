@@ -1,0 +1,131 @@
+package strata.vulkan
+
+import strata.runtime
+import std.env
+import std.text
+
+fn drawArena(handle u64, state runtime.Arena, waiting bool, width u32, height u32, order i32) i32 {
+    var address u64 = 0
+    if mapCanvas(handle, &address) != 0 { return -1 }
+    var c = Canvas { address = address count = 0 failed = false }
+    const a = state.Cells()
+    const ice = 3207423
+    const fire = 16737603
+    const chalk = 15139071
+    const lines = 2440280
+    c.shape(0.0, 0.0, 455.0, 225.0, 30.0, 0.0, 791082, 0.0)
+    c.shape(0.0, 0.0, 455.0, 225.0, 30.0, 3.0, lines, 9.0)
+    c.circle(0.0, 0.0, 76.0, 2.0, lines, 0.0)
+    c.shape(0.0, 0.0, 1.0, 221.0, 0.0, 0.0, lines, 0.0)
+    var side = -1
+    while side <= 1 {
+        const s = f64.From(side)
+        var tint = ice
+        var slot usize = 1
+        if side > 0 {
+            tint = fire
+            slot = 4
+        }
+        const x = f64.From(a[slot])
+        const y = f64.From(a[slot + 1])
+        c.shape(s * 454.0, 0.0, 2.0, 187.0, 2.0, 0.0, tint, 9.0)
+        c.shape(s * 375.0, 0.0, 74.0, 148.0, 54.0, 1.5, lines, 0.0)
+        c.shape(s * 303.0, -246.0, 150.0, 1.0, 1.0, 0.0, lines, 0.0)
+        c.shape(x, y, 12.0, 42.0, 10.0, 0.0, tint, 12.0)
+        c.shape(x - 6.0 * s, y, 2.0, 31.0, 2.0, 0.0, chalk, 0.0)
+        var j = 0
+        while j < 3 {
+            var fill = lines
+            if a[slot + 2] > j { fill = tint }
+            c.shape(s * (48.0 + f64.From(j) * 40.0), -246.0, 16.0, 5.0, 3.0, 0.0, fill, 4.0)
+            j = j + 1
+        }
+        side = side + 2
+    }
+    const px = f64.From(a[7])
+    const py = f64.From(a[8])
+    if a[11] == 0 {
+        var trail = 4
+        while trail > 0 {
+            const t = f64.From(trail)
+            c.circle(px - t * f64.From(a[9]), py - t * f64.From(a[10]), 9.0 - t * 1.5, 0.0, lines, 2.0)
+            trail = trail - 1
+        }
+    } else {
+        c.circle(0.0, 0.0, 16.0 + f64.From(a[11]), 2.0, chalk, 3.0)
+    }
+    c.circle(px, py, 12.0, 0.0, chalk, 14.0)
+    c.shape(0.0, 245.0, 448.0, 2.0, 2.0, 0.0, lines, 0.0)
+    const remain = 448.0 * (1.0 - f64.From(a[0]) / 5400.0)
+    if remain > 2.0 { c.shape(0.0, 245.0, remain, 2.0, 2.0, 0.0, chalk, 0.0) }
+    if waiting {
+        c.shape(0.0, 0.0, 52.0, 52.0, 26.0, 0.0, 791082, 0.0)
+        c.shape(-10.0, 0.0, 5.0, 21.0, 4.0, 0.0, chalk, 5.0)
+        c.shape(10.0, 0.0, 5.0, 21.0, 4.0, 0.0, chalk, 5.0)
+    }
+    if state.Finished() {
+        var winner = chalk
+        if a[3] > a[6] { winner = ice }
+        if a[3] < a[6] { winner = fire }
+        c.shape(0.0, 0.0, 455.0, 225.0, 30.0, 6.0, winner, 14.0)
+        c.circle(0.0, 0.0, 52.0, 10.0, winner, 10.0)
+    }
+    c.submit(handle, width, height, order, 329238)
+}
+
+fn arena(handle u64) i32 {
+    const value = env.Get("STRATA_SEAT") else { return -1 }
+    const path = match value {
+        Some(file): file
+        None: { return -1 }
+    }
+    const opened = runtime.JoinMatch(path) else { return -1 }
+    var peer = opened
+    var end u64 = 0
+    while true {
+        const keys = controls()
+        if keys < 0 { break }
+        var width u32 = 0
+        var height u32 = 0
+        var order = 0
+        const ready = displaySize(handle, &width, &height, &order)
+        if ready < 0 { return -1 }
+        if !peer.Pump(keys & 15, 14) { return -1 }
+        if ready == 0 { continue }
+        const state = peer.Predicted(keys & 15)
+        if drawArena(handle, state, peer.Waiting, width, height, order) != 0 || present(handle) < 0 { return -1 }
+        if state.Finished() {
+            if end == 0 { end = milliseconds() + 1800 }
+            if milliseconds() >= end { break }
+        }
+    }
+    print(peer.State().Snapshot())
+    0
+}
+
+fn replay(handle u64) i32 {
+    var tick = 0
+    while true {
+        var builder = text.NewBuilder()
+        var size = 0
+        while size < 128 {
+            const ch = inputByte()
+            if ch < 0 { return -1 }
+            if ch == 10 && size == 0 { continue }
+            const value = u64.From(ch) else { return -1 }
+            const ok = builder.WriteCodePoint(value) else { return -1 }
+            size = size + 1
+            if ch == 10 { break }
+        }
+        const source = builder.Finish() else { return -1 }
+        const state = runtime.ArenaFrame(source) else { return -1 }
+        const a = state.Cells()
+        if a[0] <= tick { return -1 }
+        tick = a[0]
+        if tick % 2 == 0 || state.Finished() {
+            if drawArena(handle, state, false, 960, 540, 1) != 0 || readback(handle) != 0 { return -1 }
+        }
+        if state.Finished() { return 0 }
+    }
+    0
+}

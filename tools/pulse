@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+base=${XDG_STATE_HOME:-$HOME/.local/state}/strata
+mkdir -p "$base"
+room=$(mktemp -d "$base/pulse.XXXXXXXX")
+server=
+peer=
+cleanup() {
+    if [[ -n $peer ]]; then kill "$peer" 2>/dev/null || true; fi
+    if [[ -n $server ]]; then kill "$server" 2>/dev/null || true; fi
+    wait || true
+    rm -f "$room/blue.seat" "$room/orange.seat"
+    rmdir "$room"
+}
+trap cleanup EXIT
+./headless --host "$room" &
+server=$!
+for i in {1..100}; do
+    [[ -s "$room/orange.seat" ]] && break
+    kill -0 "$server"
+    sleep .05
+done
+test -s "$room/orange.seat"
+./headless --peer "$room/blue.seat" > /dev/null &
+peer=$!
+STRATA_SEAT="$room/orange.seat" ./strata --arena

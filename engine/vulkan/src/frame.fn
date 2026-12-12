@@ -46,13 +46,15 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     const mesh = mode == 6 || mode == 9
     const deforming = mode == 11 || mode == 12
     if mode == 9 { frameBytes = frameBytes + 560 }
-    if mode == 5 { frameBytes = 3840 * 2160 * 4 }
+    if mode == 5 || mode == 13 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
     var stride u32 = 9
     const paged = mode == 5 || mode == 7 || mode == 8 || mode == 10
+    const canvas = mode == 13 || mode == 14
     if mode >= 3 {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
+        if canvas { extra = 2048 }
     }
     if status == 0 {
         if mesh || deforming { extra = meshBytes(&stride) }
@@ -62,7 +64,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     if status == 0 {
         status = storage(handle, frameBytes + extra + extra % 4)
     }
-    if status == 0 && extra != 0 && !paged {
+    if status == 0 && extra != 0 && !paged && !canvas {
         status = upload(handle, frameBytes, extra)
         if status == 0 && mesh {
             status = checkBuffer(handle, frameBytes, stride)
@@ -73,12 +75,14 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         status = makePipeline(handle, mode)
     }
     if status == 0 && mode == 5 { status = play(handle) }
+    if status == 0 && mode == 13 { status = arena(handle) }
+    if status == 0 && mode == 14 { status = replay(handle) }
     if status == 0 && mode == 7 { status = exercisePages(handle) }
     if status == 0 && mode == 8 { status = replayTrial(handle) }
     if status == 0 && mode == 10 { status = weatherFrames(handle) }
     if status == 0 && mode == 9 { status = instanceFrames(handle, frameBytes) }
     if status == 0 && deforming { status = deformFrames(handle, frameBytes, extra, mode - 7) }
-    if status == 0 && !paged && mode != 9 && !deforming {
+    if status == 0 && !paged && !canvas && mode != 9 && !deforming {
         if mode == 4 {
             status = driveFrames(handle)
         } else {
@@ -88,7 +92,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
             }
         }
     }
-    if status == 0 && mode >= 3 && !paged && inputByte() >= 0 { status = -1 }
+    if status == 0 && mode >= 3 && !paged && !canvas && inputByte() >= 0 { status = -1 }
     closeDevice(handle)
     status
 }

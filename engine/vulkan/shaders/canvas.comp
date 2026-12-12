@@ -1,0 +1,36 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0,std430) buffer Surface { uint words[]; };
+layout(push_constant) uniform View { uvec2 size; float count; float background; float z; float yaw; float pitch; float roll; int order; } view;
+
+vec3 rgb(float packedColor) {
+    return unpackUnorm4x8(uint(packedColor)).bgr;
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(pixel,view.size))) return;
+    float scale = min(view.size.x/960.0,view.size.y/540.0);
+    vec2 p = (vec2(pixel)+0.5-vec2(view.size)*0.5)/scale;
+    vec3 color = rgb(view.background);
+    uint base = words.length()-512;
+    float aa = 0.72/scale;
+    for (uint j=0;j<uint(view.count);j++) {
+        uint i = base+8*j;
+        vec2 center = uintBitsToFloat(uvec2(words[i],words[i+1]));
+        vec2 extent = uintBitsToFloat(uvec2(words[i+2],words[i+3]));
+        vec2 q = abs(p-center)-extent;
+        float glow = uintBitsToFloat(words[i+7]);
+        if (max(q.x,q.y) > aa+glow*4.0) continue;
+        float radius = uintBitsToFloat(words[i+4]);
+        float stroke = uintBitsToFloat(words[i+5]);
+        vec3 tint = rgb(uintBitsToFloat(words[i+6]));
+        q += radius;
+        float d = length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;
+        if (stroke > 0) d = abs(d+0.5*stroke)-0.5*stroke;
+        if (glow > 0) color += 0.38*tint*exp(-max(d,0.0)/glow);
+        color = mix(color,tint,1.0-smoothstep(-aa,aa,d));
+    }
+    if (view.order == 2) color = color.bgr;
+    words[pixel.y*view.size.x+pixel.x] = packUnorm4x8(vec4(color,1.0));
+}

@@ -15,6 +15,15 @@ struct ArenaPeer {
     blue bool
 
     fn State(self) Arena { self.pubState }
+    fn Blue(self) bool { self.blue }
+
+    fn Predicted(self, keys i32) Arena {
+        var state = self.pubState
+        if !self.Waiting && !state.Finished() {
+            if self.blue { state.left.move(keys, -1) } else { state.right.move(keys, 1) }
+        }
+        state
+    }
 
     fn Pump(&self, keys i32, wait u64) bool {
         if keys < 0 || keys > 15 || wait > 1000 { return false }
