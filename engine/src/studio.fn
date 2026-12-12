@@ -1,0 +1,29 @@
+package strata.runtime
+
+fn encodeSRGB(value f64) i32 {
+    const mapped = saturate(value * (2.51 * value + 0.03) / (value * (2.43 * value + 0.59) + 0.14))
+    var encoded = 12.92 * mapped
+    if mapped > 0.0031308 {
+        encoded = 1.055 * power(mapped, 1.0 / 2.4) - 0.055
+    }
+    const result = i32.From(floorReal(encoded * 255.0 + 0.5)) else {
+        panic("invalid radiance")
+    }
+    result
+}
+
+fn studio(first f64, second f64) Scene {
+    Scene {
+        left = Sphere { center = vector(-0.88, 1.0 + first, 0.25) radius = 1.0 color = vector(0.014, 0.32, 0.32) }
+        right = Sphere { center = vector(0.93, 0.68 + second, -0.5) radius = 0.68 color = vector(0.92, 0.17, 0.035) }
+        light = unit(vector(-0.65, 0.86, -0.48))
+    }
+}
+
+fn pixel(scene Scene, camera Vec3, x i32, y i32, width i32, height i32) Vec3 {
+    const h = f64.From(height)
+    const dx = f64.From(x) + 0.5 - f64.From(width) * 0.5
+    const dy = h * (172.0 / 540.0) - f64.From(y) - 0.5
+    const ray = unit(vector(dx, dy, h * (780.0 / 540.0)))
+    shade(scene, camera, ray, true)
+}

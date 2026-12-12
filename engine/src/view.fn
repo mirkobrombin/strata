@@ -2,30 +2,14 @@ package strata.runtime
 
 extern c fn output(value i32) i32 as putchar
 
-fn encodeSRGB(value f64) i32 {
-    const mapped = saturate(value * (2.51 * value + 0.03) / (value * (2.43 * value + 0.59) + 0.14))
-    var encoded = 12.92 * mapped
-    if mapped > 0.0031308 {
-        encoded = 1.055 * power(mapped, 1.0 / 2.4) - 0.055
-    }
-    const result = i32.From(floorReal(encoded * 255.0 + 0.5)) else {
-        panic("invalid radiance")
-    }
-    result
-}
-
 fn render(first f64, second f64) i32 {
-    const scene = Scene {
-        left = Sphere { center = vector(-0.88, 1.0 + first, 0.25) radius = 1.0 color = vector(0.014, 0.32, 0.32) }
-        right = Sphere { center = vector(0.93, 0.68 + second, -0.5) radius = 0.68 color = vector(0.92, 0.17, 0.035) }
-        light = unit(vector(-0.65, 0.86, -0.48))
-    }
+    const scene = studio(first, second)
+    const camera = vector(0.0, 1.65, -5.2)
     var y = 0
     while y < 540 {
         var x = 0
         while x < 960 {
-            const ray = unit(vector(f64.From(x) - 479.5, 171.5 - f64.From(y), 780.0))
-            const rgb = shade(scene, vector(0.0, 1.65, -5.2), ray, true)
+            const rgb = pixel(scene, camera, x, y, 960, 540)
             if output(encodeSRGB(rgb.x)) < 0 || output(encodeSRGB(rgb.y)) < 0 || output(encodeSRGB(rgb.z)) < 0 {
                 return 1
             }
