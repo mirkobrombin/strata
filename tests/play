@@ -39,10 +39,19 @@ for i in {1..600}; do
     sleep .1
 done
 grep -q '^Swapchain ' "$dir/driver.log" || { tail "$dir/driver.log"; exit 1; }
-sleep .5
-grim "$dir/start.png"
 app=${STRATA_TEST_RUNTIME:-devices}
+for i in {1..300}; do
+    wlrctl toplevel find "app_id:${app##*/}" && break
+    kill -0 "$game"
+    sleep .1
+done
+grim "$dir/start.png"
 wlrctl toplevel maximize "app_id:${app##*/}"
+for i in {1..150}; do
+    if [[ $(grep -c '^Swapchain ' "$dir/driver.log") -ge 2 ]]; then break; fi
+    kill -0 "$game"
+    sleep .1
+done
 sleep .5
 grim "$dir/resize.png"
 wtype -P w -s 1600 -p w
