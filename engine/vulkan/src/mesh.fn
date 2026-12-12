@@ -1,5 +1,6 @@
 package strata.vulkan
 
+import strata.runtime
 extern c fn checkBuffer(handle u64, offset u32, stride u32) i32 as strata_check_buffer
 extern c fn mappedWord(address u64, index u32) i32 as strata_word
 
@@ -54,5 +55,43 @@ fn subtree(address u64, start u32, limit u32, depth u32, stride u32) u32 {
 
 extern c fn Validate(address u64, length u32, stride u32) i32 as strata_validate {
     if length == 0 || subtree(address, 0, length, 0, stride) != length { return -1 }
+    0
+}
+
+extern c fn storeFloat(destination u64, index u32, value f64) void as strata_store_float
+extern c fn refit(handle u64, offset u32, phase f64) i32 as strata_refit
+
+fn bound(geometry u64, index u32) f64 {
+    f64.From(mappedWord(geometry, index)) / 4096.0
+}
+
+extern c fn Instances(destination u64, geometry u64, phase f64) i32 as strata_instances {
+    const low = [bound(geometry, 0), bound(geometry, 2), bound(geometry, 4)]
+    const high = [bound(geometry, 1), bound(geometry, 3), bound(geometry, 5)]
+    const nodes = runtime.InstanceFrame(low, high, phase) else { return -1 }
+    var i usize = 0
+    var word u32 = 0
+    while i < 7 {
+        const packed = nodes[i].Packed()
+        var j usize = 0
+        while j < 20 {
+            storeFloat(destination, word, packed[j])
+            word = word + 1
+            j = j + 1
+        }
+        i = i + 1
+    }
+    0
+}
+
+fn instanceFrames(handle u64, offset u32) i32 {
+    var frame = 0
+    while frame < 48 {
+        const phase = 6.283185307179586 * f64.From(frame) / 48.0
+        if refit(handle, offset, phase) != 0 { return -1 }
+        if dispatch(handle, 960, 540, 1.0, 0.68, 0.0, 0.0, 0.0, 0.0, 3) != 0 { return -1 }
+        if readback(handle) != 0 { return -1 }
+        frame = frame + 1
+    }
     0
 }

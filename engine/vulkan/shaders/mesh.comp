@@ -1,7 +1,7 @@
 #version 450
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0,std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; } view;
+layout(push_constant) uniform View { uvec2 size; float first; float second; float z; float yaw; float pitch; float roll; int mode; } view;
 const uint root = 960*540;
 const vec3 sun = normalize(vec3(-0.75,0.94,-0.38));
 
@@ -23,10 +23,10 @@ vec2 uvAt(uint i) {
     return vec2(ivec2(words[i],words[i+1]))/65536.0;
 }
 
-float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
+float traceMesh(uint start, vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
     vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
     uint end = words.length();
-    uint i = root;
+    uint i = start;
     hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
     while (i < end) {
         vec3 a = (corner(i)-origin)*inv;
@@ -77,6 +77,44 @@ float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shado
     return nearest;
 }
 
+vec3 floats(uint i) {
+    return uintBitsToFloat(uvec3(words[i],words[i+1],words[i+2]));
+}
+
+float trace(vec3 origin, vec3 ray, float nearest, out SurfaceHit hit, bool shadow) {
+    if (view.mode != 3) return traceMesh(root,origin,ray,nearest,hit,shadow);
+    hit = SurfaceHit(vec3(0),vec3(0),vec2(0),0u);
+    vec3 inv = 1.0/mix(ray,vec3(1e-12),lessThan(abs(ray),vec3(1e-12)));
+    uint i = root;
+    while (i < root+140) {
+        uint span = uint(uintBitsToFloat(words[i+6]));
+        vec3 a = (floats(i)-origin-0.00001)*inv;
+        vec3 b = (floats(i+3)-origin+0.00001)*inv;
+        vec3 lo = min(a,b), hi = max(a,b);
+        float enter = max(max(lo.x,lo.y),max(lo.z,0.0));
+        float leave = min(min(hi.x,hi.y),min(hi.z,nearest));
+        if (enter>leave) {
+            i += span*20;
+            continue;
+        }
+        if (span == 1) {
+            mat3 inverseBasis = mat3(floats(i+8),floats(i+11),floats(i+14));
+            vec3 local = inverseBasis*origin+floats(i+17);
+            SurfaceHit candidate;
+            float t = traceMesh(root+140,local,inverseBasis*ray,nearest,candidate,shadow);
+            if (t < nearest) {
+                if (shadow) return t;
+                nearest = t;
+                hit = candidate;
+                hit.normal = normalize(transpose(inverseBasis)*candidate.normal);
+                hit.face = normalize(transpose(inverseBasis)*candidate.face);
+            }
+        }
+        i += 20;
+    }
+    return nearest;
+}
+
 vec3 render(vec2 uv) {
     vec3 low = corner(root), high = corner(root+1);
     float scale = max(length(high-low),0.001);
@@ -85,6 +123,14 @@ vec3 render(vec2 uv) {
     vec3 right = normalize(cross(vec3(0,1,0),forward));
     vec3 eye = center-forward*scale*1.52;
     vec3 ray = normalize(forward*1.88+uv.x*right-uv.y*cross(forward,right));
+    if (view.mode == 3) {
+        scale = 2.8;
+        low.y = -0.52;
+        eye = vec3(0.38,0.69,-3.25);
+        forward = normalize(-eye);
+        right = normalize(cross(vec3(0,1,0),forward));
+        ray = normalize(forward*1.72+uv.x*right-uv.y*cross(forward,right));
+    }
     float plane = ray.y<0 ? (low.y-eye.y)/ray.y : 1e6;
     SurfaceHit hit;
     float t = trace(eye,ray,plane,hit,false);

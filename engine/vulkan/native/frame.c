@@ -157,8 +157,8 @@ int32_t strata_pipeline(uint64_t handle, int32_t mode) {
     CHECK(vkCreatePipelineLayout(f->device, &layout, NULL, &f->layout));
     VkShaderModuleCreateInfo shader = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = mode == 6 ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
-        .pCode = mode == 6 ? mesh : mode >= 3 ? terrain : studio
+        .codeSize = (mode == 6 || mode == 9) ? sizeof(mesh) : mode >= 3 ? sizeof(terrain) : sizeof(studio),
+        .pCode = (mode == 6 || mode == 9) ? mesh : mode >= 3 ? terrain : studio
     };
     CHECK(vkCreateShaderModule(f->device, &shader, NULL, &f->shader));
     VkComputePipelineCreateInfo pipeline = {
@@ -347,4 +347,22 @@ int32_t strata_transfer(uint64_t handle, uint32_t slot) {
 void strata_course(uint64_t handle, double x, double y, double z, int32_t state, int32_t gates, int32_t ticks) {
     Frame *f = (Frame *)(uintptr_t)handle;
     f->course = (Course){ x, y, z, state, gates, ticks };
+}
+
+extern int32_t strata_instances(uint64_t destination, uint64_t geometry, double phase);
+
+void strata_store_float(uint64_t destination, uint32_t index, double value) {
+    ((float *)(uintptr_t)destination)[index] = (float)value;
+}
+
+int32_t strata_refit(uint64_t handle, uint32_t offset, double phase) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    if (offset % 4 || offset < 560 || (uint64_t)offset + 24 > f->size)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    void *bytes;
+    CHECK(vkMapMemory(f->device, f->memory, 0, f->size, 0, &bytes));
+    uintptr_t geometry = (uintptr_t)bytes + offset;
+    int32_t result = strata_instances(geometry - 560, geometry, phase);
+    vkUnmapMemory(f->device, f->memory);
+    return result;
 }

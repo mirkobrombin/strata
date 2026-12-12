@@ -1,0 +1,31 @@
+package strata.runtime
+
+test "refit includes all eight corners under reflection and shear" {
+    const mesh = Bounds { low = vector(-1.0, -2.0, -3.0) high = vector(1.0, 2.0, 3.0) }
+    var matrix = translation(vector(12.0, 7.0, 5.0))
+    matrix.x.x = -2.0
+    matrix.y.x = 0.5
+    matrix.z.y = -2.0
+    var poses = [Pose { id = 1 world = matrix }, Pose { id = 2 world = translation(vector(-6.0, 0.0, 0.0)) }]
+    var tree = [emptyInstance(), emptyInstance(), emptyInstance()]
+    expect(refitInstances(mesh, poses, &tree))
+    expect(tree[0].span == 3 && tree[1].span == 1 && tree[2].span == 1)
+    expect(closePoint(tree[1].bounds.low, vector(9.0, -1.0, 2.0)))
+    expect(closePoint(tree[1].bounds.high, vector(15.0, 15.0, 8.0)))
+    expect(closePoint(tree[0].bounds.low, vector(-7.0, -2.0, -3.0)))
+    expect(closePoint(tree[1].inverse.Point(matrix.Point(mesh.low)), mesh.low))
+    poses[0].world.origin.x = 24.0
+    expect(refitInstances(mesh, poses, &tree))
+    expect(tree[0].bounds.high.x == 27.0)
+    poses[1].world.x.x = 0.0
+    expect(!refitInstances(mesh, poses, &tree))
+}
+
+test "instance frame rebuilds bounds without changing subtree spans" {
+    const low = [-1.0,-2.0,-3.0]
+    const high = [1.0,2.0,3.0]
+    const first = InstanceFrame(low, high, 0.0) else { panic("first") }
+    const last = InstanceFrame(low, high, 1.0) else { panic("second") }
+    expect(first[0].span == 7 && last[1].span == 3)
+    expect(first[2].Packed()[0] != last[2].Packed()[0])
+}

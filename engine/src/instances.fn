@@ -1,0 +1,106 @@
+package strata.runtime
+
+struct Bounds {
+    low Vec3
+    high Vec3
+
+    fn Merge(self, other Bounds) Bounds {
+        var low = self.low
+        var high = self.high
+        if other.low.x < low.x { low.x = other.low.x }
+        if other.low.y < low.y { low.y = other.low.y }
+        if other.low.z < low.z { low.z = other.low.z }
+        if other.high.x > high.x { high.x = other.high.x }
+        if other.high.y > high.y { high.y = other.high.y }
+        if other.high.z > high.z { high.z = other.high.z }
+        Bounds { low = low high = high }
+    }
+
+    fn Transformed(self, matrix Affine) Bounds {
+        const center = matrix.Point(scale(add(self.low, self.high), 0.5))
+        const size = scale(add(self.high, scale(self.low, -1.0)), 0.5)
+        const radius = add(absolute(scale(matrix.x, size.x)), add(absolute(scale(matrix.y, size.y)), absolute(scale(matrix.z, size.z))))
+        Bounds { low = add(center, scale(radius, -1.0)) high = add(center, radius) }
+    }
+}
+
+fn absolute(v Vec3) Vec3 {
+    var p = v
+    if p.x < 0.0 { p.x = -p.x }
+    if p.y < 0.0 { p.y = -p.y }
+    if p.z < 0.0 { p.z = -p.z }
+    p
+}
+
+struct InstanceNode {
+    bounds Bounds
+    span usize
+    inverse Affine
+
+    fn Packed(self) [20]f64 {
+        const b = self.bounds
+        const m = self.inverse
+        const skip = f64.From(self.span) else { panic("invalid instance span") }
+        return [b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z, skip, 0.0,
+            m.x.x, m.x.y, m.x.z, m.y.x, m.y.y, m.y.z, m.z.x, m.z.y, m.z.z, m.origin.x, m.origin.y, m.origin.z]
+    }
+}
+
+fn emptyInstance() InstanceNode {
+    const zero = vector(0.0, 0.0, 0.0)
+    InstanceNode { bounds = Bounds { low = zero high = zero } span = 0 inverse = translation(zero) }
+}
+
+fn refitRange(mesh Bounds, poses [Pose], &nodes [InstanceNode], at usize, first usize, count usize) bool {
+    var node = emptyInstance()
+    node.span = 2 * count - 1
+    if count == 1 {
+        const transform = poses[first].world
+        const inverse = match transform.Inverse() {
+            None: { return false }
+            Some(value): value
+        }
+        if !boundedTransform(inverse) || !boundedTransform(transform) { return false }
+        node.inverse = inverse
+        node.bounds = mesh.Transformed(transform)
+    } else {
+        const left = count / 2
+        const right = at + 2 * left
+        if !refitRange(mesh, poses, &nodes, at + 1, first, left) { return false }
+        if !refitRange(mesh, poses, &nodes, right, first + left, count - left) { return false }
+        node.bounds = nodes[at + 1].bounds.Merge(nodes[right].bounds)
+    }
+    nodes[at] = node
+    true
+}
+
+fn refitInstances(mesh Bounds, poses [Pose], &nodes [InstanceNode]) bool {
+    if len(poses) == 0 || len(poses) > 65536 || len(nodes) != 2 * len(poses) - 1 { return false }
+    if !boundedPoint(mesh.low) || !boundedPoint(mesh.high) { return false }
+    if mesh.low.x > mesh.high.x || mesh.low.y > mesh.high.y || mesh.low.z > mesh.high.z { return false }
+    refitRange(mesh, poses, &nodes, 0, 0, len(poses))
+}
+
+fn InstanceFrame(low [3]f64, high [3]f64, phase f64) Result< [7]InstanceNode, i32> {
+    const mesh = Bounds { low = vector(low[0], low[1], low[2]) high = vector(high[0], high[1], high[2]) }
+    const center = scale(add(mesh.low, mesh.high), -0.5)
+    const extent = add(mesh.high, scale(mesh.low, -1.0))
+    const width = root(dot(extent, extent))
+    if width < 0.00001 { return .Err(1) }
+    const axis = vector(0.0, 1.0, 0.0)
+    var poses = [emptyPose(), emptyPose(), emptyPose(), emptyPose()]
+    var i usize = 0
+    while i < 4 {
+        const j = f64.From(i) else { return .Err(1) }
+        const angle = phase + j * 1.5707963267948966
+        const offset = vector((j - 1.5) * 0.74, 0.12 * sine(angle), 0.06 * cosine(angle))
+        const size = (0.76 + 0.14 * cosine(angle)) / width
+        const matrix = localTransform(offset, axis, angle, vector(size, size, size * 0.8))
+        poses[i] = Pose { id = u64.From(i) + 1 world = matrix.Compose(translation(center)) }
+        i = i + 1
+    }
+    const blank = emptyInstance()
+    var tree = [blank, blank, blank, blank, blank, blank, blank]
+    if !refitInstances(mesh, poses, &tree) { return .Err(1) }
+    .Ok(tree)
+}
