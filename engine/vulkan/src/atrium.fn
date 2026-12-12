@@ -15,16 +15,18 @@ fn atriumGraph() runtime.FrameGraph {
     graph
 }
 
-fn atriumFrames(handle u64, graph runtime.FrameGraph, preview bool) i32 {
+fn atriumFrames(handle u64, graph runtime.FrameGraph, preview bool, bounce bool) i32 {
     const hdr = graph.Offset(0)
     const bright = graph.Offset(1)
     const horizontal = graph.Offset(2)
     const vertical = graph.Offset(3)
+    var indirect u32 = 0
+    if bounce { indirect = 1 }
     var samples = 64
     if preview { samples = 1 }
     var i = 0
     while i < samples {
-        if recordPass(handle, 1, 1920, 1080, 0, 0, hdr) != 0 { return -1 }
+        if recordPass(handle, 1, 1920, 1080, 0, indirect, hdr) != 0 { return -1 }
         if recordPass(handle, 2, 960, 540, hdr, 0, bright) != 0 { return -1 }
         if recordPass(handle, 3, 960, 540, bright, 0, horizontal) != 0 { return -1 }
         if recordPass(handle, 4, 960, 540, horizontal, 0, vertical) != 0 { return -1 }

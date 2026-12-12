@@ -155,6 +155,22 @@ float furnace(ivec2 p) {
     }
     return total/2048.;
 }
+vec3 incoming(vec3 q,vec3 ray,vec3 l) {
+    Hit h=trace(q,ray);
+    if(v.aux==0u) {
+        if(h.id==0) return mix(vec3(.064,.046,.032),sky,.47+.47*ray.y);
+        return mix(vec3(.065,.046,.03),vec3(.25,.182,.123),smoothstep(.0,1.8,h.t));
+    }
+    if(h.id==0) return environment(ray,false);
+    if(dot(h.n,l)<=0. || dot(h.n,ray)>=0.) return vec3(0);
+    vec3 p=q+h.t*ray;
+    if(trace(p+.0006*h.n,l).id!=0) return vec3(0);
+    vec3 n=h.n;
+    Material m=surface(h,p,n);
+    vec3 f0=mix(vec3(h.id==1?.0204:.04),m.base,m.metal);
+    float nl=max(0.,dot(n,l));
+    return power*nl*(1.-m.metal)*m.base*transmission(f0,-dot(n,ray),nl)/pi;
+}
 vec3 integrate(vec3 o,vec3 d,vec2 px) {
     vec3 energy=vec3(1),sum=vec3(0);
     vec2 disk=sample2(px,17.);
@@ -172,11 +188,8 @@ vec3 integrate(vec3 o,vec3 d,vec2 px) {
         vec3 lighting=vec3(0);
         if(dot(n,l)>0. && trace(q,l).id==0) lighting+=microfacet(m,n,-d,l,f0,power);
         vec3 ray=hemisphere(sample2(px,31.+float(bounce)),n);
-        Hit occ=trace(q,ray);
-        float ao=smoothstep(.0,1.8,occ.t);
-        vec3 indirect=mix(vec3(.064,.046,.032),sky,.47+.47*ray.y);
-        if(occ.id!=0) indirect=mix(vec3(.065,.046,.03),vec3(.25,.182,.123),ao);
-        lighting+=diff*transmission(f0,dot(n,-d),dot(n,ray))*indirect;
+        if(m.metal<1. && dot(h.n,ray)>0.)
+            lighting+=diff*transmission(f0,dot(n,-d),dot(n,ray))*incoming(q,ray,l);
         sum+=energy*lighting;
         float alpha=m.rough*m.rough;
         vec3 micro=microNormal(n,-d,alpha,sample2(px,44.+float(bounce)));
