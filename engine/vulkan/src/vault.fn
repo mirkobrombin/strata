@@ -22,12 +22,14 @@ fn drawVault(handle u64, game runtime.Vault, width u32, height u32, order i32) i
     if game.Won { done = f64.From(game.Ending) / 60.0 }
     storeFloat(address, 20, done)
     unmapCanvas(handle)
+    if recordPass(handle, 2, width, height, 0, 0, 0) != 0 { return -1 }
     return dispatch(handle, width, height, f64.From(a[0]) / 256.0, f64.From(a[1]) / 256.0,
         f64.From(a[2]) / 256.0, f64.From(a[3]) / 256.0, f64.From(a[5]), f64.From(a[6]), order)
 }
 
 fn vault(handle u64, recorded bool) i32 {
     var game = runtime.NewVault()
+    if recordPass(handle, 1, 2048, 1024, 0, 0, 0) != 0 { return -1 }
     if recorded {
         var tick = 0
         while tick < 860 {

@@ -8,6 +8,7 @@ layout(push_constant) uniform View {
     float tick;
     float stride;
     int order;
+    layout(offset=92) uint op;
 } v;
 
 float get(int i) { return uintBitsToFloat(words[words.length()-512+i]); }
@@ -157,6 +158,21 @@ vec3 stone(vec2 uv,vec3 normal,bool inside,float visibility) {
     }
     return base*fill+sunlit*visibility*(inside?vec3(.22,.52,.9):vec3(1))+reflected*reflectance;
 }
+uint skyIndex(ivec2 p) {
+    return words.length()-512u-4194304u+uint(p.y*2048+p.x)*2u;
+}
+vec3 skyValue(ivec2 p) {
+    uint index=skyIndex(p);
+    return vec3(unpackHalf2x16(words[index]),unpackHalf2x16(words[index+1]).x);
+}
+vec3 skyAt(vec3 d) {
+    vec2 uv=vec2(atan(d.x,d.z)+1.28,d.y+.58)*vec2(800.,1024.)-.5;
+    ivec2 p=ivec2(floor(uv));
+    if(p.x<0 || p.y<0 || p.x>=2047 || p.y>=1023) return environment(d,true);
+    vec2 f=fract(uv);
+    return mix(mix(skyValue(p),skyValue(p+ivec2(1,0)),f.x),
+        mix(skyValue(p+ivec2(0,1)),skyValue(p+1),f.x),f.y);
+}
 void architecture(vec2 beacon, vec3 light) {
     vec3 haze=vec3(.56,.39,.255);
     color=haze;
@@ -240,7 +256,7 @@ void architecture(vec2 beacon, vec3 light) {
         else { t=side.y; side.y+=delta.y; cell.y++; }
     }
     if(depth<60.) color=mix(color,haze,.46*smoothstep(4.,14.,depth));
-    else color=environment(rd,true);
+    else color=skyAt(rd);
 }
 vec3 scene(vec2 samplePos) {
     vec2 uv=(samplePos-.5*vec2(v.size))/v.size.y;
@@ -272,6 +288,16 @@ vec3 scene(vec2 samplePos) {
 }
 void main() {
     uvec2 pixel=gl_GlobalInvocationID.xy;
+    if(v.op==1) {
+        float angle=(float(pixel.x)+.5)/800.-1.28;
+        float y=(float(pixel.y)+.5)/1024.-.58;
+        float r=sqrt(1.-y*y);
+        vec3 c=environment(vec3(r*sin(angle),y,r*cos(angle)),true);
+        uint index=skyIndex(ivec2(pixel));
+        words[index]=packHalf2x16(c.rg);
+        words[index+1]=packHalf2x16(vec2(c.b,1));
+        return;
+    }
     if(any(greaterThanEqual(pixel,v.size))) return;
     vec3 a=scene(vec2(pixel)+vec2(.24,.38));
     vec3 b=scene(vec2(pixel)+vec2(.76,.62));

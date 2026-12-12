@@ -87,6 +87,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
         if canvas { extra = 2048 }
+        if mode == 17 || mode == 18 { extra = extra + 2048 * 1024 * 8 }
     }
     if status == 0 {
         if mesh || deforming { extra = meshBytes(&stride) }
