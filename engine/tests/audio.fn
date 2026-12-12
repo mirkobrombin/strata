@@ -1,0 +1,26 @@
+package strata.runtime
+
+test "moving sources pan, attenuate and shift pitch without an origin singularity" {
+    const zero = vector(0.0, 0.0, 0.0)
+    const right = vector(1.0, 0.0, 0.0)
+    const center = spatial(zero, zero, right, false)
+    expect(center.left == center.right && center.pitch == 1.0)
+    const moving = spatial(scale(right, 4.0), scale(right, -25.0), right, false)
+    expect(moving.left == 0.0 && moving.right > 0.0 && moving.pitch > 1.0)
+    const blocked = spatial(scale(right, 4.0), scale(right, 25.0), right, true)
+    expect(blocked.right < moving.right && blocked.pitch < 1.0)
+}
+
+test "audio buses mute independently and the limiter bounds transient peaks" {
+    var mixer = NewMixer()
+    var game = NewDrive()
+    mixer.engineGain = 0.0
+    mixer.Update(game, 0)
+    expect(mixer.Mix()[0] == 0)
+    game.car.obstacle = 3
+    mixer.Update(game, 1)
+    expect(mixer.Mix()[0] != 0)
+    mixer.effectsGain = 0.0
+    expect(mixer.Mix()[1] == 0)
+    expect(pcm(10.0) < 32767 && pcm(-10.0) > -32768)
+}

@@ -4,6 +4,7 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
 
+void strata_audio_close(void);
 static SDL_Window *window;
 VkSurfaceKHR strata_surface;
 static VkSwapchainKHR chain;
@@ -44,6 +45,7 @@ fail:
 }
 
 void strata_shutdown(VkInstance instance) {
+    strata_audio_close();
     if (strata_surface)
         vkDestroySurfaceKHR(instance, strata_surface, NULL);
     strata_surface = VK_NULL_HANDLE;

@@ -1,0 +1,135 @@
+package strata.runtime
+
+struct Spatial {
+    left f64
+    right f64
+    pitch f64
+}
+
+fn spatial(offset Vec3, relativeVelocity Vec3, right Vec3, blocked bool) Spatial {
+    const direction = unit(offset)
+    const pan = bounded(dot(direction, right), 1.0)
+    var gain = 1.0 / root(1.0 + dot(offset, offset) * 0.0625)
+    if blocked { gain = gain * 0.28 }
+    const radial = bounded(dot(direction, relativeVelocity), 170.0)
+    Spatial {
+        left = gain * root(0.5 - 0.5 * pan)
+        right = gain * root(0.5 + 0.5 * pan)
+        pitch = 343.0 / (343.0 + radial)
+    }
+}
+
+struct DriveMixer {
+    phase f64
+    tone f64
+    note f64
+    pitch f64
+    level f64
+    target f64
+    volume f64
+    noise u64
+    tireLeft f64
+    tireRight f64
+    thud f64
+    bell f64
+    lastGate i32
+    lastObstacle u64
+    wind Spatial
+    windPhase f64
+    engineGain f64
+    effectsGain f64
+
+    fn Update(&self, game DrivingSession, gates i32) void {
+        const car = game.car
+        const speed = car.speed
+        self.target = 31.0 + speed * 5.2
+        self.volume = saturate(speed / 22.0)
+        const row = floorReal((car.position.z + 8.0) / 16.0)
+        const side = row - 2.0 * floorReal(row / 2.0)
+        const offset = vector((2.0 * side - 1.0) * 7.0 + roadX(row * 16.0) - car.position.x, 0.0, row * 16.0 - car.position.z)
+        const right = vector(cosine(car.yaw), 0.0, -sine(car.yaw))
+        const velocity = vector(-sine(car.yaw) * speed, 0.0, -cosine(car.yaw) * speed)
+        self.wind = spatial(offset, velocity, right, false)
+        if car.obstacle != 0 && car.obstacle != self.lastObstacle { self.thud = 1.0 }
+        if gates > self.lastGate {
+            self.note = 523.25
+            if gates == 8 { self.note = 783.99 }
+            self.bell = 1.0
+            self.tone = 0.0
+        }
+        self.lastGate = gates
+        self.lastObstacle = car.obstacle
+    }
+
+    fn random(&self) f64 {
+        self.noise = (self.noise * 1664525 + 1013904223) % 4294967296
+        const sample = f64.From(self.noise) else { return 0.0 }
+        sample / 2147483648.0 - 1.0
+    }
+
+    fn Mix(&self) [2]i32 {
+        const tau = 6.283185307179586
+        self.pitch = lerp(self.pitch, self.target, 0.001)
+        self.level = lerp(self.level, self.volume, 0.001)
+        self.phase = self.phase + self.pitch / 48000.0
+        if self.phase >= 1.0 { self.phase = self.phase - 1.0 }
+        const angle = tau * self.phase
+        const rumble = sine(angle) + 0.47 * sine(angle * 2.0) + 0.23 * sine(angle * 3.0) + 0.13 * sine(angle * 7.0)
+        const engine = self.engineGain * (0.12 + 0.16 * self.level) * rumble
+        const a = self.random()
+        const b = self.random()
+        self.windPhase = self.windPhase + 220.0 * self.wind.pitch / 48000.0
+        if self.windPhase >= 1.0 { self.windPhase = self.windPhase - 1.0 }
+        const pass = self.level * (0.08 * a + 0.028 * sine(tau * self.windPhase))
+        self.tireLeft = lerp(self.tireLeft, a, 0.13)
+        self.tireRight = lerp(self.tireRight, b, 0.13)
+        const hiss = 0.24 * self.level + self.thud
+        self.thud = self.thud * 0.9994
+        var cue = 0.0
+        if self.bell > 0.0001 {
+            self.tone = self.tone + self.note / 48000.0
+            if self.tone >= 2.0 { self.tone = self.tone - 2.0 }
+            cue = self.bell * (0.26 * sine(tau * self.tone) + 0.13 * sine(tau * self.tone * 1.5))
+            self.bell = self.bell * 0.99985
+        }
+        const left = engine + self.effectsGain * (self.tireLeft * hiss + cue + self.wind.left * pass)
+        const right = engine + self.effectsGain * (self.tireRight * hiss + cue + self.wind.right * pass)
+        [pcm(left), pcm(right)]
+    }
+}
+
+fn pcm(sample f64) i32 {
+    const limited = sample / root(1.0 + sample * sample)
+    const value = i32.From(floorReal(32767.0 * limited + 0.5)) else { return 0 }
+    value
+}
+
+fn NewMixer() DriveMixer {
+    DriveMixer {
+        phase = 0.0 tone = 0.0 note = 0.0 pitch = 31.0 level = 0.0 target = 31.0 volume = 0.0
+        noise = 41 tireLeft = 0.0 tireRight = 0.0 thud = 0.0 bell = 0.0 lastGate = 0 lastObstacle = 0
+        wind = Spatial { left = 0.0 right = 0.0 pitch = 1.0 } windPhase = 0.0
+        engineGain = 1.0 effectsGain = 1.0
+    }
+}
+
+fn driveAudio() i32 {
+    var game = NewDrive()
+    var mixer = NewMixer()
+    var tick = 0
+    while tick < 1200 {
+        if !game.Advance(0.0, 0.0, 0.0, true) { return 1 }
+        mixer.Update(game, 0)
+        var i = 0
+        while i < 400 {
+            const pair = mixer.Mix()
+            if tick >= 480 {
+                if output(pair[0] & 255) < 0 || output((pair[0] >> 8) & 255) < 0 ||
+                    output(pair[1] & 255) < 0 || output((pair[1] >> 8) & 255) < 0 { return 1 }
+            }
+            i = i + 1
+        }
+        tick = tick + 1
+    }
+    0
+}

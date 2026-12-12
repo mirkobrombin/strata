@@ -9,7 +9,7 @@ export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
 mkdir -m 700 "$dir/config"
 touch "$dir/config/autostart"
 export XDG_RUNTIME_DIR="$dir" WLR_BACKENDS=headless WLR_RENDERER=gles2
-export SDL_VIDEODRIVER=wayland WLR_LIBINPUT_NO_DEVICES=1
+export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=wayland WLR_LIBINPUT_NO_DEVICES=1
 unset WAYLAND_DISPLAY DISPLAY
 labwc -C "$dir/config" >"$dir/lab.log" 2>&1 &
 compositor=$!
@@ -70,20 +70,24 @@ if not match or float(match[3]) <= -256.0 or int(match[4]) < 73 or int(match[2])
 if not re.fullmatch(r'strata.rally/1\n1 [0-9]+\n',(w/'gate.save').read_text()) or abs(float(match[3])+170.0)>1.0:
     sys.exit('Checkpoint did not restore the car at gate one')
 lines = (w/'driver.log').read_text().splitlines()
+audio = next(line for line in lines if line.startswith("Audio delivered="))
+if not re.fullmatch(r'Audio delivered=[1-9]\d+ missing=\d+ dropped=\d+ peak=\d+',audio):
+    sys.exit('No audio consumed')
+(w/'audio.txt').write_text(audio+'\n')
 device = next(l.removeprefix('Dispatch device ') for l in lines if l.startswith('Dispatch device '))
 gpu = next(l for l in lines if l.startswith(device+' Vulkan '))
 sizes = [l for l in lines if l.startswith('Swapchain ')]
 folder = Path('evidence')/key
 folder.mkdir(parents=True)
-files = ['start.png','resize.png','throttle.png','assist.png','gate.png','resume.png','gate.save','session.txt']
+files = ['start.png','resize.png','throttle.png','assist.png','gate.png','resume.png','gate.save','session.txt','audio.txt']
 for name in files:
     shutil.copyfile(w/name,folder/name)
-record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07'],category='Gameplay',
+record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07','07.01'],category='Gameplay',
     timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command='tests/play',
     scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
     artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, start trial, clear one gate, reset and reload with L. '+summary,
-    limitations='Private headless labwc. Longitudinal paging only. Only the first checkpoint was loaded.')
+    limitations='Private headless labwc and SDL dummy audio. No hardware latency measurement. Longitudinal paging only. Only the first checkpoint was loaded.')
 temp=folder/'manifest.partial'
 temp.write_text(json.dumps(record,indent=2)+'\n')
 temp.rename(folder/'manifest.json')
