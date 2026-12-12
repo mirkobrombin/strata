@@ -45,7 +45,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     var frameBytes u32 = 960 * 540 * 4
     if mode == 5 { frameBytes = 3840 * 2160 * 4 }
     var extra u32 = 0
-    const paged = mode == 5 || mode == 7
+    const paged = mode == 5 || mode == 7 || mode == 8
     if mode >= 3 {
         extra = 1025 * 1025 * 2
         if paged { extra = 72 * 33284 }
@@ -69,6 +69,7 @@ extern c fn Render(device *void, family u32, mode i32) i32 as strata_render {
     }
     if status == 0 && mode == 5 { status = play(handle) }
     if status == 0 && mode == 7 { status = exercisePages(handle) }
+    if status == 0 && mode == 8 { status = replayTrial(handle) }
     if status == 0 && !paged {
         if mode == 4 {
             status = driveFrames(handle)

@@ -22,6 +22,7 @@ done
 test -S "$dir/wayland-0"
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer,error
+export STRATA_CHECKPOINT="$dir/gate.save"
 timeout 90 tools/play > "$dir/session.txt" 2> "$dir/driver.log" &
 game=$!
 for i in {1..600}; do
@@ -40,6 +41,16 @@ sleep .3
 grim "$dir/throttle.png"
 wtype -P space -s 6100 -p space
 grim "$dir/assist.png"
+wtype -k t
+sleep .3
+wtype -P space -s 11200 -p space
+test -s "$STRATA_CHECKPOINT"
+grim "$dir/gate.png"
+wtype -k r
+sleep .4
+wtype -k l
+sleep .5
+grim "$dir/resume.png"
 wtype -k Escape
 wait "$game"
 grep -q 'Insert instance layer "VK_LAYER_KHRONOS_validation"' "$dir/driver.log"
@@ -56,21 +67,23 @@ summary = (w/'session.txt').read_text().strip()
 match = re.fullmatch(r'ticks=(\d+) frames=(\d+) z=(-?[\d.]+) uploads=(\d+)',summary)
 if not match or float(match[3]) <= -256.0 or int(match[4]) < 73 or int(match[2]) < 3:
     sys.exit('Drive did not advance')
+if not re.fullmatch(r'strata.rally/1\n1 [0-9]+\n',(w/'gate.save').read_text()) or abs(float(match[3])+170.0)>1.0:
+    sys.exit('Checkpoint did not restore the car at gate one')
 lines = (w/'driver.log').read_text().splitlines()
 device = next(l.removeprefix('Dispatch device ') for l in lines if l.startswith('Dispatch device '))
 gpu = next(l for l in lines if l.startswith(device+' Vulkan '))
 sizes = [l for l in lines if l.startswith('Swapchain ')]
 folder = Path('evidence')/key
 folder.mkdir(parents=True)
-files = ['start.png','resize.png','throttle.png','assist.png','session.txt']
+files = ['start.png','resize.png','throttle.png','assist.png','gate.png','resume.png','gate.save','session.txt']
 for name in files:
     shutil.copyfile(w/name,folder/name)
-record = dict(version=1,id=key,requirement_ids=['03.02','11.06'],category='Gameplay',
+record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07'],category='Gameplay',
     timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command='tests/play',
     scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
-    artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, exit with Escape. '+summary,
-    limitations='Private headless labwc. Longitudinal paging only. No player progression or save data.')
+    artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, start trial, clear one gate, reset and reload with L. '+summary,
+    limitations='Private headless labwc. Longitudinal paging only. Only the first checkpoint was loaded.')
 temp=folder/'manifest.partial'
 temp.write_text(json.dumps(record,indent=2)+'\n')
 temp.rename(folder/'manifest.json')

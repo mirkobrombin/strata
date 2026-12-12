@@ -1,0 +1,44 @@
+package strata.runtime
+
+test "rally scores the interpolated crossing once and requires forward travel" {
+    var rally = NewRally()
+    const target = rally.Target()
+    const a = vector(target[0] - 6.0, target[1], target[2] - 0.25)
+    const b = vector(target[0] + 6.0, target[1], target[2] + 0.25)
+    rally.Step(b, a)
+    expect(rally.gates == 0)
+    rally.Step(a, b)
+    rally.Step(a, b)
+    expect(rally.gates == 1 && rally.ticks == 3)
+}
+
+test "missed gate requires recovery and costs three seconds" {
+    var rally = NewRally()
+    var game = NewDrive()
+    const a = vector(roadX(-170.0) + 4.1, 0.0, -170.1)
+    rally.Step(a, add(a, vector(0.0, 0.0, 0.2)))
+    expect(rally.missed && !rally.Running())
+    expect(game.Race(&rally, 1.0, 0.0, 0.0, true))
+    expect(rally.ticks == 1)
+    game.Recover(&rally)
+    expect(rally.Running() && rally.ticks == 361 && game.car.position.z == -295.0)
+    rally.ticks = 11999
+    rally.Step(a, a)
+    expect(!rally.Running() && rally.ticks == 12000)
+}
+
+fn invalidRally(source String) bool {
+    const rally = decodeRally(source) else { return true }
+    discard rally
+    false
+}
+
+test "rally save rejects corrupt and incomplete records" {
+    expect(invalidRally("strata.rally/2\n1 1300\n"))
+    expect(invalidRally("strata.rally/1\n9 1400\n"))
+    expect(invalidRally("strata.rally/1\n4 12000\n"))
+    expect(invalidRally("strata.rally/1\n1 482\nextra"))
+    expect(invalidRally("strata.rally/1\n1 -1\n"))
+    const finish = decodeRally("strata.rally/1\n8 12000\n") else { panic("finish") }
+    expect(finish.gates == 8 && !finish.Running())
+}

@@ -160,6 +160,23 @@ struct DrivingSession {
         true
     }
 
+    fn Race(&self, &rally Rally, throttle f64, brake f64, steering f64, assist bool) bool {
+        if !rally.Running() { return true }
+        const before = self.car.position
+        if !self.Advance(throttle, brake, steering, assist) { return false }
+        rally.Step(before, self.car.position)
+        true
+    }
+
+    fn Recover(&self, &rally Rally) void {
+        self.car = startVehicle(rally.gateZ() - 125.0)
+        if rally.gates < 8 {
+            rally.missed = false
+            rally.ticks = rally.ticks + 360
+            if rally.ticks > 12000 { rally.ticks = 12000 }
+        }
+    }
+
     fn Pose(self) [6]f64 {
         const car = self.car
         [car.position.x, car.position.y, car.position.z, car.yaw, car.pitch, car.roll]

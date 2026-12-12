@@ -2,6 +2,7 @@ package strata.vulkan
 
 import strata.runtime
 import std.format
+import std.env
 
 extern c fn controls() i32 as strata_controls
 extern c fn milliseconds() u64 as strata_millis
@@ -9,7 +10,14 @@ extern c fn present(handle u64) i32 as strata_present
 extern c fn displaySize(handle u64, &width u32, &height u32, &order i32) i32 as strata_display_size
 
 fn play(handle u64) i32 {
+    const variable = env.Get("STRATA_CHECKPOINT") else { return -1 }
+    const path = match variable {
+        Some(value): value
+        None: ""
+    }
     var game = runtime.NewDrive()
+    var trial = false
+    var rally = runtime.NewRally()
     var ring = newRing()
     if !ring.resident(handle, -7) { return -1 }
     var last = milliseconds()
@@ -33,22 +41,47 @@ fn play(handle u64) i32 {
         last = now
         if elapsed > 250 { elapsed = 250 }
         accumulator = accumulator + elapsed * 120
-        if (keys & 32) != 0 { game = runtime.NewDrive() }
+        if (keys & 96) != 0 {
+            game = runtime.NewDrive()
+            trial = (keys & 64) != 0
+            rally = runtime.NewRally()
+            accumulator = 0
+        }
+        if trial && (keys & 128) != 0 { game.Recover(&rally) }
+        if path != "" && (keys & 256) != 0 {
+            match runtime.LoadRally(path) {
+                Ok(saved): {
+                    rally = saved
+                    trial = true
+                    game.Recover(&rally)
+                }
+                Err(reason): { print("Checkpoint unavailable") }
+            }
+        }
         while accumulator >= 1000 {
             const throttle = f64.From(keys & 1)
             const brake = f64.From((keys >> 1) & 1)
             const steering = f64.From(((keys >> 3) & 1) - ((keys >> 2) & 1))
-            if !game.Advance(throttle, brake, steering, (keys & 16) != 0) { return -1 }
+            if trial {
+                const gates = rally.Gates()
+                if !game.Race(&rally, throttle, brake, steering, (keys & 16) != 0) { return -1 }
+                if rally.Gates() != gates && path != "" && !rally.Save(path) {
+                    print("Checkpoint write failed")
+                }
+            } else {
+                if !game.Advance(throttle, brake, steering, (keys & 16) != 0) { return -1 }
+            }
             accumulator = accumulator - 1000
             ticks = ticks + 1
         }
         const pose = game.Pose()
         if pose[2] > 100000.0 || pose[2] < -100000.0 || pose[0] < -480.0 || pose[0] > 480.0 {
-            game = runtime.NewDrive()
+            if trial { game.Recover(&rally) } else { game = runtime.NewDrive() }
             continue
         }
         const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
         if !ring.resident(handle, row - 4) { return -1 }
+        showCourse(handle, rally, trial)
         const status = dispatch(handle, width, height, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], order)
         if status != 0 { return status }
         const shown = present(handle)
@@ -57,5 +90,36 @@ fn play(handle u64) i32 {
     }
     const pose = game.Pose()
     print("ticks=" + format.U64(ticks) + " frames=" + format.U64(frames) + " z=" + format.F64(pose[2]) + " uploads=" + format.I32(ring.uploads))
+    0
+}
+
+extern c fn course(handle u64, x f64, y f64, z f64, state i32, gates i32, ticks i32) void as strata_course
+
+fn showCourse(handle u64, rally runtime.Rally, enabled bool) void {
+    const target = rally.Target()
+    var state = 0
+    if enabled {
+        state = rally.State()
+    }
+    course(handle, target[0], target[1], target[2], state, rally.Gates(), rally.Ticks())
+}
+
+fn replayTrial(handle u64) i32 {
+    var game = runtime.NewDrive()
+    var rally = runtime.NewRally()
+    var ring = newRing()
+    while rally.Running() {
+        const previous = rally.Gates()
+        if !game.Race(&rally, 0.0, 0.0, 0.0, true) { return -1 }
+        if rally.Ticks() % 120 == 0 || !rally.Running() || previous != rally.Gates() {
+            const pose = game.Pose()
+            const row = i32.From(floorRow(pose[2] / 128.0)) else { return -1 }
+            if !ring.resident(handle, row - 4) { return -1 }
+            showCourse(handle, rally, true)
+            if dispatch(handle, 960, 540, pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], 1) != 0 { return -1 }
+            if readback(handle) != 0 { return -1 }
+        }
+    }
+    if rally.Gates() != 8 || ring.uploads < 120 { return -1 }
     0
 }

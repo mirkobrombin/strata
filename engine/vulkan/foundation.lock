@@ -1,5 +1,5 @@
 format foundation.lock/v1
 root strata.vulkan 0.1.0
 target linux
-package strata.runtime 0.1.0 sha256:e3294e56d0f45e2139ed90ae720bec39e5e05e61eb668ee67b2d723ff5cec0af path ..
+package strata.runtime 0.1.0 sha256:a82d3723445c82eca1bdd152790207064afceb0eea2b0fb33e77222904facee9 path ..
 edge strata.vulkan strata.runtime

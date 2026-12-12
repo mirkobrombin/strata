@@ -1,0 +1,107 @@
+package strata.runtime
+
+import std.format
+import std.fs
+import std.parse
+import std.text
+
+struct Rally {
+    gates i32
+    ticks i32
+    missed bool
+
+    fn Gates(self) i32 { self.gates }
+
+    fn Ticks(self) i32 { self.ticks }
+
+    fn State(self) i32 {
+        if self.gates == 8 { return 4 }
+        if self.ticks >= 12000 { return 3 }
+        if self.missed { return 2 }
+        1
+    }
+
+    fn Running(self) bool {
+        !self.missed && self.gates < 8 && self.ticks < 12000
+    }
+
+    fn gateZ(self) f64 {
+        -295.0 + f64.From(self.gates + 1) * 125.0
+    }
+
+    fn Target(self) [3]f64 {
+        const z = self.gateZ()
+        [roadX(z), roadY(z), z]
+    }
+
+    fn Step(&self, before Vec3, after Vec3) void {
+        if !self.Running() { return }
+        self.ticks = self.ticks + 1
+        const z = self.gateZ()
+        if before.z < z && after.z >= z {
+            const x = lerp(before.x, after.x, (z - before.z) / (after.z - before.z))
+            const offset = x - roadX(z)
+            if offset * offset <= 16.0 {
+                self.gates = self.gates + 1
+            } else {
+                self.missed = true
+            }
+        }
+    }
+
+    fn encode(self) String {
+        "strata.rally/1\n" + format.I32(self.gates) + " " + format.I32(self.ticks) + "\n"
+    }
+
+    fn Save(self, path String) bool {
+        if self.missed || self.gates == 0 || (!self.Running() && self.gates != 8) { return false }
+        fs.WriteTextAtomic(path, self.encode(), 64) else { return false }
+        true
+    }
+}
+
+fn NewRally() Rally {
+    Rally { gates = 0 ticks = 0 missed = false }
+}
+
+fn decodeRally(source String) Result<Rally, DocumentError> {
+    var cursor = Cursor { pos = 0 }
+    const version = cursor.next(source, 10) else { return .Err(.Invalid) }
+    if version != "strata.rally/1" { return .Err(.Invalid) }
+    const key = cursor.next(source, 32) else { return .Err(.Invalid) }
+    const split = cursor.next(source, 10) else { return .Err(.Invalid) }
+    const gates = parse.I32(key) else { return .Err(.Invalid) }
+    const ticks = parse.I32(split) else { return .Err(.Invalid) }
+    if gates < 1 || gates > 8 || ticks < gates || ticks > 12000 { return .Err(.Invalid) }
+    const rally = Rally { gates = gates ticks = ticks missed = false }
+    if rally.encode() != source || (!rally.Running() && gates != 8) { return .Err(.Invalid) }
+    .Ok(rally)
+}
+
+fn LoadRally(path String) Result<Rally, DocumentError> {
+    const source = fs.ReadTextSync(path, 64) else { return .Err(.Read) }
+    decodeRally(source)
+}
+
+fn runRally(path String) i32 {
+    var game = NewDrive()
+    var rally = NewRally()
+    var resumed = false
+    while rally.Running() {
+        const previous = rally.gates
+        if !game.Race(&rally, 0.0, 0.0, 0.0, true) { return 1 }
+        if rally.gates != previous {
+            if !rally.Save(path) { return 2 }
+            print("gate=" + format.I32(rally.gates) + " ticks=" + format.I32(rally.ticks) + " z=" + format.F64(game.car.position.z))
+            if rally.gates == 4 && !resumed {
+                const restored = LoadRally(path) else { return 3 }
+                game = NewDrive()
+                rally = restored
+                game.Recover(&rally)
+                resumed = true
+            }
+        }
+    }
+    if !resumed || rally.gates != 8 { return 4 }
+    0
+}

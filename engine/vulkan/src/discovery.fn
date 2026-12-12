@@ -37,6 +37,7 @@ fn main(args [String]) i32 {
     if len(args) == 1 && args[0] == "--play" { mode = 5 }
     if len(args) == 1 && args[0] == "--mesh" { mode = 6 }
     if len(args) == 1 && args[0] == "--pages" { mode = 7 }
+    if len(args) == 1 && args[0] == "--trial" { mode = 8 }
     if mode == 0 && len(args) != 0 {
         return 2
     }

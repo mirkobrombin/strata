@@ -1,7 +1,7 @@
 #version 450
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0, std430) buffer Surface { uint words[]; };
-layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; } view;
+layout(push_constant) uniform View { uvec2 size; float x; float y; float z; float yaw; float pitch; float roll; int drive; int origin; int paged; float gateX; float gateY; float gateZ; int state; int gates; int ticks; } view;
 const vec3 light = normalize(vec3(0.75,0.42,0.48));
 const float water = 7.0;
 
@@ -127,6 +127,21 @@ vec3 land(vec3 p) {
 
 vec3 render(vec3 eye, vec3 ray) {
     float t = hit(eye,ray,water);
+    if (view.state == 1 && abs(ray.z) > 0.0001) {
+        float distanceToGate = (view.gateZ-eye.z)/ray.z;
+        if (distanceToGate > 0.0 && (t < 0.0 || distanceToGate < t)) {
+            vec2 gate = (eye+ray*distanceToGate).xy-vec2(view.gateX,view.gateY);
+            float x = abs(gate.x);
+            if (x < 4.35 && gate.y > -1.0 && gate.y < 5.2) {
+                if (gate.y > 4.6) {
+                    float check = mod(floor(x*3.0)+floor((gate.y-4.6)*6.0),2.0);
+                    return mix(vec3(0.018),vec3(2.0),check);
+                }
+                if (x > 4.0) return mix(vec3(0.025),vec3(1.0,0.42,0.02),step(0.28,fract(gate.y)));
+                if (gate.y < 0.09) return vec3(0.02,1.8,1.25);
+            }
+        }
+    }
     if (t < 0.0) return atmosphere(ray);
     vec3 p = eye+ray*t;
     vec3 color;
@@ -188,6 +203,23 @@ vec3 chase(vec3 ray, vec3 eye, vec3 center, mat3 basis) {
     return render(eye,ray);
 }
 
+vec3 trialProgress(vec2 uv,vec3 color) {
+    vec2 p = (uv-vec2(0.5,0.055))*vec2(2.8,26.0)+0.5;
+    if (any(lessThan(p,vec2(0))) || any(greaterThanEqual(p,vec2(1)))) return color;
+    vec3 accent = vec3(0.08,0.89,0.72);
+    if (view.state == 2 || view.state == 3) accent = vec3(1,0.21,0.09);
+    if (view.state == 4) accent = vec3(1,0.81,0.15);
+    vec3 background = mix(color,vec3(0.02,0.04,0.08),0.84);
+    if (p.y > 0.73 && p.x < 1.0-float(view.ticks)/12000.0) return accent;
+    if (p.y > 0.16 && p.y < 0.56 && abs(fract(p.x*8.0)-0.5)<0.45) {
+        int gate = int(p.x*8.0);
+        if (gate < view.gates) return accent;
+        if (gate == view.gates && view.state == 1) return vec3(1);
+        return vec3(0.25,0.31,0.38);
+    }
+    return background;
+}
+
 void main() {
     uvec2 id = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(id,view.size))) return;
@@ -207,6 +239,7 @@ void main() {
     } else c = render(vec3(-43,57,-300),ray);
     c = clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
     vec3 rgb = mix(12.92*c,1.055*pow(c,vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));
+    if (view.state != 0) rgb = trialProgress((vec2(id)+0.5)/vec2(view.size),rgb);
     if (view.drive == 2) rgb = rgb.bgr;
     words[id.y*view.size.x+id.x] = packUnorm4x8(vec4(rgb,1.0));
 }

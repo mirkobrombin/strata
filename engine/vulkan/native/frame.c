@@ -16,6 +16,12 @@ typedef struct {
 } Transfer;
 
 typedef struct {
+    float x, y, z;
+    int32_t state, gates, ticks;
+} Course;
+
+typedef struct {
+    Course course;
     Transfer transfers[2];
     unsigned next;
     int32_t origin, paged;
@@ -42,6 +48,7 @@ typedef struct {
     uint32_t width, height;
     float first, second, z, yaw, pitch, roll;
     int32_t drive, origin, paged;
+    Course course;
 } Parameters;
 
 int32_t strata_open(void *physical, uint32_t family, uint64_t *handle) {
@@ -195,7 +202,7 @@ int32_t strata_dispatch(uint64_t handle, uint32_t w, uint32_t h, double first, d
     CHECK(vkBeginCommandBuffer(cmd, &begin));
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, f->layout, 0, 1, &f->set, 0, NULL);
-    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged };
+    Parameters params = { w, h, first, second, z, yaw, pitch, roll, drive, f->origin, f->paged, f->course };
     vkCmdPushConstants(cmd, f->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), &params);
     vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
     VkMemoryBarrier barrier = {
@@ -335,4 +342,9 @@ int32_t strata_transfer(uint64_t handle, uint32_t slot) {
         .commandBufferCount = 1, .pCommandBuffers = &t->cmd
     };
     return vkQueueSubmit(f->queue, 1, &submit, t->fence);
+}
+
+void strata_course(uint64_t handle, double x, double y, double z, int32_t state, int32_t gates, int32_t ticks) {
+    Frame *f = (Frame *)(uintptr_t)handle;
+    f->course = (Course){ x, y, z, state, gates, ticks };
 }
