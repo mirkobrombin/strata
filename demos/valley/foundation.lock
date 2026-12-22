@@ -1,0 +1,16 @@
+format foundation.lock/v1
+root strata.valley 0.1.0
+target linux
+package strata.catalog 0.1.0 sha256:e98233a2a5c2cece5c2b16df3d890cbbd8f89c613536c1f85eb80ec3e2236eb3 path ../../catalog
+package strata.gpu 0.1.0 sha256:9403b651361e863a7c4d947ca50b80a3125f1a3a3bcc6a48ff41b00f80ec500e path ../../gpu
+package strata.math 0.1.0 sha256:9a91ebb5f522fd6283cd374096c3e2ac24fd04b327bf872a6218e8cb2a71b54f path ../../math
+package strata.render 0.1.0 sha256:29f3aadf13cf80056480ac7f355890eecbacff66559559b8825c0f8927528c8c path ../../render
+package strata.runtime 0.1.0 sha256:6842377297da1a80e6fca609c6f692f1812dbf61c9e369b6768c71abee5d029a path ../../runtime
+edge strata.render strata.gpu
+edge strata.render strata.math
+edge strata.render strata.runtime
+edge strata.runtime strata.catalog
+edge strata.valley strata.gpu
+edge strata.valley strata.math
+edge strata.valley strata.render
+edge strata.valley strata.runtime

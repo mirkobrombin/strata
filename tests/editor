@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d "$TMPDIR/workspace.XXXXXXXX")
 export TMPDIR="$dir" TMP="$dir" TEMP="$dir"
 editor/build
-foundationc build engine/headless --cc "$PWD/tools/cc" --backend c --native-link m -o "$dir/runtime"
+foundationc build demos/headless --cc "$PWD/tools/cc" --backend c --native-link m -o "$dir/runtime"
 cd "$dir"
 mkdir -m 700 run config
 touch config/autostart

@@ -1,16 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-: "${TMPDIR:?Set TMPDIR to a private build directory}"
-mkdir -p "$TMPDIR/shaders"
-for file in engine/render/shaders/*.{vert,frag,comp}; do
-    glslangValidator -V --quiet --target-env vulkan1.3 "$file" -o "$TMPDIR/shaders/$(basename "$file").spv" >&2
-done
-foundationc build engine/valley --backend c --cc "$PWD/tools/cc" --native-link m \
-    --native "${VULKAN_LOADER:-/usr/lib/libvulkan.so}" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" -o "$TMPDIR/valley"
+out=${TMPDIR:-$PWD/build}
+mkdir -p "$out"
+tools/shaders "$out/shaders"
+foundationc build demos/valley --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/valley"
 if [[ ${1:-} == --build-only ]]; then exit 0; fi
-export VALLEY_SHADERS="$TMPDIR/shaders"
-VALLEY_VERIFY=1 "$TMPDIR/valley"
+export VALLEY_SHADERS="$out/shaders" VALLEY_DATA=${VALLEY_DATA:-$PWD/build/data}
+VALLEY_VERIFY=1 "$out/valley"
 if [[ ${1:-} == --verify ]]; then exit 0; fi
-: "${VALLEY_DATA:?Set VALLEY_DATA to the prepared materials and models}"
-"$TMPDIR/valley"
+if [[ ! -d $VALLEY_DATA ]]; then
+    echo "No materials in $VALLEY_DATA. The README explains how to download them." >&2
+    exit 1
+fi
+"$out/valley"

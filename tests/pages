@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer,error
 log="$TMPDIR/pages.log"
-foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
 tools/probe --pages > "$TMPDIR/pages.rgba" 2> "$log" || { tail "$log"; exit 1; }
 "$TMPDIR/headless" --terrain | "$TMPDIR/devices" --terrain > "$TMPDIR/static.rgba" 2>> "$log"
 test "$(wc -c < "$TMPDIR/static.rgba")" = 2073600

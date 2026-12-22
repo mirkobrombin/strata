@@ -5,7 +5,7 @@ out=${TMPDIR:?Set TMPDIR to a private build directory}
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error
 if [[ ${1:-} != --mux ]]; then
     tools/probe --build-only
-    foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/headless"
+    foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/headless"
     foundationc build tools/score.fn --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/score"
     "$out/score" >"$out/score.pcm"
     python3 tests/sequence.py

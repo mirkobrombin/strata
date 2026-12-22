@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
-foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/stack"
+foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/stack"
 "$TMPDIR/stack" --stack > "$TMPDIR/rest.txt"
 "$TMPDIR/stack" --collapse > "$TMPDIR/collapse.csv"
 "$TMPDIR/stack" --collapse | cmp - "$TMPDIR/collapse.csv"

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer,error STRATA_PROFILE=1
 tests/road
-foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
 "$TMPDIR/headless" --drive-stream >"$TMPDIR/poses.bin"
 python3 tests/camera-cut.py "$TMPDIR/devices"
 head -c 2101250 "$TMPDIR/poses.bin" >"$TMPDIR/height.raw"

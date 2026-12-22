@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
-test -z "$(git status --porcelain -- engine tools tests/play)"
+test -z "$(git status --porcelain -- runtime catalog demos tools tests/play)"
 commit=$(git rev-parse HEAD)
 if [[ -n ${STRATA_TEST_RUNTIME:-} && -f $(dirname "$STRATA_TEST_RUNTIME")/VERSION ]]; then
     commit=$(sed -n 's/^revision=//p' "$(dirname "$STRATA_TEST_RUNTIME")/VERSION")
@@ -76,11 +76,10 @@ if grep -E 'VUID-|Validation Error|\[Vulkan Loader\].*ERROR' "$dir/driver.log"; 
 test "$(grep '^Swapchain ' "$dir/driver.log" | sort -u | wc -l)" -ge 2
 if cmp -s "$dir/resize.png" "$dir/throttle.png"; then exit 1; fi
 python3 - "$commit" <<'PY'
-import datetime, hashlib, json, os, re, shutil, sys, time
+import os, re, sys
 from pathlib import Path
 w = Path(os.environ["TMPDIR"])
 commit = sys.argv[1]
-key = f'wayland-{commit[:8]}-{time.time_ns()}'
 temporal, summary = (w/'session.txt').read_text().strip().splitlines()
 if not re.fullmatch(r'Temporal frames=\d+',temporal):
     sys.exit('Missing temporal counter')
@@ -97,37 +96,6 @@ if "Audio lost controls=0" not in lines or "missing=0 dropped=0" not in audio:
     sys.exit("Audio loss: "+audio)
 if not re.fullmatch(r'Audio delivered=[1-9]\d+ missing=\d+ dropped=\d+ peak=\d+',audio):
     sys.exit('No audio consumed')
-(w/'audio.txt').write_text(audio+'\n')
 device = next(l.removeprefix('Dispatch device ') for l in lines if l.startswith('Dispatch device '))
-gpu = next(l for l in lines if l.startswith(device+' Vulkan '))
-sizes = [l for l in lines if l.startswith('Swapchain ')]
-folder = Path('evidence')/key
-folder.mkdir(parents=True)
-files = ['start.png','resize.png','throttle.png','assist.png','gate.png','resume.png','gate.save','session.txt','audio.txt']
-for name in files:
-    shutil.copyfile(w/name,folder/name)
-command = 'tests/play'
-if 'STRATA_TEST_RUNTIME' in os.environ:
-    binary = Path(os.environ['STRATA_TEST_RUNTIME'])
-    packaged = (binary.parent / 'VERSION').is_file()
-    if packaged:
-        commit = (binary.parent / 'VERSION').read_text().splitlines()[1].removeprefix('revision=')
-        key = 'wayland-'+commit[:8]+'-'+key.split('-')[-1]
-    command = 'tests/package' if packaged else 'tests/play with STRATA_TEST_RUNTIME'
-    summary += (' packaged SHA256 ' if packaged else ' development SHA256 ') + hashlib.sha256(binary.read_bytes()).hexdigest()
-assert folder.name == key
-if os.getenv('STRATA_PERFORMANCE') == '1':
-    command = 'STRATA_PERFORMANCE=1 ' + command
-    sizes.append('Half-resolution scene with temporal reconstruction')
-summary = temporal + ' ' + summary
-record = dict(version=1,id=key,requirement_ids=['03.02','11.06','17.07','07.01'],category='Gameplay',
-    timestamp_utc=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-    commit=commit, build_id=key, capture_type='Wayland / Vulkan',source_command=command,
-    scene='Valley road / keyboard input',hardware=gpu,settings=sizes,
-    artifact_paths=files,result='PASS', notes='Maximize, hold W, hold Space for steering assist, start trial, clear one gate, reset and reload with L. '+summary,
-    limitations='Private headless labwc and SDL dummy audio. No hardware latency measurement. Longitudinal paging only. Only the first checkpoint was loaded.')
-temp=folder/'manifest.partial'
-temp.write_text(json.dumps(record,indent=2)+'\n')
-temp.rename(folder/'manifest.json')
-print(key,summary)
+print(commit[:8],device,temporal,summary)
 PY

@@ -1,0 +1,5 @@
+format foundation.lock/v1
+root strata.launch 0.1.0
+target linux
+package strata.gpu 0.1.0 sha256:9403b651361e863a7c4d947ca50b80a3125f1a3a3bcc6a48ff41b00f80ec500e path ../../gpu
+edge strata.launch strata.gpu

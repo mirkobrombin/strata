@@ -1,5 +1,5 @@
 #include <assert.h>
-#include "../engine/vulkan/native/window.c"
+#include "../demos/vulkan/native/window.c"
 
 void strata_audio_close(void) {}
 

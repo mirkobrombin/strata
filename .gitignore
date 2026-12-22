@@ -1,4 +1,6 @@
-.gallery.pid
-.gallery.lock
+/.foundation/
+**/.foundation/
+/build/
+**/build/
 __pycache__/
-engine/build/
+!/editor/build

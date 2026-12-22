@@ -1,0 +1,9 @@
+format foundation.package/v1
+name strata.screen
+version 0.1.0
+language 1
+target linux
+source src
+test_source tests
+dependency strata.gpu 0.1.0 path ../gpu
+dependency sinty.collections 0.1.2 registry foundation

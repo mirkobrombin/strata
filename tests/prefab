@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 runtime="$TMPDIR/headless"
 file="$TMPDIR/studio.prefab"
-foundationc build engine/headless --backend c --native-link m --cc "$PWD/tools/cc" -o "$runtime"
+foundationc build demos/headless --backend c --native-link m --cc "$PWD/tools/cc" -o "$runtime"
 "$runtime" --save-prefab "$file"
 "$runtime" --prefab "$file" > "$TMPDIR/base.rgb"
 test "$(wc -c < "$TMPDIR/base.rgb")" = 1555200

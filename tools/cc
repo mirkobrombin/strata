@@ -3,4 +3,7 @@ flags=()
 if [[ ${STRATA_RELEASE:-0} == 1 ]]; then
     flags=(-Wl,--strip-all)
 fi
+for folder in ${STRATA_LIBRARIES:-/usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib}; do
+    if [[ -e $folder/libvulkan.so ]]; then flags+=("-L$folder"); break; fi
+done
 exec zig cc "${@/x86_64-unknown-linux-gnu/x86_64-linux-gnu.2.38}" "${flags[@]}"

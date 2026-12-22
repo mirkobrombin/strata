@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 test "$(uname -m)" = x86_64
-test -z "$(git status --porcelain -- engine tools docs templates licenses)"
+test -z "$(git status --porcelain -- runtime catalog demos tools templates licenses)"
 commit=$(git rev-parse HEAD)
 export STRATA_RELEASE=1
 export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
@@ -21,11 +21,11 @@ case $game in
     *) exit 2 ;;
 esac
 mkdir "$build/source"
-git archive "$commit" engine templates/input templates/relay docs/input.md docs/compositions.md tools/render-scene tools/cc tools/probe tools/pulse tools/vault docs/vault.md docs/pulse.md docs/driving.md licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
+git archive "$commit" runtime catalog demos/headless demos/vulkan demos/README.md templates/input templates/relay tools/render-scene tools/cc tools/probe tools/pulse tools/vault licenses/Foundation-MIT.txt | tar -xf - -C "$build/source"
 export TMPDIR="$build" TMP="$build" TEMP="$build"
 cd "$build/source"
 tools/probe --build-only
-foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$build/headless"
+foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$build/headless"
 for game in "${games[@]}"; do
     output="$destination/$game-linux-x86_64.tar.gz"
     target="$build/$game/strata"
@@ -33,29 +33,27 @@ for game in "${games[@]}"; do
     cd "$build/source"
     ln "$build/devices" "$target/strata"
     ln "$build/headless" "$target/headless"
-    cp licenses/Foundation-MIT.txt docs/input.md templates/input/ijkl.input "$target/"
+    cp licenses/Foundation-MIT.txt demos/README.md templates/input/ijkl.input "$target/"
     if [[ $game == scene ]]; then
-        cp tools/render-scene docs/compositions.md "$target/"
+        cp tools/render-scene "$target/"
         "$target/headless" --export-scene "$scene" "$assets" "$target/content"
     elif [[ $game == pulse ]]; then
-        cp tools/pulse docs/pulse.md "$target/"
+        cp tools/pulse "$target/"
     elif [[ $game == vault ]]; then
-        cp tools/vault docs/vault.md "$target/"
+        cp tools/vault "$target/"
     elif [[ $game == relay ]]; then
         mkdir "$target/templates"
         cp -R templates/relay "$target/templates/"
-    else
-        cp docs/driving.md "$target/"
     fi
     cd "$target"
     printf 'strata.linux/1\nrevision=%s\narchitecture=x86_64\n' "$commit" > VERSION
-    awk '$1=="package" && $2=="strata.catalog" {print "catalog=" $3 " " $4}' "$build/source/engine/vulkan/foundation.lock" >> VERSION
+    awk '$1=="package" && $2=="strata.catalog" {print "catalog=" $3 " " $4}' "$build/source/demos/vulkan/foundation.lock" >> VERSION
     if [[ $game == scene ]]; then
-        sha256sum strata headless VERSION render-scene compositions.md Foundation-MIT.txt content/* > SHA256SUMS
+        sha256sum strata headless VERSION render-scene Foundation-MIT.txt content/* > SHA256SUMS
     elif [[ $game == pulse ]]; then
-        sha256sum strata headless VERSION pulse pulse.md Foundation-MIT.txt > SHA256SUMS
+        sha256sum strata headless VERSION pulse Foundation-MIT.txt > SHA256SUMS
     elif [[ $game == vault ]]; then
-        sha256sum strata headless VERSION vault vault.md Foundation-MIT.txt > SHA256SUMS
+        sha256sum strata headless VERSION vault Foundation-MIT.txt > SHA256SUMS
     elif [[ $game == relay ]]; then
         sha256sum strata headless VERSION templates/relay/{README.md,level.txt,route.txt} Foundation-MIT.txt > SHA256SUMS
     else
@@ -67,14 +65,14 @@ a Wayland or X11 video backend and a Vulkan compute and present queue.
 Only Wayland has been tested. Run sha256sum -c SHA256SUMS to verify
 the extracted payload. No installation or editor is required.
 
-See driving.md and input.md for controls. Use ./headless --drive for a deterministic
+See README.md for controls. Use ./headless --drive for a deterministic
 route test. ./headless --rally FILE replaces FILE with checkpoint data.
 The Vulkan and SDL2 shared libraries are supplied by the operating system.
 The Foundation runtime notice is in Foundation-MIT.txt.
 END
-    sha256sum strata headless VERSION README.txt driving.md Foundation-MIT.txt > SHA256SUMS
+    sha256sum strata headless VERSION README.txt Foundation-MIT.txt > SHA256SUMS
     fi
-    sha256sum input.md ijkl.input >> SHA256SUMS
+    sha256sum README.md ijkl.input >> SHA256SUMS
     cd "$build/$game"
     tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
         --mode='u+rwX,go+rX,go-w' -cf - strata | gzip -n > payload.tar.gz

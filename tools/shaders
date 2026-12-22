@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:?Name the folder for the compiled shaders}
+mkdir -p "$out"
+for file in render/shaders/*.{vert,frag,comp} screen/shaders/*.{vert,frag}; do
+    glslangValidator -V --quiet --target-env vulkan1.3 "$file" -o "$out/$(basename "$file").spv" >&2
+done

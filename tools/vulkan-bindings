@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes engine/gpu/src/vulkan.fn from vulkan_core.h."""
+"""Writes gpu/src/vulkan.fn from vulkan_core.h."""
 import re
 import sys
 from pathlib import Path
@@ -162,7 +162,7 @@ def used(source, header):
 def main():
     if len(sys.argv) != 2:
         raise SystemExit('Usage: tools/vulkan-bindings VULKAN_CORE_H')
-    source = Path(__file__).resolve().parent.parent / 'engine/gpu/src'
+    source = Path(__file__).resolve().parent.parent / 'gpu/src'
     header = Header(Path(sys.argv[1]).read_text())
     writer = Writer(header)
     writer.output = [f'package strata.gpu\n\n// Written by tools/vulkan-bindings from Vulkan header {header.version}.\n']

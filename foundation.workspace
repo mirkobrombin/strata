@@ -1,0 +1,15 @@
+format foundation.workspace/v1
+member math math library
+member catalog catalog library
+member gpu gpu library
+member runtime runtime library
+member graph graph library
+member screen screen library
+member render render library
+member game game library
+member headless demos/headless
+member launch demos/launch
+member nightrun demos/nightrun
+member valley demos/valley
+member vulkan demos/vulkan
+member cooker tools/cooker

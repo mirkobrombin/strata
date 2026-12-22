@@ -4,25 +4,25 @@ cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 headers=${VK_HEADERS:-/usr/include}
 loader=${VULKAN_LOADER:-/usr/lib/libvulkan.so}
-glslangValidator -V engine/vulkan/shaders/studio.comp --vn studio -o "$TMPDIR/studio.h" >&2
+glslangValidator -V demos/vulkan/shaders/studio.comp --vn studio -o "$TMPDIR/studio.h" >&2
 tileFlags=()
 if [[ ${STRATA_VERIFY_TILES:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_TILES=1); fi
 if [[ ${STRATA_VERIFY_TRUNKS:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_TRUNKS=1); fi
 if [[ ${STRATA_VERIFY_CAR:-0} == 1 ]]; then tileFlags=(-DSTRATA_VERIFY_CAR=1); fi
-glslangValidator -V "${tileFlags[@]}" engine/vulkan/shaders/terrain.comp --vn terrain -o "$TMPDIR/terrain.h" >&2
-glslangValidator -V engine/vulkan/shaders/mesh.comp --vn mesh -o "$TMPDIR/mesh.h" >&2
-glslangValidator -V engine/vulkan/shaders/canvas.comp --vn canvas -o "$TMPDIR/canvas.h" >&2
-glslangValidator -V engine/vulkan/shaders/vault.comp --vn vault -o "$TMPDIR/vault.h" >&2
-glslangValidator -V engine/vulkan/shaders/atrium.comp --vn atrium -o "$TMPDIR/atrium.h" >&2
+glslangValidator -V "${tileFlags[@]}" demos/vulkan/shaders/terrain.comp --vn terrain -o "$TMPDIR/terrain.h" >&2
+glslangValidator -V demos/vulkan/shaders/mesh.comp --vn mesh -o "$TMPDIR/mesh.h" >&2
+glslangValidator -V demos/vulkan/shaders/canvas.comp --vn canvas -o "$TMPDIR/canvas.h" >&2
+glslangValidator -V demos/vulkan/shaders/vault.comp --vn vault -o "$TMPDIR/vault.h" >&2
+glslangValidator -V demos/vulkan/shaders/atrium.comp --vn atrium -o "$TMPDIR/atrium.h" >&2
 filmFlags=()
 if [[ ${STRATA_VERIFY_GT:-0} == 1 ]]; then filmFlags=(-DSTRATA_VERIFY_GT=1); fi
-glslangValidator -V "${filmFlags[@]}" engine/vulkan/shaders/film.comp --vn film -o "$TMPDIR/film.h" >&2
-zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -I "$TMPDIR" -idirafter "$headers" -c engine/vulkan/native/frame.c -o "$TMPDIR/frame.o"
-zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -c engine/vulkan/native/discovery.c -o "$TMPDIR/discovery.o"
+glslangValidator -V "${filmFlags[@]}" demos/vulkan/shaders/film.comp --vn film -o "$TMPDIR/film.h" >&2
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -I "$TMPDIR" -idirafter "$headers" -c demos/vulkan/native/frame.c -o "$TMPDIR/frame.o"
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -c demos/vulkan/native/discovery.c -o "$TMPDIR/discovery.o"
 sdl=${SDL_HEADERS:-/usr/include}
-zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -idirafter "$sdl" -idirafter "$sdl/x86_64-linux-gnu" -c engine/vulkan/native/window.c -o "$TMPDIR/window.o"
-zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -idirafter "$sdl" -idirafter "$sdl/x86_64-linux-gnu" -c engine/vulkan/native/audio.c -o "$TMPDIR/audio.o"
-foundationc build engine/vulkan --native-link m --native "$TMPDIR/audio.o" --native "$TMPDIR/window.o" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" --backend c --cc "$PWD/tools/cc" \
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -idirafter "$sdl" -idirafter "$sdl/x86_64-linux-gnu" -c demos/vulkan/native/window.c -o "$TMPDIR/window.o"
+zig cc -target x86_64-linux-gnu.2.38 -fsanitize-trap=undefined -idirafter "$headers" -idirafter "$sdl" -idirafter "$sdl/x86_64-linux-gnu" -c demos/vulkan/native/audio.c -o "$TMPDIR/audio.o"
+foundationc build demos/vulkan --native-link m --native "$TMPDIR/audio.o" --native "$TMPDIR/window.o" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" --backend c --cc "$PWD/tools/cc" \
     --native "$TMPDIR/discovery.o" --native "$TMPDIR/frame.o" --native "$loader" -o "$TMPDIR/devices"
 if [[ ${1:-} == --build-only ]]; then exit 0; fi
 "$TMPDIR/devices" "$@"

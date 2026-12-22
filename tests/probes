@@ -8,6 +8,6 @@ for tier in low off high debug; do
     STRATA_BOUNCE=$tier "$TMPDIR/devices" --probe-study >"$TMPDIR/$tier.raw" 2>"$TMPDIR/$tier.log"
 done
 python3 tests/probes.py
-foundationc build engine/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
+foundationc build demos/headless --backend c --cc "$PWD/tools/cc" --native-link m -o "$TMPDIR/headless"
 "$TMPDIR/headless" --drive-stream >"$TMPDIR/poses.bin"
 python3 tests/camera-cut.py "$TMPDIR/devices"
