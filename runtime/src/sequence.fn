@@ -117,7 +117,7 @@ fn interpolation(kind String) i32 {
     if kind == "hold" { return 0 }
     if kind == "linear" { return 1 }
     if kind == "ease" { return 2 }
-    -1
+    - 1
 }
 
 fn sequence(source String) Result<Sequence, DocumentError> {
@@ -130,7 +130,7 @@ fn sequence(source String) Result<Sequence, DocumentError> {
     const k = Cue { track = 0 frame = 0 value = 0.0 curve = 0 }
     var result = Sequence {
         length = length count = 0
-        keys = [k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k,k]
+        keys = [k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k, k]
     }
     while cursor.pos < text.ByteLen(source) {
         const name = cursor.next(source, 32) else { return .Err(.Invalid) }

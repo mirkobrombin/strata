@@ -59,10 +59,10 @@ fn button(name String) u32 {
 
 fn DefaultActions() ActionMap {
     ActionMap { keys = [
-        button("w") | button("up"), button("s") | button("down"),
-        button("a") | button("left"), button("d") | button("right"),
-        button("space"), button("r"), button("t"), button("c"), button("l"), button("e")
-    ] }
+            button("w") | button("up"), button("s") | button("down"),
+            button("a") | button("left"), button("d") | button("right"),
+            button("space"), button("r"), button("t"), button("c"), button("l"), button("e")
+        ] }
 }
 
 fn decodeActions(source String) Result<ActionMap, DocumentError> {
@@ -71,7 +71,7 @@ fn decodeActions(source String) Result<ActionMap, DocumentError> {
     const header = cursor.next(source, 10) else { return .Err(.Invalid) }
     if header != "strata.input/1" { return .Err(.Invalid) }
     var actions = DefaultActions()
-    var seen = [false,false,false,false,false,false,false,false,false,false]
+    var seen = [false, false, false, false, false, false, false, false, false, false]
     while cursor.pos < text.ByteLen(source) {
         const name = cursor.next(source, 32) else { return .Err(.Invalid) }
         const index = actionIndex(name)

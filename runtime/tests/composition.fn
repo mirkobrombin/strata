@@ -2,9 +2,9 @@ package strata.runtime
 
 fn compositionExample() String {
     "strata.scene/1\ncamera 1 4 -8 0 1 0 1.8 0\n" +
-    "12 0 - 1 0 0 0 1 0 0 0 1 3 0 0 inherit\n" +
-    "7 12 vase 1 0 0 0 1 0 0 0 1 1 0 0 inherit\n" +
-    "3 0 frame 1 0 0 0 1 0 0 0 1 -2 0 0 1 1 1 1 1\n"
+        "12 0 - 1 0 0 0 1 0 0 0 1 3 0 0 inherit\n" +
+        "7 12 vase 1 0 0 0 1 0 0 0 1 1 0 0 inherit\n" +
+        "3 0 frame 1 0 0 0 1 0 0 0 1 -2 0 0 1 1 1 1 1\n"
 }
 
 test "composition refits distinct geometry under parent edits and rolls back invalid moves" {
@@ -12,8 +12,8 @@ test "composition refits distinct geometry under parent edits and rolls back inv
     var scene = input
     expect(scene.Count() == 2 && scene.Id(0) == 7 && scene.Asset(1) == "frame")
     expect(scene.Finish(0) == 0 && scene.Finish(1) == 4294967295)
-    expect(scene.SetBounds(0, [-1.0,0.0,-0.5], [1.0,2.0,0.5]))
-    expect(scene.SetBounds(1, [-2.0,0.0,-0.5], [2.0,1.0,0.5]))
+    expect(scene.SetBounds(0, [-1.0, 0.0, -0.5], [1.0, 2.0, 0.5]))
+    expect(scene.SetBounds(1, [-2.0, 0.0, -0.5], [2.0, 1.0, 0.5]))
     const before = scene.Tree() else { panic("tree") }
     expect(before[0].bounds.low.x == -4.0 && before[0].bounds.high.x == 5.0)
     expect(before[1].Source() == 0 && before[2].Source() == 1)

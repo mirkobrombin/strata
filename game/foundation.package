@@ -10,4 +10,4 @@ dependency strata.math 0.1.0 path ../math
 dependency strata.gpu 0.1.0 path ../gpu
 dependency strata.render 0.1.0 path ../render
 dependency strata.screen 0.1.0 path ../screen
-dependency sinty.collections 0.1.2 registry foundation
+dependency sinty.collections ^0.1.2 registry foundation

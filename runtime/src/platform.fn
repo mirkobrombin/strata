@@ -185,7 +185,7 @@ fn ReplayKey(source String, tick u64) i32 {
     if key == 65 { return 20 }
     if key == 68 { return 24 }
     if key == 106 { return 16 }
-    -1
+    - 1
 }
 
 fn replayLevel(path String, inputs String) i32 {

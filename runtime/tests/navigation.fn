@@ -19,7 +19,7 @@ test "floor portals reroute and disconnect on gate changes" {
 
 test "all floor cells share a single shortest path field" {
     const r = 65535
-    var map = NewRegion([r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,r])
+    var map = NewRegion([r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r])
     expect(map.Seek(15, 15))
     var i = 0
     while i < 256 {

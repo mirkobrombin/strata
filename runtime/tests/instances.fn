@@ -22,8 +22,8 @@ test "refit includes all eight corners under reflection and shear" {
 }
 
 test "instance frame rebuilds bounds without changing subtree spans" {
-    const low = [-1.0,-2.0,-3.0]
-    const high = [1.0,2.0,3.0]
+    const low = [-1.0, -2.0, -3.0]
+    const high = [1.0, 2.0, 3.0]
     const first = InstanceFrame(low, high, 0.0) else { panic("first") }
     const last = InstanceFrame(low, high, 1.0) else { panic("second") }
     expect(first[0].span == 7 && last[1].span == 3)

@@ -15,7 +15,7 @@ test "partial remapping swaps physical keys and preserves unedited actions" {
 }
 
 test "invalid input profiles fail atomically" {
-    const edits = ["forward s\n","left a a\n","primary x\nprimary y\n","left escape\n","jump x\n","forward x","trial t extra x\n"]
+    const edits = ["forward s\n", "left a a\n", "primary x\nprimary y\n", "left escape\n", "jump x\n", "forward x", "trial t extra x\n"]
     var i usize = 0
     while i < len(edits) {
         expect(match decodeActions("strata.input/1\n" + edits[i]) { Err(err): true Ok(item): false })

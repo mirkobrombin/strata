@@ -10,7 +10,7 @@ struct Scene {
     left Sphere
     right Sphere
     light Vec3
-    anchors Option<[2]Vec3>
+    anchors Option< [2]Vec3>
 }
 
 fn intersect(origin Vec3, ray Vec3, sphere Sphere) f64 {
@@ -54,7 +54,7 @@ fn shade(scene Scene, origin Vec3, ray Vec3, bounce bool) Vec3 {
             const ends = [scene.left.center, scene.right.center]
             var index usize = 0
             while index < 2 {
-                const rod = Capsule { id = 1 layer = 1 start = points[index] end = ends[index] radius = 0.018 }
+                const rod = Capsule { id = 1 layer = 1 start = points[index]end = ends[index]radius = 0.018 }
                 const hit = sweepSphere(origin, scale(ray, 32.0), 0.0, rod, 1)
                 if hit.id != 0 && hit.time > 0.0 && (distance <= 0.0 || hit.time * 32.0 < distance) {
                     return scale(vector(0.18, 0.24, 0.34), 0.28 + saturate(dot(hit.normal, scene.light)))

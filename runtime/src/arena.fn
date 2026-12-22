@@ -120,9 +120,9 @@ fn readArena(line String) Result<Arena, DocumentError> {
         fields[i] = value
         i = i + 1
     }
-    const state = Arena { tick = fields[0] left = Skater { x = fields[1] y = fields[2] score = fields[3] }
-        right = Skater { x = fields[4] y = fields[5] score = fields[6] }
-        x = fields[7] y = fields[8] vx = fields[9] vy = fields[10] countdown = fields[11] }
+    const state = Arena { tick = fields[0]left = Skater { x = fields[1]y = fields[2]score = fields[3] }
+        right = Skater { x = fields[4]y = fields[5]score = fields[6] }
+        x = fields[7]y = fields[8]vx = fields[9]vy = fields[10]countdown = fields[11] }
     if state.Snapshot() != line || state.vx == 0 { return .Err(.Invalid) }
     .Ok(state)
 }

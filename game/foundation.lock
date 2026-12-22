@@ -6,8 +6,8 @@ package strata.catalog 0.1.0 sha256:e98233a2a5c2cece5c2b16df3d890cbbd8f89c613536
 package strata.gpu 0.1.0 sha256:9403b651361e863a7c4d947ca50b80a3125f1a3a3bcc6a48ff41b00f80ec500e path ../gpu
 package strata.math 0.1.0 sha256:9a91ebb5f522fd6283cd374096c3e2ac24fd04b327bf872a6218e8cb2a71b54f path ../math
 package strata.render 0.1.0 sha256:29f3aadf13cf80056480ac7f355890eecbacff66559559b8825c0f8927528c8c path ../render
-package strata.runtime 0.1.0 sha256:6842377297da1a80e6fca609c6f692f1812dbf61c9e369b6768c71abee5d029a path ../runtime
-package strata.screen 0.1.0 sha256:b7244e97071bb1d15dd308569e4006f6723e0747fa74a21d1e17ad200864363a path ../screen
+package strata.runtime 0.1.0 sha256:5f5ced1e070e7cdd4cdc3b2cb242631e012c009a6665d55e4e6ad709aa38ff3c path ../runtime
+package strata.screen 0.1.0 sha256:b388608fc7af1f0cb8bf91fc09914e17556f9d708a3c552dd1e8b3527a8c658a path ../screen
 edge strata.game sinty.collections
 edge strata.game strata.gpu
 edge strata.game strata.math
