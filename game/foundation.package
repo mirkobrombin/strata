@@ -5,9 +5,9 @@ language 1
 target linux
 source src
 test_source tests
-dependency strata.runtime 0.1.0 path ../runtime
-dependency strata.math 0.1.0 path ../math
-dependency strata.gpu 0.1.0 path ../gpu
-dependency strata.render 0.1.0 path ../render
-dependency strata.screen 0.1.0 path ../screen
-dependency sinty.collections 0.1.2 registry foundation
+dependency strata.runtime ^0.1.0 registry foundation
+dependency strata.math ^0.1.0 registry foundation
+dependency strata.gpu ^0.1.0 registry foundation
+dependency strata.render ^0.1.0 registry foundation
+dependency strata.screen ^0.1.0 registry foundation
+dependency sinty.collections ^0.1.2 registry foundation
