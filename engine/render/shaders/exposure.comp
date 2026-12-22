@@ -14,6 +14,7 @@ void main() {
         total += w;
     }
     float wanted = 0.2 / exp2(sum / total);
+    if (frame.before.w > 0.0) wanted = min(wanted, frame.before.w);
     float old = probes[PROBE].v[9].x;
     probes[PROBE].v[9].x = frame.weather.z > 0.0 && old > 0.0 ? mix(old, wanted, 0.04) : wanted;
 }

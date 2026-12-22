@@ -43,6 +43,20 @@ fn startVehicle(z f64) Vehicle {
     }
 }
 
+/// What makes one car model faster or steadier than another. Forces are per kilogram.
+struct Build {
+    /// Strongest acceleration of the engine in m/s2.
+    Pull f64 = 5.5
+    /// Engine power in W/kg, which limits the pull at speed.
+    Power f64 = 1000000.0
+    Drag f64 = 0.006
+    Brake f64 = 10.0
+    /// Friction of the tires on a dry road.
+    Grip f64 = 0.86
+    /// Extra grip for each (m/s)2.
+    Downforce f64 = 0.0
+}
+
 fn bounded(value f64, limit f64) f64 {
     if value < -limit { return -limit }
     if value > limit { return limit }
@@ -73,6 +87,10 @@ fn axleForce(speed f64, sideways f64, steer f64, limit f64, drive f64) Vec3 {
 }
 
 fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Vehicle, TileError> {
+    vehicleDrive(car, input, wet, Build {}, &cache)
+}
+
+fn vehicleDrive(car Vehicle, input Controls, wet f64, build Build, &cache TileCache) Result<Vehicle, TileError> {
     const dt = 1.0 / 120.0
     const heading = vector(sine(car.yaw), 0.0, cosine(car.yaw))
     const side = vector(heading.z * 0.8, 0.0, -heading.x * 0.8)
@@ -110,12 +128,14 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     next.rearContacts = rearContacts
     next.heave = car.heave + (load - 9.81) * dt
     next.position.y = car.position.y + next.heave * dt
-    const grip = 0.86 - 0.32 * saturate(wet)
+    const grip = (build.Grip - 0.32 * saturate(wet)) * (1.0 + build.Downforce * car.speed * car.speed)
     const steer = bounded(input.steer, 1.0) * 0.55
     const reverse = car.speed < 0.0 || input.throttle < 0.0
-    var torque = saturate(input.throttle) * 5.5
+    var pull = build.Pull
+    if car.speed * pull > build.Power { pull = build.Power / car.speed }
+    var torque = saturate(input.throttle) * pull
     var resistance = grade * 9.81 + 0.16
-    var brake = saturate(input.brake) * 10.0 * saturate((car.speed / dt - resistance) / 10.0)
+    var brake = saturate(input.brake) * build.Brake * saturate((car.speed / dt - resistance) / build.Brake)
     if reverse {
         resistance = grade * 9.81 - 0.16
         torque = -3.4 * saturate(-input.throttle) * saturate(7.0 + car.speed)
@@ -126,8 +146,8 @@ fn vehicleStep(car Vehicle, input Controls, wet f64, &cache TileCache) Result<Ve
     const trail = axleForce(car.speed, car.drift - car.yawRate * 1.35, 0.0, grip * (load - frontLoad),
         torque * 0.55 - brake * 0.41)
     const lateral = lead.x + trail.x
-    var acceleration = lead.z + trail.z - 0.006 * car.speed * car.speed
-    if reverse { acceleration = lead.z + trail.z + 0.006 * car.speed * car.speed }
+    var acceleration = lead.z + trail.z - build.Drag * car.speed * car.speed
+    if reverse { acceleration = lead.z + trail.z + build.Drag * car.speed * car.speed }
     if contacts > 0 {
         acceleration = acceleration - resistance
     }
@@ -207,6 +227,21 @@ fn drivingStream() i32 {
     0
 }
 
+/// Turns two pedals into throttle and brake. Holding the brake at a stop for 0.4 seconds selects reverse.
+fn pedals(car Vehicle, &stopped i32, throttle f64, brake f64) [2]f64 {
+    if throttle > 0.0 || brake < 0.1 || car.speed > 0.01 {
+        stopped = 0
+    } else {
+        if stopped < 48 && car.contacts > 0 { stopped += 1 }
+    }
+    if car.speed < 0.0 {
+        if throttle > 0.0 { return [0.0, 1.0] }
+        return [-brake, 0.0]
+    }
+    if stopped == 48 && car.speed == 0.0 { return [-brake, 0.0] }
+    [saturate(throttle), brake]
+}
+
 struct DrivingSession {
     cache own TileCache
     car Vehicle
@@ -218,19 +253,10 @@ struct DrivingSession {
 
     fn FreeDrive(&self, throttle f64, brake f64, steering f64, assist bool) bool {
         const backing = self.car.speed < 0.0
-        if assist || throttle > 0.0 || brake < 0.1 || self.car.speed > 0.01 {
-            self.stopped = 0
-        } else {
-            if self.stopped < 48 && self.car.contacts > 0 { self.stopped = self.stopped + 1 }
-        }
-        if backing {
-            if assist || throttle > 0.0 { return self.step(0.0, 1.0, steering, false) }
-            return self.step(-brake, 0.0, steering, false)
-        }
-        if self.stopped == 48 && self.car.speed == 0.0 {
-            return self.step(-brake, 0.0, steering, false)
-        }
-        self.Advance(throttle, brake, steering, assist)
+        var wanted = throttle
+        if assist { wanted = 1.0 }
+        const feet = pedals(self.car, &self.stopped, wanted, brake)
+        self.step(feet[0], feet[1], steering, assist && !backing)
     }
 
     fn Advance(&self, throttle f64, brake f64, steering f64, assist bool) bool {

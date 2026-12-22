@@ -1,6 +1,7 @@
-package strata.valley
+package strata.render
 
 import strata.gpu
+import strata.math
 
 struct programs {
     transmit u32
@@ -36,17 +37,24 @@ fn createPrograms(&device gpu.Device, folder String) programs {
     }
 }
 
-struct camera {
-    eye vec3
-    frame axes
-    lens f64 = 1.5
-    sun vec3
-    rain f64 = 0.0
-    wet f64 = 0.0
-    seconds f64 = 0.0
+/// What the picture shows. Sun points toward the light and Seconds drives wind, water and clouds.
+struct Camera {
+    Eye math.Vec3
+    Frame math.Axes
+    /// Height of the view at a distance of one is 2 / Lens.
+    Lens f64 = 1.5
+    Sun math.Vec3
+    /// Strength of the sun, or of the moon at night.
+    Light f64 = 20.0
+    /// Highest exposure, so that nights stay dark. Zero leaves it free.
+    Exposure f64 = 0.0
+    Rain f64 = 0.0
+    Wet f64 = 0.0
+    Seconds f64 = 0.0
 }
 
-struct renderer {
+/// Draws the alpine valley with cars, solids and lamps into a display image.
+struct Renderer {
     programs programs
     land landscape
     targets targets
@@ -54,6 +62,7 @@ struct renderer {
     patches u32
     plants flora
     car carModel
+    things props
     grid u32
     probe u32
     transmit u32
@@ -64,11 +73,12 @@ struct renderer {
     noise u32
     count u32 = 0
     past matrix
-    before vec3
+    before math.Vec3
     held [4]matrix
-    heldEye [4]vec3
-    lastSun vec3
+    heldEye [4]math.Vec3
+    lastSun math.Vec3
     lastRain f64 = 0.0
+    lastLight f64 = 0.0
     lastHeight f64 = 0.0
 
     fn put(self, &device gpu.Device, &word u32, values matrix) void {
@@ -93,14 +103,40 @@ struct renderer {
     }
 
     /// Forgets earlier frames, so the next one can show another place.
-    fn cut(&self) void {
+    fn Cut(&self) void {
         self.count = 0
-        self.car.seen = false
+        self.car.seen = 0
     }
 
     /// Records one frame. The display image holds the result.
-    fn draw(&self, &device gpu.Device, seen camera, vehicle pose) void {
+    fn Draw(&self, &device gpu.Device, seen Camera, vehicle Pose) void {
+        discard self.Begin(&device)
+        self.Show(&device, seen, [vehicle], 1)
+    }
+
+    /// Image that holds the finished frame.
+    fn Display(self) u32 { self.targets.display }
+
+    fn Width(self) u32 { self.targets.output.width }
+
+    fn Height(self) u32 { self.targets.output.height }
+
+    /// Starts a frame and returns its slot. Solids and lamps are added between Begin and Show.
+    fn Begin(&self, &device gpu.Device) u32 {
         const slot = device.Begin()
+        self.things.begin(slot)
+        slot
+    }
+
+    /// Adds a solid to this frame. Up to 8192 fit.
+    fn Solid(&self, device gpu.Device, item Solid) void { self.things.add(device, item) }
+
+    /// Adds a lamp to this frame. Up to 95 fit.
+    fn Light(&self, device gpu.Device, item Lamp) void { self.things.light(device, item) }
+
+    /// Records the frame with the first cars of a list. At most eight are drawn.
+    fn Show(&self, &device gpu.Device, seen Camera, vehicles [Pose], count usize) void {
+        const slot = self.things.slot
         const size = self.targets.render
         const output = self.targets.output
         const width = f64.From(size.width)
@@ -110,28 +146,28 @@ struct renderer {
         const shake = halton(self.count % 32)
         const jitterX = shake[0] * 2.0 / width
         const jitterY = shake[1] * 2.0 / height
-        const origin = vector(0.0, 0.0, 0.0)
-        const turned = viewMatrix(seen.frame, origin)
-        const clip = multiply(perspective(seen.lens, aspect, near, jitterX, jitterY), turned)
-        const steady = multiply(perspective(seen.lens, aspect, near, 0.0, 0.0), turned)
+        const origin = math.Vector(0.0, 0.0, 0.0)
+        const turned = viewMatrix(seen.Frame, origin)
+        const clip = multiply(perspective(seen.Lens, aspect, near, jitterX, jitterY), turned)
+        const steady = multiply(perspective(seen.Lens, aspect, near, 0.0, 0.0), turned)
         if self.count == 0 {
             self.past = steady
-            self.before = seen.eye
+            self.before = seen.Eye
         }
-        const previous = carried(self.past, subtract(seen.eye, self.before))
+        const previous = carried(self.past, math.Subtract(seen.Eye, self.before))
         const splits = [14.0, 52.0, 190.0, 760.0]
         var cascades = [clip, clip, clip, clip]
-        var cones = [viewCone(seen.frame, seen.eye, seen.lens, aspect), viewCone(seen.frame, seen.eye, seen.lens, aspect),
-            viewCone(seen.frame, seen.eye, seen.lens, aspect), viewCone(seen.frame, seen.eye, seen.lens, aspect)]
+        var cones = [viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), viewCone(seen.Frame, seen.Eye, seen.Lens, aspect),
+            viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), viewCone(seen.Frame, seen.Eye, seen.Lens, aspect)]
         var start = near
         var i usize = 0
         while i < 4 {
             const built = cascade(seen, aspect, start, splits[i])
             if renewed(self.count, i) {
                 self.held[i] = built.clip
-                self.heldEye[i] = seen.eye
+                self.heldEye[i] = seen.Eye
             }
-            cascades[i] = carried(self.held[i], subtract(seen.eye, self.heldEye[i]))
+            cascades[i] = carried(self.held[i], math.Subtract(seen.Eye, self.heldEye[i]))
             cones[i] = built.volume
             start = splits[i] * 0.9
             i += 1
@@ -140,18 +176,18 @@ struct renderer {
         var word = slot * 256
         self.put(&device, &word, clip)
         self.put(&device, &word, previous)
-        self.put(&device, &word, inverseClip(seen.frame, seen.lens, aspect, near, jitterX, jitterY))
+        self.put(&device, &word, inverseClip(seen.Frame, seen.Lens, aspect, near, jitterX, jitterY))
         for value in cascades { self.put(&device, &word, value) }
         self.four(&device, &word, splits[0], splits[1], splits[2], splits[3])
-        self.four(&device, &word, seen.eye.x, seen.eye.y, seen.eye.z, seen.seconds)
-        self.four(&device, &word, self.before.x, self.before.y, self.before.z, 0.0)
-        self.four(&device, &word, seen.sun.x, seen.sun.y, seen.sun.z, 20.0)
+        self.four(&device, &word, seen.Eye.X, seen.Eye.Y, seen.Eye.Z, seen.Seconds)
+        self.four(&device, &word, self.before.X, self.before.Y, self.before.Z, seen.Exposure)
+        self.four(&device, &word, seen.Sun.X, seen.Sun.Y, seen.Sun.Z, seen.Light)
         self.four(&device, &word, width, height, 1.0 / width, 1.0 / height)
         const wide = f64.From(output.width)
         const high = f64.From(output.height)
         self.four(&device, &word, wide, high, 1.0 / wide, 1.0 / high)
         self.four(&device, &word, shake[0], -shake[1], jitterX, jitterY)
-        self.four(&device, &word, seen.rain, seen.wet, f64.From(self.count), f64.From(self.count % 64))
+        self.four(&device, &word, seen.Rain, seen.Wet, f64.From(self.count), f64.From(self.count % 64))
         const t = self.targets
         self.ids(&device, &word, self.land.image, 0, 0, 0)
         self.ids(&device, &word, t.depth, t.albedo, t.normal, t.surface)
@@ -159,13 +195,15 @@ struct renderer {
         self.ids(&device, &word, self.layers, self.reliefs, self.noise, t.occlusion)
         self.ids(&device, &word, self.probe, self.plants.vertices, self.plants.instances, self.plants.commands)
         self.ids(&device, &word, self.plants.leaves, self.plants.reliefs, self.plants.cards, self.plants.cardReliefs)
-        self.ids(&device, &word, self.car.state, self.car.vertices, self.car.layers, 0)
-        self.car.place(&device, slot, vehicle, seen.eye)
+        self.ids(&device, &word, self.car.state, self.car.vertices, self.car.layers, self.things.lights)
+        self.ids(&device, &word, self.things.solids, 0, 0, 0)
+        self.car.place(&device, slot, vehicles, count, seen.Eye)
+        self.things.finish(device)
 
         device.Word(0, slot)
-        self.land.follow(&device, seen.eye)
+        self.land.follow(&device, seen.Eye)
         self.plants.bake(&device)
-        self.plants.scatter(&device, slot, seen.eye)
+        self.plants.scatter(&device, slot, seen.Eye)
         device.Mark(0)
 
         self.heavens(&device, seen)
@@ -180,7 +218,7 @@ struct renderer {
                 continue
             }
             const first = list.count
-            list.cover(&device, cones[i], seen.eye)
+            list.cover(&device, cones[i], seen.Eye)
             const layer = u32.From(i) else { 0 }
             device.Word(1, self.patches)
             device.Target(self.shadows, layer, gpu.Load.Clear)
@@ -196,6 +234,7 @@ struct renderer {
             device.Mark(8)
             self.plants.shade(&device, slot, layer)
             if i < 2 { self.car.shade(&device) }
+            self.things.draw(&device, self.things.shadow)
             device.EndPass()
             device.Mark(9 + layer)
             i += 1
@@ -203,7 +242,7 @@ struct renderer {
         device.Mark(2)
 
         const first = list.count
-        list.cover(&device, viewCone(seen.frame, seen.eye, seen.lens, aspect), seen.eye)
+        list.cover(&device, viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), seen.Eye)
         device.Target(t.albedo, 0, gpu.Load.Discard)
         device.Target(t.normal, 0, gpu.Load.Discard)
         device.Target(t.surface, 0, gpu.Load.Discard)
@@ -212,6 +251,7 @@ struct renderer {
         device.Word(2, list.base + first)
         device.Word(3, 0)
         self.car.draw(&device, self.car.paint)
+        self.things.draw(&device, self.things.paint)
         self.plants.draw(&device, slot)
         device.Word(2, list.base + first)
         device.Word(3, 0)
@@ -266,18 +306,19 @@ struct renderer {
         device.Mark(7)
 
         self.past = steady
-        self.before = seen.eye
+        self.before = seen.Eye
         self.count += 1
     }
 
     /// Recomputes the sky and its light only when the sun, the rain or the altitude has changed.
-    fn heavens(&self, &device gpu.Device, seen camera) void {
-        const turned = subtract(seen.sun, self.lastSun)
-        const climbed = magnitude(seen.eye.y - self.lastHeight) + magnitude(seen.rain - self.lastRain) * 1000.0
-        if self.count > 0 && dot(turned, turned) < 0.00000001 && climbed < 20.0 { return }
-        self.lastSun = seen.sun
-        self.lastRain = seen.rain
-        self.lastHeight = seen.eye.y
+    fn heavens(&self, &device gpu.Device, seen Camera) void {
+        const turned = math.Subtract(seen.Sun, self.lastSun)
+        const climbed = math.Magnitude(seen.Eye.Y - self.lastHeight) + math.Magnitude(seen.Rain - self.lastRain) * 1000.0
+        if self.count > 0 && math.Dot(turned, turned) < 0.00000001 && seen.Light == self.lastLight && climbed < 20.0 { return }
+        self.lastSun = seen.Sun
+        self.lastRain = seen.Rain
+        self.lastLight = seen.Light
+        self.lastHeight = seen.Eye.Y
         device.Store(self.transmit)
         device.Word(1, self.transmit)
         device.Dispatch(self.programs.transmit, 32, 8, 1)
@@ -339,12 +380,12 @@ struct renderer {
 }
 
 /// Moves a camera-relative matrix to an eye that has moved since the matrix was built.
-fn carried(old matrix, moved vec3) matrix {
+fn carried(old matrix, moved math.Vec3) matrix {
     var result = old
     const m = old.m
     var row usize = 0
     while row < 4 {
-        result.m[12 + row] = m[12 + row] + m[row] * moved.x + m[4 + row] * moved.y + m[8 + row] * moved.z
+        result.m[12 + row] = m[12 + row] + m[row] * moved.X + m[4 + row] * moved.Y + m[8 + row] * moved.Z
         row += 1
     }
     result
@@ -375,14 +416,14 @@ fn radical(index u32, base u32) f64 {
 }
 
 /// Inverse of the camera-relative clip matrix.
-fn inverseClip(frame axes, lens f64, aspect f64, near f64, jitterX f64, jitterY f64) matrix {
+fn inverseClip(frame math.Axes, lens f64, aspect f64, near f64, jitterX f64, jitterY f64) matrix {
     const w = aspect / lens
     const h = 1.0 / lens
-    const s = scale(frame.side, w)
-    const u = scale(frame.up, h)
-    const f = add(frame.ahead, add(scale(s, -jitterX), scale(u, -jitterY)))
+    const s = math.Scale(frame.Side, w)
+    const u = math.Scale(frame.Up, h)
+    const f = math.Add(frame.Ahead, math.Add(math.Scale(s, -jitterX), math.Scale(u, -jitterY)))
     matrix {
-        m = [s.x, s.y, s.z, 0.0, u.x, u.y, u.z, 0.0, 0.0, 0.0, 0.0, 1.0 / near, f.x, f.y, f.z, 0.0]
+        m = [s.X, s.Y, s.Z, 0.0, u.X, u.Y, u.Z, 0.0, 0.0, 0.0, 0.0, 1.0 / near, f.X, f.Y, f.Z, 0.0]
     }
 }
 
@@ -391,28 +432,28 @@ struct cascadeView {
     volume cone
 }
 
-/// Bounds one slice of the view with a sphere, so its size does not change while the camera turns.
-fn cascade(seen camera, aspect f64, near f64, far f64) cascadeView {
-    const h = 1.0 / seen.lens
+/// Bounds one slice of the view with a sphere, so its size does not change while the Camera turns.
+fn cascade(seen Camera, aspect f64, near f64, far f64) cascadeView {
+    const h = 1.0 / seen.Lens
     const w = aspect * h
     const spread = w * w + h * h
     var middle = 0.5 * (far + near) * (1.0 + spread)
     if middle > far { middle = far }
     const edge = far - middle
-    var radius = root(edge * edge + far * far * spread)
-    radius = floorReal(radius * 16.0 + 1.0) / 16.0
-    const light = lookAlong(scale(seen.sun, -1.0))
-    const center = add(seen.eye, scale(seen.frame.ahead, middle))
+    var radius = math.Root(edge * edge + far * far * spread)
+    radius = math.Floor(radius * 16.0 + 1.0) / 16.0
+    const light = math.LookAlong(math.Scale(seen.Sun, -1.0))
+    const center = math.Add(seen.Eye, math.Scale(seen.Frame.Ahead, middle))
     const texel = radius * 2.0 / 2048.0
-    const x = floorReal(dot(center, light.side) / texel) * texel
-    const y = floorReal(dot(center, light.up) / texel) * texel
-    const z = dot(center, light.ahead)
-    const snapped = add(add(scale(light.side, x), scale(light.up, y)), scale(light.ahead, z))
+    const x = math.Floor(math.Dot(center, light.Side) / texel) * texel
+    const y = math.Floor(math.Dot(center, light.Up) / texel) * texel
+    const z = math.Dot(center, light.Ahead)
+    const snapped = math.Add(math.Add(math.Scale(light.Side, x), math.Scale(light.Up, y)), math.Scale(light.Ahead, z))
     const reach = 1600.0
-    const relative = subtract(snapped, seen.eye)
+    const relative = math.Subtract(snapped, seen.Eye)
     const box = cone {
         origin = snapped
-        planes = [light.side, scale(light.side, -1.0), light.up, scale(light.up, -1.0)]
+        planes = [light.Side, math.Scale(light.Side, -1.0), light.Up, math.Scale(light.Up, -1.0)]
         slack = radius
     }
     cascadeView {
@@ -421,15 +462,20 @@ fn cascade(seen camera, aspect f64, near f64, far f64) cascadeView {
     }
 }
 
-fn createRenderer(&device gpu.Device, shaders String, data String, render frameSize, output frameSize) renderer {
+/// Loads shaders and prepared data. It must own the first buffer of the device. Scale is the share of 1920x1080 that is drawn before reconstruction.
+fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Renderer {
+    const wide = u32.From(math.Whole(240.0 * math.Clamp(scale, 0.4, 1.0) + 0.5)) else { 160 }
+    const render = frameSize { width = wide * 8 height = wide * 9 / 2 }
+    const output = frameSize { width = 1920 height = 1080 }
     const blank = matrix { m = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
     const constants = device.CreateBuffer(2048, true)
+    if constants != 0 { panic("create the renderer before any other buffer") }
     const layers = loadLayers(&device, data + "/color.raw", gpu.Format.Srgb8, 1024, 8, gpu.Shape.Array)
     const reliefs = loadLayers(&device, data + "/relief.raw", gpu.Format.Rgba8, 1024, 8, gpu.Shape.Array)
     const noise = loadLayers(&device, data + "/noise.raw", gpu.Format.Rgba8, 512, 1, gpu.Shape.Plain)
     const patches = device.CreateBuffer(patchLimit() * 32, true)
     const grid = createGrid(&device)
-    renderer {
+    Renderer {
         programs = createPrograms(&device, shaders)
         land = newLandscape(&device, shaders)
         targets = createTargets(&device, render, output)
@@ -437,6 +483,7 @@ fn createRenderer(&device gpu.Device, shaders String, data String, render frameS
         patches = patches
         plants = newFlora(&device, shaders, data)
         car = newCar(&device, shaders, data)
+        things = newProps(&device, shaders)
         grid = grid
         probe = device.CreateBuffer(256, false)
         transmit = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba16F Width = 256 Height = 64 })
@@ -452,9 +499,9 @@ fn createRenderer(&device gpu.Device, shaders String, data String, render frameS
         reliefs = reliefs
         noise = noise
         past = blank
-        before = vector(0.0, 0.0, 0.0)
+        before = math.Vector(0.0, 0.0, 0.0)
         held = [blank, blank, blank, blank]
-        lastSun = vector(0.0, 0.0, 0.0)
-        heldEye = [vector(0.0, 0.0, 0.0), vector(0.0, 0.0, 0.0), vector(0.0, 0.0, 0.0), vector(0.0, 0.0, 0.0)]
+        lastSun = math.Vector(0.0, 0.0, 0.0)
+        heldEye = [math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0)]
     }
 }

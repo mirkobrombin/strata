@@ -1,8 +1,8 @@
-/* Per slot: body rows, previous body rows, wheels, previous wheels, pivots, lamps. */
+/* Per slot and car: body rows, previous body rows, wheels, previous wheels, pivots, lamps, paint. */
 #define CARSTATE frame.maps[6][0]
 #define CARVERTICES frame.maps[6][1]
 #define CARLAYERS frame.maps[6][2]
-vec4 stateAt(uint i) { return reals[CARSTATE].v[push.slot * 24u + i]; }
+vec4 stateAt(uint i) { return reals[CARSTATE].v[(push.slot * 8u + push.e) * 24u + i]; }
 
 /* Wheels one to four turn and steer; five to eight are the calipers, which only steer. */
 vec3 wheelTurn(vec3 v, int wheel, uint first) {

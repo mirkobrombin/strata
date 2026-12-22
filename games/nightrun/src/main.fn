@@ -1,0 +1,117 @@
+package strata.nightrun
+
+import strata.game
+import strata.math
+import strata.screen
+
+struct night {
+    world game.World
+    race game.Race
+    me i32
+}
+
+/// Five cars on a dark mountain road, eight gates and one finish.
+fn begin() night {
+    var world = game.NewWorld()
+    world.Sky = game.Night()
+    world.Sky.Wet = game.Setting("NIGHTRUN_WET", 0.7)
+    var z = -590.0
+    var side = 1.0
+    while z < 800.0 {
+        discard game.AddStreetLamp(&world, z, side * 6.4)
+        z += 46.0
+        side = -side
+    }
+    var race = game.Sprint(&world, -400.0, 160.0, 8)
+    const paints = [math.Vector(0.02, 0.10, 0.42), math.Vector(0.55, 0.55, 0.57), math.Vector(0.015, 0.016, 0.018), math.Vector(0.62, 0.22, 0.01)]
+    const pace = [0.60, 0.56, 0.52, 0.48]
+    var i usize = 0
+    var row = 0.0
+    while i < 4 {
+        const lane = 1.9 - 3.8 * (row - 2.0 * math.Floor(row / 2.0))
+        const rival = world.AddCar(game.StrataGT(), -526.0 - row * 6.5, lane)
+        world.Paint(rival, paints[i])
+        world.Headlamps(rival, true)
+        race.Join(rival)
+        row += 1.0
+        i += 1
+    }
+    const me = world.AddCar(game.StrataGT(), -552.0, 1.9)
+    world.Headlamps(me, true)
+    race.Join(me)
+    race.Start()
+    night { world = world race = race me = me }
+}
+
+fn main() i32 {
+    const opened = game.Open("Night Run") else reason {
+        print(reason)
+        return 1
+    }
+    var app = opened
+    var now = begin()
+    var chase = game.Chase {}
+    while app.Next() {
+        if app.Pressed(game.Key.R) {
+            now = begin()
+            chase.Cut()
+        }
+        const me = now.me
+        const mine = now.race.Entry(me)
+        if app.Filming() || app.Held(game.Key.H) {
+            if now.race.Running() && !mine.Done { now.world.Pilot(me, game.Pilot { Lane = 0.0 Top = 62.0 Courage = 0.74 }) }
+        } else {
+            if now.race.Running() && !mine.Done { now.world.Drive(me, app.Wheel()) }
+        }
+        now.world.Step(app.Steps)
+        const events = now.race.Step(&now.world, app.Seconds)
+        events.Each(fn(i i32, event game.Event) void capture(&app, &now, me) {
+            discard i
+            react(&app, &now, me, event)
+        })
+        const hit = now.world.TakeHit(me)
+        if hit > 1.5 {
+            app.Sounds.Hit(hit / 12.0)
+            chase.Shake(hit / 12.0)
+        }
+        const ride = now.world.Ride(me)
+        app.Sounds.Listen(now.world, me)
+        game.Board(&app, now.world, now.race, me)
+        game.Gauge(&app, ride)
+        game.Countdown(&app, now.race)
+        if mine.Done { result(&app, now, mine) }
+        app.Show(now.world, chase.Follow(ride, app.Seconds))
+    }
+    app.Close()
+    0
+}
+
+fn react(&app game.App, &now night, me i32, event game.Event) void {
+    match event.Kind {
+        Beep: app.Sounds.Chime(440.0, 0.30)
+        Go: {
+            app.Sounds.Chime(880.0, 0.40)
+            var lane = 1.9
+            now.race.Entries.Each(fn(i i32, entry game.Entry) void capture(&now, &lane, me) {
+                const place = f64.From(i)
+                if entry.Car != me { now.world.Pilot(entry.Car, game.Pilot { Lane = lane Top = 58.0 Courage = 0.62 - 0.045 * place }) }
+                lane = -lane
+            })
+        }
+        Gate: { if event.Car == me { app.Sounds.Chime(660.0, 0.30) } }
+        Miss: { if event.Car == me { app.Sounds.Chime(180.0, 0.40) } }
+        Finish: {
+            now.world.Pilot(event.Car, game.Pilot { Lane = 0.0 Top = 14.0 Courage = 0.4 })
+            if event.Car == me { app.Sounds.Chime(990.0, 0.40) }
+        }
+    }
+}
+
+fn result(&app game.App, now night, mine game.Entry) void {
+    const x = app.Canvas.Width() * 0.5
+    const place = now.race.Position(now.world, now.me)
+    app.Canvas.Fill(app.Device, screen.Area(x - 330.0, 330.0, 660.0, 260.0), screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.62 }, 26.0)
+    app.Canvas.Center(app.Device, x, 462.0, 118.0, screen.Weight.Bold, game.Accent(), game.Ordinal(place))
+    app.Canvas.Center(app.Device, x, 525.0, 40.0, screen.Weight.Bold, game.White(), game.Clock(mine.Time))
+    app.Canvas.Center(app.Device, x, 566.0, 22.0, screen.Weight.Regular, game.White().Fade(0.6), "Press R to race again")
+}

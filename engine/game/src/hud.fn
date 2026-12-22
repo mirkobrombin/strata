@@ -1,0 +1,98 @@
+package strata.game
+
+import std.format
+import strata.math
+import strata.runtime
+import strata.screen
+
+fn White() screen.Color { screen.Gray(1.0) }
+
+fn Accent() screen.Color { screen.Color { R = 1.0 G = 0.27 B = 0.12 } }
+
+/// Text of a time with hundredths, such as 1:04.25.
+fn Clock(seconds f64) String {
+    const total = math.Whole(math.Most(0.0, seconds) * 100.0 + 0.5)
+    const minutes = total / 6000
+    const rest = total % 6000
+    format.I32(minutes) + ":" + two(rest / 100) + "." + two(rest % 100)
+}
+
+fn two(value i32) String {
+    if value < 10 { return "0" + format.I32(value) }
+    format.I32(value)
+}
+
+/// Text of a place, such as 1st.
+fn Ordinal(value i32) String {
+    const last = value % 10
+    var ending = "th"
+    if value % 100 < 11 || value % 100 > 13 {
+        if last == 1 { ending = "st" }
+        if last == 2 { ending = "nd" }
+        if last == 3 { ending = "rd" }
+    }
+    format.I32(value) + ending
+}
+
+/// Draws engine speed, gear and km/h in the lower right corner.
+fn Gauge(&app App, ride runtime.Ride) void {
+    const x = app.Canvas.Width() - 190.0
+    const y = app.Canvas.Height() - 180.0
+    const radius = 122.0
+    const shade = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.42 }
+    app.Canvas.Box(app.Device, screen.Area(x - radius * 1.12, y - radius * 1.12, radius * 2.24, radius * 2.24), screen.Box { Fill = shade Radius = radius * 1.12 Blur = radius * 0.18 })
+    const low = 0.625
+    app.Canvas.Ring(app.Device, x, y, radius, radius * 0.045, low, 1.0, White().Fade(0.16))
+    app.Canvas.Ring(app.Device, x, y, radius, radius * 0.045, 0.0, 0.375, White().Fade(0.16))
+    const end = low + 0.75 * ride.Revs
+    var color = White()
+    if ride.Revs > 0.86 { color = Accent() }
+    app.Canvas.Ring(app.Device, x, y, radius, radius * 0.075, low, math.Least(1.0, end), color)
+    if end > 1.0 { app.Canvas.Ring(app.Device, x, y, radius, radius * 0.075, 0.0, end - 1.0, color) }
+    app.Canvas.Ring(app.Device, x, y, radius * 0.91, radius * 0.03, 0.27, 0.375, Accent().Fade(0.8))
+    const speed = math.Whole(math.Magnitude(ride.Speed) * 3.6 + 0.5)
+    app.Canvas.Center(app.Device, x, y + radius * 0.20, radius * 0.66, screen.Weight.Bold, White(), format.I32(speed))
+    app.Canvas.Center(app.Device, x, y + radius * 0.44, radius * 0.16, screen.Weight.Regular, White().Fade(0.62), "km/h")
+    var gear = format.I32(ride.Gear)
+    if ride.Speed < -0.1 { gear = "R" }
+    app.Canvas.Center(app.Device, x, y - radius * 0.46, radius * 0.24, screen.Weight.Bold, Accent(), gear)
+}
+
+/// Draws place, gates and time of a car in the upper corners.
+fn Board(&app App, world World, race Race, car i32) void {
+    const wide = app.Canvas.Width()
+    const entry = race.Entry(car)
+    const shade = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.46 }
+    app.Canvas.Fill(app.Device, screen.Area(56.0, 48.0, 236.0, 118.0), shade, 18.0)
+    const place = race.Position(world, car)
+    const label = app.Canvas.Text(app.Device, 80.0, 132.0, 76.0, screen.Weight.Bold, White(), Ordinal(place))
+    discard app.Canvas.Text(app.Device, 92.0 + label, 132.0, 26.0, screen.Weight.Regular, White().Fade(0.6), "/ " + format.I32(race.Entries.Len()))
+    app.Canvas.Fill(app.Device, screen.Area(wide - 330.0, 48.0, 274.0, 118.0), shade, 18.0)
+    var time = math.Most(0.0, race.Clock + entry.Penalty)
+    if entry.Done { time = entry.Time }
+    app.Canvas.Right(app.Device, wide - 80.0, 104.0, 50.0, screen.Weight.Bold, White(), Clock(time))
+    app.Canvas.Right(app.Device, wide - 80.0, 142.0, 22.0, screen.Weight.Regular, White().Fade(0.6), "Gate " + format.I32(entry.Gates) + " of " + format.I32(race.Gates()))
+    var i = 0
+    const count = race.Gates()
+    const step = 520.0 / f64.From(count)
+    while i < count {
+        var color = White().Fade(0.22)
+        if i < entry.Gates { color = Accent() }
+        app.Canvas.Fill(app.Device, screen.Area(wide * 0.5 - 260.0 + step * f64.From(i), 60.0, step - 6.0, 6.0), color, 3.0)
+        i += 1
+    }
+}
+
+/// Draws the countdown and the signal to go.
+fn Countdown(&app App, race Race) void {
+    if !race.Started || race.Clock > 1.0 { return }
+    const x = app.Canvas.Width() * 0.5
+    const y = app.Canvas.Height() * 0.36
+    if race.Clock >= 0.0 {
+        app.Canvas.Center(app.Device, x, y, 190.0, screen.Weight.Bold, Accent().Fade(1.0 - race.Clock), "GO")
+        return
+    }
+    const left = math.Whole(-race.Clock) + 1
+    const share = race.Clock - math.Floor(race.Clock)
+    app.Canvas.Center(app.Device, x, y, 150.0 + 60.0 * share, screen.Weight.Bold, White().Fade(1.0 - share * 0.7), format.I32(left))
+}

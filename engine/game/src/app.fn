@@ -1,0 +1,370 @@
+package strata.game
+
+import std.env
+import std.format
+import std.parse
+import std.text
+import strata.gpu
+import strata.math
+import strata.render
+import strata.runtime
+import strata.screen
+
+enum Key {
+    Up
+    Down
+    Left
+    Right
+    Space
+    Enter
+    W
+    A
+    S
+    D
+    H
+    L
+    P
+    R
+}
+
+fn scan(key Key) u32 {
+    match key {
+        Up: 82
+        Down: 81
+        Left: 80
+        Right: 79
+        Space: 44
+        Enter: 40
+        W: 26
+        A: 4
+        S: 22
+        D: 7
+        H: 11
+        L: 15
+        P: 19
+        R: 21
+    }
+}
+
+fn setting(name String, fallback String) String {
+    const found = env.Get(name) else { return text.Copy(fallback) }
+    match found {
+        Some(value): value
+        None: text.Copy(fallback)
+    }
+}
+
+/// Reads a number from the environment.
+fn Setting(name String, fallback f64) f64 {
+    const value = setting(name, "")
+    if value == "" { return fallback }
+    const parsed = parse.F64(value) else { panic("invalid number in " + name) }
+    parsed
+}
+
+extern c fn ticks() u64 as SDL_GetTicks64
+
+fn milliseconds() u64 {
+    // SAFETY: SDL is running while the window is open.
+    unsafe { return ticks() }
+}
+
+/// The window, the renderer, the sound and the input of one game.
+///
+/// STRATA_SHADERS, STRATA_DATA and STRATA_FONTS name the folders with compiled shaders, prepared data and
+/// Inter-Medium.ttf with Inter-Bold.ttf. STRATA_FILM names a folder or a pipe: the game then runs without a
+/// window on a fixed clock of 60 frames per second and writes its pictures there.
+struct App {
+    Device gpu.Device
+    Scene render.Renderer
+    Canvas screen.Canvas
+    Sounds Sounds = Sounds {}
+    /// Length of the current frame and time since the start, in seconds.
+    Seconds f64 = 0.0
+    Time f64 = 0.0
+    /// Simulation steps that belong to the current frame.
+    Steps i32 = 0
+    Frame i32 = 0
+    speaker gpu.Speaker = gpu.Speaker {}
+    pad gpu.Pad = gpu.Pad {}
+    last u64 = 0
+    pending u64 = 0
+    began u64 = 0
+    film String = ""
+    frames i32 = 0
+    from i32 = 0
+    stride i32 = 1
+    written i32 = 0
+    picture u32 = 0
+    tape u32 = 0
+    pairs u32 = 0
+
+    fn Filming(self) bool { self.film != "" }
+
+    /// Waits for the next frame. Returns false when the game should end.
+    fn Next(&self) bool {
+        if self.Filming() {
+            if self.Frame >= self.frames { return false }
+            self.Seconds = 1.0 / 60.0
+            self.Steps = 2
+        } else {
+            var waiting = true
+            while waiting {
+                if !self.Device.Poll() { return false }
+                const size = self.Device.Drawable()
+                match size {
+                    None: { self.last = milliseconds() }
+                    Some(value): { waiting = false }
+                }
+            }
+            if self.frames > 0 && self.Frame >= self.frames { return false }
+            const now = milliseconds()
+            var elapsed = now - self.last
+            self.last = now
+            if elapsed > 100 { elapsed = 100 }
+            self.pending += elapsed * 120
+            const whole = i32.From(self.pending / 1000) else { 0 }
+            self.Steps = whole
+            self.pending = self.pending % 1000
+            const span = u32.From(elapsed) else { 0 }
+            self.Seconds = f64.From(span) / 1000.0
+            self.pad.Refresh()
+        }
+        const passed = self.Seconds
+        self.Time += passed
+        self.Frame += 1
+        const slot = self.Scene.Begin(&self.Device)
+        self.Canvas.Begin(slot, self.Scene.Width(), self.Scene.Height())
+        true
+    }
+
+    fn Held(self, key Key) bool { !self.Filming() && self.Device.Held(scan(key)) }
+
+    /// Reports a key in the frame in which it goes down.
+    fn Pressed(self, key Key) bool { self.Device.Input.Key(scan(key)) }
+
+    /// Reads wheel and pedals from W A S D, the arrows, Space or a controller.
+    fn Wheel(self) runtime.Inputs {
+        if self.Filming() { return runtime.Inputs {} }
+        var input = runtime.Inputs {}
+        if self.Held(Key.W) || self.Held(Key.Up) { input.Throttle = 1.0 }
+        if self.Held(Key.S) || self.Held(Key.Down) || self.Held(Key.Space) { input.Brake = 1.0 }
+        if self.Held(Key.A) || self.Held(Key.Left) { input.Steer += 1.0 }
+        if self.Held(Key.D) || self.Held(Key.Right) { input.Steer -= 1.0 }
+        input.Throttle = math.Most(input.Throttle, self.pad.Axis(5))
+        input.Brake = math.Most(input.Brake, self.pad.Axis(4))
+        input.Steer = math.Clamp(input.Steer - self.pad.Axis(0), -1.0, 1.0)
+        input
+    }
+
+    /// Draws the world and everything put on the canvas, then shows the frame.
+    fn Show(&self, world World, seen render.Camera) void {
+        var view_ = seen
+        const sky = world.Sky
+        const flat = math.Cosine(sky.Height)
+        view_.Sun = math.Vector(math.Sine(sky.Turn) * flat, math.Sine(sky.Height), math.Cosine(sky.Turn) * flat)
+        view_.Light = sky.Light
+        view_.Exposure = sky.Exposure
+        view_.Rain = sky.Rain
+        view_.Wet = sky.Wet
+        view_.Seconds = self.Time
+        self.populate(world, view_)
+        const cars = poses(world, view_)
+        self.Scene.Show(&self.Device, view_, cars.list, cars.count)
+        const display = self.Scene.Display()
+        self.Canvas.Draw(&self.Device, display)
+        if self.Filming() {
+            self.record()
+            return
+        }
+        self.feed()
+        if self.Device.Present(display) { self.written += 1 }
+    }
+
+    /// Keeps about a tenth of a second of sound queued.
+    fn feed(&self) void {
+        var left = self.speaker.Wanted(4800)
+        while left >= 16 {
+            var block [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            var i usize = 0
+            while i < 16 {
+                block[i] = self.Sounds.Mix()
+                i += 1
+            }
+            self.speaker.Push(block)
+            left -= 16
+        }
+    }
+
+    fn record(&self) void {
+        const frame = self.Frame - 1
+        var i = 0
+        while i < 800 {
+            const pair = self.Sounds.Mix()
+            if frame >= self.from {
+                self.Device.WriteWord(self.tape, self.pairs, pair)
+                self.pairs += 1
+            }
+            i += 1
+        }
+        if frame < self.from || (frame - self.from) % self.stride != 0 {
+            self.Device.Submit()
+            return
+        }
+        var path = self.film + "/" + format.I32(100000 + frame) + ".raw"
+        if setting("STRATA_PIPE", "") != "" { path = setting("STRATA_PIPE", "") }
+        if !self.Device.Export(self.Scene.Display(), self.picture, path) { panic("cannot write " + path) }
+        self.written += 1
+    }
+
+    /// Hands the solids and lamps near the eye to the renderer.
+    fn populate(&self, world World, seen render.Camera) void {
+        var i = 0
+        while i < world.parts.Len() {
+            world.parts.Visit(
+                i,
+                fn(item part) void capture(&self, world, seen) {
+                    const place = world.Place(item.owner)
+                    if !near(place.Position, seen, 900.0) { return }
+                    var solid = item.solid
+                    solid.Position = math.Offset(place.Position, place.Yaw, item.solid.Position)
+                    solid.Yaw = place.Yaw + item.solid.Yaw
+                    self.Scene.Solid(self.Device, solid)
+                }
+            )
+            i += 1
+        }
+        world.cars.Each(
+            fn(entity i32, item racer) void capture(&self, seen) {
+                discard entity
+                if item.lamps { self.beams(item.body.Ride(), item.input.Brake) }
+            }
+        )
+        i = 0
+        while i < world.bulbs.Len() {
+            world.bulbs.Visit(
+                i,
+                fn(item bulb) void capture(&self, world, seen) {
+                    const place = world.Place(item.owner)
+                    if !near(place.Position, seen, 190.0) { return }
+                    var lamp = item.lamp
+                    lamp.Position = math.Offset(place.Position, place.Yaw, item.lamp.Position)
+                    lamp.Aim = math.Offset(math.Vector(0.0, 0.0, 0.0), place.Yaw, item.lamp.Aim)
+                    self.Scene.Light(self.Device, lamp)
+                }
+            )
+            i += 1
+        }
+    }
+
+    fn beams(&self, ride runtime.Ride, brake f64) void {
+        const at = math.Vector(ride.X, ride.Y, ride.Z)
+        const aim = math.Unit(math.Offset(math.Vector(0.0, 0.0, 0.0), ride.Yaw, math.Vector(0.0, ride.Pitch - 0.042, 1.0)))
+        for side in [-0.72, 0.72] {
+            const lamp = render.Lamp {
+                Position = math.Offset(at, ride.Yaw, math.Vector(side, -0.08 + ride.Pitch * 2.3, 2.35))
+                Color = math.Vector(820.0, 875.0, 960.0)
+                Range = 150.0
+                Size = 0.08
+                Aim = aim
+                Cone = 0.905
+            }
+            self.Scene.Light(self.Device, lamp)
+        }
+        const glow = render.Lamp {
+            Position = math.Offset(at, ride.Yaw, math.Vector(0.0, 0.1, -2.6))
+            Color = math.Vector(0.8 + 3.2 * brake, 0.012 + 0.05 * brake, 0.008 + 0.03 * brake)
+            Range = 9.0
+            Size = 0.6
+        }
+        self.Scene.Light(self.Device, glow)
+    }
+
+    /// Prints what the run did and releases everything.
+    fn Close(&self) void {
+        if self.Filming() {
+            if self.pairs > 0 && !self.Device.Save(self.tape, self.pairs * 4, self.film + "/sound.pcm") { panic("cannot write the sound") }
+            print("pictures " + format.I32(self.written))
+        } else {
+            const total = milliseconds() - self.began
+            print("frames " + format.I32(self.written) + " milliseconds " + format.U64(total) + " sound gaps " + format.U32(self.speaker.Gaps))
+        }
+        var name u32 = 0
+        while name < 14 && setting("STRATA_SPANS", "") != "" {
+            print("span " + format.U32(name) + " " + format.F64(self.Device.Milliseconds(name)))
+            name += 1
+        }
+        self.speaker.Close()
+        self.Device.Close()
+    }
+}
+
+fn near(at math.Vec3, seen render.Camera, reach f64) bool {
+    const to = math.Subtract(at, seen.Eye)
+    if math.Dot(to, seen.Frame.Ahead) < -35.0 { return false }
+    math.Dot(to, to) < reach * reach
+}
+
+struct parade {
+    list [8]render.Pose
+    count usize = 0
+}
+
+/// Poses of the cars, the ones near the eye first when there are more than eight.
+fn poses(world World, seen render.Camera) parade {
+    const still = render.Pose { Position = math.Vector(0.0, 0.0, 0.0) }
+    var result = parade { list = [still, still, still, still, still, still, still, still] }
+    const crowded = world.cars.Len() > 8
+    world.cars.Each(
+        fn(entity i32, item racer) void capture(&result, seen, crowded) {
+            discard entity
+            const at = item.body.Ride()
+            const position = math.Vector(at.X, at.Y, at.Z)
+            if result.count == 8 || (crowded && !near(position, seen, 400.0)) { return }
+            var lamps = 0.0
+            if item.lamps { lamps = 1.0 }
+            result.list[result.count] = render.Pose {
+                Position = position
+                Yaw = at.Yaw
+                Pitch = at.Pitch
+                Roll = at.Roll
+                Steer = at.Steer
+                Spin = at.Spin
+                Brake = item.input.Brake
+                Lamps = lamps
+                Paint = item.paint
+            }
+            result.count += 1
+        }
+    )
+    result
+}
+
+/// Opens a game. The title appears on the window.
+fn Open(title String) Result<App, String> {
+    const film = setting("STRATA_FILM", "")
+    const opened = gpu.Open(gpu.Options { Title = text.Copy(title) Windowed = film == "" }) else reason { return .Err(reason) }
+    var device = opened
+    const shaders = setting("STRATA_SHADERS", "shaders")
+    const fonts = setting("STRATA_FONTS", "/usr/share/fonts/inter")
+    const scene = render.NewRenderer(&device, shaders, setting("STRATA_DATA", "data"), Setting("STRATA_SCALE", 0.6667))
+    const canvas = screen.NewCanvas(&device, shaders, fonts + "/Inter-Medium.ttf", fonts + "/Inter-Bold.ttf") else reason {
+        device.Close()
+        return .Err(reason)
+    }
+    var fallback = 0.0
+    if film != "" { fallback = 60.0 }
+    var app = App { Device = device Scene = scene Canvas = canvas film = film frames = math.Whole(Setting("STRATA_FRAMES", fallback)) }
+    app.from = math.Whole(Setting("STRATA_FROM", 0.0))
+    app.stride = math.Whole(math.Most(1.0, Setting("STRATA_STRIDE", 1.0)))
+    if app.Filming() {
+        app.picture = app.Device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
+        const pictures = u32.From(app.frames) else { 0 }
+        app.tape = app.Device.CreateBuffer((pictures + 1) * 3200, true)
+    } else {
+        app.speaker = gpu.OpenSpeaker()
+        app.last = milliseconds()
+        app.began = app.last
+    }
+    .Ok(app)
+}

@@ -1,0 +1,192 @@
+package strata.game
+
+import sinty.collections
+import strata.math
+import strata.render
+
+/// Progress of one car in a race.
+struct Entry {
+    Car i32
+    Gates i32 = 0
+    /// Time of the last gate in seconds, with penalties.
+    Time f64 = 0.0
+    Penalty f64 = 0.0
+    Done bool = false
+    before f64 = 0.0
+}
+
+enum Happening {
+    Beep
+    Go
+    Gate
+    Miss
+    Finish
+}
+
+struct Event {
+    Kind Happening
+    Car i32 = 0
+    Gate i32 = 0
+}
+
+/// A sprint through gates on the road. The clock starts after the countdown.
+struct Race {
+    gates collections.Vec<i32>
+    places collections.Vec<f64>
+    Entries collections.Vec<Entry>
+    /// Seconds since the start, negative during the countdown.
+    Clock f64 = -4.0
+    Started bool = false
+    leader i32 = 0
+
+    fn Join(&self, car i32) void { self.Entries.Push(Entry { Car = car }) }
+
+    /// Begins the countdown.
+    fn Start(&self) void {
+        self.Started = true
+        self.Clock = -3.0
+    }
+
+    /// Whether the cars may move.
+    fn Running(self) bool { self.Started && self.Clock >= 0.0 }
+
+    fn Gates(self) i32 { self.gates.Len() }
+
+    /// Position of a gate along the valley.
+    fn GateZ(self, gate i32) f64 { collections.RealAt(self.places, gate) }
+
+    fn Entry(self, car i32) Entry {
+        var result = Entry { Car = 0 }
+        self.Entries.Each(
+            fn(i i32, item Entry) void capture(&result, car) {
+                discard i
+                if item.Car == car { result = item }
+            }
+        )
+        result
+    }
+
+    /// Place of a car in the race, from 1.
+    fn Position(self, world World, car i32) i32 {
+        const mine = self.Entry(car)
+        const z = world.Ride(car).Z
+        var place = 1
+        self.Entries.Each(
+            fn(i i32, item Entry) void capture(&place, mine, z, world) {
+                discard i
+                if item.Car == mine.Car { return }
+                if item.Done && mine.Done {
+                    if item.Time < mine.Time { place += 1 }
+                    return
+                }
+                if item.Done || (!mine.Done && world.Ride(item.Car).Z > z) { place += 1 }
+            }
+        )
+        place
+    }
+
+    /// Advances the clock and records the gates that cars have passed. Call it after World.Step.
+    fn Step(&self, &world World, seconds f64) collections.Vec<Event> {
+        var events = collections.NewVec<Event>()
+        if !self.Started { return events }
+        const before = self.Clock
+        self.Clock += seconds
+        if before < 0.0 {
+            if self.Clock >= 0.0 { events.Push(Event { Kind = Happening.Go }) } else {
+                if before == -3.0 || math.Floor(before) != math.Floor(self.Clock) { events.Push(Event { Kind = Happening.Beep }) }
+            }
+        }
+        var i = 0
+        while i < self.Entries.Len() {
+            self.progress(&world, i, seconds, &events)
+            i += 1
+        }
+        events
+    }
+
+    fn progress(&self, &world World, row i32, seconds f64, &events collections.Vec<Event>) void {
+        var entry = self.Entries.Take(row)
+        const z = world.Ride(entry.Car).Z
+        const count = self.gates.Len()
+        if self.Running() && !entry.Done && entry.Gates < count {
+            const line = collections.RealAt(self.places, entry.Gates)
+            if entry.before < line && z >= line {
+                const share = (line - entry.before) / (z - entry.before)
+                const lane = math.Magnitude(world.Lane(entry.Car))
+                var kind = Happening.Gate
+                if lane > 6.0 {
+                    kind = Happening.Miss
+                    entry.Penalty += 3.0
+                }
+                entry.Gates += 1
+                const penalty = entry.Penalty
+                entry.Time = self.Clock - seconds * (1.0 - share) + penalty
+                if entry.Gates > self.leader {
+                    self.leader = entry.Gates
+                    world.Tint(collections.IntAt(self.gates, entry.Gates - 1), passed())
+                }
+                events.Push(Event { Kind = kind Car = entry.Car Gate = entry.Gates })
+                if entry.Gates == count {
+                    entry.Done = true
+                    events.Push(Event { Kind = Happening.Finish Car = entry.Car Gate = entry.Gates })
+                }
+            }
+        }
+        entry.before = z
+        self.Entries.Put(row, $entry)
+    }
+}
+
+fn passed() math.Vec3 { math.Vector(0.10, 1.0, 0.45) }
+
+fn ahead() math.Vec3 { math.Vector(0.06, 0.45, 1.0) }
+
+fn final() math.Vec3 { math.Vector(1.0, 0.32, 0.06) }
+
+/// Builds a lit arch over the road and returns its entity.
+fn AddArch(&world World, z f64, color math.Vec3) i32 {
+    const id = world.Spawn(OnRoad(z, 0.0))
+    const steel = math.Vector(0.09, 0.09, 0.10)
+    for side in [-1.0, 1.0] {
+        const x = side * 6.1
+        world.Attach(id, render.Solid { Position = math.Vector(x, 2.7, 0.0) Size = math.Vector(0.22, 3.6, 0.22) Color = steel Rough = 0.4 Metal = 0.0 })
+        world.Attach(id, render.Solid { Position = math.Vector(x, -0.1, 0.0) Size = math.Vector(0.55, 0.45, 0.55) Color = math.Vector(0.35, 0.34, 0.32) Rough = 0.9 Pattern = 2 })
+        world.Attach(id, render.Solid { Position = math.Vector(x - side * 0.23, 2.9, 0.0) Size = math.Vector(0.03, 2.9, 0.07) Color = color Glows = true })
+        world.Shine(id, render.Lamp { Position = math.Vector(x - side * 0.9, 3.4, 0.0) Color = math.Scale(color, 60.0) Range = 24.0 Size = 1.2 })
+    }
+    world.Attach(id, render.Solid { Position = math.Vector(0.0, 6.15, 0.0) Size = math.Vector(6.32, 0.28, 0.28) Color = steel Rough = 0.4 })
+    world.Attach(id, render.Solid { Position = math.Vector(0.0, 5.84, 0.0) Size = math.Vector(5.9, 0.035, 0.07) Color = color Glows = true })
+    world.Attach(id, render.Solid { Position = math.Vector(0.0, 6.15, -0.30) Size = math.Vector(5.9, 0.05, 0.02) Color = color Glows = true })
+    id
+}
+
+/// Builds a street lamp beside the road.
+fn AddStreetLamp(&world World, z f64, lane f64) i32 {
+    const id = world.Spawn(OnGround(z, lane))
+    var inward = 1.0
+    if lane > 0.0 { inward = -1.0 }
+    const steel = math.Vector(0.13, 0.13, 0.14)
+    const warm = math.Vector(1.0, 0.56, 0.22)
+    world.Attach(id, render.Solid { Position = math.Vector(0.0, 3.6, 0.0) Size = math.Vector(0.07, 3.7, 0.07) Round = true Color = steel Rough = 0.45 })
+    world.Attach(id, render.Solid { Position = math.Vector(inward * 0.85, 7.25, 0.0) Size = math.Vector(0.9, 0.05, 0.05) Color = steel Rough = 0.45 })
+    world.Attach(id, render.Solid { Position = math.Vector(inward * 1.75, 7.2, 0.0) Size = math.Vector(0.34, 0.06, 0.14) Color = steel Rough = 0.45 })
+    world.Attach(id, render.Solid { Position = math.Vector(inward * 1.75, 7.13, 0.0) Size = math.Vector(0.28, 0.02, 0.10) Color = warm Glows = true })
+    world.Shine(id, render.Lamp { Position = math.Vector(inward * 1.75, 7.0, 0.0) Color = math.Scale(warm, 210.0) Range = 36.0 Size = 0.3 Aim = math.Vector(0.0, -1.0, 0.0) Cone = 0.25 })
+    id
+}
+
+/// Builds a sprint with evenly spaced gates. The last gate is the finish.
+fn Sprint(&world World, first f64, spacing f64, count i32) Race {
+    var gates = collections.NewVec<i32>()
+    var places = collections.NewVec<f64>()
+    var i = 0
+    while i < count {
+        const z = first + spacing * f64.From(i)
+        var color = ahead()
+        if i == count - 1 { color = final() }
+        gates.Push(AddArch(&world, z, color))
+        places.Push(z)
+        i += 1
+    }
+    Race { gates = gates places = places Entries = collections.NewVec<Entry>() }
+}

@@ -1,13 +1,14 @@
-package strata.valley
+package strata.render
 
 import strata.gpu
+import strata.math
 
 fn patchLimit() u32 { 2048 }
 
 /// Six planes would include near and far; the four side planes are enough here.
 struct cone {
-    planes [4]vec3
-    origin vec3
+    planes [4]math.Vec3
+    origin math.Vec3
     slack f64 = 0.0
 
     fn sees(self, x f64, z f64, size f64, low f64, high f64) bool {
@@ -15,26 +16,26 @@ struct cone {
             var px = x
             var py = low
             var pz = z
-            if plane.x > 0.0 { px += size }
-            if plane.y > 0.0 { py = high }
-            if plane.z > 0.0 { pz += size }
-            if dot(plane, subtract(vector(px, py, pz), self.origin)) < -self.slack { return false }
+            if plane.X > 0.0 { px += size }
+            if plane.Y > 0.0 { py = high }
+            if plane.Z > 0.0 { pz += size }
+            if math.Dot(plane, math.Subtract(math.Vector(px, py, pz), self.origin)) < -self.slack { return false }
         }
         true
     }
 }
 
-fn viewCone(frame axes, eye vec3, lens f64, aspect f64) cone {
+fn viewCone(frame math.Axes, eye math.Vec3, lens f64, aspect f64) cone {
     const w = aspect / lens
     const h = 1.0 / lens
-    const f = frame.ahead
+    const f = frame.Ahead
     cone {
         origin = eye
         planes = [
-            add(scale(f, w), frame.side),
-            subtract(scale(f, w), frame.side),
-            add(scale(f, h), frame.up),
-            subtract(scale(f, h), frame.up)
+            math.Add(math.Scale(f, w), frame.Side),
+            math.Subtract(math.Scale(f, w), frame.Side),
+            math.Add(math.Scale(f, h), frame.Up),
+            math.Subtract(math.Scale(f, h), frame.Up)
         ]
     }
 }
@@ -54,11 +55,11 @@ struct patchList {
         self.count += 1
     }
 
-    fn split(&self, &device gpu.Device, seen cone, eye vec3, x f64, z f64, size f64) void {
+    fn split(&self, &device gpu.Device, seen cone, eye math.Vec3, x f64, z f64, size f64) void {
         if !seen.sees(x, z, size, -20.0, 2200.0) { return }
-        const dx = most(0.0, most(x - eye.x, eye.x - x - size))
-        const dz = most(0.0, most(z - eye.z, eye.z - z - size))
-        const distance = root(dx * dx + dz * dz)
+        const dx = math.Most(0.0, math.Most(x - eye.X, eye.X - x - size))
+        const dz = math.Most(0.0, math.Most(z - eye.Z, eye.Z - z - size))
+        const distance = math.Root(dx * dx + dz * dz)
         const range = size * 2.6
         if size <= 16.0 || distance > range * 0.5 {
             self.push(&device, x, z, size, range)
@@ -71,10 +72,10 @@ struct patchList {
         self.split(&device, seen, eye, x + half, z + half, half)
     }
 
-    fn cover(&self, &device gpu.Device, seen cone, eye vec3) void {
+    fn cover(&self, &device gpu.Device, seen cone, eye math.Vec3) void {
         const size = 4096.0
-        const cx = floorReal(eye.x / size)
-        const cz = floorReal(eye.z / size)
+        const cx = math.Floor(eye.X / size)
+        const cz = math.Floor(eye.Z / size)
         var j = -3
         while j <= 3 {
             var i = -3

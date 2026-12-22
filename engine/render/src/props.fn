@@ -1,0 +1,97 @@
+package strata.render
+
+import strata.gpu
+import strata.math
+
+/// A solid box or cylinder. Position is its center and Size holds half extents.
+struct Solid {
+    Position math.Vec3
+    Size math.Vec3
+    Yaw f64 = 0.0
+    Round bool = false
+    Color math.Vec3
+    Rough f64 = 0.6
+    Metal f64 = 0.0
+    Glows bool = false
+    Pattern i32 = 0
+}
+
+struct Lamp {
+    Position math.Vec3
+    Color math.Vec3
+    Range f64 = 20.0
+    /// Radius of the source in meters.
+    Size f64 = 0.05
+    Aim math.Vec3 = math.Vec3 { X = 0.0 Y = -1.0 Z = 0.0 }
+    /// Cosine of the half angle, or -1 for light in every direction.
+    Cone f64 = -1.0
+}
+
+fn propLimit() u32 { 8192 }
+
+fn lampLimit() u32 { 95 }
+
+/// Solids and lamps of the current frame. The game fills both lists before every draw.
+struct props {
+    solids u32
+    lights u32
+    paint u32
+    shadow u32
+    count u32 = 0
+    lamps u32 = 0
+    slot u32 = 0
+
+    fn begin(&self, slot u32) void {
+        self.slot = slot
+        self.count = 0
+        self.lamps = 0
+    }
+
+    fn add(&self, device gpu.Device, item Solid) void {
+        if self.count >= propLimit() { return }
+        var word = (self.slot * propLimit() + self.count) * 16
+        const p = item.Position
+        var shape = 0.0
+        if item.Round { shape = 1.0 }
+        var glow = 0.0
+        if item.Glows { glow = 1.0 }
+        const values = [p.X, p.Y, p.Z, item.Yaw, item.Size.X, item.Size.Y, item.Size.Z, shape, item.Color.X, item.Color.Y, item.Color.Z, 0.0,
+            item.Rough, item.Metal, glow, f64.From(item.Pattern)]
+        for value in values {
+            device.WriteReal(self.solids, word, value)
+            word += 1
+        }
+        self.count += 1
+    }
+
+    fn light(&self, device gpu.Device, item Lamp) void {
+        if self.lamps >= lampLimit() { return }
+        self.lamps += 1
+        var word = (self.slot * (lampLimit() + 1) + self.lamps) * 12 + 4
+        const p = item.Position
+        const values = [p.X, p.Y, p.Z, item.Range, item.Color.X, item.Color.Y, item.Color.Z, item.Size, item.Aim.X, item.Aim.Y, item.Aim.Z, item.Cone]
+        for value in values {
+            device.WriteReal(self.lights, word, value)
+            word += 1
+        }
+    }
+
+    fn finish(self, device gpu.Device) void { device.WriteReal(self.lights, self.slot * (lampLimit() + 1) * 12 + 4, f64.From(self.lamps)) }
+
+    fn draw(self, &device gpu.Device, program u32) void {
+        if self.count == 0 { return }
+        device.Word(2, self.slot * propLimit())
+        device.Draw(program, 192, self.count)
+    }
+}
+
+fn newProps(&device gpu.Device, shaders String) props {
+    const surfaces [4]Option<gpu.Format> = [.Some(gpu.Format.Rgba8), .Some(gpu.Format.Rg16F), .Some(gpu.Format.Rgba8), .None]
+    const vertex = shaders + "/prop.vert.spv"
+    props {
+        solids = device.CreateBuffer(propLimit() * 64 * 2, true)
+        lights = device.CreateBuffer((lampLimit() + 1) * 48 * 2 + 16, true)
+        paint = device.Raster(vertex, shaders + "/prop.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
+        shadow = device.Raster(vertex, "", gpu.RasterOptions { Shadow = true TwoSided = true })
+    }
+}

@@ -1,0 +1,76 @@
+package strata.game
+
+import sinty.collections
+
+/// Component values keyed by entity. A game makes its own tables for its own components.
+struct Table<T> {
+    owners collections.Vec<i32>
+    values collections.Vec<T>
+
+    fn Len(self) i32 { self.owners.Len() }
+
+    /// Row of an entity, or -1.
+    fn Row(self, entity i32) i32 {
+        var low = 0
+        var high = self.owners.Len()
+        while low < high {
+            const middle = (low + high) / 2
+            if collections.IntAt(self.owners, middle) < entity { low = middle + 1 } else { high = middle }
+        }
+        if low < self.owners.Len() && collections.IntAt(self.owners, low) == entity { return low }
+        - 1
+    }
+
+    fn Has(self, entity i32) bool { self.Row(entity) >= 0 }
+
+    /// Entity of a row. Rows are ordered by entity.
+    fn Owner(self, row i32) i32 { collections.IntAt(self.owners, row) }
+
+    /// Adds a value, or replaces the value that the entity has.
+    fn Set(&self, entity i32, $value T) void {
+        const row = self.Row(entity)
+        if row >= 0 {
+            self.values.Put(row, $value)
+            return
+        }
+        var at = self.owners.Len()
+        while at > 0 && collections.IntAt(self.owners, at - 1) > entity { at -= 1 }
+        self.owners.Insert(at, entity)
+        self.values.Insert(at, $value)
+    }
+
+    fn Remove(&self, entity i32) bool {
+        const row = self.Row(entity)
+        if row < 0 { return false }
+        discard self.owners.RemoveAt(row)
+        discard self.values.RemoveAt(row)
+        true
+    }
+
+    /// Reads the value of an entity. Returns false when it has none.
+    fn Visit(self, entity i32, visit fn(T) void) bool {
+        const row = self.Row(entity)
+        if row < 0 { return false }
+        self.values.Visit(row, visit)
+        true
+    }
+
+    fn Edit(&self, entity i32, change fn(&T) void) bool {
+        const row = self.Row(entity)
+        if row < 0 { return false }
+        self.values.Edit(row, change)
+        true
+    }
+
+    /// Visits every row with its entity.
+    fn Each(self, visit fn(i32, T) void) void {
+        var row = 0
+        while row < self.Len() {
+            const owner = self.Owner(row)
+            self.values.Visit(row, fn(value T) void capture(owner, visit) { visit(owner, value) })
+            row += 1
+        }
+    }
+}
+
+fn NewTable<T>() Table<T> { Table<T> { owners = collections.NewVec<i32>() values = collections.NewVec<T>() } }

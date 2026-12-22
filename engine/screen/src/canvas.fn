@@ -1,0 +1,419 @@
+package strata.screen
+
+import sinty.collections
+import std.text
+import strata.gpu
+
+struct Color {
+    R f64
+    G f64
+    B f64
+    A f64 = 1.0
+
+    fn Fade(self, amount f64) Color { Color { R = self.R G = self.G B = self.B A = self.A * amount } }
+
+    fn Mix(self, other Color, amount f64) Color {
+        Color {
+            R = self.R + (other.R - self.R) * amount
+            G = self.G + (other.G - self.G) * amount
+            B = self.B + (other.B - self.B) * amount
+            A = self.A + (other.A - self.A) * amount
+        }
+    }
+}
+
+fn Gray(level f64) Color { Color { R = level G = level B = level } }
+
+fn Clear() Color { Color { R = 0.0 G = 0.0 B = 0.0 A = 0.0 } }
+
+struct Rect {
+    X f64
+    Y f64
+    W f64
+    H f64
+
+    fn Holds(self, x f64, y f64) bool { x >= self.X && y >= self.Y && x < self.X + self.W && y < self.Y + self.H }
+
+    fn Inset(self, amount f64) Rect {
+        Rect { X = self.X + amount Y = self.Y + amount W = most(0.0, self.W - amount * 2.0) H = most(0.0, self.H - amount * 2.0) }
+    }
+
+    fn within(self, other Rect) Rect {
+        const x = most(self.X, other.X)
+        const y = most(self.Y, other.Y)
+        const right = least(self.X + self.W, other.X + other.W)
+        const bottom = least(self.Y + self.H, other.Y + other.H)
+        Rect { X = x Y = y W = most(0.0, right - x) H = most(0.0, bottom - y) }
+    }
+}
+
+fn Area(x f64, y f64, w f64, h f64) Rect { Rect { X = x Y = y W = w H = h } }
+
+struct Box {
+    Fill Color
+    Radius f64 = 0.0
+    Border f64 = 0.0
+    Edge Color = Color { R = 0.0 G = 0.0 B = 0.0 A = 0.0 }
+    /// Width of the soft edge, for shadows and glows.
+    Blur f64 = 0.0
+}
+
+enum Weight {
+    Regular
+    Bold
+}
+
+struct glyph implements collections.Cloner<glyph> {
+    code i32
+    advance f64
+    left f64
+    top f64
+    width f64
+    height f64
+    u f64
+    v f64
+
+    fn Clone(self) glyph {
+        glyph {
+            code = self.code
+            advance = self.advance
+            left = self.left
+            top = self.top
+            width = self.width
+            height = self.height
+            u = self.u
+            v = self.v
+        }
+    }
+}
+
+fn blankGlyph() glyph { glyph { code = 0 advance = 0.0 left = 0.0 top = 0.0 width = 0.0 height = 0.0 u = 0.0 v = 0.0 } }
+
+/// Glyph pictures and metrics of one weight. The table covers the codes from 32 to 255.
+struct letters {
+    table collections.Vec<glyph>
+    ascent f64
+    descent f64
+}
+
+/// Collects shapes for one frame and draws them over an image. Coordinates are pixels from the top left.
+struct Canvas {
+    program u32
+    buffer u32
+    atlas u32
+    room u32
+    slot u32
+    count u32
+    regular letters
+    bold letters
+    clip Rect
+    width f64
+    height f64
+
+    /// Starts a frame. The slot comes from Device.Slot after Device.Begin.
+    fn Begin(&self, slot u32, width u32, height u32) void {
+        self.slot = slot
+        self.count = 0
+        self.width = f64.From(width)
+        self.height = f64.From(height)
+        self.clip = Area(0.0, 0.0, self.width, self.height)
+    }
+
+    fn Width(self) f64 { self.width }
+
+    fn Height(self) f64 { self.height }
+
+    /// Limits the following shapes to an area inside the current one and returns the previous limit.
+    fn Clip(&self, area Rect) Rect {
+        const before = self.clip
+        self.clip = before.within(area)
+        before
+    }
+
+    /// Restores a limit returned by Clip.
+    fn Restore(&self, area Rect) void { self.clip = area }
+
+    fn put(&self, device gpu.Device, area Rect, color Color, edge Color, extra [4]f64, kind f64, more [3]f64) void {
+        if self.count >= self.room { return }
+        const c = self.clip
+        if area.X > c.X + c.W || area.Y > c.Y + c.H || area.X + area.W < c.X || area.Y + area.H < c.Y { return }
+        var word = (self.slot * self.room + self.count) * 24
+        const values = [area.X, area.Y, area.W, area.H, color.R, color.G, color.B, color.A, edge.R, edge.G, edge.B, edge.A,
+            extra[0], extra[1], extra[2], extra[3], c.X, c.Y, c.X + c.W, c.Y + c.H, kind, more[0], more[1], more[2]]
+        for value in values {
+            device.WriteReal(self.buffer, word, value)
+            word += 1
+        }
+        self.count += 1
+    }
+
+    fn Box(&self, device gpu.Device, area Rect, look Box) void {
+        const grow = look.Blur + 1.0
+        const outer = Rect { X = area.X - grow Y = area.Y - grow W = area.W + grow * 2.0 H = area.H + grow * 2.0 }
+        self.put(device, outer, look.Fill, look.Edge, [area.X, area.Y, area.W, area.H], 0.0, [look.Radius, look.Border, look.Blur])
+    }
+
+    fn Fill(&self, device gpu.Device, area Rect, color Color, radius f64) void { self.Box(device, area, Box { Fill = color Radius = radius }) }
+
+    fn Line(&self, device gpu.Device, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
+        const grow = thickness * 0.5 + 1.0
+        const x = least(ax, bx) - grow
+        const y = least(ay, by) - grow
+        const area = Rect { X = x Y = y W = most(ax, bx) + grow - x H = most(ay, by) + grow - y }
+        self.put(device, area, color, color, [ax, ay, bx, by], 1.0, [thickness, 0.0, 0.0])
+    }
+
+    /// Draws a smooth curve that leaves and arrives horizontally.
+    fn Wire(&self, device gpu.Device, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
+        const across = bx - ax
+        const reach = most(24.0, (across if across > 0.0 else -across) * 0.5)
+        var px = ax
+        var py = ay
+        var i = 1
+        while i <= 24 {
+            const t = f64.From(i) / 24.0
+            const s = 1.0 - t
+            const x = s * s * s * ax + 3.0 * s * s * t * (ax + reach) + 3.0 * s * t * t * (bx - reach) + t * t * t * bx
+            const y = s * s * s * ay + 3.0 * s * s * t * ay + 3.0 * s * t * t * by + t * t * t * by
+            self.Line(device, px, py, x, y, thickness, color)
+            px = x
+            py = y
+            i += 1
+        }
+    }
+
+    /// Draws part of a ring. Angles are turns, clockwise from the top.
+    fn Ring(&self, device gpu.Device, x f64, y f64, radius f64, thickness f64, from f64, to f64, color Color) void {
+        const grow = radius + thickness + 1.0
+        const area = Area(x - grow, y - grow, grow * 2.0, grow * 2.0)
+        self.put(device, area, color, color, [x, y, from, to], 3.0, [thickness, radius, 0.0])
+    }
+
+    fn Picture(&self, device gpu.Device, image u32, area Rect, tint Color, radius f64) void {
+        self.put(device, area, tint, tint, [area.X, area.Y, area.W, area.H], 4.0, [radius, f64.From(image), 0.0])
+    }
+
+    /// Draws one line of text with its baseline at y and returns its width.
+    fn Text(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) f64 {
+        var pen = x
+        var at u64 = 0
+        while at < text.ByteLen(value) {
+            const next = decode(value, at)
+            at = next.next
+            const g = self.find(weight, next.code)
+            if g.width > 0.0 {
+                const area = Area(pen + g.left * size, y - g.top * size, g.width * size, g.height * size)
+                const atlas = f64.From(atlasSize())
+                const cell = f64.From(emPixels())
+                const uv = [g.u / atlas, g.v / atlas, g.width * cell / atlas, g.height * cell / atlas]
+                self.put(device, area, color, color, uv, 2.0, [size / cell * spread() * 2.0, 0.0, 0.0])
+            }
+            pen += g.advance * size
+        }
+        pen - x
+    }
+
+    fn Measure(self, size f64, weight Weight, value String) f64 {
+        var pen = 0.0
+        var at u64 = 0
+        while at < text.ByteLen(value) {
+            const next = decode(value, at)
+            at = next.next
+            pen += self.find(weight, next.code).advance * size
+        }
+        pen
+    }
+
+    fn Center(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) void {
+        const half = self.Measure(size, weight, value) * 0.5
+        discard self.Text(device, x - half, y, size, weight, color, value)
+    }
+
+    fn Right(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) void {
+        const wide = self.Measure(size, weight, value)
+        discard self.Text(device, x - wide, y, size, weight, color, value)
+    }
+
+    fn find(self, weight Weight, code i32) glyph {
+        const known = code if code >= 32 && code < 256 else 63
+        match weight {
+            Regular: collections.At(self.regular.table, known - 32)
+            Bold: collections.At(self.bold.table, known - 32)
+        }
+    }
+
+    /// Draws the collected shapes over an image.
+    fn Draw(&self, &device gpu.Device, target u32) void {
+        if self.count == 0 { return }
+        device.Target(target, 0, gpu.Load.Keep)
+        const width = u32.From(whole(self.width)) else { 0 }
+        const height = u32.From(whole(self.height)) else { 0 }
+        device.BeginPass(width, height)
+        device.Word(0, self.buffer)
+        device.Word(1, self.slot * self.room)
+        device.Word(2, self.atlas)
+        device.Real(4, self.width)
+        device.Real(5, self.height)
+        device.Draw(self.program, 6, self.count)
+        device.EndPass()
+    }
+}
+
+struct step {
+    code i32
+    next u64
+}
+
+/// Reads one UTF-8 character.
+fn decode(value String, at u64) step {
+    const first = text.ByteAt(value, at) else { return step { code = 63 next = at + 1 } }
+    var code = first
+    var extra u64 = 0
+    if first >= 192 {
+        code = first & 31
+        extra = 1
+    }
+    if first >= 224 {
+        code = first & 15
+        extra = 2
+    }
+    if first >= 240 {
+        code = first & 7
+        extra = 3
+    }
+    var i u64 = 0
+    while i < extra {
+        i += 1
+        const part = text.ByteAt(value, at + i) else { 0 }
+        code = code * 64 + (part & 63)
+    }
+    const number = i32.From(code) else { 63 }
+    step { code = number next = at + extra + 1 }
+}
+
+fn atlasSize() u32 { 1024 }
+
+/// Pixels of one em in the atlas.
+fn emPixels() u32 { 40 }
+
+/// Distance in atlas pixels that the stored range covers on each side of an outline.
+fn spread() f64 { 4.0 }
+
+struct shelf {
+    x u32
+    y u32
+    tall u32
+}
+
+/// Draws one weight into the staging buffer.
+fn pack(&device gpu.Device, buffer u32, &at shelf, path String) Result<letters, String> {
+    const face = openTypeface(path) else reason { return .Err(reason) }
+    var table = collections.NewVec<glyph>()
+    const cell = f64.From(emPixels())
+    const scale = face.units / cell
+    var code = 32
+    while code < 256 {
+        const id = face.glyph(code)
+        var made = blankGlyph()
+        made.code = code
+        made.advance = face.advance(id) / face.units
+        var edges = collections.NewVec<edge>()
+        if code != 32 && code != 160 { face.outline(id, 0.0, 0.0, 0, &edges) }
+        if edges.Len() > 0 {
+            var low = [1.0e30, 1.0e30]
+            var high = [-1.0e30, -1.0e30]
+            edges.Each(
+                fn(i i32, e edge) void capture(&low, &high) {
+                    discard i
+                    low = [least(low[0], e.ax), least(low[1], e.ay)]
+                    high = [most(high[0], e.ax), most(high[1], e.ay)]
+                }
+            )
+            const left = floorReal(low[0] / scale) - spread()
+            const top = floorReal(high[1] / scale) + 1.0 + spread()
+            const width = u32.From(whole(high[0] / scale + 2.0 + spread() - left)) else { 0 }
+            const height = u32.From(whole(top - low[1] / scale + 2.0 + spread())) else { 0 }
+            if at.x + width + 1 > atlasSize() {
+                at.x = 0
+                const tall = at.tall
+                at.y += tall + 1
+                at.tall = 0
+            }
+            if at.y + height + 1 > atlasSize() { return .Err("the font atlas is full") }
+            if height > at.tall { at.tall = height }
+            var y u32 = 0
+            while y < height {
+                var x u32 = 0
+                while x < width {
+                    const px = (left + f64.From(x) + 0.5) * scale
+                    const py = (top - f64.From(y) - 0.5) * scale
+                    const gap = distance(edges, px, py) / scale
+                    const level = u32.From(whole(most(0.0, least(255.0, 127.5 + gap / spread() * 127.5)))) else { 0 }
+                    const texel = (at.y + y) * atlasSize() + at.x + x
+                    const word = texel / 4
+                    const old = device.ReadWord(buffer, word)
+                    device.WriteWord(buffer, word, old | (level << (texel % 4 * 8)))
+                    x += 1
+                }
+                y += 1
+            }
+            made.left = left / cell
+            made.top = top / cell
+            made.width = f64.From(width) / cell
+            made.height = f64.From(height) / cell
+            made.u = f64.From(at.x)
+            made.v = f64.From(at.y)
+            at.x += width + 1
+        }
+        table.Push($made)
+        code += 1
+    }
+    .Ok(letters { table = table ascent = face.ascent descent = face.descent })
+}
+
+/// Loads two weights of a TrueType font and prepares drawing.
+fn NewCanvas(&device gpu.Device, shaders String, regular String, bold String) Result<Canvas, String> {
+    const size = atlasSize()
+    const staging = device.CreateBuffer(size * size, true)
+    var i u32 = 0
+    while i < size * size / 4 {
+        device.WriteWord(staging, i, 0)
+        i += 1
+    }
+    var at = shelf { x = 0 y = 0 tall = 0 }
+    const first = pack(&device, staging, &at, regular) else reason { return .Err(reason) }
+    const second = pack(&device, staging, &at, bold) else reason { return .Err(reason) }
+    const atlas = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.R8 Width = size Height = size })
+    discard device.Begin()
+    device.Fill(staging, 0, atlas, 0, 0, 0, 0, size, size)
+    device.Sample(atlas)
+    device.Submit()
+    device.Idle()
+    device.ReleaseBuffer(staging)
+    const room u32 = 12288
+    const buffer = device.CreateBuffer(room * 96 * 2, true)
+    .Ok(
+        Canvas {
+        program = device.Raster(
+            shaders + "/screen.vert.spv",
+            shaders + "/screen.frag.spv",
+            gpu.RasterOptions {
+            Colors = [.Some(gpu.Format.Rgba8), .None, .None, .None]
+            TwoSided = true
+            Blend = true
+            DepthTest = false
+        }
+        )
+        buffer = buffer
+        atlas = atlas
+        room = room
+        slot = 0
+        count = 0
+        regular = first
+        bold = second
+        clip = Area(0.0, 0.0, 0.0, 0.0)
+        width = 0.0
+        height = 0.0
+    }
+    )
+}

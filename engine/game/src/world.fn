@@ -1,0 +1,384 @@
+package strata.game
+
+import sinty.collections
+import std.text
+import strata.math
+import strata.render
+import strata.runtime
+
+/// Position and heading of an entity.
+struct Place {
+    Position math.Vec3
+    Yaw f64 = 0.0
+}
+
+/// A solid that belongs to an entity. Its position and heading are relative to the place of the entity.
+struct part {
+    owner i32
+    solid render.Solid
+}
+
+struct bulb {
+    owner i32
+    lamp render.Lamp
+}
+
+/// A car model: how it drives and how it looks.
+struct Model {
+    Build runtime.Build
+    Paint math.Vec3
+}
+
+fn StrataGT() Model {
+    Model {
+        Build = runtime.Build { Pull = 9.5 Power = 330.0 Drag = 0.0011 Brake = 12.0 Grip = 1.3 Downforce = 0.00012 }
+        Paint = math.Vector(0.46, 0.010, 0.012)
+    }
+}
+
+/// An automatic driver. Lane is meters to the left of the center line and Top is m/s.
+struct Pilot {
+    Lane f64
+    Top f64 = 55.0
+    /// Share of the tire grip used in bends, below 0.85.
+    Courage f64 = 0.65
+    offset f64 = 0.0
+}
+
+struct racer {
+    body own runtime.Car
+    input runtime.Inputs = runtime.Inputs {}
+    pilot Option<Pilot> = .None
+    paint math.Vec3
+    lamps bool = false
+    hit f64 = 0.0
+}
+
+/// Sun, exposure and weather.
+struct Sky {
+    /// Height of the sun or the moon over the horizon, and its direction, in radians.
+    Height f64 = 0.55
+    Turn f64 = 2.4
+    Light f64 = 20.0
+    /// Highest exposure of the camera, or zero for no limit.
+    Exposure f64 = 0.0
+    Rain f64 = 0.0
+    Wet f64 = 0.0
+}
+
+fn Day() Sky { Sky {} }
+
+fn Evening() Sky { Sky { Height = 0.07 Turn = 0.5 Light = 14.0 } }
+
+fn Night() Sky { Sky { Height = 0.5 Turn = 2.6 Light = 0.17 Exposure = 3.4 } }
+
+/// Entities, their components and the cars that drive in the valley.
+struct World {
+    Sky Sky
+    next i32 = 1
+    places Table<Place>
+    cars Table<racer>
+    parts collections.Vec<part>
+    bulbs collections.Vec<bulb>
+    names Table<String>
+    clock i32 = 0
+
+    /// Creates an entity at a place.
+    fn Spawn(&self, at Place) i32 {
+        const id = self.next
+        self.next += 1
+        self.places.Set(id, at)
+        id
+    }
+
+    /// Removes an entity with everything that belongs to it.
+    fn Remove(&self, entity i32) void {
+        discard self.places.Remove(entity)
+        discard self.cars.Remove(entity)
+        discard self.names.Remove(entity)
+        var i = self.parts.Len()
+        while i > 0 {
+            i -= 1
+            if self.partOwner(i) == entity { discard self.parts.RemoveAt(i) }
+        }
+        i = self.bulbs.Len()
+        while i > 0 {
+            i -= 1
+            if self.bulbOwner(i) == entity { discard self.bulbs.RemoveAt(i) }
+        }
+    }
+
+    fn partOwner(self, row i32) i32 {
+        var owner = 0
+        self.parts.Visit(row, fn(item part) void capture(&owner) { owner = item.owner })
+        owner
+    }
+
+    fn bulbOwner(self, row i32) i32 {
+        var owner = 0
+        self.bulbs.Visit(row, fn(item bulb) void capture(&owner) { owner = item.owner })
+        owner
+    }
+
+    fn Name(&self, entity i32, name String) void { self.names.Set(entity, name + "") }
+
+    /// Finds the first entity with a name, or returns 0.
+    fn Find(self, name String) i32 {
+        var found = 0
+        self.names.Each(fn(entity i32, value String) void capture(&found, name) { if found == 0 && text.Equal(value, name) { found = entity } })
+        found
+    }
+
+    fn Move(&self, entity i32, at Place) bool {
+        self.places.Edit(entity, fn(&place Place) void capture(at) { place = at })
+    }
+
+    fn Place(self, entity i32) Place {
+        var result = Place { Position = math.Vector(0.0, 0.0, 0.0) }
+        const known = self.places.Visit(entity, fn(place Place) void capture(&result) { result = place })
+        if !known { panic("unknown entity") }
+        result
+    }
+
+    /// Adds a box or a cylinder to an entity.
+    fn Attach(&self, entity i32, solid render.Solid) void { self.parts.Push(part { owner = entity solid = solid }) }
+
+    /// Adds a lamp to an entity.
+    fn Shine(&self, entity i32, lamp render.Lamp) void { self.bulbs.Push(bulb { owner = entity lamp = lamp }) }
+
+    /// Gives one color to the glowing solids and the lamps of an entity. Lamps keep their strength.
+    fn Tint(&self, entity i32, color math.Vec3) void {
+        var i = 0
+        while i < self.parts.Len() {
+            self.parts.Edit(i, fn(&item part) void capture(entity, color) { if item.owner == entity && item.solid.Glows { item.solid.Color = color } })
+            i += 1
+        }
+        i = 0
+        while i < self.bulbs.Len() {
+            self.bulbs.Edit(
+                i,
+                fn(&item bulb) void capture(entity, color) {
+                    if item.owner == entity {
+                        const strength = math.Length(item.lamp.Color) / math.Most(0.001, math.Length(color))
+                        item.lamp.Color = math.Scale(color, strength)
+                    }
+                }
+            )
+            i += 1
+        }
+    }
+
+    /// Puts a car on the road. Z is the distance along the valley and lane is meters to the left of the center.
+    fn AddCar(&self, model Model, z f64, lane f64) i32 {
+        const body = runtime.NewCar(model.Build, z, lane)
+        const at = body.Ride()
+        const id = self.Spawn(Place { Position = math.Vector(at.X, at.Y, at.Z) Yaw = at.Yaw })
+        self.cars.Set(id, racer { body = body paint = model.Paint })
+        id
+    }
+
+    /// Sets the wheel and the pedals of a car until the next call and dismisses its pilot.
+    fn Drive(&self, car i32, input runtime.Inputs) void {
+        discard self.cars.Edit(
+            car,
+            fn(&item racer) void capture(input) {
+                item.input = input
+                item.pilot = .None
+            }
+        )
+    }
+
+    /// Hands a car to an automatic driver.
+    fn Pilot(&self, car i32, pilot Pilot) void {
+        discard self.cars.Edit(car, fn(&item racer) void capture(pilot) { item.pilot = .Some(pilot) })
+    }
+
+    /// Stops a car: brakes on, no pilot.
+    fn Halt(&self, car i32) void {
+        discard self.cars.Edit(
+            car,
+            fn(&item racer) void {
+                item.pilot = .None
+                item.input = runtime.Inputs { Brake = brakeAt(item.body.Ride().Speed) }
+            }
+        )
+    }
+
+    /// Stands a car on the road again.
+    fn Reset(&self, car i32, z f64, lane f64) void {
+        discard self.cars.Edit(car, fn(&item racer) void capture(z, lane) { item.body.Place(z, lane) })
+        self.settle(car)
+    }
+
+    fn Headlamps(&self, car i32, on bool) void { discard self.cars.Edit(car, fn(&item racer) void capture(on) { item.lamps = on }) }
+
+    fn Paint(&self, car i32, color math.Vec3) void { discard self.cars.Edit(car, fn(&item racer) void capture(color) { item.paint = color }) }
+
+    fn IsCar(self, entity i32) bool { self.cars.Has(entity) }
+
+    fn Ride(self, car i32) runtime.Ride {
+        var result Option<runtime.Ride> = .None
+        discard self.cars.Visit(car, fn(item racer) void capture(&result) { result = .Some(item.body.Ride()) })
+        const ride = result else { panic("not a car") }
+        ride
+    }
+
+    /// Distance of a car to the left of the center line.
+    fn Lane(self, car i32) f64 {
+        var lane = 0.0
+        discard self.cars.Visit(car, fn(item racer) void capture(&lane) { lane = item.body.Lane() })
+        lane
+    }
+
+    fn Throttle(self, car i32) f64 {
+        var value = 0.0
+        discard self.cars.Visit(car, fn(item racer) void capture(&value) { value = item.input.Throttle })
+        value
+    }
+
+    /// Speed of the hardest hit since the last call, in m/s.
+    fn TakeHit(&self, car i32) f64 {
+        var hit = 0.0
+        discard self.cars.Edit(
+            car,
+            fn(&item racer) void capture(&hit) {
+                hit = item.hit
+                item.hit = 0.0
+            }
+        )
+        hit
+    }
+
+    fn settle(&self, car i32) void {
+        const at = self.Ride(car)
+        discard self.Move(car, Place { Position = math.Vector(at.X, at.Y, at.Z) Yaw = at.Yaw })
+    }
+
+    /// Advances the simulation by steps of 1/120 second.
+    fn Step(&self, steps i32) void {
+        var left = steps
+        const wet = self.Sky.Wet
+        while left > 0 {
+            var row = 0
+            while row < self.cars.Len() {
+                const side = self.room(row)
+                self.cars.values.Edit(row, fn(&item racer) void capture(wet, side) { advance(&item, wet, side) })
+                row += 1
+            }
+            self.touch()
+            self.clock += 1
+            left -= 1
+        }
+        var row = 0
+        while row < self.cars.Len() {
+            self.settle(self.cars.Owner(row))
+            row += 1
+        }
+    }
+
+    /// Chooses the lane that takes a piloted car around a slower one ahead.
+    fn room(self, row i32) f64 {
+        var me Option<runtime.Ride> = .None
+        var lane = 0.0
+        var kept = 0.0
+        self.cars.values.Visit(
+            row,
+            fn(item racer) void capture(&me, &lane, &kept) {
+                match item.pilot {
+                    Some(pilot): {
+                        me = .Some(item.body.Ride())
+                        lane = pilot.Lane
+                        kept = pilot.offset
+                    }
+                    None: {}
+                }
+            }
+        )
+        const mine = me else { return 0.0 }
+        var side = 0.0
+        self.cars.Each(
+            fn(entity i32, item racer) void capture(&side, mine, lane, kept) {
+                discard entity
+                const other = item.body.Ride()
+                const gap = other.Z - mine.Z
+                if gap > 0.5 && gap < 9.0 + math.Most(0.0, mine.Speed - other.Speed) * 1.6 && other.Speed < mine.Speed + 2.0 {
+                    const at = item.body.Lane()
+                    if math.Magnitude(at - lane - kept) < 2.3 {
+                        if at > 0.0 { side = at - 2.6 - lane } else { side = at + 2.6 - lane }
+                    }
+                }
+            }
+        )
+        side
+    }
+
+    fn touch(&self) void {
+        var i = 0
+        while i < self.cars.Len() {
+            const entity = self.cars.Owner(i)
+            var first = self.cars.values.Take(i)
+            var j = i + 1
+            while j < self.cars.Len() {
+                self.cars.values.Edit(
+                    j,
+                    fn(&item racer) void capture(&first) {
+                        const hit = runtime.Collide(&first.body, &item.body)
+                        first.hit = math.Most(first.hit, hit)
+                        item.hit = math.Most(item.hit, hit)
+                    }
+                )
+                j += 1
+            }
+            self.cars.values.Put(i, $first)
+            discard entity
+            i += 1
+        }
+    }
+}
+
+fn brakeAt(speed f64) f64 {
+    if speed > 0.2 { return 1.0 }
+    0.0
+}
+
+fn advance(&item racer, wet f64, side f64) void {
+    match item.pilot {
+        Some(pilot): {
+            var next = pilot
+            const gap = side - next.offset
+            next.offset += math.Clamp(gap, -0.03, 0.03)
+            item.input = item.body.Pursue(next.Lane + next.offset, next.Top, next.Courage)
+            item.pilot = .Some(next)
+        }
+        None: {}
+    }
+    if !item.body.Step(item.input, wet) { panic("a car left the world") }
+    if item.body.Ride().Obstacle != 0 { item.hit = math.Most(item.hit, 6.0) }
+}
+
+fn NewWorld() World {
+    World {
+        Sky = Day()
+        places = NewTable<Place>()
+        cars = NewTable<racer>()
+        parts = collections.NewVec<part>()
+        bulbs = collections.NewVec<bulb>()
+        names = NewTable<String>()
+    }
+}
+
+/// Place on the road that faces along it.
+fn OnRoad(z f64, lane f64) Place {
+    const here = render.RoadPoint(z)
+    const ahead = render.RoadPoint(z + 0.5)
+    const behind = render.RoadPoint(z - 0.5)
+    const yaw = math.Angle(ahead.X - behind.X, 1.0)
+    Place { Position = math.Offset(here, yaw, math.Vector(lane, 0.0, 0.0)) Yaw = yaw }
+}
+
+/// Place on the ground beside or on the road.
+fn OnGround(z f64, lane f64) Place {
+    var at = OnRoad(z, lane)
+    at.Position.Y = runtime.ValleyHeight(at.Position.X, at.Position.Z)
+    at
+}

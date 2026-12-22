@@ -5,6 +5,8 @@ import std.format
 import std.parse
 import std.text
 import strata.gpu
+import strata.math
+import strata.render
 import strata.runtime
 
 fn setting(name String, fallback String) String {
@@ -22,30 +24,30 @@ fn number(name String, fallback f64) f64 {
     parsed
 }
 
-fn still(&device gpu.Device, &scene renderer) i32 {
+fn still(&device gpu.Device, &scene render.Renderer) i32 {
     const z = number("VALLEY_Z", 0.0)
     const turn = number("VALLEY_TURN", 0.0)
     const pitch = number("VALLEY_PITCH", -0.06)
-    const x = 65.0 * sine(z / 118.0) + 60.0 + 5.0 * sine(z / 42.0) + number("VALLEY_X", 0.0)
-    const eye = vector(x, runtime.ValleyHeight(x, z) + number("VALLEY_UP", 2.6), z)
-    const ahead = vector(sine(turn) * cosine(pitch), sine(pitch), cosine(turn) * cosine(pitch))
-    const seen = camera {
-        eye = eye
-        frame = lookAlong(ahead)
-        lens = number("VALLEY_LENS", 1.6)
-        sun = sunDirection()
-        rain = number("VALLEY_RAIN", 0.0)
-        wet = number("VALLEY_WET", 0.0)
+    const x = 65.0 * math.Sine(z / 118.0) + 60.0 + 5.0 * math.Sine(z / 42.0) + number("VALLEY_X", 0.0)
+    const eye = math.Vector(x, runtime.ValleyHeight(x, z) + number("VALLEY_UP", 2.6), z)
+    const ahead = math.Vector(math.Sine(turn) * math.Cosine(pitch), math.Sine(pitch), math.Cosine(turn) * math.Cosine(pitch))
+    const seen = render.Camera {
+        Eye = eye
+        Frame = math.LookAlong(ahead)
+        Lens = number("VALLEY_LENS", 1.6)
+        Sun = sunDirection()
+        Rain = number("VALLEY_RAIN", 0.0)
+        Wet = number("VALLEY_WET", 0.0)
     }
-    const parked = rest(z + number("VALLEY_CAR", 7.5))
+    const parked = render.Rest(z + number("VALLEY_CAR", 7.5))
     var left = number("VALLEY_FRAMES", 48.0)
     while left > 0.0 {
-        scene.draw(&device, seen, parked)
+        scene.Draw(&device, seen, parked)
         left -= 1.0
         if left > 0.0 { device.Submit() }
     }
-    const buffer = device.CreateBuffer(scene.targets.output.width * scene.targets.output.height * 4, true)
-    if !device.Export(scene.targets.display, buffer, setting("VALLEY_OUT", "valley.raw")) { return 1 }
+    const buffer = device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
+    if !device.Export(scene.Display(), buffer, setting("VALLEY_OUT", "valley.raw")) { return 1 }
     var name u32 = 0
     while name < 14 {
         print("span " + format.U32(name) + " " + format.F64(device.Milliseconds(name)))
@@ -63,7 +65,7 @@ fn verify(&device gpu.Device) i32 {
     while i < count {
         const z = f64.From(i / 64) * 7.93 - 1010.0
         const side = (f64.From(i % 64) - 31.5) / 31.5
-        device.WriteReal(buffer, i * 4, runtime.RoadCenter(z) + side * magnitude(side) * 900.0)
+        device.WriteReal(buffer, i * 4, runtime.RoadCenter(z) + side * math.Magnitude(side) * 900.0)
         device.WriteReal(buffer, i * 4 + 1, z)
         i += 1
     }
@@ -79,8 +81,8 @@ fn verify(&device gpu.Device) i32 {
     while i < count {
         const x = device.ReadReal(buffer, i * 4)
         const z = device.ReadReal(buffer, i * 4 + 1)
-        const gap = magnitude(device.ReadReal(buffer, i * 4 + 2) - runtime.ValleyHeight(x, z))
-        if magnitude(x - runtime.RoadCenter(z)) < 60.0 { near = most(near, gap) } else { far = most(far, gap) }
+        const gap = math.Magnitude(device.ReadReal(buffer, i * 4 + 2) - runtime.ValleyHeight(x, z))
+        if math.Magnitude(x - runtime.RoadCenter(z)) < 60.0 { near = math.Most(near, gap) } else { far = math.Most(far, gap) }
         i += 1
     }
     print("largest difference in meters: " + format.F64(near) + " near the road, " + format.F64(far) + " elsewhere")
@@ -101,17 +103,13 @@ fn main() i32 {
         device.Close()
         return result
     }
-    const share = most(0.4, least(1.0, number("VALLEY_SCALE", 0.6667)))
-    const wide = u32.From(floorReal(240.0 * share + 0.5)) else { 160 }
-    const render = frameSize { width = wide * 8 height = wide * 9 / 2 }
-    const output = frameSize { width = 1920 height = 1080 }
-    var scene = createRenderer(&device, setting("VALLEY_SHADERS", "shaders"), setting("VALLEY_DATA", "data"), render, output)
+    var scene = render.NewRenderer(&device, setting("VALLEY_SHADERS", "shaders"), setting("VALLEY_DATA", "data"), number("VALLEY_SCALE", 0.6667))
     var status = 0
     if windowed {
         status = play(&device, &scene)
     } else {
         if folder == "" { status = still(&device, &scene) } else {
-            const frames = i32.From(floorReal(number("VALLEY_FRAMES", 60.0))) else { 0 }
+            const frames = i32.From(math.Floor(number("VALLEY_FRAMES", 60.0))) else { 0 }
             if setting("VALLEY_REEL", "") != "" { status = spot(&device, &scene, folder) } else { status = film(&device, &scene, folder, frames) }
         }
     }

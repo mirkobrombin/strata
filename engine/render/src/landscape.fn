@@ -1,14 +1,15 @@
-package strata.valley
+package strata.render
 
 import strata.gpu
+import strata.math
 
 fn gridSize() i32 { 1024 }
 
 struct level {
     spacing f64
     target u32
-    x i32 = 0
-    z i32 = 0
+    column i32 = 0
+    row i32 = 0
     filled bool = false
 }
 
@@ -19,7 +20,7 @@ struct landscape {
     levels [4]level
 
     /// Moves every level and computes only the rows and columns that enter it.
-    fn follow(&self, &device gpu.Device, eye vec3) void {
+    fn follow(&self, &device gpu.Device, eye math.Vec3) void {
         device.Store(self.image)
         var i usize = 0
         while i < 4 {
@@ -29,23 +30,23 @@ struct landscape {
         device.Sample(self.image)
     }
 
-    fn scroll(&self, &device gpu.Device, index usize, eye vec3) void {
+    fn scroll(&self, &device gpu.Device, index usize, eye math.Vec3) void {
         const n = gridSize()
         const old = self.levels[index]
-        const x = snapped(eye.x / old.spacing, 8) - n / 2
-        const z = snapped(eye.z / old.spacing, 8) - n / 2
-        const shiftX = x - old.x
-        const shiftZ = z - old.z
-        self.levels[index].x = x
-        self.levels[index].z = z
+        const x = snapped(eye.X / old.spacing, 8) - n / 2
+        const z = snapped(eye.Z / old.spacing, 8) - n / 2
+        const shiftX = x - old.column
+        const shiftZ = z - old.row
+        self.levels[index].column = x
+        self.levels[index].row = z
         self.levels[index].filled = true
         if !old.filled || shiftX >= n || shiftX <= -n || shiftZ >= n || shiftZ <= -n {
             self.region(&device, index, x, z, n, n)
             return
         }
-        if shiftX > 0 { self.region(&device, index, old.x + n, z, shiftX, n) }
+        if shiftX > 0 { self.region(&device, index, old.column + n, z, shiftX, n) }
         if shiftX < 0 { self.region(&device, index, x, z, -shiftX, n) }
-        if shiftZ > 0 { self.region(&device, index, x, old.z + n, n, shiftZ) }
+        if shiftZ > 0 { self.region(&device, index, x, old.row + n, n, shiftZ) }
         if shiftZ < 0 { self.region(&device, index, x, z, n, -shiftZ) }
     }
 
@@ -81,7 +82,7 @@ struct landscape {
 }
 
 fn snapped(value f64, step i32) i32 {
-    const cell = i32.From(floorReal(value / f64.From(step))) else { panic("eye outside the world") }
+    const cell = i32.From(math.Floor(value / f64.From(step))) else { panic("eye outside the world") }
     cell * step
 }
 

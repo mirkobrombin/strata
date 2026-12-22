@@ -1,0 +1,74 @@
+package strata.game
+
+import sinty.collections
+import strata.math
+import strata.render
+import strata.runtime
+import strata.screen
+
+test "tables keep one value for each entity" {
+    var fuel = NewTable<f64>()
+    fuel.Set(7, 0.5)
+    fuel.Set(2, 0.25)
+    fuel.Set(7, 0.75)
+    expect(fuel.Len() == 2 && fuel.Owner(0) == 2 && fuel.Owner(1) == 7)
+    expect(fuel.Edit(2, fn(&value f64) void { value += 1.0 }))
+    var sum = 0.0
+    fuel.Each(fn(entity i32, value f64) void capture(&sum) { sum += value * f64.From(entity) })
+    expect(sum == 7.75)
+    expect(fuel.Remove(2) && !fuel.Remove(2) && !fuel.Has(2))
+}
+
+test "removing an entity takes its parts and its name away" {
+    var world = NewWorld()
+    const arch = AddArch(&world, 10.0, math.Vector(1.0, 0.0, 0.0))
+    const lamp = AddStreetLamp(&world, 40.0, 6.0)
+    world.Name(arch, "start")
+    expect(world.Find("start") == arch)
+    const before = world.parts.Len()
+    world.Remove(arch)
+    expect(world.Find("start") == 0 && world.parts.Len() < before && world.bulbs.Len() == 1)
+    expect(world.Place(lamp).Position.Y == runtime.ValleyHeight(world.Place(lamp).Position.X, world.Place(lamp).Position.Z))
+}
+
+test "pilots finish a sprint in the order of their courage" {
+    var world = NewWorld()
+    var race = Sprint(&world, -350.0, 150.0, 5)
+    const slow = world.AddCar(StrataGT(), -460.0, 1.9)
+    const fast = world.AddCar(StrataGT(), -468.0, -1.9)
+    race.Join(slow)
+    race.Join(fast)
+    race.Start()
+    var frame = 0
+    var beeps = 0
+    var finished = 0
+    while frame < 4800 && finished < 2 {
+        const events = race.Step(&world, 1.0 / 60.0)
+        events.Each(
+            fn(i i32, event Event) void capture(&beeps, &finished, &world, slow, fast) {
+                discard i
+                match event.Kind {
+                    Beep: { beeps += 1 }
+                    Go: {
+                        world.Pilot(slow, Pilot { Lane = 0.0 Courage = 0.4 })
+                        world.Pilot(fast, Pilot { Lane = 0.0 Courage = 0.7 })
+                    }
+                    Finish: { finished += 1 }
+                    Gate: {}
+                    Miss: { panic("a pilot missed a gate") }
+                }
+            }
+        )
+        world.Step(2)
+        expect(race.Running() || world.Ride(fast).Speed == 0.0)
+        frame += 1
+    }
+    expect(finished == 2 && beeps == 3)
+    expect(race.Position(world, fast) == 1 && race.Position(world, slow) == 2)
+    expect(race.Entry(fast).Time < race.Entry(slow).Time && race.Entry(fast).Penalty == 0.0)
+}
+
+test "the clock text rounds to hundredths" {
+    expect(Clock(64.254) == "1:04.25" && Clock(-1.0) == "0:00.00" && Clock(59.999) == "1:00.00")
+    expect(Ordinal(1) == "1st" && Ordinal(12) == "12th" && Ordinal(23) == "23rd")
+}

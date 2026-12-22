@@ -1,4 +1,4 @@
-package strata.valley
+package strata.render
 
 import std.fs
 import strata.gpu

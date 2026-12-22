@@ -1,7 +1,8 @@
-package strata.valley
+package strata.render
 
 import std.fs
 import strata.gpu
+import strata.math
 
 fn listCount() u32 { 29 }
 
@@ -37,7 +38,7 @@ struct flora {
     baked bool = false
 
     /// Clears the draw commands and fills the lists.
-    fn scatter(&self, &device gpu.Device, slot u32, eye vec3) void {
+    fn scatter(&self, &device gpu.Device, slot u32, eye math.Vec3) void {
         const base = slot * commandWords()
         const limits [29]u32 = [
             400, 3000, 400, 3000, 110000, 700, 700, 700, 700, 700, 700,

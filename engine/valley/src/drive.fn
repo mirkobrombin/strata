@@ -2,9 +2,10 @@ package strata.valley
 
 import std.format
 import strata.gpu
+import strata.math
+import strata.render
 import strata.runtime
 
-extern c fn arc(y f64, x f64) f64 as atan2
 extern c fn ticks() u64 as SDL_GetTicks64
 
 fn milliseconds() u64 {
@@ -12,50 +13,48 @@ fn milliseconds() u64 {
     unsafe { return ticks() }
 }
 
-fn strataRoad(z f64) vec3 { vector(runtime.RoadCenter(z), runtime.RoadHeight(z), z) }
-
-/// The chase camera trails the car and looks slightly ahead of it.
+/// The chase render.Camera trails the car and looks slightly ahead of it.
 struct chase {
     yaw f64
     height f64
     distance f64 = 6.4
 
-    fn follow(&self, car pose, speed f64, seconds f64) void {
-        const lag = 1.0 - exponential(-4.5 * seconds)
-        var turn = car.yaw - self.yaw
+    fn follow(&self, car render.Pose, speed f64, seconds f64) void {
+        const lag = 1.0 - math.Exponential(-4.5 * seconds)
+        var turn = car.Yaw - self.yaw
         while turn > 3.14159265 { turn -= 6.2831853 }
         while turn < -3.14159265 { turn += 6.2831853 }
         self.yaw += turn * lag
-        const rise = car.position.y - self.height
-        self.height += rise * (1.0 - exponential(-9.0 * seconds))
-        const wanted = 6.1 + 0.035 * magnitude(speed)
+        const rise = car.Position.Y - self.height
+        self.height += rise * (1.0 - math.Exponential(-9.0 * seconds))
+        const wanted = 6.1 + 0.035 * math.Magnitude(speed)
         const gap = wanted - self.distance
         self.distance += gap * lag
     }
 
-    fn look(self, car pose, seconds f64) camera {
-        const back = vector(sine(self.yaw), 0.0, cosine(self.yaw))
-        const x = car.position.x - back.x * self.distance
-        const z = car.position.z - back.z * self.distance
-        const y = most(self.height + 1.15, runtime.ValleyHeight(x, z) + 0.8)
-        const eye = vector(x, y, z)
-        const target = vector(car.position.x + back.x * 5.0, self.height + 0.35, car.position.z + back.z * 5.0)
-        camera {
-            eye = eye
-            frame = lookAlong(subtract(target, eye))
-            lens = number("VALLEY_LENS", 1.55)
-            sun = sunDirection()
-            rain = number("VALLEY_RAIN", 0.0)
-            wet = number("VALLEY_WET", 0.0)
-            seconds = seconds
+    fn look(self, car render.Pose, seconds f64) render.Camera {
+        const back = math.Vector(math.Sine(self.yaw), 0.0, math.Cosine(self.yaw))
+        const x = car.Position.X - back.X * self.distance
+        const z = car.Position.Z - back.Z * self.distance
+        const y = math.Most(self.height + 1.15, runtime.ValleyHeight(x, z) + 0.8)
+        const eye = math.Vector(x, y, z)
+        const target = math.Vector(car.Position.X + back.X * 5.0, self.height + 0.35, car.Position.Z + back.Z * 5.0)
+        render.Camera {
+            Eye = eye
+            Frame = math.LookAlong(math.Subtract(target, eye))
+            Lens = number("VALLEY_LENS", 1.55)
+            Sun = sunDirection()
+            Rain = number("VALLEY_RAIN", 0.0)
+            Wet = number("VALLEY_WET", 0.0)
+            Seconds = seconds
         }
     }
 }
 
-fn sunDirection() vec3 {
+fn sunDirection() math.Vec3 {
     const height = number("VALLEY_SUN", 0.55)
     const side = number("VALLEY_SUNTURN", 2.4)
-    vector(sine(side) * cosine(height), sine(height), cosine(side) * cosine(height))
+    math.Vector(math.Sine(side) * math.Cosine(height), math.Sine(height), math.Cosine(side) * math.Cosine(height))
 }
 
 /// Applies one frame of simulation time in steps of 1/120 second.
@@ -67,8 +66,8 @@ struct driver {
         var left = steps
         while left > 0 {
             const gap = turn - self.steer
-            self.steer += most(-0.028, least(0.028, gap))
-            const speed = magnitude(game.Speed())
+            self.steer += math.Most(-0.028, math.Least(0.028, gap))
+            const speed = math.Magnitude(game.Speed())
             const limit = 1.0 / (1.0 + speed * speed * 0.0065)
             if !game.FreeDrive(throttle, brake, self.steer * limit, assist) { return false }
             self.spin += game.Speed() / 120.0 / 0.37
@@ -78,27 +77,27 @@ struct driver {
         true
     }
 
-    fn pose(self, game runtime.DrivingSession, brake f64) pose {
+    fn pose(self, game runtime.DrivingSession, brake f64) render.Pose {
         const at = game.Pose()
-        pose {
-            position = vector(at[0], at[1], at[2])
-            yaw = at[3]
-            pitch = at[4]
-            roll = at[5]
-            steer = game.Steering()
-            spin = self.spin
-            brake = brake
+        render.Pose {
+            Position = math.Vector(at[0], at[1], at[2])
+            Yaw = at[3]
+            Pitch = at[4]
+            Roll = at[5]
+            Steer = game.Steering()
+            Spin = self.spin
+            Brake = brake
         }
     }
 }
 
 /// Runs the assisted car on a fixed clock and writes one image per frame.
-fn film(&device gpu.Device, &scene renderer, folder String, frames i32) i32 {
+fn film(&device gpu.Device, &scene render.Renderer, folder String, frames i32) i32 {
     var game = runtime.NewAlpineDrive()
     var hands = driver {}
     var warm = 0
-    const lead = i32.From(floorReal(number("VALLEY_LEAD", 4.0) * 60.0)) else { 0 }
-    const buffer = device.CreateBuffer(scene.targets.output.width * scene.targets.output.height * 4, true)
+    const lead = i32.From(math.Floor(number("VALLEY_LEAD", 4.0) * 60.0)) else { 0 }
+    const buffer = device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
     var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
     var index = -lead
     while index < frames {
@@ -107,11 +106,11 @@ fn film(&device gpu.Device, &scene renderer, folder String, frames i32) i32 {
         trail.follow(at, game.Speed(), 1.0 / 60.0)
         const seconds = f64.From(index + lead) / 60.0
         if index >= -40 {
-            scene.draw(&device, trail.look(at, seconds), at)
+            scene.Draw(&device, trail.look(at, seconds), at)
             if index < 0 {
                 device.Submit()
             } else {
-                if !device.Export(scene.targets.display, buffer, folder + "/" + format.I32(100000 + index) + ".raw") { return 1 }
+                if !device.Export(scene.Display(), buffer, folder + "/" + format.I32(100000 + index) + ".raw") { return 1 }
             }
         }
         index += 1
@@ -143,7 +142,7 @@ fn voice(&speaker gpu.Speaker, &mixer runtime.DriveMixer) void {
 }
 
 /// Opens the interactive window. W A S D, arrows or a controller drive, R restarts, H follows the road, Escape quits.
-fn play(&device gpu.Device, &scene renderer) i32 {
+fn play(&device gpu.Device, &scene render.Renderer) i32 {
     var game = runtime.NewAlpineDrive()
     var hands = driver {}
     var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
@@ -184,9 +183,9 @@ fn play(&device gpu.Device, &scene renderer) i32 {
         if device.Held(22) || device.Held(81) || device.Held(44) { brake = 1.0 }
         if device.Held(4) || device.Held(80) { turn += 1.0 }
         if device.Held(7) || device.Held(79) { turn -= 1.0 }
-        throttle = most(throttle, pad.Axis(5))
-        brake = most(brake, pad.Axis(4))
-        turn = most(-1.0, least(1.0, turn - pad.Axis(0)))
+        throttle = math.Most(throttle, pad.Axis(5))
+        brake = math.Most(brake, pad.Axis(4))
+        turn = math.Most(-1.0, math.Least(1.0, turn - pad.Axis(0)))
         const assist = device.Held(11) || number("VALLEY_ASSIST", 0.0) == 1.0
         if !hands.advance(&game, steps, throttle, brake, turn, assist) { return 1 }
         mixer.Update(game, 0)
@@ -196,8 +195,8 @@ fn play(&device gpu.Device, &scene renderer) i32 {
         seconds += passed
         const at = hands.pose(game, brake)
         trail.follow(at, game.Speed(), passed)
-        scene.draw(&device, trail.look(at, seconds), at)
-        if device.Present(scene.targets.display) { shown += 1 }
+        scene.Draw(&device, trail.look(at, seconds), at)
+        if device.Present(scene.Display()) { shown += 1 }
         const total = u32.From(shown) else { 0 }
         if limit > 0.0 && f64.From(total) >= limit { break }
     }

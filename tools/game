@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${1:?Name the folder of a game, such as games/nightrun}"
+: "${TMPDIR:?Set TMPDIR to a private build directory}"
+game=$1
+name=$(basename "$game")
+mkdir -p "$TMPDIR/shaders"
+for file in engine/render/shaders/*.{vert,frag,comp} engine/screen/shaders/*.{vert,frag}; do
+    glslangValidator -V --quiet --target-env vulkan1.3 "$file" -o "$TMPDIR/shaders/$(basename "$file").spv" >&2
+done
+foundationc build "$game" --backend c --cc "$PWD/tools/cc" --native-link m \
+    --native "${VULKAN_LOADER:-/usr/lib/libvulkan.so}" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" -o "$TMPDIR/$name"
+if [[ ${2:-} == --build-only ]]; then exit 0; fi
+export STRATA_SHADERS="$TMPDIR/shaders"
+: "${STRATA_DATA:?Set STRATA_DATA to the prepared materials and models}"
+"$TMPDIR/$name"

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${TMPDIR:?Set TMPDIR to a private build directory}"
 mkdir -p "$TMPDIR/shaders"
-for file in engine/valley/shaders/*.{vert,frag,comp}; do
+for file in engine/render/shaders/*.{vert,frag,comp}; do
     glslangValidator -V --quiet --target-env vulkan1.3 "$file" -o "$TMPDIR/shaders/$(basename "$file").spv" >&2
 done
 foundationc build engine/valley --backend c --cc "$PWD/tools/cc" --native-link m \

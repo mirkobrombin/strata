@@ -1,0 +1,357 @@
+package strata.screen
+
+import sinty.collections
+import std.bytes
+import std.fs
+import std.text
+
+extern c fn floorOf(x f64) f64 as floor
+extern c fn rootOf(x f64) f64 as sqrt
+
+fn floorReal(x f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return floorOf(x) }
+}
+
+fn rootReal(x f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return rootOf(x) }
+}
+
+fn least(a f64, b f64) f64 {
+    if a < b { return a }
+    b
+}
+
+fn most(a f64, b f64) f64 {
+    if a > b { return a }
+    b
+}
+
+fn whole(x f64) i32 {
+    const value = i32.From(floorReal(x)) else { panic("number out of range") }
+    value
+}
+
+/// A straight piece of an outline, in font units.
+struct edge implements collections.Cloner<edge> {
+    ax f64
+    ay f64
+    bx f64
+    by f64
+
+    fn Clone(self) edge { edge { ax = self.ax ay = self.ay bx = self.bx by = self.by } }
+}
+
+struct corner implements collections.Cloner<corner> {
+    x f64
+    y f64
+    on bool
+    last bool
+
+    fn Clone(self) corner { corner { x = self.x y = self.y on = self.on last = self.last } }
+}
+
+/// Reads outlines from a TrueType file.
+struct typeface {
+    data own bytes.Bytes
+    glyphs u64
+    places u64
+    advances u64
+    mapping u64
+    long bool
+    count i32
+    wide i32
+    units f64
+    ascent f64
+    descent f64
+
+    fn byte(self, at u64) i32 {
+        const value = self.data.At(at) else { return 0 }
+        const number = i32.From(value) else { 0 }
+        number
+    }
+
+    fn word(self, at u64) i32 { self.byte(at) * 256 + self.byte(at + 1) }
+
+    fn signed(self, at u64) i32 {
+        const value = self.word(at)
+        if value > 32767 { return value - 65536 }
+        value
+    }
+
+    fn offset(self, at u64) u64 {
+        const high = u64.From(self.word(at)) else { 0 }
+        const low = u64.From(self.word(at + 2)) else { 0 }
+        high * 65536 + low
+    }
+
+    fn table(self, name String) u64 {
+        var i = 0
+        while i < self.word(4) {
+            const at = index(i) * 16 + 12
+            var same = true
+            var j u64 = 0
+            while j < 4 {
+                const wanted = text.ByteAt(name, j) else { 0 }
+                if index(self.byte(at + j)) != wanted { same = false }
+                j += 1
+            }
+            if same { return self.offset(at + 8) }
+            i += 1
+        }
+        0
+    }
+
+    /// Finds the segment mapping for the basic Unicode plane.
+    fn findMapping(self) u64 {
+        const base = self.table("cmap")
+        var i = 0
+        while i < self.word(base + 2) {
+            const at = base + self.offset(base + 8 + index(i) * 8)
+            if self.word(at) == 4 { return at }
+            i += 1
+        }
+        0
+    }
+
+    fn glyph(self, code i32) i32 {
+        const at = self.mapping
+        if at == 0 { return 0 }
+        const twice = self.word(at + 6)
+        var i = 0
+        while i < twice {
+            const end = self.word(at + 14 + index(i))
+            if code <= end {
+                const start = self.word(at + 16 + index(twice + i))
+                if code < start { return 0 }
+                const delta = self.word(at + 16 + index(twice * 2 + i))
+                const place = at + 16 + index(twice * 3 + i)
+                const range = self.word(place)
+                if range == 0 { return (code + delta) % 65536 }
+                const found = self.word(place + index(range + (code - start) * 2))
+                if found == 0 { return 0 }
+                return (found + delta) % 65536
+            }
+            i += 2
+        }
+        0
+    }
+
+    fn advance(self, glyph i32) f64 {
+        const last = glyph if glyph < self.wide else self.wide - 1
+        f64.From(self.word(self.advances + index(last) * 4))
+    }
+
+    fn place(self, glyph i32) u64 {
+        if self.long { return self.offset(self.places + index(glyph) * 4) }
+        index(self.word(self.places + index(glyph) * 2)) * 2
+    }
+
+    /// Adds the outline of a glyph, moved by an offset. Accented letters combine other glyphs.
+    fn outline(self, glyph i32, x f64, y f64, depth i32, &edges collections.Vec<edge>) void {
+        if glyph < 0 || glyph >= self.count || depth > 4 { return }
+        const start = self.place(glyph)
+        if self.place(glyph + 1) <= start { return }
+        const at = self.glyphs + start
+        const contours = self.signed(at)
+        if contours >= 0 {
+            self.simple(at, contours, x, y, &edges)
+            return
+        }
+        var pos = at + 10
+        var more = true
+        while more {
+            const flags = self.word(pos)
+            const child = self.word(pos + 2)
+            pos += 4
+            var dx = 0
+            var dy = 0
+            if (flags & 1) != 0 {
+                dx = self.signed(pos)
+                dy = self.signed(pos + 2)
+                pos += 4
+            } else {
+                dx = small(self.byte(pos))
+                dy = small(self.byte(pos + 1))
+                pos += 2
+            }
+            if (flags & 8) != 0 { pos += 2 }
+            if (flags & 64) != 0 { pos += 4 }
+            if (flags & 128) != 0 { pos += 8 }
+            if (flags & 2) != 0 { self.outline(child, x + f64.From(dx), y + f64.From(dy), depth + 1, &edges) }
+            more = (flags & 32) != 0
+        }
+    }
+
+    fn simple(self, at u64, contours i32, x f64, y f64, &edges collections.Vec<edge>) void {
+        if contours == 0 { return }
+        const total = self.word(at + 10 + index(contours - 1) * 2) + 1
+        var pos = at + 10 + index(contours) * 2
+        const hints = index(self.word(pos))
+        pos += hints + 2
+        var flags = collections.NewVec<i32>()
+        while flags.Len() < total {
+            const value = self.byte(pos)
+            pos += 1
+            flags.Push(value)
+            if (value & 8) != 0 {
+                var left = self.byte(pos)
+                pos += 1
+                while left > 0 && flags.Len() < total {
+                    flags.Push(value)
+                    left -= 1
+                }
+            }
+        }
+        var xs = collections.NewVec<f64>()
+        var ys = collections.NewVec<f64>()
+        pos = self.axis(pos, flags, 2, 16, x, &xs)
+        pos = self.axis(pos, flags, 4, 32, y, &ys)
+        var i = 0
+        var contour = 0
+        while contour < contours {
+            const last = self.word(at + 10 + index(contour) * 2)
+            var ring = collections.NewVec<corner>()
+            while i <= last && i < total {
+                ring.Push(
+                    corner {
+                    x = collections.RealAt(xs, i)
+                    y = collections.RealAt(ys, i)
+                    on = (collections.IntAt(flags, i) & 1) != 0
+                    last = i == last
+                }
+                )
+                i += 1
+            }
+            trace(ring, &edges)
+            contour += 1
+        }
+    }
+
+    fn axis(self, from u64, flags collections.Vec<i32>, short i32, same i32, start f64, &out collections.Vec<f64>) u64 {
+        var pos = from
+        var value = 0
+        var i = 0
+        while i < flags.Len() {
+            const flag = collections.IntAt(flags, i)
+            if (flag & short) != 0 {
+                const step = self.byte(pos)
+                pos += 1
+                if (flag & same) != 0 { value += step } else { value -= step }
+            } else {
+                if (flag & same) == 0 {
+                    value += self.signed(pos)
+                    pos += 2
+                }
+            }
+            out.Push(start + f64.From(value))
+            i += 1
+        }
+        pos
+    }
+}
+
+fn index(value i32) u64 {
+    const result = u64.From(value) else { return 0 }
+    result
+}
+
+fn small(value i32) i32 {
+    if value > 127 { return value - 256 }
+    value
+}
+
+/// Turns a closed ring with quadratic curves into straight edges.
+fn trace(ring collections.Vec<corner>, &edges collections.Vec<edge>) void {
+    const count = ring.Len()
+    if count < 2 { return }
+    var i = 0
+    while i < count {
+        const here = collections.At(ring, i)
+        const next = collections.At(ring, (i + 1) % count)
+        if here.on && next.on { edges.Push(edge { ax = here.x ay = here.y bx = next.x by = next.y }) }
+        if !here.on {
+            const before = collections.At(ring, (i + count - 1) % count)
+            const a = before if before.on else between(before, here)
+            const b = next if next.on else between(here, next)
+            var px = a.x
+            var py = a.y
+            var step = 1
+            while step <= 6 {
+                const t = f64.From(step) / 6.0
+                const s = 1.0 - t
+                const qx = s * s * a.x + 2.0 * s * t * here.x + t * t * b.x
+                const qy = s * s * a.y + 2.0 * s * t * here.y + t * t * b.y
+                edges.Push(edge { ax = px ay = py bx = qx by = qy })
+                px = qx
+                py = qy
+                step += 1
+            }
+        }
+        i += 1
+    }
+}
+
+fn between(a corner, b corner) corner { corner { x = (a.x + b.x) * 0.5 y = (a.y + b.y) * 0.5 on = true last = false } }
+
+fn openTypeface(path String) Result<typeface, String> {
+    const data = fs.ReadBytesSync(path, 16777216) else { return .Err("cannot read font " + path) }
+    var face = typeface {
+        data = data
+        glyphs = 0
+        places = 0
+        advances = 0
+        mapping = 0
+        long = false
+        count = 0
+        wide = 0
+        units = 1000.0
+        ascent = 0.0
+        descent = 0.0
+    }
+    const head = face.table("head")
+    const shape = face.table("maxp")
+    const lines = face.table("hhea")
+    face.glyphs = face.table("glyf")
+    face.places = face.table("loca")
+    face.advances = face.table("hmtx")
+    face.mapping = face.findMapping()
+    if head == 0 || shape == 0 || lines == 0 || face.glyphs == 0 || face.places == 0 || face.advances == 0 || face.mapping == 0 {
+        return .Err("not a TrueType font with outlines: " + path)
+    }
+    face.units = f64.From(face.word(head + 18))
+    face.long = face.word(head + 50) == 1
+    face.count = face.word(shape + 4)
+    face.wide = face.word(lines + 34)
+    face.ascent = f64.From(face.signed(lines + 4)) / face.units
+    face.descent = f64.From(face.signed(lines + 6)) / face.units
+    if face.units < 16.0 || face.wide < 1 { return .Err("damaged font " + path) }
+    .Ok(face)
+}
+
+/// Signed distance from a point to the outline, positive inside.
+fn distance(edges collections.Vec<edge>, x f64, y f64) f64 {
+    var nearest = 1.0e30
+    var winding = 0
+    edges.Each(
+        fn(i i32, e edge) void capture(&nearest, &winding, x, y) {
+            discard i
+            const dx = e.bx - e.ax
+            const dy = e.by - e.ay
+            const px = x - e.ax
+            const py = y - e.ay
+            const size = dx * dx + dy * dy
+            const t = 0.0 if size == 0.0 else most(0.0, least(1.0, (px * dx + py * dy) / size))
+            const gx = px - dx * t
+            const gy = py - dy * t
+            const gap = gx * gx + gy * gy
+            if gap < nearest { nearest = gap }
+            const side = dx * py - dy * px
+            if e.ay <= y && e.by > y && side > 0.0 { winding += 1 }
+            if e.ay > y && e.by <= y && side < 0.0 { winding -= 1 }
+        }
+    )
+    if winding != 0 { return rootReal(nearest) }
+    - rootReal(nearest)
+}

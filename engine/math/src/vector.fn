@@ -1,0 +1,123 @@
+package strata.math
+
+extern c fn sqrtOf(value f64) f64 as sqrt
+extern c fn sinOf(value f64) f64 as sin
+extern c fn cosOf(value f64) f64 as cos
+extern c fn floorOf(value f64) f64 as floor
+extern c fn expOf(value f64) f64 as exp
+extern c fn atanOf(y f64, x f64) f64 as atan2
+
+/// A turn is measured from +z toward +x. Y points up and lengths are meters.
+struct Vec3 {
+    X f64 = 0.0
+    Y f64 = 0.0
+    Z f64 = 0.0
+}
+
+fn Vector(x f64, y f64, z f64) Vec3 { Vec3 { X = x Y = y Z = z } }
+
+fn Add(a Vec3, b Vec3) Vec3 { Vector(a.X + b.X, a.Y + b.Y, a.Z + b.Z) }
+
+fn Subtract(a Vec3, b Vec3) Vec3 { Vector(a.X - b.X, a.Y - b.Y, a.Z - b.Z) }
+
+fn Scale(a Vec3, k f64) Vec3 { Vector(a.X * k, a.Y * k, a.Z * k) }
+
+fn Dot(a Vec3, b Vec3) f64 { a.X * b.X + a.Y * b.Y + a.Z * b.Z }
+
+fn Cross(a Vec3, b Vec3) Vec3 { Vector(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X) }
+
+fn Length(a Vec3) f64 { Root(Dot(a, a)) }
+
+/// Scales a vector to length one. A zero vector stays zero.
+fn Unit(a Vec3) Vec3 {
+    const length = Length(a)
+    if length == 0.0 { return a }
+    Scale(a, 1.0 / length)
+}
+
+fn Between(a Vec3, b Vec3, t f64) Vec3 { Add(Scale(a, 1.0 - t), Scale(b, t)) }
+
+/// Turns an offset of left, up and ahead by a heading and adds it to a position.
+fn Offset(base Vec3, yaw f64, by Vec3) Vec3 {
+    const s = Sine(yaw)
+    const c = Cosine(yaw)
+    Vector(base.X + c * by.X + s * by.Z, base.Y + by.Y, base.Z - s * by.X + c * by.Z)
+}
+
+struct Axes {
+    Side Vec3
+    Up Vec3
+    Ahead Vec3
+}
+
+/// Builds a level frame that looks along a direction.
+fn LookAlong(ahead Vec3) Axes {
+    const front = Unit(ahead)
+    const side = Unit(Cross(front, Vector(0.0, 1.0, 0.0)))
+    Axes { Side = side Up = Cross(side, front) Ahead = front }
+}
+
+fn Least(a f64, b f64) f64 {
+    if a < b { return a }
+    b
+}
+
+fn Most(a f64, b f64) f64 {
+    if a > b { return a }
+    b
+}
+
+fn Clamp(value f64, low f64, high f64) f64 { Most(low, Least(high, value)) }
+
+fn Magnitude(value f64) f64 {
+    if value < 0.0 { return -value }
+    value
+}
+
+fn Smooth(low f64, high f64, value f64) f64 {
+    const t = Clamp((value - low) / (high - low), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Brings an angle into the range from -pi to pi.
+fn Wrap(angle f64) f64 { angle - 6.283185307179586 * Floor(angle / 6.283185307179586 + 0.5) }
+
+/// Share of a gap that closes in a time, for motion that does not depend on the frame rate.
+fn Ease(rate f64, seconds f64) f64 { 1.0 - Exponential(-rate * seconds) }
+
+fn Root(value f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return sqrtOf(value) }
+}
+
+fn Sine(value f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return sinOf(value) }
+}
+
+fn Cosine(value f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return cosOf(value) }
+}
+
+fn Floor(value f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return floorOf(value) }
+}
+
+fn Exponential(value f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return expOf(value) }
+}
+
+/// Angle of the direction (x, y), as in atan2.
+fn Angle(y f64, x f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return atanOf(y, x) }
+}
+
+/// Rounds down to an integer. Values outside the range of i32 stop the program.
+fn Whole(value f64) i32 {
+    const result = i32.From(Floor(value)) else { panic("number out of range") }
+    result
+}

@@ -1,0 +1,52 @@
+package strata.game
+
+import strata.math
+import strata.render
+import strata.runtime
+
+/// A camera that trails a car and looks slightly ahead of it.
+struct Chase {
+    yaw f64 = 0.0
+    height f64 = 0.0
+    distance f64 = 6.4
+    shake f64 = 0.0
+    seconds f64 = 0.0
+    set bool = false
+
+    /// Shakes the picture after a hit.
+    fn Shake(&self, strength f64) void { self.shake = math.Most(self.shake, math.Clamp(strength, 0.0, 1.0)) }
+
+    /// Jumps to the car in the next frame.
+    fn Cut(&self) void { self.set = false }
+
+    fn Follow(&self, ride runtime.Ride, seconds f64) render.Camera {
+        if !self.set {
+            self.yaw = ride.Yaw
+            self.height = ride.Y
+            self.set = true
+        }
+        self.seconds += seconds
+        const turn = math.Wrap(ride.Yaw - self.yaw)
+        self.yaw += turn * math.Ease(5.5, seconds)
+        const rise = ride.Y - self.height
+        self.height += rise * math.Ease(9.0, seconds)
+        const gap = 5.6 + 0.022 * math.Magnitude(ride.Speed) - self.distance
+        self.distance += gap * math.Ease(4.0, seconds)
+        const trembling = self.shake - self.shake * math.Ease(5.0, seconds)
+        self.shake = trembling
+        const pace = math.Clamp(math.Magnitude(ride.Speed) / 60.0, 0.0, 1.0)
+        const sway = 0.012 * pace * pace + 0.10 * self.shake
+        const back = math.Vector(math.Sine(self.yaw), 0.0, math.Cosine(self.yaw))
+        const x = ride.X - back.X * self.distance + sway * math.Sine(self.seconds * 47.0)
+        const z = ride.Z - back.Z * self.distance
+        const y = math.Most(self.height + 1.05, runtime.ValleyHeight(x, z) + 0.7) + sway * math.Sine(self.seconds * 61.0 + 1.0)
+        const eye = math.Vector(x, y, z)
+        const target = math.Vector(ride.X + back.X * 6.0, self.height + 0.45, ride.Z + back.Z * 6.0)
+        render.Camera { Eye = eye Frame = math.LookAlong(math.Subtract(target, eye)) Lens = 1.62 - 0.30 * pace Sun = math.Vector(0.0, 1.0, 0.0) }
+    }
+}
+
+/// Looks from a point at another one.
+fn LookAt(eye math.Vec3, target math.Vec3, lens f64) render.Camera {
+    render.Camera { Eye = eye Frame = math.LookAlong(math.Subtract(target, eye)) Lens = lens Sun = math.Vector(0.0, 1.0, 0.0) }
+}

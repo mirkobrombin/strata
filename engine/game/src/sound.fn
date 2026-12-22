@@ -1,0 +1,175 @@
+package strata.game
+
+import strata.math
+import strata.runtime
+
+struct note {
+    pitch f64 = 0.0
+    phase f64 = 0.0
+    level f64 = 0.0
+    fade f64 = 0.9998
+}
+
+/// One engine that is heard. Pitch and loudness glide toward their targets.
+struct engine {
+    phase f64 = 0.0
+    pitch f64 = 30.0
+    wanted f64 = 30.0
+    load f64 = 0.0
+    push f64 = 0.0
+    level f64 = 0.0
+    loud f64 = 0.0
+    side f64 = 0.0
+    low f64 = 0.0
+}
+
+/// Engines, wind, tires, hits and signals, mixed to stereo at 48 kHz.
+struct Sounds {
+    Volume f64 = 0.8
+    engines [4]engine = [engine {}, engine {}, engine {}, engine {}]
+    notes [3]note = [note {}, note {}, note {}]
+    used usize = 0
+    seed u32 = 41
+    wind f64 = 0.0
+    windNow f64 = 0.0
+    tires f64 = 0.0
+    tiresNow f64 = 0.0
+    thud f64 = 0.0
+    thudPhase f64 = 0.0
+    lowLeft f64 = 0.0
+    lowRight f64 = 0.0
+    squeal f64 = 0.0
+
+    /// Hears a world from one car, whose engine sounds closest.
+    fn Listen(&self, world World, car i32) void {
+        const me = world.Ride(car)
+        self.wind = math.Clamp(math.Magnitude(me.Speed) / 60.0, 0.0, 1.0)
+        self.tires = math.Clamp((math.Magnitude(me.Drift) - 1.6) * 0.3, 0.0, 1.0)
+        self.set(0, me, world.Throttle(car), 0.55, 0.0)
+        var slot usize = 1
+        var row = 0
+        while row < world.cars.Len() && slot < 4 {
+            const other = world.cars.Owner(row)
+            row += 1
+            if other == car { continue }
+            const it = world.Ride(other)
+            const x = it.X - me.X
+            const z = it.Z - me.Z
+            const far = math.Root(x * x + z * z)
+            const left = (x * math.Cosine(me.Yaw) - z * math.Sine(me.Yaw)) / math.Most(1.0, far)
+            self.set(slot, it, world.Throttle(other), 0.5 / (1.0 + far * far * 0.012), left)
+            slot += 1
+        }
+        while slot < 4 {
+            self.engines[slot].loud = 0.0
+            slot += 1
+        }
+    }
+
+    fn set(&self, slot usize, ride runtime.Ride, throttle f64, loud f64, side f64) void {
+        self.engines[slot].wanted = 28.0 + 128.0 * ride.Revs
+        self.engines[slot].push = throttle
+        self.engines[slot].loud = loud
+        self.engines[slot].side = side
+    }
+
+    /// Plays a bell tone.
+    fn Chime(&self, pitch f64, level f64) void {
+        const slot = self.used % 3
+        self.notes[slot] = note { pitch = pitch level = level }
+        self.used += 1
+    }
+
+    /// Plays a dull hit.
+    fn Hit(&self, strength f64) void { self.thud = math.Most(self.thud, math.Clamp(strength, 0.0, 1.0)) }
+
+    fn random(&self) f64 {
+        self.seed = (self.seed & 0xffff) * 36969 + (self.seed >> 16)
+        f64.From(self.seed & 0xffff) / 32768.0 - 1.0
+    }
+
+    /// Makes the next pair of samples, left in the low half.
+    fn Mix(&self) u32 {
+        const tau = 6.283185307179586
+        var left = 0.0
+        var right = 0.0
+        const a = self.random()
+        const b = self.random()
+        var i usize = 0
+        while i < 4 {
+            var e = self.engines[i]
+            const climb = e.wanted - e.pitch
+            e.pitch += climb * 0.0006
+            const more = e.push - e.load
+            e.load += more * 0.0004
+            const rise = e.loud - e.level
+            e.level += rise * 0.0004
+            if e.level > 0.001 {
+                const turn = e.pitch / 48000.0
+                e.phase += turn
+                if e.phase >= 1.0 { e.phase -= 1.0 }
+                const w = tau * e.phase
+                const body = math.Sine(w * 2.0 + 0.6 * math.Sine(w)) + 0.62 * math.Sine(w * 3.0 + 0.4) + 0.45 * math.Sine(w * 4.0 + 1.1 * math.Sine(w * 1.0))
+                const bark = math.Sine(w * 6.0 + 1.6 * math.Sine(w * 2.0)) + 0.7 * math.Sine(w * 8.0 + 0.9) + 0.35 * math.Sine(w * 12.0 + math.Sine(w * 3.0))
+                const raw = body * (0.55 + 0.25 * e.load) + bark * (0.10 + 0.40 * e.load) + a * 0.10 * e.load
+                const shaped = raw / (1.0 + 0.5 * math.Magnitude(raw))
+                const smooth = shaped - e.low
+                const open = 0.16 + 0.34 * e.load
+                e.low += smooth * open
+                const out = e.low * e.level * (0.55 + 0.45 * e.load)
+                left += out * (1.0 + 0.7 * e.side)
+                right += out * (1.0 - 0.7 * e.side)
+            }
+            self.engines[i] = e
+            i += 1
+        }
+        const gust = self.wind - self.windNow
+        self.windNow += gust * 0.0002
+        const slide = self.tires - self.tiresNow
+        self.tiresNow += slide * 0.0004
+        const airLeft = a - self.lowLeft
+        const airRight = b - self.lowRight
+        self.lowLeft += airLeft * 0.07
+        self.lowRight += airRight * 0.07
+        const air = self.windNow * self.windNow * 0.85
+        const whistle = (840.0 + 480.0 * self.lowLeft) / 48000.0
+        self.squeal += whistle
+        if self.squeal >= 1.0 { self.squeal -= 1.0 }
+        const skid = self.tiresNow * (0.10 * math.Sine(tau * self.squeal) + 0.30 * self.lowRight)
+        left += self.lowLeft * air + skid
+        right += self.lowRight * air + skid
+        if self.thud > 0.001 {
+            self.thudPhase += 52.0 / 48000.0
+            if self.thudPhase >= 1.0 { self.thudPhase -= 1.0 }
+            const boom = self.thud * (0.8 * math.Sine(tau * self.thudPhase) + 1.2 * self.lowLeft)
+            left += boom
+            right += boom
+            self.thud = self.thud * 0.99975
+        }
+        i = 0
+        while i < 3 {
+            var n = self.notes[i]
+            if n.level > 0.0005 {
+                const turn = n.pitch / 48000.0
+                n.phase += turn
+                if n.phase >= 4.0 { n.phase -= 4.0 }
+                const ring = n.level * (math.Sine(tau * n.phase) + 0.4 * math.Sine(tau * n.phase * 2.0) + 0.15 * math.Sine(tau * n.phase * 3.0))
+                left += ring
+                right += ring
+                n.level = n.level * n.fade
+                self.notes[i] = n
+            }
+            i += 1
+        }
+        packed(left * self.Volume, right * self.Volume)
+    }
+}
+
+/// Bends loud samples below full scale and packs them.
+fn packed(left f64, right f64) u32 {
+    const a = math.Whole(left / (1.0 + math.Magnitude(left)) * 32000.0)
+    const b = math.Whole(right / (1.0 + math.Magnitude(right)) * 32000.0)
+    const low = u32.From(a & 0xffff) else { 0 }
+    const high = u32.From(b & 0xffff) else { 0 }
+    low | (high << 16)
+}

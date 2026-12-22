@@ -1,5 +1,7 @@
 package strata.gpu
 
+import std.bytes
+
 extern c fn initialize(flags u32) i32 as SDL_Init
 extern c fn quit() void as SDL_Quit
 extern c fn createWindow(title *const u8, x i32, y i32, width i32, height i32, flags u32) usize as SDL_CreateWindow
@@ -7,6 +9,7 @@ extern c fn destroyWindow(window usize) void as SDL_DestroyWindow
 extern c fn windowFlags(window usize) u32 as SDL_GetWindowFlags
 extern c fn windowExtensions(window usize, count *u32, names *usize) i32 as SDL_Vulkan_GetInstanceExtensions
 extern c fn windowSurface(window usize, instance usize, surface *u64) i32 as SDL_Vulkan_CreateSurface
+extern c fn windowSize(window usize, width *i32, height *i32) void as SDL_GetWindowSize
 extern c fn drawableSize(window usize, width *i32, height *i32) void as SDL_Vulkan_GetDrawableSize
 extern c fn delay(milliseconds u32) void as SDL_Delay
 extern c fn pollEvent(event *void) i32 as SDL_PollEvent
@@ -236,17 +239,41 @@ methods Device {
         true
     }
 
-    /// Processes window events. Returns false when the player closes the window.
+    /// Collects window, mouse and keyboard events. Returns false when the player closes the window.
     fn Poll(&self) bool {
+        self.Input.next()
         // SAFETY: SDL writes one 56 byte event and the offsets follow SDL_events.h.
         unsafe {
             const event = pointerCast<*u32>(zeroed(16, 4))
             var open = true
+            var wide = 0
+            var high = 0
+            var width = 0
+            var height = 0
+            windowSize(self.window, addressOf(wide), addressOf(high))
+            drawableSize(self.window, addressOf(width), addressOf(height))
+            if wide > 0 { self.Input.Scale = f64.From(width) / f64.From(wide) }
             while pollEvent(event) != 0 {
                 const kind = *event
                 if kind == 0x100 { open = false }
                 if kind == 0x200 && (*(event + 3) & 0xff) == 6 { self.swapchain.stale = true }
-                if kind == 0x300 && *(event + 4) == 41 { open = false }
+                if kind == 0x300 {
+                    if *(event + 4) == 41 && !self.KeepEscape { open = false }
+                    self.Input.press(*(event + 4), *(event + 6) & 0xffff)
+                }
+                const words = pointerCast<*i32>(event)
+                if kind == 0x400 { self.Input.move(*(words + 5), *(words + 6), *(words + 7), *(words + 8)) }
+                if kind == 0x401 || kind == 0x402 {
+                    self.Input.move(*(words + 5), *(words + 6), 0, 0)
+                    self.Input.click(*(event + 4) & 0xff, kind == 0x401, (*(event + 4) >> 16) & 0xff)
+                }
+                if kind == 0x403 { self.Input.Wheel += f64.From(*(words + 5)) }
+                if kind == 0x303 {
+                    const source = pointerCast<*u8>(event + 3)
+                    var length usize = 0
+                    while length < 32 && *(source + length) != 0 { length += 1 }
+                    self.Input.Text = self.Input.Text + typed(source, length)
+                }
             }
             free(event)
             return open

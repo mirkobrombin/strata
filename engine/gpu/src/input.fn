@@ -1,0 +1,96 @@
+package strata.gpu
+
+import std.bytes
+
+/// Mouse and keyboard changes since the previous Poll. Positions are drawable pixels.
+struct Input {
+    X f64 = 0.0
+    Y f64 = 0.0
+    MoveX f64 = 0.0
+    MoveY f64 = 0.0
+    Wheel f64 = 0.0
+    /// Drawable pixels for each window unit.
+    Scale f64 = 1.0
+    down u32 = 0
+    pressed u32 = 0
+    released u32 = 0
+    double bool = false
+    keys [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    count usize = 0
+    modifiers u32 = 0
+    /// Characters typed, after the keyboard layout.
+    Text String = ""
+
+    fn next(&self) void {
+        self.MoveX = 0.0
+        self.MoveY = 0.0
+        self.Wheel = 0.0
+        self.pressed = 0
+        self.released = 0
+        self.double = false
+        self.count = 0
+        self.Text = ""
+    }
+
+    fn move(&self, x i32, y i32, dx i32, dy i32) void {
+        const scale = self.Scale
+        self.X = f64.From(x) * scale
+        self.Y = f64.From(y) * scale
+        self.MoveX += f64.From(dx) * scale
+        self.MoveY += f64.From(dy) * scale
+    }
+
+    fn click(&self, button u32, down bool, clicks u32) void {
+        if button == 0 || button > 5 { return }
+        const one u32 = 1
+        const bit = one << button
+        if down {
+            self.down = self.down | bit
+            self.pressed = self.pressed | bit
+            if clicks == 2 { self.double = true }
+        } else {
+            if (self.down & bit) != 0 { self.down = self.down ^ bit }
+            self.released = self.released | bit
+        }
+    }
+
+    fn press(&self, code u32, modifiers u32) void {
+        self.modifiers = modifiers
+        if self.count == 16 { return }
+        self.keys[self.count] = code
+        self.count += 1
+    }
+
+    /// Buttons are 1 left, 2 middle and 3 right.
+    fn Down(self, button u32) bool { ((self.down >> button) & 1) != 0 }
+
+    fn Pressed(self, button u32) bool { ((self.pressed >> button) & 1) != 0 }
+
+    fn Released(self, button u32) bool { ((self.released >> button) & 1) != 0 }
+
+    fn DoubleClick(self) bool { self.double }
+
+    /// Reports a key press or repeat by SDL scan code.
+    fn Key(self, code u32) bool {
+        var i usize = 0
+        while i < self.count {
+            if self.keys[i] == code { return true }
+            i += 1
+        }
+        false
+    }
+
+    /// Reports whether Control was held for the last key press.
+    fn Control(self) bool { (self.modifiers & 0xc0) != 0 }
+
+    fn Shift(self) bool { (self.modifiers & 3) != 0 }
+}
+
+fn typed(source *const u8, length usize) String {
+    // SAFETY: The caller passes length readable bytes.
+    unsafe {
+        const data = bytes.CopyFromRaw(source, u64.From(length)) else { return "" }
+        const value = data.Text() else { return "" }
+        return value
+    }
+}

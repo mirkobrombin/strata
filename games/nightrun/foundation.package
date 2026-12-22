@@ -1,0 +1,8 @@
+format foundation.package/v1
+name strata.nightrun
+version 0.1.0
+language 1
+source src
+dependency strata.game 0.1.0 path ../../engine/game
+dependency strata.math 0.1.0 path ../../engine/math
+dependency strata.screen 0.1.0 path ../../engine/screen

@@ -56,6 +56,7 @@ void main() {
         f.color = mix(f.color, vec3(0.10, 0.085, 0.065), 0.16);
     }
     if (kind == 11) {
+        f.color = stateAt(21u).rgb;
         /* Metal flakes and a darker edge give the layered look of candy paint. */
         float flake = hash(uvec3(ivec3(floor(local * 900.0)) + 8192));
         f.color *= mix(0.86, 1.18, flake * exp(-length(seen) * 0.12));
@@ -65,10 +66,12 @@ void main() {
         float low = smoothstep(0.55, 0.12, local.y);
         f.color = mix(f.color, vec3(0.12, 0.10, 0.075), low * 0.10);
     }
-    float lamp = stateAt(20u).x;
+    vec4 lamps = stateAt(20u);
+    float lamp = max(lamps.x, lamps.y * 0.35);
     if (kind == 13) f.color *= mix(0.12, 1.0, lamp);
     if (kind == 12) f.color *= 0.1;
     outAlbedo = vec4(sqrt(sat(f.color)), sat(open));
     outNormal = packNormal(n);
     outSurface = vec4(f.rough, f.metal, 0, f.coat);
+    if (kind == 14 && lamps.y == 0.0) outSurface.w = 0.0;
 }

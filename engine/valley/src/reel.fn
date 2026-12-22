@@ -3,17 +3,19 @@ package strata.valley
 import std.format
 import std.text
 import strata.gpu
+import strata.math
+import strata.render
 import strata.runtime
 
-/// One camera move. Offsets are left, up and ahead in meters, from the car or from a fixed place on the road.
+/// One render.Camera move. Offsets are left, up and ahead in meters, from the car or from a fixed place on the road.
 struct shot {
     length i32
     place f64
     rides bool = true
-    from vec3
-    to vec3
-    aim vec3
-    aimTo vec3
+    from math.Vec3
+    to math.Vec3
+    aim math.Vec3
+    aimTo math.Vec3
     fixedAim bool = false
     lens f64 = 1.6
     lensTo f64 = 1.6
@@ -23,55 +25,46 @@ struct shot {
 
 /// The cuts follow the score: 3.5, 6.5, 9, 12, 15, 17.5, 19.5, 21.5, 23.5, 25.5 and 27.5 seconds.
 fn reel() [12]shot {
-    const middle = vector(0.0, 0.0, 0.0)
+    const middle = math.Vector(0.0, 0.0, 0.0)
     [
-        shot { length = 210 place = -150.0 rides = false from = vector(-88.0, 26.0, -150.0) to = vector(-80.0, 17.0, -105.0) aim = vector(-45.0, 38.0, 330.0) aimTo = vector(-30.0, 26.0, 330.0) fixedAim = true lens = 1.5 lensTo = 1.6 sun = 0.5 turn = 2.4 },
-        shot { length = 180 place = 60.0 rides = false from = vector(-5.4, 0.55, 40.0) to = vector(-5.2, 0.6, 41.0) aim = middle aimTo = middle lens = 1.9 lensTo = 1.7 sun = 0.58 turn = 0.6 },
-        shot { length = 150 place = 260.0 from = vector(2.7, 0.0, 4.2) to = vector(1.6, 0.1, 4.7) aim = vector(0.0, -0.1, 0.4) aimTo = vector(0.0, -0.1, 0.4) lens = 1.6 lensTo = 1.6 sun = 0.6 turn = 0.7 },
-        shot { length = 180 place = 420.0 from = vector(0.6, 0.9, -7.6) to = vector(-0.5, 0.5, -5.4) aim = vector(0.0, 0.2, 5.0) aimTo = vector(0.0, 0.1, 5.0) lens = 1.55 lensTo = 1.7 sun = 0.5 turn = 2.4 },
-        shot { length = 180 place = 640.0 from = vector(-16.0, 27.0, -34.0) to = vector(-10.0, 24.0, -22.0) aim = vector(0.0, 0.0, 14.0) aimTo = vector(0.0, 0.0, 10.0) lens = 1.5 lensTo = 1.6 sun = 0.5 turn = 2.4 },
-        shot { length = 150 place = 850.0 from = vector(0.0, 30.0, -3.0) to = vector(0.0, 24.0, -2.0) aim = vector(0.0, 0.0, 3.0) aimTo = vector(0.0, 0.0, 3.0) lens = 1.6 lensTo = 1.7 sun = 0.55 turn = 2.4 },
-        shot { length = 120 place = 1010.0 from = vector(3.1, -0.35, 2.3) to = vector(2.9, -0.3, 1.3) aim = vector(0.9, -0.3, 1.0) aimTo = vector(0.9, -0.3, 0.7) lens = 1.7 lensTo = 1.8 sun = 0.6 turn = 0.6 },
-        shot { length = 120 place = 1130.0 from = vector(1.5, 0.2, -4.0) to = vector(-0.9, 0.3, -3.8) aim = vector(0.2, 0.05, -1.5) aimTo = vector(-0.1, 0.05, -1.5) lens = 1.8 lensTo = 1.9 sun = 0.5 turn = 2.4 },
-        shot { length = 120 place = 1260.0 from = vector(0.7, -0.25, 7.0) to = vector(-0.4, -0.2, 4.9) aim = vector(0.0, 0.0, 0.0) aimTo = middle lens = 1.8 lensTo = 1.7 sun = 0.58 turn = 0.6 },
-        shot { length = 120 place = 1400.0 rides = false from = vector(3.9, 1.0, 82.0) to = vector(3.7, 0.9, 82.0) aim = middle aimTo = middle lens = 5.2 lensTo = 4.6 sun = 0.62 turn = 0.6 },
-        shot { length = 120 place = 1560.0 from = vector(-3.4, 0.2, -3.2) to = vector(-3.0, 0.3, 3.0) aim = vector(0.0, 0.0, 0.2) aimTo = vector(0.0, 0.0, 0.0) lens = 1.5 lensTo = 1.5 sun = 0.58 turn = 0.7 },
-        shot { length = 270 place = 1720.0 from = vector(-1.6, 0.9, -6.4) to = vector(-8.0, 31.0, -46.0) aim = vector(0.0, 0.3, 5.0) aimTo = vector(-4.0, 12.0, 60.0) lens = 1.6 lensTo = 1.45 sun = 0.46 turn = 2.4 }
+        shot { length = 210 place = -150.0 rides = false from = math.Vector(-88.0, 26.0, -150.0) to = math.Vector(-80.0, 17.0, -105.0) aim = math.Vector(-45.0, 38.0, 330.0) aimTo = math.Vector(-30.0, 26.0, 330.0) fixedAim = true lens = 1.5 lensTo = 1.6 sun = 0.5 turn = 2.4 },
+        shot { length = 180 place = 60.0 rides = false from = math.Vector(-5.4, 0.55, 40.0) to = math.Vector(-5.2, 0.6, 41.0) aim = middle aimTo = middle lens = 1.9 lensTo = 1.7 sun = 0.58 turn = 0.6 },
+        shot { length = 150 place = 260.0 from = math.Vector(2.7, 0.0, 4.2) to = math.Vector(1.6, 0.1, 4.7) aim = math.Vector(0.0, -0.1, 0.4) aimTo = math.Vector(0.0, -0.1, 0.4) lens = 1.6 lensTo = 1.6 sun = 0.6 turn = 0.7 },
+        shot { length = 180 place = 420.0 from = math.Vector(0.6, 0.9, -7.6) to = math.Vector(-0.5, 0.5, -5.4) aim = math.Vector(0.0, 0.2, 5.0) aimTo = math.Vector(0.0, 0.1, 5.0) lens = 1.55 lensTo = 1.7 sun = 0.5 turn = 2.4 },
+        shot { length = 180 place = 640.0 from = math.Vector(-16.0, 27.0, -34.0) to = math.Vector(-10.0, 24.0, -22.0) aim = math.Vector(0.0, 0.0, 14.0) aimTo = math.Vector(0.0, 0.0, 10.0) lens = 1.5 lensTo = 1.6 sun = 0.5 turn = 2.4 },
+        shot { length = 150 place = 850.0 from = math.Vector(0.0, 30.0, -3.0) to = math.Vector(0.0, 24.0, -2.0) aim = math.Vector(0.0, 0.0, 3.0) aimTo = math.Vector(0.0, 0.0, 3.0) lens = 1.6 lensTo = 1.7 sun = 0.55 turn = 2.4 },
+        shot { length = 120 place = 1010.0 from = math.Vector(3.1, -0.35, 2.3) to = math.Vector(2.9, -0.3, 1.3) aim = math.Vector(0.9, -0.3, 1.0) aimTo = math.Vector(0.9, -0.3, 0.7) lens = 1.7 lensTo = 1.8 sun = 0.6 turn = 0.6 },
+        shot { length = 120 place = 1130.0 from = math.Vector(1.5, 0.2, -4.0) to = math.Vector(-0.9, 0.3, -3.8) aim = math.Vector(0.2, 0.05, -1.5) aimTo = math.Vector(-0.1, 0.05, -1.5) lens = 1.8 lensTo = 1.9 sun = 0.5 turn = 2.4 },
+        shot { length = 120 place = 1260.0 from = math.Vector(0.7, -0.25, 7.0) to = math.Vector(-0.4, -0.2, 4.9) aim = math.Vector(0.0, 0.0, 0.0) aimTo = middle lens = 1.8 lensTo = 1.7 sun = 0.58 turn = 0.6 },
+        shot { length = 120 place = 1400.0 rides = false from = math.Vector(3.9, 1.0, 82.0) to = math.Vector(3.7, 0.9, 82.0) aim = middle aimTo = middle lens = 5.2 lensTo = 4.6 sun = 0.62 turn = 0.6 },
+        shot { length = 120 place = 1560.0 from = math.Vector(-3.4, 0.2, -3.2) to = math.Vector(-3.0, 0.3, 3.0) aim = math.Vector(0.0, 0.0, 0.2) aimTo = math.Vector(0.0, 0.0, 0.0) lens = 1.5 lensTo = 1.5 sun = 0.58 turn = 0.7 },
+        shot { length = 270 place = 1720.0 from = math.Vector(-1.6, 0.9, -6.4) to = math.Vector(-8.0, 31.0, -46.0) aim = math.Vector(0.0, 0.3, 5.0) aimTo = math.Vector(-4.0, 12.0, 60.0) lens = 1.6 lensTo = 1.45 sun = 0.46 turn = 2.4 }
     ]
 }
 
-fn between(a vec3, b vec3, t f64) vec3 { add(scale(a, 1.0 - t), scale(b, t)) }
+fn roadYaw(z f64) f64 { math.Angle(runtime.RoadCenter(z + 1.0) - runtime.RoadCenter(z - 1.0), 2.0) }
 
-/// Turns an offset into a world position for a heading.
-fn offset(base vec3, yaw f64, by vec3) vec3 {
-    const s = sine(yaw)
-    const c = cosine(yaw)
-    vector(base.x + c * by.x + s * by.z, base.y + by.y, base.z - s * by.x + c * by.z)
-}
-
-fn roadYaw(z f64) f64 { arc(runtime.RoadCenter(z + 1.0) - runtime.RoadCenter(z - 1.0), 2.0) }
-
-fn frameShot(take shot, at pose, yaw f64, t f64, seconds f64) camera {
-    const from = between(take.from, take.to, t)
-    const toward = between(take.aim, take.aimTo, t)
-    var eye = offset(at.position, yaw, from)
+fn frameShot(take shot, at render.Pose, yaw f64, t f64, seconds f64) render.Camera {
+    const from = math.Between(take.from, take.to, t)
+    const toward = math.Between(take.aim, take.aimTo, t)
+    var eye = math.Offset(at.Position, yaw, from)
     if take.rides {
-        eye.x += 0.012 * sine(seconds * 11.0) + 0.008 * sine(seconds * 23.0)
-        eye.y += 0.010 * sine(seconds * 13.0 + 1.0) + 0.006 * sine(seconds * 29.0)
+        eye.X += 0.012 * math.Sine(seconds * 11.0) + 0.008 * math.Sine(seconds * 23.0)
+        eye.Y += 0.010 * math.Sine(seconds * 13.0 + 1.0) + 0.006 * math.Sine(seconds * 29.0)
     } else {
-        eye = offset(strataRoad(take.place), roadYaw(take.place), from)
+        eye = math.Offset(render.RoadPoint(take.place), roadYaw(take.place), from)
     }
-    eye.y = most(eye.y, runtime.ValleyHeight(eye.x, eye.z) + 0.3)
-    var target = offset(at.position, yaw, toward)
-    if take.fixedAim { target = offset(strataRoad(take.place), roadYaw(take.place), toward) }
+    eye.Y = math.Most(eye.Y, runtime.ValleyHeight(eye.X, eye.Z) + 0.3)
+    var target = math.Offset(at.Position, yaw, toward)
+    if take.fixedAim { target = math.Offset(render.RoadPoint(take.place), roadYaw(take.place), toward) }
     const height = number("VALLEY_SUN", take.sun)
     const side = number("VALLEY_SUNTURN", take.turn)
-    camera {
-        eye = eye
-        frame = lookAlong(unit(subtract(target, eye)))
-        lens = take.lens + (take.lensTo - take.lens) * t
-        sun = vector(sine(side) * cosine(height), sine(height), cosine(side) * cosine(height))
-        seconds = seconds
+    render.Camera {
+        Eye = eye
+        Frame = math.LookAlong(math.Unit(math.Subtract(target, eye)))
+        Lens = take.lens + (take.lensTo - take.lens) * t
+        Sun = math.Vector(math.Sine(side) * math.Cosine(height), math.Sine(height), math.Cosine(side) * math.Cosine(height))
+        Seconds = seconds
     }
 }
 
@@ -79,35 +72,35 @@ fn frameShot(take shot, at pose, yaw f64, t f64, seconds f64) camera {
 fn race(&hands driver, &game runtime.DrivingSession) bool {
     const at = game.Pose()
     const speed = game.Speed()
-    const c = cosine(at[3])
-    const s = sine(at[3])
+    const c = math.Cosine(at[3])
+    const s = math.Sine(at[3])
     const goal = at[2] + (8.0 + 0.6 * speed) * c
     const dx = runtime.RoadCenter(goal) - at[0]
     const dz = goal - at[2]
     const turn = 2.0 * 2.7 * (dx * c - dz * s) / (dx * dx + dz * dz) / 0.55
-    const gap = most(-1.0, least(1.0, turn)) - hands.steer
+    const gap = math.Most(-1.0, math.Least(1.0, turn)) - hands.steer
     hands.steer += gap * 0.12
-    const pull = most(0.0, least(1.0, (27.0 - speed) * 0.5))
+    const pull = math.Most(0.0, math.Least(1.0, (27.0 - speed) * 0.5))
     hands.spin += speed / 120.0 / 0.37
     game.FreeDrive(pull, 0.0, hands.steer, false)
 }
 
 /// Scales a sample pair, so that a take starts and ends without a click.
 fn soften(pair [2]i32, gain f64) [2]i32 {
-    const left = i32.From(floorReal(f64.From(pair[0]) * gain)) else { 0 }
-    const right = i32.From(floorReal(f64.From(pair[1]) * gain)) else { 0 }
+    const left = i32.From(math.Floor(f64.From(pair[0]) * gain)) else { 0 }
+    const right = i32.From(math.Floor(f64.From(pair[1]) * gain)) else { 0 }
     [left, right]
 }
 
 /// Films every take of the reel, or a single one, and writes the car sound next to the frames.
-fn spot(&device gpu.Device, &scene renderer, folder String) i32 {
+fn spot(&device gpu.Device, &scene render.Renderer, folder String) i32 {
     var game = runtime.NewAlpineDrive()
     var hands = driver {}
     var mixer = runtime.NewMixer()
-    const buffer = device.CreateBuffer(scene.targets.output.width * scene.targets.output.height * 4, true)
+    const buffer = device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
     const pipe = setting("VALLEY_PIPE", "")
     const only = number("VALLEY_TAKE", -1.0)
-    const stride = most(1.0, number("VALLEY_STRIDE", 1.0))
+    const stride = math.Most(1.0, number("VALLEY_STRIDE", 1.0))
     const sound = device.CreateBuffer(6144000, true)
     var word u32 = 0
     var index = 0
@@ -123,7 +116,7 @@ fn spot(&device gpu.Device, &scene renderer, folder String) i32 {
             if !race(&hands, &game) { return 1 }
             mixer.Update(game, 0)
         }
-        scene.cut()
+        scene.Cut()
         var yaw = game.Pose()[3]
         var step = -warm
         var place = 0.0
@@ -135,9 +128,9 @@ fn spot(&device gpu.Device, &scene renderer, folder String) i32 {
                 var i = 0
                 while i < 400 {
                     const pair = mixer.Mix()
-                    const edge = least(place, f64.From(take.length * 800) - place) / 480.0
+                    const edge = math.Least(place, f64.From(take.length * 800) - place) / 480.0
                     if step >= 0 {
-                        device.WriteWord(sound, word, stereo(soften(pair, least(1.0, edge))))
+                        device.WriteWord(sound, word, stereo(soften(pair, math.Least(1.0, edge))))
                         word += 1
                         place += 1.0
                     }
@@ -146,20 +139,20 @@ fn spot(&device gpu.Device, &scene renderer, folder String) i32 {
                 tick += 1
             }
             const at = hands.pose(game, 0.0)
-            const lag = (at.yaw - yaw) * 0.12
+            const lag = (at.Yaw - yaw) * 0.12
             yaw += lag
-            wander = most(wander, magnitude(at.position.x - runtime.RoadCenter(at.position.z)))
-            widest = most(widest, magnitude(at.steer))
-            fastest = most(fastest, game.Speed())
-            const t = most(0.0, f64.From(step) / f64.From(take.length))
+            wander = math.Most(wander, math.Magnitude(at.Position.X - runtime.RoadCenter(at.Position.Z)))
+            widest = math.Most(widest, math.Magnitude(at.Steer))
+            fastest = math.Most(fastest, game.Speed())
+            const t = math.Most(0.0, f64.From(step) / f64.From(take.length))
             const seconds = f64.From(index + step) / 60.0 + 10.0
             const shown = f64.From(step) / stride
             if wanted {
-                scene.draw(&device, frameShot(take, at, yaw, t, seconds), at)
-                if step >= 0 && floorReal(shown) == shown {
+                scene.Draw(&device, frameShot(take, at, yaw, t, seconds), at)
+                if step >= 0 && math.Floor(shown) == shown {
                     var path = folder + "/" + format.I32(100000 + index + step) + ".raw"
                     if pipe != "" { path = text.Copy(pipe) }
-                    if !device.Export(scene.targets.display, buffer, path) { return 1 }
+                    if !device.Export(scene.Display(), buffer, path) { return 1 }
                 } else {
                     device.Submit()
                 }

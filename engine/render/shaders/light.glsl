@@ -3,13 +3,24 @@
 #include "sky.glsl"
 #include "surround.glsl"
 #include "clouds.glsl"
+#include "lamps.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
 const float WATER = 11.5;
 
 vec3 sunDisk(vec3 d) {
     float c = dot(d, frame.sun.xyz), edge = cos(0.0065);
-    return c > edge ? sunLight() * 220.0 * smoothstep(edge, cos(0.0045), c) : vec3(0);
+    return c > edge ? sunLight() * (frame.sun.w < 1.0 ? 30.0 : 220.0) * smoothstep(edge, cos(0.0045), c) : vec3(0);
+}
+
+/* Stars appear only under a faint sky. */
+vec3 stars(vec3 d) {
+    if (frame.sun.w > 1.0 || d.y < 0.0) return vec3(0);
+    vec3 q = d * 210.0, cell = floor(q), o = fract(q) - 0.5;
+    vec3 h = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)), dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    float bright = pow(max(h.x - 0.965, 0.0) / 0.035, 3.0);
+    float shape = smoothstep(0.32, 0.0, length(o - (h.yzx - 0.5) * 0.5));
+    return mix(vec3(1.0, 0.82, 0.62), vec3(0.65, 0.8, 1.0), h.z) * bright * shape * 0.05 * smoothstep(0.0, 0.25, d.y);
 }
 
 #ifdef POLISH
@@ -90,7 +101,7 @@ void main() {
         return;
 #endif
         vec4 cloud = clouds(d, 18, dither(vec2(pixel), frame.weather.w));
-        color = (skyColor(d) + sunDisk(d) * smoothstep(-0.01, 0.01, d.y)) * cloud.a + cloud.rgb;
+        color = (skyColor(d) + stars(d) + sunDisk(d) * smoothstep(-0.01, 0.01, d.y)) * cloud.a + cloud.rgb;
     } else {
         vec4 s = texelFetch(images[SURFACE], pixel, 0);
         bool wet = point.y + frame.eye.y < WATER && frame.eye.y > WATER;
@@ -121,6 +132,7 @@ void main() {
         float room = 0.25 * (mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, -1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(1, -1), 0.0).r +
             mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, 1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_, 0.0).r);
         float open = min(a.a, room);
+        color += lamplight(point, n, v, diffuse, f0, alpha, coat > 0.6 ? 1.0 : 0.0);
         color += diffuse * irradiance(n) * (open + albedo * (1.0 - open) * 0.4);
         vec3 r = reflect(d, n);
         vec2 e = environment(nv, rough);

@@ -1,0 +1,197 @@
+package strata.runtime
+
+/// Position and motion of a car for drawing, sound and rules. Lengths are meters and angles radians.
+struct Ride {
+    X f64
+    Y f64
+    Z f64
+    Yaw f64
+    Pitch f64
+    Roll f64
+    /// Forward speed in m/s, negative in reverse.
+    Speed f64
+    /// Sideways speed in m/s.
+    Drift f64
+    Steer f64
+    /// Turn of the wheels.
+    Spin f64
+    Gear i32
+    /// Engine speed from 0 at idle to 1 at the limit.
+    Revs f64
+    Obstacle u64
+}
+
+/// What a driver does with the wheel and the pedals. Steer is positive to the left.
+struct Inputs {
+    Throttle f64 = 0.0
+    Brake f64 = 0.0
+    Steer f64 = 0.0
+}
+
+fn gearTop(gear i32) f64 {
+    const tops = [0.0, 17.0, 27.0, 38.0, 50.0, 63.0, 90.0]
+    const index = usize.From(gear) else { return 17.0 }
+    tops[index]
+}
+
+/// A car on the alpine road. Each Step advances 1/120 second.
+struct Car {
+    Build Build
+    cache own TileCache
+    body Vehicle
+    stopped i32 = 0
+    wheel f64 = 0.0
+    spin f64 = 0.0
+    gear i32 = 1
+    wet f64 = 0.0
+
+    fn Step(&self, input Inputs, wet f64) bool {
+        const feet = pedals(self.body, &self.stopped, input.Throttle, input.Brake)
+        const gap = bounded(input.Steer, 1.0) - self.wheel
+        self.wheel += bounded(gap, 0.035)
+        const speed = self.body.speed
+        const limit = 1.0 / (1.0 + speed * speed * 0.0042)
+        const controls = Controls { throttle = feet[0]brake = feet[1]steer = self.wheel * limit }
+        const next = vehicleDrive(self.body, controls, wet, self.Build, &self.cache) else { return false }
+        self.body = next
+        self.wet = wet
+        self.spin += next.speed / 120.0 / 0.37
+        if self.spin > 6283.1853 { self.spin -= 6283.1853 }
+        if self.gear < 6 && next.speed > gearTop(self.gear) * 0.97 { self.gear += 1 }
+        if self.gear > 1 && next.speed < gearTop(self.gear - 1) * 0.78 { self.gear -= 1 }
+        true
+    }
+
+    fn Ride(self) Ride {
+        const b = self.body
+        Ride {
+            X = b.position.x
+            Y = b.position.y
+            Z = b.position.z
+            Yaw = b.yaw
+            Pitch = b.pitch
+            Roll = b.roll
+            Speed = b.speed
+            Drift = b.drift
+            Steer = self.wheel * 0.55 / (1.0 + b.speed * b.speed * 0.0042)
+            Spin = self.spin
+            Gear = self.gear
+            Revs = saturate(0.12 + 0.88 * magnitude(b.speed) / gearTop(self.gear))
+            Obstacle = b.obstacle
+        }
+    }
+
+    /// Stands the car on the road. Lane is the distance to the left of the center line.
+    fn Place(&self, z f64, lane f64) void {
+        self.body = startVehicle(z)
+        const c = cosine(self.body.yaw)
+        const s = sine(self.body.yaw)
+        self.body.position.x += c * lane
+        self.body.position.z -= s * lane
+        self.stopped = 0
+        self.wheel = 0.0
+        self.gear = 1
+    }
+
+    /// Distance to the left of the center line.
+    fn Lane(self) f64 {
+        const z = self.body.position.z
+        const slope = roadX(z + 0.5) - roadX(z - 0.5)
+        (self.body.position.x - roadX(z)) / root(1.0 + slope * slope)
+    }
+
+    /// Chooses wheel and pedals that follow a lane, brake before bends and stay below a speed.
+    /// Courage is the share of the tire grip that the driver uses in bends.
+    fn Pursue(self, lane f64, top f64, courage f64) Inputs {
+        const b = self.body
+        const lateral = 9.81 * (self.Build.Grip - 0.32 * saturate(self.wet)) * courage
+        var wanted = top
+        var ahead = 0.0
+        while ahead < 150.0 {
+            const bend = magnitude(roadBend(b.position.z + ahead))
+            const pace = root(lateral / (bend + 0.0001) + 1.1 * self.Build.Brake * 0.55 * ahead)
+            if pace < wanted { wanted = pace }
+            ahead += 6.0
+        }
+        var course = b.yaw
+        if b.speed > 3.0 { course += angleOf(b.drift, b.speed) }
+        const c = cosine(course)
+        const s = sine(course)
+        const goal = b.position.z + (7.0 + 0.42 * magnitude(b.speed)) * c
+        const slope = roadX(goal + 0.5) - roadX(goal - 0.5)
+        const x = roadX(goal) + lane * root(1.0 + slope * slope) - b.position.x
+        const z = goal - b.position.z
+        const curve = 2.0 * (x * c - z * s) / (x * x + z * z)
+        const turn = (2.7 * curve + 0.35 * (b.speed * curve - b.yawRate)) / 0.55
+        const gap = wanted - b.speed
+        Inputs {
+            Throttle = saturate(gap * 0.7)
+            Brake = saturate((-gap - 0.4) * 0.35)
+            Steer = bounded(turn * (1.0 + b.speed * b.speed * 0.0042), 1.0)
+        }
+    }
+
+    fn velocity(self) Vec3 {
+        const c = cosine(self.body.yaw)
+        const s = sine(self.body.yaw)
+        const b = self.body
+        vector(s * b.speed + c * b.drift, 0.0, c * b.speed - s * b.drift)
+    }
+
+    fn push(&self, x f64, z f64) void {
+        const c = cosine(self.body.yaw)
+        const s = sine(self.body.yaw)
+        self.body.speed += x * s + z * c
+        self.body.drift += x * c - z * s
+    }
+}
+
+/// Curvature of the center line, positive for a bend to the left.
+fn roadBend(z f64) f64 {
+    const slope = 65.0 / 118.0 * cosine(z / 118.0) + 5.0 / 42.0 * cosine(z / 42.0)
+    const second = -65.0 / 13924.0 * sine(z / 118.0) - 5.0 / 1764.0 * sine(z / 42.0)
+    const size = root(1.0 + slope * slope)
+    second / (size * size * size)
+}
+
+/// Separates two cars that touch and exchanges their momentum. Returns the speed of the hit.
+fn Collide(&a Car, &b Car) f64 {
+    const reach = b.body.position.z - a.body.position.z
+    if reach > 6.0 || reach < -6.0 { return 0.0 }
+    var hit = 0.0
+    for along in [1.15, -1.15] {
+        for across in [1.15, -1.15] {
+            const px = a.body.position.x + sine(a.body.yaw) * along
+            const pz = a.body.position.z + cosine(a.body.yaw) * along
+            const qx = b.body.position.x + sine(b.body.yaw) * across
+            const qz = b.body.position.z + cosine(b.body.yaw) * across
+            const x = qx - px
+            const z = qz - pz
+            const far = root(x * x + z * z)
+            const depth = 1.98 - far
+            if depth <= 0.0 || far < 0.0001 { continue }
+            const nx = x / far
+            const nz = z / far
+            a.body.position.x -= nx * depth * 0.5
+            a.body.position.z -= nz * depth * 0.5
+            b.body.position.x += nx * depth * 0.5
+            b.body.position.z += nz * depth * 0.5
+            const va = a.velocity()
+            const vb = b.velocity()
+            const closing = (va.x - vb.x) * nx + (va.z - vb.z) * nz
+            if closing <= 0.0 { continue }
+            if closing > hit { hit = closing }
+            const share = closing * 0.6
+            a.push(-nx * share, -nz * share)
+            b.push(nx * share, nz * share)
+        }
+    }
+    hit
+}
+
+/// A car that stands on the alpine road.
+fn NewCar(build Build, z f64, lane f64) own Car {
+    var car = own Car { Build = build cache = newCache(Terrain { seed = 41 spacing = 1.0 alpine = true }) body = startVehicle(z) }
+    car.Place(z, lane)
+    car
+}

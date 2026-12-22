@@ -1,0 +1,8 @@
+format foundation.package/v1
+name strata.render
+version 0.1.0
+language 1
+source src
+dependency strata.runtime 0.1.0 path ..
+dependency strata.math 0.1.0 path ../math
+dependency strata.gpu 0.1.0 path ../gpu

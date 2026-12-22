@@ -1,0 +1,16 @@
+package strata.screen
+
+test "characters decode from UTF-8" {
+    const value = "aé€"
+    const a = decode(value, 0)
+    const b = decode(value, a.next)
+    const c = decode(value, b.next)
+    expect(a.code == 97 && b.code == 233 && c.code == 8364 && c.next == 6)
+}
+
+test "clips shrink and never grow" {
+    const area = Area(10.0, 10.0, 100.0, 50.0).within(Area(60.0, 0.0, 200.0, 30.0))
+    expect(area.X == 60.0 && area.Y == 10.0 && area.W == 50.0 && area.H == 20.0)
+    const none = Area(0.0, 0.0, 10.0, 10.0).within(Area(20.0, 20.0, 5.0, 5.0))
+    expect(none.W == 0.0 && none.H == 0.0)
+}

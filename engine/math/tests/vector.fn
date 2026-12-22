@@ -1,0 +1,20 @@
+package strata.math
+
+fn close(a f64, b f64) bool { Magnitude(a - b) < 0.000000001 }
+
+test "angles wrap to the nearest turn" {
+    expect(close(Wrap(7.0), 7.0 - 6.283185307179586))
+    expect(close(Wrap(-4.0), 6.283185307179586 - 4.0))
+    expect(close(Wrap(1.0), 1.0))
+}
+
+test "frames are square and level" {
+    const f = LookAlong(Vector(3.0, -1.0, 2.0))
+    expect(close(Dot(f.Side, f.Up), 0.0) && close(Dot(f.Side, f.Ahead), 0.0) && close(f.Side.Y, 0.0))
+    expect(close(Length(f.Up), 1.0) && f.Up.Y > 0.0)
+}
+
+test "offsets follow the heading" {
+    const p = Offset(Vector(1.0, 2.0, 3.0), 1.5707963267948966, Vector(0.0, 1.0, 5.0))
+    expect(close(p.X, 6.0) && close(p.Y, 3.0) && close(p.Z, 3.0))
+}

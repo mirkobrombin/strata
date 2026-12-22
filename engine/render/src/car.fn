@@ -1,0 +1,181 @@
+package strata.render
+
+import strata.gpu
+import strata.math
+import strata.runtime
+
+/// Placement and state of a car. Paint is a linear color, Lamps turns the headlamps on.
+struct Pose {
+    Position math.Vec3
+    Yaw f64 = 0.0
+    Pitch f64 = 0.0
+    Roll f64 = 0.0
+    Steer f64 = 0.0
+    Spin f64 = 0.0
+    Brake f64 = 0.0
+    Lamps f64 = 0.0
+    Paint math.Vec3 = math.Vec3 { X = 0.46 Y = 0.010 Z = 0.012 }
+}
+
+fn carLimit() usize { 8 }
+
+/// Draws up to eight cars that share one model.
+struct carModel {
+    vertices u32
+    indices u32
+    layers u32
+    state u32
+    shell section
+    cabin section
+    glass section
+    pivots [4]math.Vec3
+    past [8]Pose
+    seen usize = 0
+    shown u32 = 0
+    paint u32
+    shadow u32
+    move u32
+    pane u32
+
+    /// Writes the pose of this frame and of the previous one, both relative to the current eye.
+    fn place(&self, &device gpu.Device, slot u32, cars [Pose], count usize, eye math.Vec3) void {
+        var i usize = 0
+        self.shown = 0
+        while i < count && i < carLimit() {
+            if i >= self.seen { self.past[i] = cars[i] }
+            self.one(&device, (slot * 8 + self.shown) * 96, cars[i], self.past[i], eye)
+            self.past[i] = cars[i]
+            self.shown += 1
+            i += 1
+        }
+        self.seen = i
+    }
+
+    fn one(self, &device gpu.Device, start u32, now Pose, past Pose, eye math.Vec3) void {
+        var word = start
+        self.body(&device, &word, now, eye)
+        word = start + 16
+        self.body(&device, &word, past, eye)
+        word = start + 32
+        self.wheels(&device, &word, now)
+        self.wheels(&device, &word, past)
+        for pivot in self.pivots {
+            for value in [pivot.X, pivot.Y, pivot.Z, 0.0] {
+                device.WriteReal(self.state, word, value)
+                word += 1
+            }
+        }
+        for value in [now.Brake, now.Lamps, 0.0, 0.0, now.Paint.X, now.Paint.Y, now.Paint.Z, 0.0] {
+            device.WriteReal(self.state, word, value)
+            word += 1
+        }
+    }
+
+    fn body(self, &device gpu.Device, &word u32, at Pose, eye math.Vec3) void {
+        const heading = math.Vector(math.Sine(at.Yaw), 0.0, math.Cosine(at.Yaw))
+        const nose = math.Unit(math.Add(heading, math.Vector(0.0, at.Pitch, 0.0)))
+        const left = math.Unit(math.Vector(heading.Z, at.Roll, -heading.X))
+        const up = math.Unit(math.Cross(nose, left))
+        const side = math.Cross(up, nose)
+        const base = math.Subtract(math.Add(at.Position, math.Scale(up, -0.75)), eye)
+        const rows = [side.X, up.X, nose.X, base.X, side.Y, up.Y, nose.Y, base.Y, side.Z, up.Z, nose.Z, base.Z]
+        for value in rows {
+            device.WriteReal(self.state, word, value)
+            word += 1
+        }
+    }
+
+    fn wheels(self, &device gpu.Device, &word u32, at Pose) void {
+        const along = [1.35, 1.35, -1.35, -1.35]
+        const across = [0.8, -0.8, 0.8, -0.8]
+        const s = math.Sine(at.Yaw)
+        const c = math.Cosine(at.Yaw)
+        var i usize = 0
+        while i < 4 {
+            const x = at.Position.X + s * along[i] + c * across[i]
+            const z = at.Position.Z + c * along[i] - s * across[i]
+            const clearance = at.Position.Y + along[i] * at.Pitch + across[i] * at.Roll - runtime.ValleyHeight(x, z)
+            var turn = 0.0
+            if i < 2 { turn = at.Steer }
+            for value in [at.Spin, turn, math.Most(-0.12, math.Least(0.1, 0.75 - clearance)), 0.0] {
+                device.WriteReal(self.state, word, value)
+                word += 1
+            }
+            i += 1
+        }
+    }
+
+    fn shade(self, &device gpu.Device) void {
+        self.part(&device, self.shadow, self.shell)
+        self.part(&device, self.shadow, self.glass)
+    }
+
+    /// Lays the windows over the lit image.
+    fn glaze(self, &device gpu.Device) void {
+        self.part(&device, self.pane, self.glass)
+    }
+
+    fn draw(self, &device gpu.Device, program u32) void {
+        for part in [self.shell, self.cabin] {
+            self.part(&device, program, part)
+        }
+    }
+
+    fn part(self, &device gpu.Device, program u32, piece section) void {
+        var i u32 = 0
+        while i < self.shown {
+            device.Word(5, i)
+            device.DrawIndexed(program, self.indices, piece.first, piece.count, 1, 0)
+            i += 1
+        }
+    }
+}
+
+/// A car that stands on the road.
+fn Rest(z f64) Pose {
+    const slope = (RoadPoint(z + 1.35).X - RoadPoint(z - 1.35).X) / 2.7
+    const here = RoadPoint(z)
+    const rise = (RoadPoint(z + 1.35).Y - RoadPoint(z - 1.35).Y) / 2.7
+    Pose { Position = math.Vector(here.X, here.Y + 0.75, here.Z) Yaw = math.Angle(slope, 1.0) Pitch = rise }
+}
+
+fn newCar(&device gpu.Device, shaders String, data String) carModel {
+    const vertices = loadBuffer(&device, data + "/car-vertices.raw", 0)
+    const indices = loadBuffer(&device, data + "/car-indices.raw", 0)
+    const table = loadBuffer(&device, data + "/car-table.raw", 0)
+    var parts [3]section = [section { first = 0 count = 0 }, section { first = 0 count = 0 }, section { first = 0 count = 0 }]
+    var i usize = 0
+    var word u32 = 0
+    while i < 3 {
+        parts[i] = section { first = device.ReadWord(table.first, word) count = device.ReadWord(table.first, word + 1) }
+        word += 2
+        i += 1
+    }
+    const surfaces [4]Option<gpu.Format> = [.Some(gpu.Format.Rgba8), .Some(gpu.Format.Rg16F), .Some(gpu.Format.Rgba8), .None]
+    const motion [4]Option<gpu.Format> = [.Some(gpu.Format.Rg16F), .None, .None, .None]
+    const vertex = shaders + "/car.vert.spv"
+    const still = Pose { Position = math.Vector(0.0, 0.0, 0.0) }
+    carModel {
+        vertices = vertices.first
+        indices = indices.first
+        layers = loadLayers(&device, data + "/car-layers.raw", gpu.Format.Rgba8, 1024, 4, gpu.Shape.Array)
+        state = device.CreateBuffer(96 * 4 * 2 * 8, true)
+        shell = parts[0]
+        cabin = parts[1]
+        glass = parts[2]
+        pivots = [math.Vector(0.941, 0.37, 1.35), math.Vector(-0.942, 0.37, 1.348), math.Vector(0.948, 0.37, -1.35), math.Vector(-0.947, 0.37, -1.35)]
+        past = [still, still, still, still, still, still, still, still]
+        paint = device.Raster(vertex, shaders + "/car.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
+        pane = device.Raster(vertex, shaders + "/glass.frag.spv", gpu.RasterOptions {
+            Colors = [.Some(gpu.Format.Rgb11F), .None, .None, .None]
+            TwoSided = true
+            Blend = true
+            DepthWrite = false
+        })
+        shadow = device.Raster(vertex, "", gpu.RasterOptions { Shadow = true TwoSided = true })
+        move = device.Raster(vertex, shaders + "/move.frag.spv", gpu.RasterOptions { Colors = motion TwoSided = true DepthEqual = true })
+    }
+}
+
+/// Point on the center line of the road.
+fn RoadPoint(z f64) math.Vec3 { math.Vector(runtime.RoadCenter(z), runtime.RoadHeight(z), z) }
