@@ -1,0 +1,201 @@
+package strata.launch
+
+import std.env
+import std.format
+import std.parse
+import std.text
+import strata.gpu
+
+fn setting(name String, fallback String) String {
+    const variable = env.Get(name) else { return text.Copy(fallback) }
+    match variable {
+        Some(value): value
+        None: text.Copy(fallback)
+    }
+}
+
+fn number(name String, fallback f64) f64 {
+    const value = setting(name, "")
+    if value == "" { return fallback }
+    const parsed = parse.F64(value) else { panic("invalid number in " + name) }
+    parsed
+}
+
+fn whole(value f64) u32 {
+    const result = u32.From(floorReal(value + 0.5)) else { 0 }
+    result
+}
+
+struct frameSize {
+    width u32
+    height u32
+}
+
+struct studio {
+    size frameSize
+    photo u32
+    finish u32
+    shots u32
+    field u32
+    sum u32
+    light u32
+    display u32
+    glow [7]u32
+    widen [7]u32
+    samples u32
+
+    fn four(self, &device gpu.Device, &word u32, a f64, b f64, c f64, d f64) void {
+        for value in [a, b, c, d] {
+            device.WriteReal(self.shots, word, value)
+            word += 1
+        }
+    }
+
+    fn triple(self, &device gpu.Device, &word u32, a [3]f64, d f64) void { self.four(&device, &word, a[0], a[1], a[2], d) }
+
+    /// Renders one frame between two moments of the open shutter.
+    fn expose(&self, &device gpu.Device, open scene, shut scene, frame u32) void {
+        const slot = device.Begin()
+        var word = slot * 520
+        self.triple(&device, &word, open.eye, open.lid)
+        self.triple(&device, &word, shut.eye, 0.0)
+        self.triple(&device, &word, open.aim, 0.0)
+        self.triple(&device, &word, shut.aim, 0.0)
+        self.four(&device, &word, open.lens, shut.lens, open.roll, shut.roll)
+        self.four(&device, &word, open.focus, open.aperture, open.spin, shut.spin)
+        self.four(&device, &word, open.room, open.exposure, open.front, open.tail)
+        self.triple(&device, &word, open.paint, open.metal)
+        self.triple(&device, &word, open.wall, open.mist)
+        const lamps = u32.From(open.set.count) else { 0 }
+        self.four(&device, &word, f64.From(lamps), f64.From(frame), open.polish, open.fade)
+        var i usize = 0
+        while i < open.set.count {
+            const a = open.set.lamps[i]
+            const b = shut.set.lamps[i]
+            self.triple(&device, &word, a.at, a.shown)
+            var to = b.at
+            if (to[2] - a.at[2]) * (to[2] - a.at[2]) > 9.0 { to = a.at }
+            self.triple(&device, &word, to, 0.0)
+            self.triple(&device, &word, a.along, a.long)
+            self.triple(&device, &word, a.across, a.wide)
+            self.triple(&device, &word, a.color, a.soft)
+            i += 1
+        }
+        device.Word(0, slot)
+        device.Word(1, self.shots)
+        device.Word(2, self.field)
+        device.Word(3, self.sum)
+        device.Word(4, self.size.width)
+        device.Word(5, self.size.height)
+        device.Real(12, f64.From(self.samples))
+        var first u32 = 0
+        while first < self.samples {
+            var count = self.samples - first
+            if count > 2 { count = 2 }
+            device.Word(6, first)
+            device.Word(7, count)
+            device.Dispatch(self.photo, (self.size.width + 7) / 8, (self.size.height + 7) / 8, 1)
+            device.Order()
+            first += count
+        }
+        self.pass(&device, 0, 0, 0, self.light, self.size, self.size)
+        var sizes [8]frameSize = [self.size, self.size, self.size, self.size, self.size, self.size, self.size, self.size]
+        var from = self.light
+        i = 0
+        while i < 7 {
+            sizes[i + 1] = halved(sizes[i])
+            self.pass(&device, 1, from, 0, self.glow[i], sizes[i + 1], sizes[i])
+            from = self.glow[i]
+            i += 1
+        }
+        i = 6
+        while i > 0 {
+            i -= 1
+            self.pass(&device, 2, from, self.glow[i], self.widen[i], sizes[i + 1], sizes[i + 2])
+            from = self.widen[i]
+        }
+        self.pass(&device, 3, self.light, self.widen[0], self.display, self.size, self.size)
+    }
+
+    fn pass(self, &device gpu.Device, step u32, source u32, base u32, target u32, size frameSize, from frameSize) void {
+        device.Store(target)
+        device.Word(4, size.width)
+        device.Word(5, size.height)
+        device.Word(8, source)
+        device.Word(9, base)
+        device.Word(10, target)
+        device.Word(11, step)
+        device.Real(12, 0.5 / f64.From(from.width))
+        device.Real(13, 0.5 / f64.From(from.height))
+        if step == 2 {
+            device.Real(12, 1.0 / f64.From(from.width))
+            device.Real(13, 1.0 / f64.From(from.height))
+        }
+        device.Dispatch(self.finish, (size.width + 7) / 8, (size.height + 7) / 8, 1)
+        device.Sample(target)
+    }
+}
+
+fn halved(size frameSize) frameSize { frameSize { width = (size.width + 1) / 2 height = (size.height + 1) / 2 } }
+
+fn createStudio(&device gpu.Device, folder String, size frameSize, samples u32) studio {
+    var glow [7]u32 = [0, 0, 0, 0, 0, 0, 0]
+    var widen [7]u32 = [0, 0, 0, 0, 0, 0, 0]
+    var part = size
+    var i usize = 0
+    while i < 7 {
+        part = halved(part)
+        glow[i] = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba16F Width = part.width Height = part.height })
+        widen[i] = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba16F Width = part.width Height = part.height })
+        i += 1
+    }
+    const field = device.CreateBuffer(48 * 64 * 176 * 4, false)
+    const program = device.Compute(folder + "/field.comp.spv")
+    discard device.Begin()
+    device.Word(2, field)
+    device.Dispatch(program, 12, 16, 44)
+    device.Order()
+    device.Submit()
+    device.Idle()
+    studio {
+        size = size
+        photo = device.Compute(folder + "/photo.comp.spv")
+        finish = device.Compute(folder + "/finish.comp.spv")
+        shots = device.CreateBuffer(520 * 4 * 2, true)
+        field = field
+        sum = device.CreateBuffer(size.width * size.height * 16, false)
+        light = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba16F Width = size.width Height = size.height })
+        display = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba8 Width = size.width Height = size.height })
+        glow = glow
+        widen = widen
+        samples = samples
+    }
+}
+
+/// Renders the frames from LAUNCH_FROM up to LAUNCH_TO, one of every LAUNCH_STRIDE, into a pipe or a folder.
+fn main() i32 {
+    const opened = gpu.Open(gpu.Options { Title = "Strata GT" Windowed = false }) else reason {
+        print(reason)
+        return 1
+    }
+    var device = opened
+    const width = whole(number("LAUNCH_WIDTH", 2560.0) / 16.0) * 16
+    const size = frameSize { width = width height = width * 67 / 160 }
+    var room = createStudio(&device, setting("LAUNCH_SHADERS", "shaders"), size, whole(number("LAUNCH_SAMPLES", 12.0)))
+    const buffer = device.CreateBuffer(size.width * size.height * 4, true)
+    const folder = setting("LAUNCH_OUT", ".")
+    const pipe = setting("LAUNCH_PIPE", "")
+    var frame = whole(number("LAUNCH_FROM", 0.0))
+    const last = whole(number("LAUNCH_TO", f64.From(duration())))
+    const stride = whole(most(1.0, number("LAUNCH_STRIDE", 1.0)))
+    while frame < last {
+        const beat = f64.From(frame) / 12.0
+        room.expose(&device, moment(beat), moment(least(beat + 0.5 / 12.0, cutAfter(beat))), frame)
+        var path = folder + "/" + format.U32(10000 + frame) + ".raw"
+        if pipe != "" { path = text.Copy(pipe) }
+        if !device.Export(room.display, buffer, path) { return 1 }
+        frame += stride
+    }
+    device.Close()
+    0
+}

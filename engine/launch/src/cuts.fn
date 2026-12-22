@@ -1,0 +1,189 @@
+package strata.launch
+
+extern c fn decay(value f64) f64 as exp
+
+/// Everything that one moment of the film needs.
+struct scene {
+    eye [3]f64
+    lid f64
+    aim [3]f64
+    lens f64
+    roll f64
+    focus f64
+    aperture f64
+    spin f64
+    room f64
+    wall [3]f64
+    mist f64
+    exposure f64
+    front f64
+    tail f64
+    paint [3]f64
+    metal f64
+    polish f64
+    fade f64
+    set rig
+}
+
+/// One take. Cameras are angle around the car, height and distance, measured from the point they look at.
+struct take {
+    beats f64
+    rig i32
+    aim [3]f64
+    aimTo [3]f64
+    from [3]f64
+    to [3]f64
+    lens f64 = 2.4
+    lensTo f64 = 2.4
+    roll f64 = 0.0
+    rollTo f64 = 0.0
+    aperture f64 = 0.004
+    offset f64 = 0.0
+    speed f64 = 0.0
+    room f64 = 0.0
+    wall [3]f64 = [1.0, 1.0, 1.0]
+    mist f64 = 0.0
+    exposure f64 = 1.0
+    power f64 = 1.0
+    rise f64 = 0.0
+    front f64 = 1.0
+    tail f64 = 1.0
+    ignite i32 = 0
+    paint i32 = 0
+    pulse f64 = 0.0
+    fall f64 = 0.0
+    polish f64 = 0.006
+}
+
+fn colorOf(kind i32) [4]f64 {
+    if kind == 1 { return [0.52, 0.53, 0.55, 0.92] }
+    if kind == 2 { return [0.012, 0.014, 0.018, 0.75] }
+    if kind == 3 { return [0.90, 0.46, 0.015, 0.45] }
+    if kind == 4 { return [0.018, 0.085, 0.26, 0.80] }
+    [0.60, 0.006, 0.010, 0.72]
+}
+
+/// The takes in order. Cuts fall on beats of the score, twelve frames each.
+fn reel() [40]take {
+    const middle = [0.0, -0.08, 0.0]
+    [
+        take { beats = 3.0 rig = 0 aim = middle aimTo = middle from = [1.5708, 0.22, 8.6]to = [1.5708, 0.28, 8.3]lens = 2.5 lensTo = 2.55 front = 0.0 tail = 0.0 },
+        take { beats = 2.0 rig = 4 aim = [0.70, 0.05, -0.9]aimTo = [0.70, 0.05, -0.5]from = [2.35, 0.42, 3.2]to = [2.15, 0.36, 3.2]lens = 2.2 lensTo = 2.2 front = 0.0 tail = 0.0 roll = -0.08 rollTo = -0.04 },
+        take { beats = 2.0 rig = 1 aim = [0.36, 0.08, -2.02]aimTo = [0.26, 0.08, -2.05]from = [2.35, 0.18, 2.1]to = [2.75, 0.12, 2.0]lens = 2.0 lensTo = 2.0 power = 0.30 front = 0.0 ignite = 2 },
+        take { beats = 1.0 rig = 1 aim = [0.92, -0.33, 1.35]aimTo = [0.92, -0.33, 1.35]from = [1.85, 0.08, 2.1]to = [1.60, 0.04, 2.0]lens = 2.2 lensTo = 2.3 power = 0.8 speed = 3.0 front = 0.0 },
+        take { beats = 1.0 rig = 1 aim = [0.32, 0.22, 0.25]aimTo = [0.32, 0.22, 0.25]from = [2.55, 0.42, 1.75]to = [2.45, 0.40, 1.7]lens = 2.1 lensTo = 2.2 power = 0.55 front = 0.0 },
+        take { beats = 3.0 rig = 0 aim = [0.0, -0.05, 1.0]aimTo = [0.0, -0.05, 1.0]from = [0.0, 0.30, 6.0]to = [0.0, 0.16, 5.4]lens = 2.4 lensTo = 2.4 front = 0.0 tail = 0.0 },
+        take { beats = 2.0 rig = 1 aim = [0.60, -0.07, 1.95]aimTo = [0.59, -0.07, 1.95]from = [0.55, 0.14, 1.7]to = [0.40, 0.10, 1.6]lens = 2.3 lensTo = 2.3 power = 0.16 ignite = 1 },
+        take { beats = 2.0 rig = 1 aim = [0.0, -0.10, 1.9]aimTo = [0.0, -0.10, 1.9]from = [0.0, -0.05, 4.8]to = [0.0, -0.08, 4.5]lens = 2.2 lensTo = 2.2 power = 0.035 ignite = 3 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.10, 0.3]aimTo = [0.0, -0.10, 0.3]from = [0.62, -0.20, 6.2]to = [0.38, -0.28, 5.0]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.75 lensTo = 1.75 },
+        take { beats = 1.0 rig = 2 aim = [0.92, -0.33, 1.35]aimTo = [0.92, -0.33, 1.35]from = [1.75, 0.06, 1.9]to = [1.60, 0.04, 1.8]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.9 lensTo = 2.0 },
+        take { beats = 1.0 rig = 2 aim = [0.0, -0.05, -0.8]aimTo = [0.0, -0.05, -0.8]from = [2.75, -0.12, 4.6]to = [2.60, -0.16, 4.4]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.8 lensTo = 1.8 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.05, 0.0]aimTo = [0.0, -0.05, 0.0]from = [0.95, 1.75, 5.6]to = [1.45, 1.45, 5.4]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.9 lensTo = 1.9 roll = 0.10 rollTo = -0.04 },
+        take { beats = 1.0 rig = 5 aim = middle aimTo = middle from = [1.45, 0.12, 6.6]to = [1.55, 0.12, 6.4]speed = 12.0 pulse = 0.5 mist = 0.0008 wall = [0.55, 0.010, 0.012]room = 0.10 lens = 2.1 lensTo = 2.1 },
+        take { beats = 1.0 rig = 5 aim = [0.35, -0.28, 2.0]aimTo = [0.25, -0.28, 2.0]from = [0.55, 0.10, 1.9]to = [0.40, 0.08, 1.8]speed = 12.0 pulse = 0.5 mist = 0.0008 wall = [0.55, 0.010, 0.012]room = 0.10 lens = 2.1 lensTo = 2.1 aperture = 0.005 },
+        take { beats = 2.0 rig = 5 aim = middle aimTo = middle from = [0.95, 0.42, 6.4]to = [0.45, 0.30, 5.8]speed = 12.0 pulse = 0.5 mist = 0.0008 wall = [0.55, 0.010, 0.012]room = 0.10 lens = 2.0 lensTo = 2.0 },
+        take { beats = 1.0 rig = 4 aim = [0.80, 0.05, 0.2]aimTo = [0.80, 0.05, -0.1]from = [0.95, 0.35, 2.8]to = [1.05, 0.32, 2.7]pulse = 0.6 speed = 12.0 lens = 2.1 lensTo = 2.1 roll = 0.07 },
+        take { beats = 1.0 rig = 4 aim = [0.38, 0.14, 1.05]aimTo = [0.38, 0.14, 1.05]from = [0.60, 0.75, 1.9]to = [0.80, 0.70, 1.8]pulse = 0.6 speed = 12.0 lens = 2.2 lensTo = 2.2 aperture = 0.005 },
+        take { beats = 1.0 rig = 4 aim = [0.0, 0.05, -2.1]aimTo = [0.0, 0.05, -2.1]from = [2.95, 0.16, 1.7]to = [3.10, 0.14, 1.6]pulse = 0.6 speed = 12.0 lens = 2.2 lensTo = 2.3 aperture = 0.004 },
+        take { beats = 1.0 rig = 1 aim = [0.33, -0.38, -2.1]aimTo = [0.33, -0.38, -2.1]from = [2.75, 0.12, 1.5]to = [2.90, 0.10, 1.4]pulse = 0.6 speed = 12.0 lens = 2.2 lensTo = 2.2 aperture = 0.005 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.08, 0.2]aimTo = [0.0, -0.08, -0.1]from = [1.5708, -0.05, 6.6]to = [1.35, -0.10, 6.2]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 2.0 lensTo = 2.0 },
+        take { beats = 4.0 rig = 3 aim = middle aimTo = middle from = [0.95, 0.55, 8.4]to = [0.62, 0.42, 8.0]room = 1.0 exposure = 1.5 lens = 2.5 lensTo = 2.6 },
+        take { beats = 4.0 rig = 3 aim = [0.0, -0.06, -0.25]aimTo = [0.0, -0.06, 0.25]from = [1.5708, 0.10, 8.6]to = [1.5708, 0.10, 8.6]room = 1.0 exposure = 1.5 lens = 2.55 lensTo = 2.55 },
+        take { beats = 1.0 rig = 3 aim = middle aimTo = middle from = [0.62, 0.40, 8.0]to = [0.64, 0.40, 8.0]room = 1.0 exposure = 1.5 lens = 2.6 lensTo = 2.6 paint = 1 },
+        take { beats = 1.0 rig = 3 aim = middle aimTo = middle from = [0.64, 0.40, 8.0]to = [0.66, 0.40, 8.0]room = 1.0 exposure = 1.5 lens = 2.6 lensTo = 2.6 paint = 2 },
+        take { beats = 1.0 rig = 3 aim = middle aimTo = middle from = [0.66, 0.40, 8.0]to = [0.68, 0.40, 8.0]room = 1.0 exposure = 1.5 lens = 2.6 lensTo = 2.6 paint = 3 },
+        take { beats = 1.0 rig = 3 aim = middle aimTo = middle from = [0.68, 0.40, 8.0]to = [0.70, 0.40, 8.0]room = 1.0 exposure = 1.5 lens = 2.6 lensTo = 2.6 paint = 4 },
+        take { beats = 2.0 rig = 3 aim = [0.0, -0.05, -0.6]aimTo = [0.0, -0.05, -0.6]from = [2.50, 0.50, 6.4]to = [2.35, 0.42, 6.2]room = 1.0 exposure = 1.5 lens = 2.3 lensTo = 2.3 },
+        take { beats = 2.0 rig = 1 aim = middle aimTo = middle from = [2.35, 0.40, 7.4]to = [0.90, 0.30, 6.8]lens = 2.2 lensTo = 2.2 fall = 1.2 speed = 6.0 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.10, 0.6]aimTo = [0.0, -0.10, 0.6]from = [0.0, -0.10, 7.4]to = [0.0, -0.24, 4.4]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.7 lensTo = 1.7 },
+        take { beats = 1.0 rig = 2 aim = [0.92, -0.33, -1.35]aimTo = [0.92, -0.33, -1.35]from = [1.25, 0.05, 2.0]to = [1.40, 0.03, 1.9]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.9 lensTo = 2.0 },
+        take { beats = 1.0 rig = 2 aim = [0.45, 0.10, -2.0]aimTo = [0.35, 0.10, -2.0]from = [2.60, 0.08, 2.2]to = [2.80, 0.06, 2.0]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.9 lensTo = 1.9 },
+        take { beats = 2.0 rig = 2 aim = [0.0, 0.0, 0.0]aimTo = [0.0, 0.0, 0.0]from = [0.20, 3.10, 3.6]to = [1.10, 2.90, 3.6]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.7 lensTo = 1.7 roll = 0.35 rollTo = -0.10 },
+        take { beats = 0.5 rig = 4 aim = [0.62, -0.07, 1.95]aimTo = [0.62, -0.07, 1.95]from = [0.70, 0.12, 1.6]to = [0.65, 0.11, 1.5]pulse = 0.6 speed = 12.0 lens = 2.2 lensTo = 2.2 },
+        take { beats = 0.5 rig = 5 aim = [0.92, -0.33, 1.35]aimTo = [0.92, -0.33, 1.35]from = [1.55, 0.04, 1.7]to = [1.52, 0.04, 1.6]speed = 12.0 pulse = 0.5 mist = 0.0008 wall = [0.55, 0.010, 0.012]room = 0.10 lens = 2.0 lensTo = 2.0 },
+        take { beats = 0.5 rig = 4 aim = [0.0, 0.10, -2.0]aimTo = [0.0, 0.10, -2.0]from = [3.14, 0.12, 2.0]to = [3.14, 0.11, 1.9]pulse = 0.6 speed = 12.0 lens = 2.0 lensTo = 2.0 },
+        take { beats = 0.5 rig = 5 aim = [0.32, 0.20, 0.3]aimTo = [0.32, 0.20, 0.3]from = [0.75, 0.45, 2.0]to = [0.72, 0.44, 1.9]speed = 12.0 pulse = 0.5 mist = 0.0008 wall = [0.55, 0.010, 0.012]room = 0.10 lens = 2.1 lensTo = 2.1 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.10, 0.0]aimTo = [0.0, -0.10, 0.0]from = [2.45, -0.05, 5.8]to = [2.05, -0.15, 5.4]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.8 lensTo = 1.8 },
+        take { beats = 2.0 rig = 2 aim = [0.0, -0.10, 0.3]aimTo = [0.0, -0.10, 0.3]from = [0.80, 0.05, 6.2]to = [0.55, -0.20, 5.2]speed = 15.0 exposure = 1.3 mist = 0.0010 pulse = 0.5 polish = 0.010 lens = 1.8 lensTo = 1.9 },
+        take { beats = 3.0 rig = 1 aim = middle aimTo = middle from = [0.62, 0.34, 8.2]to = [0.54, 0.28, 7.8]lens = 2.4 lensTo = 2.4 },
+        take { beats = 5.0 rig = 1 aim = [0.0, 0.18, 0.0]aimTo = [0.0, 0.18, 0.0]from = [0.0, -0.10, 9.2]to = [0.0, -0.10, 8.6]lens = 2.4 lensTo = 2.4 fall = 0.01 ignite = 4 }
+    ]
+}
+
+fn duration() u32 {
+    var beats = 0.0
+    for item in reel() { beats += item.beats }
+    whole(beats * 12.0)
+}
+
+/// Last instant of the take that a beat belongs to.
+fn cutAfter(beat f64) f64 {
+    var end = 0.0
+    for item in reel() {
+        end += item.beats
+        if beat < end { return end - 0.0001 }
+    }
+    end
+}
+
+fn blend(a f64, b f64, t f64) f64 { a + (b - a) * t }
+
+fn between(a [3]f64, b [3]f64, t f64) [3]f64 { [blend(a[0], b[0], t), blend(a[1], b[1], t), blend(a[2], b[2], t)] }
+
+fn moment(beat f64) scene {
+    var start = 0.0
+    const cuts = reel()
+    var index usize = 0
+    while index < 39 && beat >= start + cuts[index].beats {
+        start += cuts[index].beats
+        index += 1
+    }
+    const now = cuts[index]
+    const seconds = (beat - start) * 0.5
+    const t = least(1.0, (beat - start) / now.beats)
+    const place = between(now.from, now.to, t)
+    const aim = between(now.aim, now.aimTo, t)
+    const eye = [aim[0] + sine(place[0]) * place[2], most(aim[1] + place[1], -0.70), aim[2] + cosine(place[0]) * place[2]]
+    var power = now.power
+    if now.rise > 0.0 { power = power * smooth(0.0, now.rise, beat - start) }
+    if now.pulse > 0.0 { power = power * (0.80 + now.pulse * decay(-4.0 * (beat - floorReal(beat)))) }
+    if now.fall > 0.0 { power = power * (1.0 - 0.95 * smooth(now.fall, now.fall + 0.8, beat - start)) }
+    var front = now.front
+    var tail = now.tail
+    var lid = 1.0
+    const local = beat - start
+    if now.front == 0.0 { lid = 0.0 }
+    if now.ignite == 1 {
+        lid = smooth(0.25, 1.35, local)
+        front = 0.10 + 0.9 * smooth(1.2, 1.6, local)
+    }
+    if now.ignite == 3 {
+        front = 0.22
+        if local >= 0.5 { front += 5.0 * decay(-9.0 * (local - 0.5)) }
+        if local >= 1.0 { front += 8.0 * decay(-3.2 * (local - 1.0)) }
+    }
+    if now.ignite == 4 { lid = 1.0 - smooth(2.9, 3.7, local) }
+    if now.ignite == 2 { tail = now.tail * smooth(0.4, 1.4, beat - start) }
+    const color = colorOf(now.paint)
+    scene {
+        eye = eye
+        lid = lid
+        aim = aim
+        lens = blend(now.lens, now.lensTo, t)
+        roll = blend(now.roll, now.rollTo, t)
+        focus = place[2] - now.offset
+        aperture = now.aperture
+        spin = now.speed * beat * 0.5
+        room = now.room
+        wall = now.wall
+        mist = now.mist
+        exposure = now.exposure
+        front = front
+        tail = tail
+        paint = [color[0], color[1], color[2]]
+        metal = color[3]
+        polish = now.polish
+        fade = 1.0
+        set = lighting(now.rig, seconds, power)
+    }
+}

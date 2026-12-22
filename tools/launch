@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${TMPDIR:?Set TMPDIR to a private build directory}
+width=${LAUNCH_WIDTH:-2560}
+build() {
+    mkdir -p "$out/launch-shaders"
+    for file in engine/launch/shaders/*.comp; do
+        glslangValidator -V --quiet --target-env vulkan1.3 "$file" -o "$out/launch-shaders/$(basename "$file").spv" >&2
+    done
+    foundationc build engine/launch --backend c --cc "$PWD/tools/cc" --native-link m \
+        --native "${VULKAN_LOADER:-/usr/lib/libvulkan.so}" --native "${SDL_LIBRARY:-/usr/lib/libSDL2.so}" -o "$out/launch"
+}
+picture() {
+    local font=/usr/share/fonts/inter
+    rm -f "$out/frames"
+    mkfifo "$out/frames"
+    exec 3<>"$out/frames"
+    ffmpeg -y -v error -f rawvideo -pix_fmt rgba -s "${width}x$((width * 67 / 160))" -framerate 24 -i "$out/frames" \
+        -vf "drawtext=fontfile=$font/Inter-SemiBold.ttf:text='Strata GT':fontsize=h*0.092:fontcolor=white:x=(w-text_w)/2:y=h*0.27:alpha='clip((t-32)*1.6,0,1)',fade=t=in:st=0:d=0.5,fade=t=out:st=33.5:d=0.45,format=yuv420p" \
+        -frames:v 816 -c:v libvpx-vp9 -threads 6 -row-mt 1 -tile-columns 2 -deadline good -cpu-used 4 -crf 17 -b:v 0 -g 48 "$out/launch-silent.webm" 3>&- &
+    local encoder=$!
+    LAUNCH_SHADERS="$out/launch-shaders" LAUNCH_PIPE="$out/frames" LAUNCH_WIDTH="$width" "$out/launch" 3>&- || { kill "$encoder"; exit 1; }
+    exec 3>&-
+    wait "$encoder"
+    rm -f "$out/frames"
+}
+sound() {
+    foundationc build tools/pulse.fn --backend c --cc "$PWD/tools/cc" --native-link m -o "$out/pulse"
+    "$out/pulse" >"$out/pulse.pcm"
+    test "$(wc -c <"$out/pulse.pcm")" -eq 6528000
+    ffmpeg -y -v error -i "$out/launch-silent.webm" -f s16le -ar 48000 -ac 2 -i "$out/pulse.pcm" \
+        -af "loudnorm=I=-13:TP=-2.2:LRA=14,aresample=48000" -map 0:v:0 -map 1:a:0 -c:v copy -c:a libopus -b:a 192k "$out/strata-gt.webm"
+}
+case ${1:-all} in
+    build) build ;;
+    picture) picture ;;
+    sound) sound ;;
+    all) build; picture; sound ;;
+    *) exit 2 ;;
+esac

@@ -1,0 +1,176 @@
+package strata.pulse
+
+extern c fn sine(x f64) f64 as sin
+extern c fn decay(x f64) f64 as exp
+extern c fn floorReal(x f64) f64 as floor
+extern c fn limit(x f64) f64 as tanh
+extern c fn output(value i32) i32 as putchar
+
+fn ramp(t f64) f64 {
+    if t < 0.0 { return 0.0 }
+    if t > 1.0 { return 1.0 }
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn whole(x f64) usize {
+    const value = usize.From(floorReal(x)) else { 0 }
+    value
+}
+
+fn wave(hz f64, t f64) f64 { sine(6.283185307 * hz * t) }
+
+fn kick(age f64) f64 {
+    if age < 0.0 || age > 0.5 { return 0.0 }
+    const phase = 6.283185307 * (47.0 * age + 3.6 * (1.0 - decay(-34.0 * age)))
+    ramp(age * 900.0) * decay(-6.5 * age) * sine(phase) + 0.3 * decay(-240.0 * age) * wave(1900.0, age)
+}
+
+/// A long low hit for the big moments.
+fn boom(age f64) f64 {
+    if age < 0.0 || age > 5.0 { return 0.0 }
+    const phase = 6.283185307 * (36.7 * age + 5.0 * (1.0 - decay(-9.0 * age)))
+    const brass = wave(73.416, age) + 0.7 * wave(110.1, age + 0.001) + 0.5 * wave(146.6, age) + 0.4 * wave(220.6, age)
+    ramp(age * 300.0) * (decay(-1.0 * age) * sine(phase) + 0.22 * decay(-1.7 * age) * limit(2.5 * brass))
+}
+
+/// A bright plucked tone.
+fn pluck(hz f64, age f64, side f64) f64 {
+    if age < 0.0 || age > 1.6 { return 0.0 }
+    const a = 6.283185307 * hz * age
+    const bright = decay(-9.0 * age)
+    ramp(age * 260.0) * decay(-3.6 * age) * (sine(a + 1.1 * bright * sine(2.0 * a)) + 0.35 * sine(a * 1.004 + side) + 0.3 * bright * sine(3.0 * a))
+}
+
+/// A saw-like tone built from partials that fade as the filter closes.
+fn growl(hz f64, age f64, open f64) f64 {
+    var sum = 0.0
+    var k = 1.0
+    while k < 9.0 {
+        sum += wave(hz * k, age) / k * decay(-k * (0.75 - 0.55 * open + 2.2 * age))
+        k += 1.0
+    }
+    sum
+}
+
+fn mix(t f64, side f64, air f64, hiss f64) f64 {
+    const beat = t * 2.0
+    const inBeat = beat - floorReal(beat)
+    const age = inBeat * 0.5
+    const quarter = beat * 4.0
+    const step = whole(quarter)
+    const stepAge = (quarter - floorReal(quarter)) * 0.125
+    const bar = whole(beat / 4.0)
+    const roots = [36.708, 36.708, 43.654, 32.703, 36.708, 36.708, 43.654, 48.999, 36.708, 43.654, 32.703, 48.999, 36.708, 36.708, 43.654, 32.703, 36.708]
+    const root = roots[bar]
+    const drop = beat >= 16.0 && beat < 32.0 || beat >= 48.0 && beat < 60.0
+    var c = 0.0
+    var duck = 1.0
+    if drop {
+        duck = 0.25 + 0.75 * ramp(age * 4.2)
+        c += 0.86 * kick(age)
+        const pattern = [1.0, 0.0, 0.7, 1.0, 0.0, 0.8, 1.0, 0.5, 0.9, 0.0, 0.7, 1.0, 0.0, 1.0, 0.6, 0.9]
+        const lift = [2.0, 2.0, 2.0, 4.0, 2.0, 2.0, 3.0, 2.0, 2.0, 2.0, 4.0, 2.0, 2.0, 3.0, 4.0, 2.0]
+        const at = step % 16
+        c += 0.40 * duck * pattern[at] * ramp(stepAge * 400.0) * ramp((0.122 - stepAge) * 90.0) * limit(1.7 * growl(root * lift[at], stepAge, 0.55 + 0.4 * sine(beat * 0.39)))
+        c += 0.26 * duck * wave(root, t)
+        if whole(beat) % 2 == 1 {
+            const clap = decay(-19.0 * age) + 0.7 * decay(-160.0 * (age - 0.011) * (age - 0.011) * 90.0)
+            c += 0.34 * hiss * clap + 0.10 * wave(192.0, age) * decay(-24.0 * age)
+        }
+        const hat = [0.45, 0.25, 1.0, 0.3]
+        var close = 60.0
+        if step % 4 == 2 { close = 17.0 }
+        c += 0.15 * hat[step % 4] * (hiss - air) * decay(-close * stepAge) * (1.0 + 0.3 * side)
+        const lead = [587.33, 880.0, 698.456, 587.33, 1046.5, 880.0, 698.456, 1174.66]
+        const now = (step / 2 + bar) % 8
+        const eighth = (beat * 2.0 - floorReal(beat * 2.0)) * 0.25
+        if beat >= 24.0 {
+            c += 0.105 * duck * pluck(lead[now], eighth, side)
+            c += 0.055 * duck * pluck(lead[(now + 7) % 8] * 0.5, eighth + 0.19, -side)
+        }
+        const stab = (beat - floorReal(beat / 4.0) * 4.0) * 0.5
+        c += 0.13 * decay(-3.5 * stab) * ramp(stab * 300.0) * limit(growl(root * 8.0, stab, 0.9) + growl(root * 9.514, stab + 0.0007 * side, 0.9) + growl(root * 11.986, stab, 0.9))
+    }
+    if beat < 16.0 {
+        const pad = wave(73.416, t) + 0.6 * wave(110.0 + 0.12 * side, t) + 0.35 * wave(174.614, t + 0.0005 * side) + 0.2 * wave(293.665 + 0.3 * side, t)
+        c += 0.10 * pad * ramp(t * 0.5) * ramp((15.0 - beat) * 2.0) * (0.7 + 0.3 * sine(t * 1.6))
+        var gap = 4.0
+        if beat >= 8.0 { gap = 2.0 }
+        if beat >= 12.0 { gap = 1.0 }
+        const since = (beat - floorReal(beat / gap) * gap) * 0.5
+        if beat < 15.0 { c += 0.62 * kick(since) * ramp(beat * 0.25 + 0.45) }
+        if beat >= 4.0 && beat < 15.0 {
+            c += 0.07 * ramp((beat - 4.0) * 0.2) * (hiss - air) * decay(-90.0 * stepAge) * (1.0 + 0.6 * side * sine(quarter * 0.8))
+        }
+        const motif = [293.665, 440.0, 349.228, 587.33]
+        c += 0.075 * pluck(motif[whole(beat / 2.0) % 4], (beat - floorReal(beat / 2.0) * 2.0) * 0.5, side) * ramp((beat - 2.0) * 0.4) * ramp((15.0 - beat) * 3.0)
+        const rise = ramp((beat - 8.0) / 7.0)
+        if beat < 15.0 { c += 0.20 * rise * rise * air * 2.0 }
+    }
+    if beat >= 12.2 && beat < 13.6 {
+        const slide = (beat - 12.2) / 1.4
+        c += 0.045 * ramp(slide * 5.0) * ramp((1.0 - slide) * 5.0) * (wave(520.0, t) * wave(31.0, t) + 1.5 * (hiss - air) * (0.5 + 0.5 * wave(46.0, t)))
+    }
+    for zap in [14.5, 15.0] {
+        const since = (beat - zap) * 0.5
+        if since >= 0.0 && since < 0.6 { c += 0.34 * hiss * decay(-16.0 * since) + 0.22 * wave(1760.0, since) * decay(-11.0 * since) + 0.5 * kick(since) }
+    }
+    if beat >= 32.0 && beat < 48.0 {
+        const chord = [146.832, 174.614, 220.0, 329.628]
+        const local = beat - 32.0
+        for hz in chord { c += 0.034 * (wave(hz + 0.11 * side, t) + 0.5 * wave(hz * 2.003, t)) * ramp(local * 0.6) * ramp((48.0 - beat) * 0.8) }
+        const line = [587.33, 698.456, 880.0, 1174.66, 1046.5, 880.0, 698.456, 659.255]
+        const half = beat * 2.0
+        c += 0.13 * pluck(line[whole(half) % 8], (half - floorReal(half)) * 0.25, side) + 0.07 * pluck(line[(whole(half) + 7) % 8], (half - floorReal(half)) * 0.25 + 0.25, -side)
+        c += 0.18 * wave(root * 2.0, t) * ramp(local * 0.5) * ramp((47.0 - beat) * 2.0)
+        if beat >= 40.0 && beat < 47.0 { c += 0.55 * kick(age) + 0.22 * hiss * decay(-34.0 * age) }
+        if beat >= 44.0 && beat < 47.5 {
+            const rise = (beat - 44.0) / 3.5
+            c += 0.20 * rise * hiss * decay(-30.0 * stepAge) + 0.20 * rise * rise * air * 2.0
+        }
+    }
+    if beat >= 60.0 {
+        const local = beat - 60.0
+        const pad = wave(73.416, t) + 0.6 * wave(110.0 + 0.12 * side, t) + 0.4 * wave(220.0, t) + 0.3 * wave(349.228 + 0.2 * side, t)
+        c += 0.10 * pad * ramp(local) * ramp((68.0 - beat) * 0.4)
+        c += 0.13 * pluck(587.33, (beat - 63.0) * 0.5, side) + 0.10 * pluck(880.0, (beat - 63.5) * 0.5, -side) + 0.09 * pluck(1174.66, (beat - 64.0) * 0.5, side)
+    }
+    for hit in [16.0, 32.0, 48.0, 60.0, 63.0] {
+        var level = 0.62
+        if hit == 32.0 { level = 0.34 }
+        c += level * boom((beat - hit) * 0.5)
+        const before = hit - beat
+        if before > 0.0 && before < 1.0 { c += 0.30 * air * 2.0 * (1.0 - before) * (1.0 - before) * (1.0 + 0.6 * side * before) }
+        if before <= 0.0 && before > -3.0 { c += 0.16 * hiss * decay(1.9 * before) }
+    }
+    ramp((34.0 - t) * 1.0) * limit(1.18 * c) * 0.92
+}
+
+fn writeSample(sample f64) bool {
+    const signed = i32.From(floorReal(32767.0 * sample + 0.5)) else { return false }
+    const value = (signed + 65536) % 65536
+    output(value % 256) >= 0 && output(value / 256) >= 0
+}
+
+/// Writes 34 seconds of 48 kHz stereo at 120 beats per minute.
+fn main() i32 {
+    var frame = 0
+    var seed u64 = 41
+    var low = [0.0, 0.0]
+    while frame < 1632000 {
+        const t = f64.From(frame) / 48000.0
+        var channel usize = 0
+        while channel < 2 {
+            seed = (seed * 1664525 + 1013904223) % 4294967296
+            const random = f64.From(seed) else { return 1 }
+            const noise = random / 2147483648.0 - 1.0
+            low[channel] = 0.88 * low[channel] + 0.12 * noise
+            var side = -1.0
+            if channel == 1 { side = 1.0 }
+            if !writeSample(mix(t, side, low[channel], noise - low[channel])) { return 1 }
+            channel += 1
+        }
+        frame += 1
+    }
+    0
+}

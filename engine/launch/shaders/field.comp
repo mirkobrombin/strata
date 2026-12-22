@@ -1,0 +1,13 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+const float spinAngle = 0.0, lidOpen = 0.0;
+#include "coupe.glsl"
+
+/* Stores the distance to one half of the car, which is symmetric. */
+void main() {
+    ivec3 c = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(c, CELLS))) return;
+    reals[push.field].v[(c.z * CELLS.y + c.y) * CELLS.x + c.x] = bulk(LOW + vec3(c) * CELL);
+}

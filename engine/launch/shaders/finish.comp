@@ -1,0 +1,46 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+/* d 0 averages the samples, 1 halves an image, 2 widens it back, 3 writes the graded picture. */
+#define seen(id, uv) textureLod(sampler2D(images[id], samplers[1]), uv, 0.0).rgb
+
+vec3 agx(vec3 c) {
+    c = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+             0.0784335999999992, 0.878468636469772, 0.0784336,
+             0.0792237451477643, 0.0791661274605434, 0.879142973793104) * c;
+    c = clamp((log2(max(c, vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0);
+    vec3 x2 = c * c, x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy), size = ivec2(push.width, push.height);
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size), t = push.p.xy;
+    vec3 c = vec3(0);
+    if (push.d == 0u) {
+        vec4 s = colors[push.sum].v[pixel.y * size.x + pixel.x];
+        c = s.rgb / s.w;
+        c /= max(1.0 - luma(c) * 0.30, 0.02);
+    } else if (push.d == 1u) {
+        for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2) c += seen(push.a, uv + vec2(x, y) * t) * 0.25;
+    } else if (push.d == 2u) {
+        /* The wide pass stretches sideways like an anamorphic lens. */
+        for (int y = -1; y <= 1; ++y) for (int x = -2; x <= 2; ++x)
+            c += seen(push.a, uv + vec2(float(x) * 1.15, y) * t) * (3.0 - abs(float(x))) * (2.0 - abs(float(y))) / 36.0;
+        c = mix(seen(push.b, uv), c, 0.60);
+    } else {
+        vec2 o = uv - 0.5;
+        float split = 0.0011 * dot(o, o);
+        c = vec3(seen(push.a, uv + o * split).r, seen(push.a, uv).g, seen(push.a, uv - o * split).b);
+        c = mix(c, seen(push.b, uv), 0.075);
+        c *= shot.mood.y * (1.0 - 0.55 * dot(o, o)) * shot.info.w;
+        c = pow(max(agx(c), vec3(0)), vec3(1.42));
+        c = max(vec3(0), mix(vec3(luma(c)), c, 1.38));
+        float g = hash(uvec3(pixel, uint(shot.info.y))) + hash(uvec3(pixel, uint(shot.info.y) + 7919u)) - 1.0;
+        c += g * (0.004 + 0.010 * (1.0 - luma(c)) * luma(c));
+    }
+    imageStore(stores[push.c], pixel, vec4(c, 1));
+}

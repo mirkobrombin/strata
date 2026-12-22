@@ -1,0 +1,388 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+float spinAngle, moment, lidOpen;
+#include "coupe.glsl"
+
+const vec3 graphite = vec3(0.012, 0.013, 0.015), alloy = vec3(0.62, 0.63, 0.65);
+
+struct Finish { vec3 base, glow; float metal, rough, coat, shade; };
+
+float cellAt(ivec3 c) { return reals[push.field].v[(c.z * CELLS.y + c.y) * CELLS.x + c.x]; }
+
+/* Smooth coarse distance. Outside of the stored box it adds the way to the box. */
+float coarse(vec3 p) {
+    p.x = abs(p.x);
+    vec3 g = (p - LOW) / CELL, inside = clamp(g, vec3(0), vec3(CELLS) - 1.001);
+    ivec3 c = ivec3(inside);
+    vec3 f = inside - vec3(c);
+    vec4 a = vec4(cellAt(c), cellAt(c + ivec3(1, 0, 0)), cellAt(c + ivec3(0, 1, 0)), cellAt(c + ivec3(1, 1, 0)));
+    vec4 b = vec4(cellAt(c + ivec3(0, 0, 1)), cellAt(c + ivec3(1, 0, 1)), cellAt(c + ivec3(0, 1, 1)), cellAt(c + ivec3(1, 1, 1)));
+    a = mix(a, b, f.z);
+    vec2 r = mix(a.xy, a.zw, f.y);
+    return mix(r.x, r.y, f.x) + length(g - inside) * CELL * 0.8;
+}
+
+bool enter(vec3 o, vec3 d, out float t, out float end) {
+    vec3 inv = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+    vec3 a = (vec3(-1.17, FLOOR, -2.22) - o) * inv, b = (vec3(1.17, 0.66, 2.24) - o) * inv;
+    vec3 lo = min(a, b), hi = max(a, b);
+    t = max(max(lo.x, lo.y), max(0.0, lo.z));
+    end = min(hi.x, min(hi.y, hi.z));
+    return end > t;
+}
+
+float traceCar(vec3 o, vec3 d, int limit) {
+    float t, end;
+    if (!enter(o, d, t, end)) return -1.0;
+    float last = t;
+    for (int i = 0; i < limit && t <= end; ++i) {
+        vec3 p = o + t * d;
+        float far = coarse(p);
+        if (far > 0.075) { last = t; t += (far - 0.035) * 0.8; continue; }
+        float h = coach(p).x;
+        if (h < 0.0005) {
+            if (h < -0.0002) for (int j = 0; j < 6; ++j) {
+                float mid = 0.5 * (t + last);
+                if (coach(o + mid * d).x > 0.0) last = mid; else t = mid;
+            }
+            return t;
+        }
+        last = t;
+        t += max(h * 0.66, 0.0008);
+    }
+    return -1.0;
+}
+
+vec3 normalAt(vec3 p, float e) {
+    const vec2 k = vec2(1, -1);
+    return normalize(k.xyy * coach(p + k.xyy * e).x + k.yyx * coach(p + k.yyx * e).x +
+                     k.yxy * coach(p + k.yxy * e).x + k.xxx * coach(p + k.xxx * e).x);
+}
+
+float edge(float x, float half_, float w) {
+    return smoothstep(-w, w, half_ - abs(x)) * min(1.0, half_ / w * 1.6);
+}
+
+/* Light that arrives along a direction from every lamp, blurred by the lobe width of the surface. */
+vec3 lampsAlong(vec3 p, vec3 d, float blur, bool all) {
+    vec3 sum = vec3(0);
+    int n = int(shot.info.x);
+    for (int i = 0; i < n; ++i) {
+        Lamp l = shot.lamps[i];
+        if (!all && l.from.w == 0.0) continue;
+        vec3 face = l.v.w > 0.0 ? cross(l.u.xyz, l.v.xyz) : d;
+        float down = dot(d, face);
+        if (abs(down) < 1e-5) continue;
+        vec3 c = 0.5 * (l.from.xyz + l.to.xyz);
+        float t = dot(c - p, face) / down;
+        if (t <= 0.0) continue;
+        vec3 q = p + d * t - c;
+        float w = t * blur + 0.012 + l.color.w;
+        sum += l.color.rgb * edge(dot(q, l.u.xyz), l.u.w, w) * edge(dot(q, l.v.xyz), abs(l.v.w), w + 0.5 * abs(dot(l.to.xyz - l.from.xyz, l.v.xyz)));
+    }
+    return sum;
+}
+
+vec3 roomAlong(vec3 d, float blur) {
+    float up = smoothstep(-0.35 - blur, 0.75 + blur, d.y);
+    vec3 c = shot.wall.rgb * shot.mood.x * mix(0.30, 1.05, up);
+    /* Dark cards on both sides keep the outline readable in a bright room. */
+    float card = 1.0 - smoothstep(0.02, 0.50 + blur * 0.6, abs(d.y - 0.04));
+    card *= 0.72 + 0.28 * smoothstep(0.3, 0.8, abs(d.x));
+    return c * (1.0 - 0.94 * card) + vec3(0.004, 0.005, 0.007) * (0.4 + up);
+}
+
+vec3 surround(vec3 p, vec3 d, float blur) { return lampsAlong(p, d, blur, true) + roomAlong(d, blur); }
+
+/* Diffuse light from the nearest point of each lamp. */
+vec3 soak(vec3 p, vec3 n) {
+    vec3 sum = shot.wall.rgb * shot.mood.x * (0.55 + 0.45 * n.y);
+    int count = int(shot.info.x);
+    for (int i = 0; i < count; ++i) {
+        Lamp l = shot.lamps[i];
+        vec3 q = p - mix(l.from.xyz, l.to.xyz, moment);
+        float hv = abs(l.v.w);
+        vec3 near = l.u.xyz * clamp(dot(q, l.u.xyz), -l.u.w, l.u.w) + l.v.xyz * clamp(dot(q, l.v.xyz), -hv, hv);
+        vec3 way = near - q;
+        float d2 = dot(way, way) + 0.02, area = 4.0 * l.u.w * hv;
+        sum += l.color.rgb * area / (3.14159 * d2 + area) * sat(dot(n, way) / sqrt(d2) * 0.85 + 0.15);
+    }
+    return sum;
+}
+
+float openness(vec3 p, vec3 n, int start) {
+    float o = 0.0, w = 1.0;
+    for (int i = start; i <= 4; ++i) {
+        float h = 0.055 * float(i * i) * 0.55 + 0.02;
+        o += max(0.0, h - max(coarse(p + n * h), 0.0)) / h * w;
+        w *= 0.62;
+    }
+    return sat(1.0 - (start == 1 ? 0.52 : 0.40) * o);
+}
+
+float openness(vec3 p, vec3 n) { return openness(p, n, 1); }
+
+float hair(float d, float w) { return 1.0 - smoothstep(w, w + 0.0016, abs(d)); }
+
+/* Distance to the name on the tail, drawn with straight strokes. */
+float letters(vec2 p) {
+    const float gap = 0.078;
+    if (abs(p.y) > 0.03 || abs(p.x) > 0.25) return 1.0;
+    float at = clamp(round(p.x / gap + 2.5), 0.0, 5.0);
+    p.x -= (at - 2.5) * gap;
+    int k = int(at);
+    const float w = 0.020, h = 0.018;
+    if (k == 0) return min(min(segment(p, vec2(w, h), vec2(-w, h)), segment(p, vec2(-w, h), vec2(-w, 0))), min(segment(p, vec2(-w, 0), vec2(w, 0)), min(segment(p, vec2(w, 0), vec2(w, -h)), segment(p, vec2(w, -h), vec2(-w, -h)))));
+    if (k == 1 || k == 4) return min(segment(p, vec2(-w, h), vec2(w, h)), segment(p, vec2(0, h), vec2(0, -h)));
+    if (k == 2) return min(min(segment(p, vec2(-w, -h), vec2(-w, h)), segment(p, vec2(-w, h), vec2(w, h))), min(segment(p, vec2(w, h), vec2(w, 0)), min(segment(p, vec2(w, 0), vec2(-w, 0)), segment(p, vec2(0, 0), vec2(w, -h)))));
+    return min(segment(p, vec2(-w, -h), vec2(0, h)), segment(p, vec2(0, h), vec2(w, -h)));
+}
+
+Finish finishOf(vec3 p, vec3 n, vec3 eye) {
+    float x = abs(p.x), y = p.y, z = p.z;
+    float id = coach(p).y;
+    float arch = length(vec2(y + 0.337, abs(z) - 1.35));
+    Finish f = Finish(shot.paint.rgb, vec3(0), shot.paint.w, 0.34, 1.0, 1.0);
+    float power = shot.mood.z, stop = shot.mood.w;
+    if (id == TIRE) {
+        float a = atan(y + 0.337, z - sign(z) * 1.35) + spinAngle;
+        float tread = arch > 0.402 ? max(hair(fract(x * 24.0) - 0.5, 0.07), hair(fract(a * 24.0 + 7.0 * x) - 0.5, 0.05)) : hair(arch - 0.372, 0.0016);
+        f = Finish(vec3(0.017) * (1.0 - 0.6 * tread), vec3(0), 0.0, 0.55, 0.0, 1.0);
+    } else if (id == HUB) f = Finish(vec3(0.05, 0.052, 0.056), vec3(0), 1.0, 0.30, 0.0, 1.0);
+    else if (id == ALLOY) f = Finish(alloy * (abs(n.x) > 0.80 || z > 1.6 ? 1.25 : 0.22), vec3(0), 1.0, abs(n.x) > 0.80 ? 0.36 : 0.40, 0.0, 1.0);
+    else if (id == BOLT) f = Finish(alloy * 0.5, vec3(0), 1.0, 0.25, 0.0, 1.0);
+    else if (id == ROTOR) f = Finish(vec3(0.30, 0.29, 0.28) * (0.9 + 0.1 * sin(2600.0 * arch)), vec3(0), 1.0, 0.40, 0.0, 0.8);
+    else if (id == CALIPER) f = Finish(vec3(0.95, 0.56, 0.015), vec3(0), 0.0, 0.30, 1.0, 1.0);
+    else if (id == WELL) f = Finish(vec3(0.004), vec3(0), 0.0, 0.8, 0.0, 0.3);
+    else if (id == DARK) {
+        /* Honeycomb behind the intakes. */
+        vec2 g = vec2(p.x, y * 1.1547) / 0.020;
+        g.x += 0.5 * mod(floor(g.y), 2.0);
+        vec2 e = abs(fract(g) - 0.5);
+        float wire = smoothstep(0.34, 0.42, max(e.x, e.y * 0.9 + e.x * 0.35));
+        f = Finish(mix(vec3(0.0015), vec3(0.09), wire), vec3(0), wire, 0.35, 0.0, mix(0.2, 1.0, wire));
+    }
+    else if (id == TRIM) f = Finish(graphite, vec3(0), 0.3, 0.26, 0.6, 1.0);
+    else if (id == LAMPBED) f = Finish(vec3(0.02), vec3(0), 0.6, 0.22, 0.6, 1.0);
+    else if (id == LAMP) f = Finish(vec3(0.5), vec3(26.0, 29.0, 34.0) * power * smoothstep(0.0, 0.10, lidOpen - 0.7 * abs(x - 0.600) / 0.238), 0.0, 0.2, 0.0, 1.0);
+    else if (id == OPTIC) f = Finish(vec3(0.10, 0.12, 0.15), vec3(5.0, 6.0, 7.6) * power * smoothstep(0.75, 1.0, lidOpen), 0.0, 0.12, 1.0, 1.0);
+    else if (id == LID) f = Finish(vec3(0.010), vec3(0), 0.3, 0.22, 1.4, 1.0);
+    else if (id == LINK) f = Finish(vec3(0.3), vec3(2.6, 2.9, 3.4) * min(power, 1.5) * smoothstep(0.55, 1.0, lidOpen), 0.0, 0.2, 0.0, 1.0);
+    else if (id == TAILBED) {
+        f = Finish(vec3(0.006), vec3(1.1, 0.012, 0.004) * stop * exp(-70.0 * tailGraph(x, y)), 0.0, 0.10, 1.0, 1.0);
+        if (letters(vec2(p.x, y - 0.108) * 1.12) < 0.0028) f = Finish(alloy, vec3(0.30, 0.31, 0.33) * stop, 1.0, 0.3, 0.0, 1.0);
+    }
+    else if (id == TAIL) f = Finish(vec3(0.2, 0.002, 0.002), vec3(34.0, 0.55, 0.22) * smoothstep(0.0, 0.10, stop - 0.9 * x), 0.0, 0.2, 0.0, 1.0);
+    else if (id == PIPE) f = Finish(alloy * 0.9, vec3(0), 1.0, 0.36, 0.0, 1.0);
+    else {
+        float side = x - waistWidth(z, y), nose = z - noseDepth(x, y), rear = tailDepth(x, y, z);
+        float over = x - 0.84 + 0.62 * max(0.0, y - 0.187) + 0.102 * (z + 0.14) * (z + 0.14);
+        float back = max(max(z + 0.80, -1.70 - z), x - 0.665 - 0.165 * z);
+        back = max(back, 0.22 - y);
+        float wind = max(max(0.246 - y, 0.200 - z), x - 0.640 + 0.088 * z);
+        float lower = 0.246 - 0.045 * z + 0.053 * pow(abs(z + 0.145), 4.0);
+        float window = -blendShell(-lower + y, over + 0.040, 0.050);
+        window = -blendShell(-window, min(0.86 + z - 0.75 * (y - 0.25), 0.855 - z), 0.040);
+        float glass = min(min(back, wind), window);
+        bool top = y > 0.20 && n.y > -0.2;
+        /* The whole canopy is dark glass, as one piece with the roof. */
+        if (top && (glass < 0.0 || y > 0.33 && over < -0.02 && abs(z + 0.2) < 0.55)) {
+            f = Finish(vec3(0.0035, 0.004, 0.005), vec3(0), 0.0, 0.05, 1.6, 1.0);
+        } else if (top && glass < 0.010) f = Finish(graphite * 0.5, vec3(0), 0.0, 0.25, 0.6, 1.0);
+        else {
+            if (side > -0.06 && z > -0.90 && z < 0.95 && y > -0.52 && y < 0.24 - 0.045 * z) {
+                float seam = min(abs(z - 0.780 + 0.30 * y), abs(z + 0.590 - 0.30 * y));
+                f.shade *= 1.0 - 0.94 * hair(min(seam, abs(y + 0.480)), 0.0026);
+            }
+            if (z > 0.62 && y > 0.0 && nose < -0.16) f.shade *= 1.0 - 0.92 * hair(x - 0.665 + 0.06 * z, 0.0022);
+            if (z > 1.5 && y > -0.06) f.shade *= 1.0 - 0.92 * hair(nose + 0.16, 0.0022) * step(x, 0.665 - 0.06 * z);
+            if (z < -1.25 && y > 0.1 && x < 0.58) f.shade *= 1.0 - 0.92 * hair(rear + 0.055, 0.0022);
+            if (z < -1.25 && z > -2.02 && y > 0.1) f.shade *= 1.0 - 0.92 * hair(x - 0.58, 0.0022);
+            /* Flush door handle and fuel door. */
+            if (side > -0.05 && y < 0.2) {
+                vec2 grip = abs(vec2(z + 0.430, y - 0.020 + 0.05 * z)) - vec2(0.085, 0.012);
+                f.shade *= 1.0 - 0.85 * hair(length(max(grip, 0.0)) + min(max(grip.x, grip.y), 0.0) - 0.006, 0.0018);
+            }
+            if (p.x < 0.0 && y > 0.05 && z < -0.9) f.shade *= 1.0 - 0.8 * hair(length(vec2(z + 1.02, (y - 0.17) * 1.2)) - 0.066, 0.0018);
+            if (side < -0.016 && abs(z + 0.700 - 0.42 * y) < 0.057 && y < -0.05 && y > -0.36 ||
+                arch < 0.446 && x > 0.65 && abs(n.x) < 0.75 || y < -0.488 ||
+                nose < -0.010 && nose > -0.15 && z > 1.5 && (abs(lampLine(x, y)) < 0.034 && x > 0.32 && x < 0.88 || y < -0.33 && y > -0.48 && x < 0.62 || abs(x - 0.80) < 0.050 && y < -0.20 && y > -0.47) && abs(n.z) < 0.75 ||
+                y - hoodHeight(x, z) < -0.007 && abs(outlet(x, z).x) < 0.056 && abs(outlet(x, z).y) < 0.146 ||
+                rear < -0.008 && rear > -0.075 && x < 0.835 && y > 0.04 && y < 0.225 && abs(n.z) < 0.7 ||
+                z < -1.7 && y < -0.205 - 0.24 * smoothstep(0.50, 0.68, x))
+                f = Finish(graphite, vec3(0), 0.2, 0.42, 0.35, 1.0);
+        }
+    }
+    return f;
+}
+
+vec3 schlick(vec3 f0, float c) { return f0 + (1.0 - f0) * pow(1.0 - sat(c), 5.0); }
+
+/* Shading without another mirror bounce. */
+vec3 plainly(vec3 p, vec3 n, vec3 eye, Finish f, float open) {
+    float nv = sat(dot(n, eye));
+    vec3 r = reflect(-eye, n);
+    vec3 f0 = mix(vec3(0.04), f.base, f.metal);
+    vec3 c = f.base * (1.0 - f.metal) * soak(p, n) * open;
+    float blur = f.rough * f.rough * 1.9 + 0.01;
+    c += surround(p, r, blur) * schlick(f0, nv) * (1.0 - 0.45 * f.rough) * mix(open, 1.0, 0.35);
+    /* A satin metal also spreads part of its reflection over the whole room. */
+    c += f.base * f.metal * soak(p, n) * open * smoothstep(0.2, 0.45, f.rough) * 0.55;
+    return c * f.shade + f.glow;
+}
+
+float rng(inout uint k, uvec2 pixel) { k++; return hash(uvec3(pixel, k + uint(shot.info.y) * 977u)); }
+
+/* What a tinted window lets through. */
+vec3 inside(vec3 p, vec3 d) {
+    float t = 0.03;
+    for (int i = 0; i < 48 && t < 2.2; ++i) {
+        vec3 q = p + d * t;
+        vec2 h = cockpit(q);
+        if (h.x < 0.002) {
+            const vec2 k = vec2(1, -1);
+            vec3 n = normalize(k.xyy * cockpit(q + k.xyy * 0.003).x + k.yyx * cockpit(q + k.yyx * 0.003).x +
+                               k.yxy * cockpit(q + k.yxy * 0.003).x + k.xxx * cockpit(q + k.xxx * 0.003).x);
+            vec3 base = h.y == 1.0 ? vec3(0.30, 0.115, 0.045) : h.y == 3.0 ? vec3(0.5, 0.35, 0.2) : vec3(0.022);
+            vec3 c = base * soak(q, n) * sat(0.35 + 0.9 * (q.y + 0.1));
+            if (h.y == 1.0) c *= 0.75 + 0.25 * smoothstep(0.05, 0.12, abs(fract(q.y * 14.0) - 0.5));
+            if (h.y == 4.0) {
+                /* Two dials in front of the driver and a quiet map line in the middle. */
+                vec2 g = q.x > 0.16 ? vec2(abs(q.x - 0.33) - 0.075, q.y - 0.232) : vec2(q.x, q.y - 0.185);
+                float dial = q.x > 0.16 ? hair(length(g) - 0.030, 0.0016) : hair(g.y - 0.018 * sin(g.x * 40.0), 0.0014);
+                c = vec3(0.004, 0.006, 0.010) + (q.x > 0.16 ? vec3(1.6, 1.7, 1.9) : vec3(1.5, 0.10, 0.06)) * dial * shot.mood.z;
+            }
+            return c;
+        }
+        t += max(h.x, 0.004);
+    }
+    return vec3(0.002);
+}
+
+vec3 shadeCar(vec3 o, vec3 d, float t) {
+    vec3 p = o + t * d;
+    vec3 n = normalAt(p, max(0.0008, t * 0.00030 / shot.lens.x));
+    if (dot(n, d) > 0.0) n = normalize(n - d * dot(n, d) * 1.02);
+    vec3 eye = -d;
+    Finish f = finishOf(p, n, eye);
+    float open = openness(p, n);
+    float nv = sat(dot(n, eye));
+    vec3 c;
+    bool painted = f.metal > 0.35 && f.coat == 1.0 && f.glow == vec3(0);
+    if (painted) {
+        /* Pigment under lacquer: light crosses the color twice, more at the edges. */
+        vec3 deep = pow(max(f.base, vec3(1e-4)), vec3(1.0 + 0.55 * (1.0 - nv)));
+        vec3 r = reflect(-eye, n);
+        float grain = hash(uvec3(ivec3(floor(p * 1500.0)) + 9000));
+        vec3 wide = surround(p, r, 0.42) * 0.62 + surround(p, normalize(r + n * 0.6), 0.75) * 0.38;
+        c = deep * (wide * (0.82 + 0.36 * grain * f.metal) + soak(p, n) * 0.16) * mix(open, 1.0, 0.15) * f.shade;
+    } else c = plainly(p, n, eye, f, open);
+    if (f.coat > 1.5) c += inside(p, normalize(d - n * 0.12)) * 0.55 * (1.0 - pow(1.0 - nv, 4.0));
+    if (f.coat > 0.0) {
+        vec3 r = reflect(-eye, n);
+        float k = 0.04 + 0.70 * pow(1.0 - nv, 5.0) * smoothstep(0.0, 0.12, nv);
+        vec3 seen;
+        vec3 q = p + n * 0.012;
+        float hit = traceCar(q + r * 0.012, r, 90);
+        if (hit > 0.0) {
+            vec3 a = q + r * (0.012 + hit), m = normalAt(a, 0.002);
+            seen = plainly(a, m, -r, finishOf(a, m, -r), openness(a, m));
+        } else {
+            seen = surround(p, r, 0.004);
+            if (r.y < -0.001) {
+                vec3 a = p + r * ((FLOOR - p.y) / r.y);
+                seen = mix(seen, soak(a, vec3(0, 1, 0)) * 0.05 * openness(a, vec3(0, 1, 0)) + surround(a, reflect(r, vec3(0, 1, 0)), 0.05) * 0.12, 0.92);
+            }
+        }
+        c += seen * k * min(f.coat, 1.35) * mix(1.0, f.shade, 0.8);
+    }
+    return c;
+}
+
+/* Glow of the lamps in thin mist, integrated in closed form along the ray. */
+vec3 mist(vec3 o, vec3 d, float end) {
+    if (shot.wall.w <= 0.0) return vec3(0);
+    vec3 sum = vec3(0);
+    int n = int(shot.info.x);
+    for (int i = 0; i < n; ++i) {
+        Lamp l = shot.lamps[i];
+        vec3 c = mix(l.from.xyz, l.to.xyz, moment);
+        for (int j = -1; j <= 1; ++j) {
+            vec3 q = c + l.u.xyz * l.u.w * 0.66 * float(j) - o;
+            float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 0.0) + 0.10 + 0.1 * l.u.w);
+            sum += l.color.rgb * l.u.w * abs(l.v.w) * (atan((end - b) / h) + atan(b / h)) / h;
+        }
+    }
+    return sum * shot.wall.w;
+}
+
+vec3 photograph(vec2 uv, inout uint k, uvec2 pixel) {
+    vec3 o = mix(shot.eye.xyz, shot.eyeTo.xyz, moment), aim = mix(shot.aim.xyz, shot.aimTo.xyz, moment);
+    float lens = mix(shot.lens.x, shot.lens.y, moment), roll = mix(shot.lens.z, shot.lens.w, moment);
+    vec3 ahead = normalize(aim - o);
+    vec3 right = normalize(cross(abs(ahead.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0), ahead)), up = cross(ahead, right);
+    uv = mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * uv;
+    vec3 d = ahead + (right * uv.x + up * uv.y) / lens;
+    float r = sqrt(rng(k, pixel)) * shot.focus.y, a = 6.2831853 * rng(k, pixel);
+    vec3 shift = right * r * cos(a) + up * r * sin(a);
+    d = normalize(d * shot.focus.x - shift);
+    o += shift;
+    float t = traceCar(o, d, 260);
+    vec3 c;
+    float end;
+    if (t > 0.0) { c = shadeCar(o, d, t); end = t; }
+    else {
+        float down = d.y < -1e-4 ? (FLOOR - o.y) / d.y : 1e6;
+        vec3 wall = shot.wall.rgb * shot.mood.x * (0.62 + 0.38 * smoothstep(-0.1, 0.6, d.y)) + vec3(0.0015, 0.002, 0.003);
+        c = wall + lampsAlong(o, d, 0.0, false);
+        end = min(down, 40.0);
+        if (down < 60.0) {
+            vec3 q = o + d * down, n = vec3(0, 1, 0);
+            float open = openness(q + vec3(0, 0.002, 0), n, 2);
+            vec3 way = abs(q) - vec3(1.0, 10.0, 2.1);
+            open *= 1.0 - 0.75 * exp(-3.2 * max(0.0, coarse(q)) - 0.2);
+            float white = shot.mood.x, ahead = q.z - 2.15;
+            vec2 spread = vec2(abs(q.x) - 0.60, 0.0);
+            float pool = ahead > 0.0 ? smoothstep(0.0, 1.0, ahead) * exp(-spread.x * spread.x / (0.10 + 0.10 * ahead * ahead) - 0.30 * ahead) : 0.0;
+            vec3 base = mix(vec3(0.020), vec3(0.62), sat(white));
+            vec3 ground = base * soak(q, n) * open + vec3(0.050, 0.056, 0.066) * pool * shot.mood.z * lidOpen;
+            float gloss = shot.info.z;
+            vec2 j = (vec2(rng(k, pixel), rng(k, pixel)) - 0.5) * gloss;
+            vec3 m = reflect(d, normalize(vec3(j.x, 1.0, j.y)));
+            float f = 0.05 + 0.95 * pow(1.0 - sat(-d.y), 5.0);
+            f = mix(f * 0.9 + 0.10, f * 0.45, sat(white));
+            float hit = traceCar(q + m * 0.002, m, 130);
+            vec3 seen = hit > 0.0 ? vec3(0) : lampsAlong(q, m, 0.02, false) + roomAlong(m, 0.02);
+            if (hit > 0.0) { vec3 b = q + m * (hit + 0.002), bn = normalAt(b, 0.002); seen = plainly(b, bn, -m, finishOf(b, bn, -m), openness(b, bn)); }
+            ground += seen * f;
+            float away = smoothstep(7.0, 26.0, length(q.xz));
+            c = mix(ground, wall, away);
+        }
+    }
+    return c + mist(o, d, end);
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= push.width || pixel.y >= push.height) return;
+    vec2 size = vec2(push.width, push.height);
+    vec3 sum = vec3(0);
+    for (uint i = push.first; i < push.first + push.count; ++i) {
+        uint k = i * 16u;
+        float total = push.p.x;
+        moment = (float(i) + rng(k, pixel)) / total;
+        lidOpen = shot.eye.w;
+        spinAngle = mix(shot.focus.z, shot.focus.w, moment);
+        vec2 j = fract(vec2(float(i) * 0.7548777 + 0.5, float(i) * 0.5698403 + 0.5));
+        vec2 uv = (vec2(pixel) + j - 0.5 * size) / size.y;
+        vec3 c = photograph(vec2(uv.x, -uv.y), k, pixel);
+        /* Weighting by brightness keeps lamp edges smooth. */
+        if (any(isnan(c)) || any(isinf(c))) c = vec3(0);
+        sum += c / (1.0 + luma(c) * 0.30);
+    }
+    uint at = pixel.y * push.width + pixel.x;
+    vec4 old = push.first == 0u ? vec4(0) : colors[push.sum].v[at];
+    colors[push.sum].v[at] = old + vec4(sum, float(push.count));
+}
