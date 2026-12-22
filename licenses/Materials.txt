@@ -1,0 +1,13 @@
+Materials and models of the Valley scenes
+
+The prepared files in the asset archive come from these works.
+
+Poly Haven, https://polyhaven.com, CC0 1.0 Universal
+    Textures leafy_grass, forest_ground_04, rock_face_03, rocks_ground_02, snow_02,
+    asphalt_04, mossy_rock, aerial_rocks_02 and pine_bark, resized to 1024x1024.
+    Models fir_tree_01, grass_medium_01, grass_medium_02, fern_02, rock_moss_set_01 and
+    rock_moss_set_02, simplified, with twigs baked to cards.
+
+Car Concept from the Khronos glTF Sample Assets, CC BY 4.0
+    Rescaled, regrouped and without the license plate and the steering wheel emblem.
+    The attribution is in CarConcept-CC-BY-4.0.txt.

@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+data=$(realpath "${1:?Name the folder with the prepared materials}")
+out=$(realpath "${2:?Name the output folder}")
+work=$(mktemp -d "$out/bundle.XXXXXXXX")
+trap 'rm -r "$work"' EXIT
+tools/shaders "$work/shaders"
+mkdir "$work/data"
+cp "$data"/*.raw "$work/data/"
+cp licenses/Materials.txt licenses/CarConcept-CC-BY-4.0.txt "$work/data/"
+tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$work" -cf - data shaders | gzip -n9 > "$out/strata-assets.tar.gz"
+sha256sum "$out/strata-assets.tar.gz"
