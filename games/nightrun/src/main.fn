@@ -8,6 +8,7 @@ struct night {
     world game.World
     race game.Race
     me i32
+    stuck f64 = 0.0
 }
 
 /// Five cars on a dark mountain road, eight gates and one finish.
@@ -24,7 +25,6 @@ fn begin() night {
     }
     var race = game.Sprint(&world, -400.0, 160.0, 8)
     const paints = [math.Vector(0.02, 0.10, 0.42), math.Vector(0.55, 0.55, 0.57), math.Vector(0.015, 0.016, 0.018), math.Vector(0.62, 0.22, 0.01)]
-    const pace = [0.60, 0.56, 0.52, 0.48]
     var i usize = 0
     var row = 0.0
     while i < 4 {
@@ -59,10 +59,11 @@ fn main() i32 {
         const me = now.me
         const mine = now.race.Entry(me)
         if app.Filming() || app.Held(game.Key.H) {
-            if now.race.Running() && !mine.Done { now.world.Pilot(me, game.Pilot { Lane = 0.0 Top = 62.0 Courage = 0.74 }) }
+            if now.race.Running() && !mine.Done { now.world.Pilot(me, game.Pilot { Lane = 0.0 Top = 60.0 Courage = 0.86 }) }
         } else {
             if now.race.Running() && !mine.Done { now.world.Drive(me, app.Wheel()) }
         }
+        pace(&now)
         now.world.Step(app.Steps)
         const events = now.race.Step(&now.world, app.Seconds)
         events.Each(fn(i i32, event game.Event) void capture(&app, &now, me) {
@@ -74,6 +75,7 @@ fn main() i32 {
             app.Sounds.Hit(hit / 12.0)
             chase.Shake(hit / 12.0)
         }
+        if rescue(&now, app.Seconds) { chase.Cut() }
         const ride = now.world.Ride(me)
         app.Sounds.Listen(now.world, me)
         game.Board(&app, now.world, now.race, me)
@@ -86,18 +88,44 @@ fn main() i32 {
     0
 }
 
+/// Rivals wait a little for a driver who is far behind and push when they are caught.
+fn pace(&now night) void {
+    if !now.race.Running() { return }
+    const mine = now.world.Ride(now.me).Z
+    var lane = 1.9
+    var rank = 0.0
+    now.race.Entries.Each(
+        fn(i i32, entry game.Entry) void capture(&now, &lane, &rank, mine) {
+            discard i
+            if entry.Car == now.me || entry.Done { return }
+            const lead = now.world.Ride(entry.Car).Z - mine
+            const top = 47.0 - rank - math.Clamp(lead * 0.10, -6.0, 13.0)
+            now.world.Pilot(entry.Car, game.Pilot { Lane = lane Top = top Courage = 0.72 - 0.03 * rank })
+            lane = -lane
+            rank += 1.0
+        }
+    )
+}
+
+/// Puts the driver back on the road after two seconds against a tree or far away from the asphalt.
+fn rescue(&now night, seconds f64) bool {
+    const ride = now.world.Ride(now.me)
+    const lost = math.Magnitude(now.world.Lane(now.me)) > 16.0 || math.Magnitude(ride.Speed) < 1.5
+    if !lost || !now.race.Running() || now.race.Clock < 3.0 {
+        now.stuck = 0.0
+        return false
+    }
+    now.stuck += seconds
+    if now.stuck < 2.0 { return false }
+    now.stuck = 0.0
+    now.world.Reset(now.me, ride.Z, 0.0)
+    true
+}
+
 fn react(&app game.App, &now night, me i32, event game.Event) void {
     match event.Kind {
         Beep: app.Sounds.Chime(440.0, 0.30)
-        Go: {
-            app.Sounds.Chime(880.0, 0.40)
-            var lane = 1.9
-            now.race.Entries.Each(fn(i i32, entry game.Entry) void capture(&now, &lane, me) {
-                const place = f64.From(i)
-                if entry.Car != me { now.world.Pilot(entry.Car, game.Pilot { Lane = lane Top = 58.0 Courage = 0.62 - 0.045 * place }) }
-                lane = -lane
-            })
-        }
+        Go: app.Sounds.Chime(880.0, 0.40)
         Gate: { if event.Car == me { app.Sounds.Chime(660.0, 0.30) } }
         Miss: { if event.Car == me { app.Sounds.Chime(180.0, 0.40) } }
         Finish: {

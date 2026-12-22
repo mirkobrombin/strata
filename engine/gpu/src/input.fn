@@ -18,7 +18,7 @@ struct Input {
     keys [16]u32 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     count usize = 0
     modifiers u32 = 0
-    /// Characters typed, after the keyboard layout.
+    /// Characters typed while Device.Typing is on, after the keyboard layout.
     Text String = ""
 
     fn next(&self) void {

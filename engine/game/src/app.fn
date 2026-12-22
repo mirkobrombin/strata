@@ -87,6 +87,7 @@ struct App {
     Frame i32 = 0
     speaker gpu.Speaker = gpu.Speaker {}
     pad gpu.Pad = gpu.Pad {}
+    keys runtime.Keys = runtime.Keys {}
     last u64 = 0
     pending u64 = 0
     began u64 = 0
@@ -143,14 +144,17 @@ struct App {
     /// Reports a key in the frame in which it goes down.
     fn Pressed(self, key Key) bool { self.Device.Input.Key(scan(key)) }
 
-    /// Reads wheel and pedals from W A S D, the arrows, Space or a controller.
-    fn Wheel(self) runtime.Inputs {
+    /// Reads the driver: W A S D or the arrows, Space for the handbrake, or a controller with A for the handbrake.
+    fn Wheel(&self) runtime.Inputs {
         if self.Filming() { return runtime.Inputs {} }
         var input = runtime.Inputs {}
         if self.Held(Key.W) || self.Held(Key.Up) { input.Throttle = 1.0 }
-        if self.Held(Key.S) || self.Held(Key.Down) || self.Held(Key.Space) { input.Brake = 1.0 }
-        if self.Held(Key.A) || self.Held(Key.Left) { input.Steer += 1.0 }
-        if self.Held(Key.D) || self.Held(Key.Right) { input.Steer -= 1.0 }
+        if self.Held(Key.S) || self.Held(Key.Down) { input.Brake = 1.0 }
+        if self.Held(Key.Space) || self.pad.Held(0) { input.Handbrake = 1.0 }
+        const left = self.Held(Key.A) || self.Held(Key.Left)
+        const right = self.Held(Key.D) || self.Held(Key.Right)
+        const seconds = self.Seconds
+        input.Steer = self.keys.Turn(left, right, seconds)
         input.Throttle = math.Most(input.Throttle, self.pad.Axis(5))
         input.Brake = math.Most(input.Brake, self.pad.Axis(4))
         input.Steer = math.Clamp(input.Steer - self.pad.Axis(0), -1.0, 1.0)

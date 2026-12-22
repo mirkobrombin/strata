@@ -21,11 +21,29 @@ struct Ride {
     Obstacle u64
 }
 
-/// What a driver does with the wheel and the pedals. Steer is positive to the left.
+/// What a driver does with the wheel, the pedals and the handbrake. Steer is positive to the left.
 struct Inputs {
     Throttle f64 = 0.0
     Brake f64 = 0.0
     Steer f64 = 0.0
+    Handbrake f64 = 0.0
+}
+
+/// Turns two keys into a smooth wheel. It turns in softly, returns faster and changes sides fastest.
+struct Keys {
+    value f64 = 0.0
+
+    fn Turn(&self, left bool, right bool, seconds f64) f64 {
+        var wanted = 0.0
+        if left { wanted += 1.0 }
+        if right { wanted -= 1.0 }
+        var rate = 7.5
+        if wanted == 0.0 { rate = 11.0 }
+        if wanted * self.value < 0.0 { rate = 13.0 }
+        const gap = wanted - self.value
+        self.value += gap * saturate(rate * seconds)
+        self.value
+    }
 }
 
 fn gearTop(gear i32) f64 {
@@ -44,23 +62,75 @@ struct Car {
     spin f64 = 0.0
     gear i32 = 1
     wet f64 = 0.0
+    sliding bool = false
+    braked bool = false
+    /// Share of each bend that an arcade car takes by itself, from 0 to 1.
+    Help f64 = 0.0
 
     fn Step(&self, input Inputs, wet f64) bool {
         const feet = pedals(self.body, &self.stopped, input.Throttle, input.Brake)
-        const gap = bounded(input.Steer, 1.0) - self.wheel
-        self.wheel += bounded(gap, 0.035)
-        const speed = self.body.speed
-        const limit = 1.0 / (1.0 + speed * speed * 0.0042)
-        const controls = Controls { throttle = feet[0]brake = feet[1]steer = self.wheel * limit }
+        const controls = self.controls(input, feet)
         const next = vehicleDrive(self.body, controls, wet, self.Build, &self.cache) else { return false }
         self.body = next
         self.wet = wet
+        self.braked = input.Brake > 0.5
         self.spin += next.speed / 120.0 / 0.37
         if self.spin > 6283.1853 { self.spin -= 6283.1853 }
         if self.gear < 6 && next.speed > gearTop(self.gear) * 0.97 { self.gear += 1 }
         if self.gear > 1 && next.speed < gearTop(self.gear - 1) * 0.78 { self.gear -= 1 }
         true
     }
+
+    fn controls(&self, input Inputs, feet [2]f64) Controls {
+        const b = self.body
+        if self.Build.Arcade {
+            self.wheel = bounded(input.Steer, 1.0)
+            self.judge(input)
+            var brake = feet[1]
+            const hand = saturate(input.Handbrake)
+            if hand * 0.35 > brake { brake = hand * 0.35 }
+            var throttle = feet[0]
+            if self.sliding {
+                if throttle > 0.0 { brake = brake * 0.35 }
+            }
+            const push = self.guide(input)
+            return Controls { throttle = throttle brake = brake steer = self.wheel + push slide = self.sliding }
+        }
+        const gap = bounded(input.Steer, 1.0) - self.wheel
+        self.wheel += bounded(gap, 0.035)
+        const limit = 1.0 / (1.0 + b.speed * b.speed * 0.0042)
+        Controls { throttle = feet[0]brake = feet[1]steer = self.wheel * limit }
+    }
+
+    /// Starts a drift on the handbrake, or on a tap of the brake with the throttle held, and ends it when the car runs straight.
+    fn judge(&self, input Inputs) void {
+        const turn = magnitude(input.Steer)
+        const tapped = input.Brake > 0.5 && !self.braked && input.Throttle > 0.5
+        if !self.sliding {
+            if self.body.speed > 12.0 && turn > 0.35 && (tapped || input.Handbrake > 0.5) { self.sliding = true }
+            return
+        }
+        const slip = magnitude(slipOf(self.body))
+        if self.body.speed < 7.0 || (turn < 0.2 && slip < 0.12) || (input.Throttle < 0.1 && input.Handbrake < 0.1 && slip < 0.2) { self.sliding = false }
+    }
+
+    /// Part of the bend that the car takes by itself while it runs along the road.
+    fn guide(self, input Inputs) f64 {
+        const b = self.body
+        if self.Help <= 0.0 || self.sliding || b.speed < 8.0 { return 0.0 }
+        const z = b.position.z
+        const road = angleOf(roadX(z + 0.5) - roadX(z - 0.5), 1.0)
+        const off = turnBetween(b.yaw, road)
+        if magnitude(off) > 0.5 || magnitude(self.Lane()) > 6.0 { return 0.0 }
+        const calm = 1.0 - 0.6 * magnitude(bounded(input.Steer, 1.0))
+        const rate = roadBend(z + b.speed * 0.12) * b.speed + 0.9 * off * calm
+        self.Help * rate / turnLimit(b.speed, self.grip())
+    }
+
+    fn grip(self) f64 { (self.Build.Grip - 0.32 * saturate(self.wet)) * (1.0 + self.Build.Downforce * self.body.speed * self.body.speed) }
+
+    /// Whether the car is drifting.
+    fn Sliding(self) bool { self.sliding }
 
     fn Ride(self) Ride {
         const b = self.body
@@ -73,12 +143,22 @@ struct Car {
             Roll = b.roll
             Speed = b.speed
             Drift = b.drift
-            Steer = self.wheel * 0.55 / (1.0 + b.speed * b.speed * 0.0042)
+            Steer = self.front()
             Spin = self.spin
             Gear = self.gear
             Revs = saturate(0.12 + 0.88 * magnitude(b.speed) / gearTop(self.gear))
             Obstacle = b.obstacle
         }
+    }
+
+    /// Angle of the front wheels, which point into the turn or against a drift.
+    fn front(self) f64 {
+        const b = self.body
+        if !self.Build.Arcade { return self.wheel * 0.55 / (1.0 + b.speed * b.speed * 0.0042) }
+        if b.speed < 1.0 { return self.wheel * 0.45 }
+        const path = 2.7 * b.yawRate / b.speed
+        if self.sliding { return bounded(path - 0.85 * slipOf(b), 0.6) }
+        bounded(path * 1.6, 0.5)
     }
 
     /// Stands the car on the road. Lane is the distance to the left of the center line.
@@ -91,6 +171,7 @@ struct Car {
         self.stopped = 0
         self.wheel = 0.0
         self.gear = 1
+        self.sliding = false
     }
 
     /// Distance to the left of the center line.
@@ -123,11 +204,13 @@ struct Car {
         const z = goal - b.position.z
         const curve = 2.0 * (x * c - z * s) / (x * x + z * z)
         const turn = (2.7 * curve + 0.35 * (b.speed * curve - b.yawRate)) / 0.55
+        var steer = turn * (1.0 + b.speed * b.speed * 0.0042)
+        if self.Build.Arcade { steer = curve * b.speed / turnLimit(b.speed, self.grip()) }
         const gap = wanted - b.speed
         Inputs {
             Throttle = saturate(gap * 0.7)
             Brake = saturate((-gap - 0.4) * 0.35)
-            Steer = bounded(turn * (1.0 + b.speed * b.speed * 0.0042), 1.0)
+            Steer = bounded(steer, 1.0)
         }
     }
 
@@ -144,6 +227,12 @@ struct Car {
         self.body.speed += x * s + z * c
         self.body.drift += x * c - z * s
     }
+}
+
+/// Shortest turn from one heading to another.
+fn turnBetween(from f64, to f64) f64 {
+    const turn = to - from
+    turn - 6.283185307179586 * floorReal(turn / 6.283185307179586 + 0.5)
 }
 
 /// Curvature of the center line, positive for a bend to the left.

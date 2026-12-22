@@ -7,6 +7,7 @@ struct Controls {
     throttle f64
     brake f64
     steer f64
+    slide bool = false
 }
 
 struct Vehicle {
@@ -55,6 +56,50 @@ struct Build {
     Grip f64 = 0.86
     /// Extra grip for each (m/s)2.
     Downforce f64 = 0.0
+    /// The wheel sets how sharply the car turns, and drifts are held for the driver.
+    Arcade bool = false
+}
+
+/// Horizontal acceleration of the body and of its turn.
+struct thrust {
+    side f64
+    ahead f64
+    turn f64
+    lean f64
+}
+
+/// Highest turn rate that the arcade tires allow at a speed.
+fn turnLimit(speed f64, grip f64) f64 {
+    const pace = root(speed * speed + 1.0)
+    const slow = pace / 7.0
+    const fast = grip * 9.81 / pace
+    if slow < fast { return slow }
+    fast
+}
+
+/// Angle between the nose and the direction of travel, positive when the nose points into a left turn.
+fn slipOf(car Vehicle) f64 {
+    if car.speed < 3.0 { return 0.0 }
+    angleOf(-car.drift, car.speed)
+}
+
+fn arcadeThrust(car Vehicle, input Controls, grip f64, ahead f64, contacts i32) thrust {
+    if contacts == 0 { return thrust { side = 0.0 ahead = 0.0 turn = 0.0 lean = 0.0 } }
+    const steer = bounded(input.steer, 1.0)
+    if input.slide {
+        const hold = 1.15 * grip / 1.7
+        const side = -hold * car.drift
+        const path = side / root(car.speed * car.speed + 1.0)
+        const wanted = steer * (0.20 + 0.32 * saturate(input.throttle))
+        const turn = path + 3.6 * (wanted - slipOf(car))
+        return thrust { side = side ahead = ahead turn = 9.0 * (turn - car.yawRate) lean = side * 0.3 }
+    }
+    var turn = steer * turnLimit(car.speed, grip)
+    if car.speed < 0.0 { turn = -turn }
+    const pace = root(car.speed * car.speed)
+    if pace < 1.0 { turn = turn * pace }
+    const side = -9.0 * car.drift
+    thrust { side = side ahead = ahead turn = 11.0 * (turn - car.yawRate) lean = side * 0.3 }
 }
 
 fn bounded(value f64, limit f64) f64 {
@@ -145,18 +190,20 @@ fn vehicleDrive(car Vehicle, input Controls, wet f64, build Build, &cache TileCa
         torque * 0.45 - brake * 0.59)
     const trail = axleForce(car.speed, car.drift - car.yawRate * 1.35, 0.0, grip * (load - frontLoad),
         torque * 0.55 - brake * 0.41)
-    const lateral = lead.x + trail.x
-    var acceleration = lead.z + trail.z - build.Drag * car.speed * car.speed
-    if reverse { acceleration = lead.z + trail.z + build.Drag * car.speed * car.speed }
+    var force = thrust { side = lead.x + trail.x ahead = lead.z + trail.z turn = (lead.x - trail.x) * (1.35 / 1.82) lean = lead.x + trail.x }
+    if build.Arcade { force = arcadeThrust(car, input, grip, torque - brake, contacts) }
+    const lateral = force.side
+    var acceleration = force.ahead - build.Drag * car.speed * car.speed
+    if reverse { acceleration = force.ahead + build.Drag * car.speed * car.speed }
     if contacts > 0 {
         acceleration = acceleration - resistance
     }
-    const pitchMoment = (2.0 * frontLoad - load) * 1.35 + (lead.z + trail.z) * 0.49
+    const pitchMoment = (2.0 * frontLoad - load) * 1.35 + force.ahead * 0.49
     next.pitchRate = car.pitchRate + pitchMoment * dt / 1.65
-    next.rollRate = car.rollRate + (rollMoment + lateral * 0.49) * dt / 0.54
+    next.rollRate = car.rollRate + (rollMoment + force.lean * 0.49) * dt / 0.54
     next.pitch = car.pitch + next.pitchRate * dt
     next.roll = car.roll + next.rollRate * dt
-    next.yawRate = car.yawRate + (lead.x - trail.x) * (1.35 / 1.82) * dt
+    next.yawRate = car.yawRate + force.turn * dt
     next.yaw = car.yaw + next.yawRate * dt
     const right = vector(heading.z, 0.0, -heading.x)
     const velocity = add(scale(heading, car.speed + acceleration * dt), scale(right, car.drift + lateral * dt))

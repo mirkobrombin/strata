@@ -11,6 +11,8 @@ extern c fn windowExtensions(window usize, count *u32, names *usize) i32 as SDL_
 extern c fn windowSurface(window usize, instance usize, surface *u64) i32 as SDL_Vulkan_CreateSurface
 extern c fn windowSize(window usize, width *i32, height *i32) void as SDL_GetWindowSize
 extern c fn drawableSize(window usize, width *i32, height *i32) void as SDL_Vulkan_GetDrawableSize
+extern c fn startText() void as SDL_StartTextInput
+extern c fn stopText() void as SDL_StopTextInput
 extern c fn delay(milliseconds u32) void as SDL_Delay
 extern c fn pollEvent(event *void) i32 as SDL_PollEvent
 extern c fn keyboard(length *i32) *const u8 as SDL_GetKeyboardState
@@ -49,6 +51,7 @@ fn openInstance(options Options) Result<host, String> {
             window = createWindow(title, centered, centered, options.Width, options.Height, 0x10002020)
             free(title)
             count = 32
+            if window != 0 { stopText() }
             if window == 0 || windowExtensions(window, addressOf(count), names) == 0 {
                 quit()
                 return .Err("SDL cannot open a Vulkan window")
@@ -278,6 +281,12 @@ methods Device {
             free(event)
             return open
         }
+    }
+
+    /// Starts or ends typing. While it is on, an input method may keep letters from Held and Key.
+    fn Typing(self, on bool) void {
+        // SAFETY: SDL is running while the window is open.
+        unsafe { if on { startText() } else { stopText() } }
     }
 
     /// Reports whether the key with this SDL scan code is held.

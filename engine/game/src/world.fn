@@ -27,11 +27,13 @@ struct bulb {
 struct Model {
     Build runtime.Build
     Paint math.Vec3
+    /// Share of each bend that the car takes by itself under a driver.
+    Help f64 = 0.45
 }
 
 fn StrataGT() Model {
     Model {
-        Build = runtime.Build { Pull = 9.5 Power = 330.0 Drag = 0.0011 Brake = 12.0 Grip = 1.3 Downforce = 0.00012 }
+        Build = runtime.Build { Pull = 10.5 Power = 360.0 Drag = 0.0011 Brake = 15.0 Grip = 1.9 Arcade = true }
         Paint = math.Vector(0.46, 0.010, 0.012)
     }
 }
@@ -170,7 +172,8 @@ struct World {
 
     /// Puts a car on the road. Z is the distance along the valley and lane is meters to the left of the center.
     fn AddCar(&self, model Model, z f64, lane f64) i32 {
-        const body = runtime.NewCar(model.Build, z, lane)
+        var body = runtime.NewCar(model.Build, z, lane)
+        body.Help = model.Help
         const at = body.Ride()
         const id = self.Spawn(Place { Position = math.Vector(at.X, at.Y, at.Z) Yaw = at.Yaw })
         self.cars.Set(id, racer { body = body paint = model.Paint })
@@ -190,7 +193,14 @@ struct World {
 
     /// Hands a car to an automatic driver.
     fn Pilot(&self, car i32, pilot Pilot) void {
-        discard self.cars.Edit(car, fn(&item racer) void capture(pilot) { item.pilot = .Some(pilot) })
+        discard self.cars.Edit(car, fn(&item racer) void capture(pilot) {
+            var next = pilot
+            match item.pilot {
+                Some(old): { next.offset = old.offset }
+                None: {}
+            }
+            item.pilot = .Some(next)
+        })
     }
 
     /// Stops a car: brakes on, no pilot.
@@ -228,6 +238,13 @@ struct World {
         var lane = 0.0
         discard self.cars.Visit(car, fn(item racer) void capture(&lane) { lane = item.body.Lane() })
         lane
+    }
+
+    /// Whether a car is in a drift.
+    fn Drifting(self, car i32) bool {
+        var value = false
+        discard self.cars.Visit(car, fn(item racer) void capture(&value) { value = item.body.Sliding() })
+        value
     }
 
     fn Throttle(self, car i32) f64 {
