@@ -1,0 +1,208 @@
+package strata.valley
+
+import std.format
+import strata.gpu
+import strata.runtime
+
+extern c fn arc(y f64, x f64) f64 as atan2
+extern c fn ticks() u64 as SDL_GetTicks64
+
+fn milliseconds() u64 {
+    // SAFETY: SDL is running while the window is open.
+    unsafe { return ticks() }
+}
+
+fn strataRoad(z f64) vec3 { vector(runtime.RoadCenter(z), runtime.RoadHeight(z), z) }
+
+/// The chase camera trails the car and looks slightly ahead of it.
+struct chase {
+    yaw f64
+    height f64
+    distance f64 = 6.4
+
+    fn follow(&self, car pose, speed f64, seconds f64) void {
+        const lag = 1.0 - exponential(-4.5 * seconds)
+        var turn = car.yaw - self.yaw
+        while turn > 3.14159265 { turn -= 6.2831853 }
+        while turn < -3.14159265 { turn += 6.2831853 }
+        self.yaw += turn * lag
+        const rise = car.position.y - self.height
+        self.height += rise * (1.0 - exponential(-9.0 * seconds))
+        const wanted = 6.1 + 0.035 * magnitude(speed)
+        const gap = wanted - self.distance
+        self.distance += gap * lag
+    }
+
+    fn look(self, car pose, seconds f64) camera {
+        const back = vector(sine(self.yaw), 0.0, cosine(self.yaw))
+        const x = car.position.x - back.x * self.distance
+        const z = car.position.z - back.z * self.distance
+        const y = most(self.height + 1.15, runtime.ValleyHeight(x, z) + 0.8)
+        const eye = vector(x, y, z)
+        const target = vector(car.position.x + back.x * 5.0, self.height + 0.35, car.position.z + back.z * 5.0)
+        camera {
+            eye = eye
+            frame = lookAlong(subtract(target, eye))
+            lens = number("VALLEY_LENS", 1.55)
+            sun = sunDirection()
+            rain = number("VALLEY_RAIN", 0.0)
+            wet = number("VALLEY_WET", 0.0)
+            seconds = seconds
+        }
+    }
+}
+
+fn sunDirection() vec3 {
+    const height = number("VALLEY_SUN", 0.55)
+    const side = number("VALLEY_SUNTURN", 2.4)
+    vector(sine(side) * cosine(height), sine(height), cosine(side) * cosine(height))
+}
+
+/// Applies one frame of simulation time in steps of 1/120 second.
+struct driver {
+    spin f64 = 0.0
+    steer f64 = 0.0
+
+    fn advance(&self, &game runtime.DrivingSession, steps i32, throttle f64, brake f64, turn f64, assist bool) bool {
+        var left = steps
+        while left > 0 {
+            const gap = turn - self.steer
+            self.steer += most(-0.028, least(0.028, gap))
+            const speed = magnitude(game.Speed())
+            const limit = 1.0 / (1.0 + speed * speed * 0.0065)
+            if !game.FreeDrive(throttle, brake, self.steer * limit, assist) { return false }
+            self.spin += game.Speed() / 120.0 / 0.37
+            left -= 1
+        }
+        while self.spin > 6283.1853 { self.spin -= 6283.1853 }
+        true
+    }
+
+    fn pose(self, game runtime.DrivingSession, brake f64) pose {
+        const at = game.Pose()
+        pose {
+            position = vector(at[0], at[1], at[2])
+            yaw = at[3]
+            pitch = at[4]
+            roll = at[5]
+            steer = game.Steering()
+            spin = self.spin
+            brake = brake
+        }
+    }
+}
+
+/// Runs the assisted car on a fixed clock and writes one image per frame.
+fn film(&device gpu.Device, &scene renderer, folder String, frames i32) i32 {
+    var game = runtime.NewAlpineDrive()
+    var hands = driver {}
+    var warm = 0
+    const lead = i32.From(floorReal(number("VALLEY_LEAD", 4.0) * 60.0)) else { 0 }
+    const buffer = device.CreateBuffer(scene.targets.output.width * scene.targets.output.height * 4, true)
+    var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
+    var index = -lead
+    while index < frames {
+        if !hands.advance(&game, 2, 0.0, 0.0, 0.0, true) { return 1 }
+        const at = hands.pose(game, 0.0)
+        trail.follow(at, game.Speed(), 1.0 / 60.0)
+        const seconds = f64.From(index + lead) / 60.0
+        if index >= -40 {
+            scene.draw(&device, trail.look(at, seconds), at)
+            if index < 0 {
+                device.Submit()
+            } else {
+                if !device.Export(scene.targets.display, buffer, folder + "/" + format.I32(100000 + index) + ".raw") { return 1 }
+            }
+        }
+        index += 1
+    }
+    0
+}
+
+/// Packs two signed 16 bit samples, left in the low half.
+fn stereo(pair [2]i32) u32 {
+    const left = u32.From(pair[0] & 0xffff) else { 0 }
+    const right = u32.From(pair[1] & 0xffff) else { 0 }
+    left | (right << 16)
+}
+
+/// Tops up the sound queue in blocks, enough for about five hundredths of a second beyond a slow frame.
+fn voice(&speaker gpu.Speaker, &mixer runtime.DriveMixer) void {
+    const wanted = speaker.Wanted(4800)
+    var made u32 = 0
+    while made < wanted {
+        var block [8]u32 = [0, 0, 0, 0, 0, 0, 0, 0]
+        var i usize = 0
+        while i < 8 {
+            block[i] = stereo(mixer.Mix())
+            i += 1
+        }
+        speaker.Push(block)
+        made += 8
+    }
+}
+
+/// Opens the interactive window. W A S D, arrows or a controller drive, R restarts, H follows the road, Escape quits.
+fn play(&device gpu.Device, &scene renderer) i32 {
+    var game = runtime.NewAlpineDrive()
+    var hands = driver {}
+    var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
+    var last = milliseconds()
+    var pending u64 = 0
+    var seconds = 0.0
+    var shown u64 = 0
+    var began = last
+    var speaker = gpu.OpenSpeaker()
+    var mixer = runtime.NewMixer()
+    var pad = gpu.Pad {}
+    const limit = number("VALLEY_FRAMES", 0.0)
+    while device.Poll() {
+        const size = device.Drawable()
+        match size {
+            None: {
+                last = milliseconds()
+                continue
+            }
+            Some(value): {}
+        }
+        const now = milliseconds()
+        var elapsed = now - last
+        last = now
+        if elapsed > 100 { elapsed = 100 }
+        pending += elapsed * 120
+        const steps = i32.From(pending / 1000) else { 0 }
+        pending = pending % 1000
+        pad.Refresh()
+        if device.Held(21) || pad.Held(3) {
+            game = runtime.NewAlpineDrive()
+            hands = driver {}
+        }
+        var throttle = 0.0
+        var brake = 0.0
+        var turn = 0.0
+        if device.Held(26) || device.Held(82) { throttle = 1.0 }
+        if device.Held(22) || device.Held(81) || device.Held(44) { brake = 1.0 }
+        if device.Held(4) || device.Held(80) { turn += 1.0 }
+        if device.Held(7) || device.Held(79) { turn -= 1.0 }
+        throttle = most(throttle, pad.Axis(5))
+        brake = most(brake, pad.Axis(4))
+        turn = most(-1.0, least(1.0, turn - pad.Axis(0)))
+        const assist = device.Held(11) || number("VALLEY_ASSIST", 0.0) == 1.0
+        if !hands.advance(&game, steps, throttle, brake, turn, assist) { return 1 }
+        mixer.Update(game, 0)
+        voice(&speaker, &mixer)
+        const span = u32.From(elapsed) else { 0 }
+        const passed = f64.From(span) / 1000.0
+        seconds += passed
+        const at = hands.pose(game, brake)
+        trail.follow(at, game.Speed(), passed)
+        scene.draw(&device, trail.look(at, seconds), at)
+        if device.Present(scene.targets.display) { shown += 1 }
+        const total = u32.From(shown) else { 0 }
+        if limit > 0.0 && f64.From(total) >= limit { break }
+    }
+    const total = milliseconds() - began
+    speaker.Close()
+    print("frames " + format.U64(shown) + " milliseconds " + format.U64(total) + " sound pairs " + format.U64(speaker.Pushed) + " gaps " + format.U32(speaker.Gaps))
+    0
+}

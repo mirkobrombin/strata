@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "sky.glsl"
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 2) buffer Coefficients { vec4 v[]; } probes[];
+
+void main() {
+    vec3 sum[9];
+    for (int i = 0; i < 9; ++i) sum[i] = vec3(0);
+    const int N = 1024;
+    for (int i = 0; i < N; ++i) {
+        float y = 1.0 - 2.0 * (float(i) + 0.5) / float(N), r = sqrt(1.0 - y * y), a = 2.39996323 * float(i);
+        vec3 d = vec3(r * cos(a), y, r * sin(a));
+        vec3 l = min(skyColor(d), vec3(2.0 * frame.sun.w)) * 4.0 * PI / float(N);
+        sum[0] += l;
+        sum[1] += l * d.y; sum[2] += l * d.z; sum[3] += l * d.x;
+        sum[4] += l * d.x * d.y; sum[5] += l * d.y * d.z; sum[6] += l * (3.0 * d.z * d.z - 1.0);
+        sum[7] += l * d.x * d.z; sum[8] += l * (d.x * d.x - d.y * d.y);
+    }
+    /* Squared basis norms times the cosine lobe over pi, so lookups only evaluate polynomials. */
+    const float k[9] = float[9](0.0795775, 0.159155, 0.159155, 0.159155, 0.298415, 0.298415, 0.0248680, 0.298415, 0.0746039);
+    for (int i = 0; i < 9; ++i) probes[push.a].v[i] = vec4(sum[i] * k[i], 0);
+}

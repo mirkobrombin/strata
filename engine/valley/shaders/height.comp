@@ -1,0 +1,14 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "alpine.glsl"
+
+/* a: target, b: spacing, c d: first texel, e f: first sample */
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= int(push.p.x) || q.y >= int(push.p.y)) return;
+    vec2 p = vec2(ivec2(push.e, push.f) + q) * uintBitsToFloat(push.b);
+    imageStore(stores[push.a], ivec2(push.c, push.d) + q, vec4(valleyHeight(p)));
+}

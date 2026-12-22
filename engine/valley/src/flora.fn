@@ -1,0 +1,218 @@
+package strata.valley
+
+import std.fs
+import strata.gpu
+
+fn listCount() u32 { 29 }
+
+/// Words of one frame slot in the command buffer: 32 commands of five words, then the capacity of each list.
+fn commandWords() u32 { 256 }
+
+fn plantLimit() u32 { 170000 }
+
+struct section {
+    first u32
+    count u32
+}
+
+/// Trees, herbs, stones and grass that the GPU places around the eye every frame.
+struct flora {
+    vertices u32
+    indices u32
+    instances u32
+    commands u32
+    leaves u32
+    reliefs u32
+    cards u32
+    cardReliefs u32
+    cardDepth u32
+    sections [29]section
+    scatterProgram u32
+    plant u32
+    plantShadow u32
+    card u32
+    cardShadow u32
+    blades u32
+    bakeProgram u32
+    baked bool = false
+
+    /// Clears the draw commands and fills the lists.
+    fn scatter(&self, &device gpu.Device, slot u32, eye vec3) void {
+        const base = slot * commandWords()
+        const limits [29]u32 = [
+            400, 3000, 400, 3000, 110000, 700, 700, 700, 700, 700, 700,
+            300, 900, 300, 900, 300, 900, 9000, 16000,
+            400, 400, 400, 600, 600, 600, 400, 2000, 6000, 11000
+        ]
+        var first = slot * plantLimit()
+        var i usize = 0
+        var word = base
+        for limit in limits {
+            device.WriteWord(self.commands, word, self.sections[i].count)
+            device.WriteWord(self.commands, word + 1, 0)
+            device.WriteWord(self.commands, word + 2, self.sections[i].first)
+            device.WriteWord(self.commands, word + 3, 0)
+            device.WriteWord(self.commands, word + 4, first)
+            const index = u32.From(i) else { 0 }
+            device.WriteWord(self.commands, base + 160 + index, limit)
+            first += limit
+            word += 5
+            i += 1
+        }
+        device.Word(2, base)
+        self.sow(&device, 0, 216, 6.5, 0.0, 700.0)
+        self.sow(&device, 1, 520, 10.0, 700.0, 2600.0)
+        self.sow(&device, 2, 96, 16.0, 0.0, 0.0)
+        self.sow(&device, 3, 88, 2.2, 0.0, 95.0)
+        self.sow(&device, 4, 128, 0.42, 0.0, 26.0)
+        self.sow(&device, 5, 216, 1.0, 24.0, 106.0)
+        device.Order()
+    }
+
+    fn sow(self, &device gpu.Device, mode u32, cells u32, size f64, near f64, far f64) void {
+        device.Word(1, mode)
+        device.Word(4, cells)
+        device.Real(8, size)
+        device.Real(9, near)
+        device.Real(10, far)
+        var wide = groups(cells)
+        if mode == 2 { wide = 1 }
+        device.Dispatch(self.scatterProgram, wide, groups(cells), 1)
+    }
+
+    fn list(self, &device gpu.Device, program u32, slot u32, first u32, count u32) void {
+        device.DrawIndirect(program, self.indices, self.commands, (slot * commandWords() + first * 5) * 4, count)
+    }
+
+    fn shade(self, &device gpu.Device, slot u32, cascade u32) void {
+        device.Word(3, 1)
+        if cascade < 2 {
+            self.list(&device, self.plantShadow, slot, 19 + cascade * 3, 3)
+        }
+        self.list(&device, self.cardShadow, slot, 25 + cascade, 1)
+    }
+
+    fn draw(self, &device gpu.Device, slot u32) void {
+        device.Word(3, 0)
+        self.list(&device, self.plant, slot, 0, 4)
+        self.list(&device, self.plant, slot, 5, 12)
+        device.Word(1, 0)
+        self.list(&device, self.blades, slot, 17, 1)
+        device.Word(1, 1)
+        self.list(&device, self.blades, slot, 18, 1)
+        self.list(&device, self.card, slot, 4, 1)
+    }
+
+    /// Photographs each tree from eight directions for the distant cards.
+    fn bake(&self, &device gpu.Device) void {
+        if self.baked { return }
+        self.baked = true
+        device.Target(self.cards, 0, gpu.Load.Clear)
+        device.Target(self.cardReliefs, 0, gpu.Load.Clear)
+        device.Target(self.cardDepth, 0, gpu.Load.Clear)
+        device.BeginPass(4096, 2048)
+        device.Word(3, 2)
+        var kind u32 = 0
+        while kind < 2 {
+            const part = self.sections[usize.From(kind * 2)]
+            var turn u32 = 0
+            while turn < 8 {
+                device.Word(1, kind)
+                device.Word(2, turn)
+                device.DrawIndexed(self.bakeProgram, self.indices, part.first, part.count, 1, 0)
+                turn += 1
+            }
+            kind += 1
+        }
+        device.EndPass()
+        device.Mipmaps(self.cards)
+        device.Mipmaps(self.cardReliefs)
+        device.Sample(self.cards)
+        device.Sample(self.cardReliefs)
+    }
+}
+
+fn loadBuffer(&device gpu.Device, path String, extra u32) section {
+    const data = fs.ReadBytesSync(path, 268435456) else { panic("cannot read " + path) }
+    const length = data.Len() else { panic("cannot measure " + path) }
+    const size = u32.From(length) else { panic(path + " is too large") }
+    const buffer = device.CreateBuffer(size + extra, true)
+    device.WriteBytes(buffer, 0, data)
+    section { first = buffer count = size }
+}
+
+fn newFlora(&device gpu.Device, shaders String, data String) flora {
+    const vertices = loadBuffer(&device, data + "/vertices.raw", 0)
+    const indices = loadBuffer(&device, data + "/indices.raw", 4096)
+    const table = loadBuffer(&device, data + "/meshes.raw", 0)
+    const quad = section { first = indices.count / 4 count = 6 }
+    const near = section { first = quad.first + 6 count = 14 * 15 }
+    const sparse = section { first = near.first + near.count count = 18 * 3 }
+    var word = quad.first
+    for corner in [0, 1, 3, 1, 2, 3] {
+        const step = u32.From(corner) else { 0 }
+        device.WriteWord(indices.first, word, step)
+        word += 1
+    }
+    var blade u32 = 0
+    while blade < 14 {
+        for corner in [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6] {
+            const step = u32.From(corner) else { 0 }
+            device.WriteWord(indices.first, word, blade * 8 + step)
+            word += 1
+        }
+        blade += 1
+    }
+    blade = 0
+    while blade < 18 {
+        for corner in [0, 1, 6] {
+            const step = u32.From(corner) else { 0 }
+            device.WriteWord(indices.first, word, blade * 8 + step)
+            word += 1
+        }
+        blade += 1
+    }
+    var sections [29]section = [
+        quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad,
+        quad, near, sparse, quad, quad, quad, quad, quad, quad, quad, quad, quad, quad
+    ]
+    const meshes = [0, 1, 2, 3, -1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -1, -1, 11, 13, 15, 11, 13, 15, -1, -1, -1, -1]
+    var i usize = 0
+    for mesh in meshes {
+        if mesh >= 0 {
+            const row = u32.From(mesh) else { 0 }
+            sections[i] = section {
+                first = device.ReadWord(table.first, row * 2)
+                count = device.ReadWord(table.first, row * 2 + 1)
+            }
+        }
+        i += 1
+    }
+    const pictures [4]Option<gpu.Format> = [.Some(gpu.Format.Rgba8), .Some(gpu.Format.Rgba8), .None, .None]
+    const surfaces [4]Option<gpu.Format> = [.Some(gpu.Format.Rgba8), .Some(gpu.Format.Rg16F), .Some(gpu.Format.Rgba8), .None]
+    const picture = gpu.ImageOptions {
+        Format = gpu.Format.Rgba8
+        Width = 4096
+        Height = 2048
+        Mips = gpu.MipCount(4096, 2048)
+    }
+    flora {
+        vertices = vertices.first
+        indices = indices.first
+        instances = device.CreateBuffer(plantLimit() * 2 * 32, false)
+        commands = device.CreateBuffer(commandWords() * 2 * 4, true)
+        leaves = loadLayers(&device, data + "/leaf-color.raw", gpu.Format.Srgb8, 1024, 18, gpu.Shape.Array)
+        reliefs = loadLayers(&device, data + "/leaf-relief.raw", gpu.Format.Rgba8, 1024, 18, gpu.Shape.Array)
+        cards = device.CreateImage(picture)
+        cardReliefs = device.CreateImage(picture)
+        cardDepth = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Depth Width = 4096 Height = 2048 })
+        sections = sections
+        scatterProgram = device.Compute(shaders + "/scatter.comp.spv")
+        plant = device.Raster(shaders + "/plant.vert.spv", shaders + "/plant.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
+        plantShadow = device.Raster(shaders + "/plant.vert.spv", shaders + "/cut.frag.spv", gpu.RasterOptions { Shadow = true TwoSided = true })
+        card = device.Raster(shaders + "/card.vert.spv", shaders + "/card.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
+        cardShadow = device.Raster(shaders + "/card.vert.spv", shaders + "/cardcut.frag.spv", gpu.RasterOptions { Shadow = true TwoSided = true })
+        blades = device.Raster(shaders + "/blades.vert.spv", shaders + "/blades.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
+        bakeProgram = device.Raster(shaders + "/plant.vert.spv", shaders + "/bake.frag.spv", gpu.RasterOptions { Colors = pictures TwoSided = true })
+    }
+}

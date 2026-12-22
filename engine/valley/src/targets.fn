@@ -1,0 +1,102 @@
+package strata.valley
+
+import std.fs
+import strata.gpu
+
+struct frameSize {
+    width u32
+    height u32
+}
+
+fn groups(size u32) u32 { (size + 7) / 8 }
+
+fn halved(size u32) u32 { (size + 1) / 2 }
+
+/// Images that follow the render and output resolutions.
+struct targets {
+    render frameSize
+    output frameSize
+    depth u32
+    albedo u32
+    normal u32
+    surface u32
+    velocity u32
+    occlusion u32
+    light u32
+    history [2]u32
+    display u32
+    glow [6]u32
+    widen [6]u32
+}
+
+fn createTargets(&device gpu.Device, render frameSize, output frameSize) targets {
+    var glow [6]u32 = [0, 0, 0, 0, 0, 0]
+    var widen [6]u32 = [0, 0, 0, 0, 0, 0]
+    var width = halved(output.width)
+    var height = halved(output.height)
+    var i usize = 0
+    while i < 6 {
+        width = halved(width)
+        height = halved(height)
+        glow[i] = plain(&device, gpu.Format.Rgb11F, frameSize { width = width height = height })
+        widen[i] = plain(&device, gpu.Format.Rgb11F, frameSize { width = width height = height })
+        i += 1
+    }
+    const half = frameSize { width = halved(render.width) height = halved(render.height) }
+    const depth = plain(&device, gpu.Format.Depth, render)
+    const albedo = plain(&device, gpu.Format.Rgba8, render)
+    const normal = plain(&device, gpu.Format.Rg16F, render)
+    const surface = plain(&device, gpu.Format.Rgba8, render)
+    const velocity = plain(&device, gpu.Format.Rg16F, render)
+    const occlusion = plain(&device, gpu.Format.R8, half)
+    const light = plain(&device, gpu.Format.Rgb11F, render)
+    const first = plain(&device, gpu.Format.Rgb11F, output)
+    const second = plain(&device, gpu.Format.Rgb11F, output)
+    targets {
+        render = render
+        output = output
+        depth = depth
+        albedo = albedo
+        normal = normal
+        surface = surface
+        velocity = velocity
+        occlusion = occlusion
+        light = light
+        history = [first, second]
+        display = plain(&device, gpu.Format.Rgba8, output)
+        glow = glow
+        widen = widen
+    }
+}
+
+fn plain(&device gpu.Device, format gpu.Format, size frameSize) u32 {
+    device.CreateImage(gpu.ImageOptions { Format = format Width = size.width Height = size.height })
+}
+
+/// Uploads tightly packed layers of four byte texels and builds their mipmaps.
+fn loadLayers(&device gpu.Device, path String, format gpu.Format, size u32, layers u32, shape gpu.Shape) u32 {
+    const length = size * size * 4 * layers
+    const data = fs.ReadBytesSync(path, u64.From(length)) else { panic("cannot read " + path) }
+    const image = device.CreateImage(gpu.ImageOptions {
+        Format = format
+        Width = size
+        Height = size
+        Layers = layers
+        Mips = gpu.MipCount(size, size)
+        Shape = shape
+    })
+    const staging = device.CreateBuffer(length, true)
+    device.WriteBytes(staging, 0, data)
+    discard device.Begin()
+    var i u32 = 0
+    while i < layers {
+        device.Fill(staging, i * size * size * 4, image, 0, i, 0, 0, size, size)
+        i += 1
+    }
+    device.Mipmaps(image)
+    device.Sample(image)
+    device.Submit()
+    device.Idle()
+    device.ReleaseBuffer(staging)
+    image
+}

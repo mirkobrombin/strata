@@ -1,0 +1,31 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "sky.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    vec2 uv = (vec2(gl_GlobalInvocationID.xy) + 0.5) / vec2(256, 144);
+    vec3 d = skyDirection(uv);
+    vec3 o = vec3(0, GROUND + 0.05 + max(frame.eye.y, 0.0) * 1e-3, 0);
+    float hit = sphere(o, d, GROUND), end = d.y < 0.0 && hit > 0.0 ? hit : sphere(o, d, TOP);
+    float c = dot(d, frame.sun.xyz);
+    vec3 light = vec3(0), kept = vec3(1);
+    float previous = 0.0;
+    for (int i = 0; i < 28; ++i) {
+        float t = end * square((float(i) + 1.0) / 28.0), size = t - previous;
+        vec3 p = o + d * (previous + 0.5 * size);
+        previous = t;
+        float r = length(p), altitude = r - GROUND, s = dot(p / r, frame.sun.xyz);
+        Air a = airAt(altitude);
+        vec3 lit = transmit(altitude, s);
+        vec3 ambient = vec3(0.055, 0.07, 0.09) * smoothstep(-0.12, 0.35, s);
+        vec3 source = (a.rayleigh * phaseRayleigh(c) + a.mie * phaseMie(c)) * lit + (a.rayleigh + a.mie) * ambient;
+        vec3 through = exp(-a.extinction * size);
+        light += kept * source * (1.0 - through) / max(a.extinction, vec3(1e-7));
+        kept *= through;
+    }
+    if (d.y < 0.0 && hit > 0.0)
+        light += kept * vec3(0.09, 0.1, 0.08) * max(frame.sun.y, 0.0) * transmit(0.0, frame.sun.y) / PI;
+    imageStore(stores[push.a], ivec2(gl_GlobalInvocationID.xy), vec4(light * frame.sun.w, 1));
+}

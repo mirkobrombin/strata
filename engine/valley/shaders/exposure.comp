@@ -1,0 +1,19 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 2) buffer Coefficients { vec4 v[]; } probes[];
+
+/* Center weighted log average of a small bloom level, adapted over time. */
+void main() {
+    float sum = 0.0, total = 0.0;
+    for (int y = 0; y < 24; ++y) for (int x = 0; x < 40; ++x) {
+        vec2 uv = (vec2(x, y) + 0.5) / vec2(40, 24), o = uv - vec2(0.5, 0.55);
+        float w = exp(-3.0 * dot(o, o));
+        sum += w * log2(max(luma(mapLod(push.a, CLAMP, uv, 0.0).rgb), 1e-4));
+        total += w;
+    }
+    float wanted = 0.2 / exp2(sum / total);
+    float old = probes[PROBE].v[9].x;
+    probes[PROBE].v[9].x = frame.weather.z > 0.0 && old > 0.0 ? mix(old, wanted, 0.04) : wanted;
+}

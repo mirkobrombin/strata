@@ -1,0 +1,108 @@
+package strata.valley
+
+import strata.gpu
+
+fn gridSize() i32 { 1024 }
+
+struct level {
+    spacing f64
+    target u32
+    x i32 = 0
+    z i32 = 0
+    filled bool = false
+}
+
+/// Nested square height maps that wrap around and stay centered on the eye.
+struct landscape {
+    image u32
+    program u32
+    levels [4]level
+
+    /// Moves every level and computes only the rows and columns that enter it.
+    fn follow(&self, &device gpu.Device, eye vec3) void {
+        device.Store(self.image)
+        var i usize = 0
+        while i < 4 {
+            self.scroll(&device, i, eye)
+            i += 1
+        }
+        device.Sample(self.image)
+    }
+
+    fn scroll(&self, &device gpu.Device, index usize, eye vec3) void {
+        const n = gridSize()
+        const old = self.levels[index]
+        const x = snapped(eye.x / old.spacing, 8) - n / 2
+        const z = snapped(eye.z / old.spacing, 8) - n / 2
+        const shiftX = x - old.x
+        const shiftZ = z - old.z
+        self.levels[index].x = x
+        self.levels[index].z = z
+        self.levels[index].filled = true
+        if !old.filled || shiftX >= n || shiftX <= -n || shiftZ >= n || shiftZ <= -n {
+            self.region(&device, index, x, z, n, n)
+            return
+        }
+        if shiftX > 0 { self.region(&device, index, old.x + n, z, shiftX, n) }
+        if shiftX < 0 { self.region(&device, index, x, z, -shiftX, n) }
+        if shiftZ > 0 { self.region(&device, index, x, old.z + n, n, shiftZ) }
+        if shiftZ < 0 { self.region(&device, index, x, z, n, -shiftZ) }
+    }
+
+    /// Computes one rectangle and splits it where the texture wraps.
+    fn region(self, &device gpu.Device, index usize, x i32, z i32, width i32, height i32) void {
+        const n = gridSize()
+        const left = wrap(x)
+        const top = wrap(z)
+        if left + width > n {
+            const first = n - left
+            self.region(&device, index, x, z, first, height)
+            self.region(&device, index, x + first, z, width - first, height)
+            return
+        }
+        if top + height > n {
+            const first = n - top
+            self.region(&device, index, x, z, width, first)
+            self.region(&device, index, x, z + first, width, height - first)
+            return
+        }
+        const w = u32.From(width) else { 0 }
+        const h = u32.From(height) else { 0 }
+        device.Word(1, self.levels[index].target)
+        device.Real(2, self.levels[index].spacing)
+        device.Whole(3, left)
+        device.Whole(4, top)
+        device.Whole(5, x)
+        device.Whole(6, z)
+        device.Real(8, f64.From(width))
+        device.Real(9, f64.From(height))
+        device.Dispatch(self.program, groups(w), groups(h), 1)
+    }
+}
+
+fn snapped(value f64, step i32) i32 {
+    const cell = i32.From(floorReal(value / f64.From(step))) else { panic("eye outside the world") }
+    cell * step
+}
+
+fn wrap(value i32) i32 { value & (gridSize() - 1) }
+
+fn newLandscape(&device gpu.Device, shaders String) landscape {
+    const image = device.CreateImage(gpu.ImageOptions {
+        Format = gpu.Format.R32F
+        Width = 1024
+        Height = 1024
+        Layers = 4
+        Shape = gpu.Shape.Array
+    })
+    landscape {
+        image = image
+        program = device.Compute(shaders + "/height.comp.spv")
+        levels = [
+            level { spacing = 0.5 target = device.StorageLevel(image, 0, 0) },
+            level { spacing = 2.0 target = device.StorageLevel(image, 0, 1) },
+            level { spacing = 8.0 target = device.StorageLevel(image, 0, 2) },
+            level { spacing = 32.0 target = device.StorageLevel(image, 0, 3) }
+        ]
+    }
+}

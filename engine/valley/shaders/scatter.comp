@@ -1,0 +1,107 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+struct Plant { vec4 place, turn; };
+layout(set = 0, binding = 2) buffer Plants { Plant v[]; } plants[];
+layout(set = 0, binding = 2) buffer Words { uint v[]; } words[];
+
+/* a: mode, b: first command word, c: first plant, d: cells per side, p.x: cell size */
+const int CARD = 4, HERBS = 5, STONES = 11, BLADES = 17, SHADE = 19, NEAR_CARD = 25, FAR_SHADE = 27;
+const float HEIGHT[2] = float[2](19.0, 10.8);
+
+void add(int list, vec4 place, vec4 turn) {
+    uint base = push.b + uint(list) * 5u, limit = words[COMMANDS].v[push.b + 160u + uint(list)];
+    uint i = atomicAdd(words[COMMANDS].v[base + 1u], 1u);
+    if (i >= limit) { atomicMin(words[COMMANDS].v[base + 1u], limit); return; }
+    plants[PLANTS].v[words[COMMANDS].v[base + 4u] + i] = Plant(place, turn);
+}
+
+bool inside(mat4 m, vec3 center, float radius, bool flatView) {
+    vec4 c = m * vec4(center, 1);
+    if (flatView) {
+        float pad = radius * length(vec3(m[0][0], m[1][0], m[2][0]));
+        return all(lessThan(abs(c.xy), vec2(1.0 + pad)));
+    }
+    return all(lessThan(abs(c.xy), vec2(c.w + radius * 1.95))) && c.w > -radius;
+}
+
+void tree(vec2 p, float ground_, uint seed, bool small, float thin) {
+    float a = hash(uvec3(seed, 1, 5)), b = hash(uvec3(seed, 2, 7)), d = hash(uvec3(seed, 3, 9));
+    int kind = a < 0.4 ? 0 : 1;
+    float size = mix(0.7, 1.2, b) * (small ? 0.62 : 1.0), tall = HEIGHT[kind] * size;
+    vec3 at = vec3(p.x, ground_ - 0.12, p.y);
+    vec3 middle = at + vec3(0, tall * 0.5, 0) - frame.eye.xyz;
+    float far = length(at - frame.eye.xyz), radius = tall * 0.56;
+    vec4 place = vec4(at, size), turn = vec4(d * 2.0 * PI, kind, thin, a * 7.0 + b);
+    if (inside(frame.clip, middle, radius, false)) {
+        if (far < 42.0) add(kind * 2, place, turn);
+        else if (far < 105.0) add(kind * 2 + 1, place, turn);
+        else add(CARD, place, turn);
+    }
+    if (far < 60.0 && inside(frame.shadows[0], middle, radius, true)) add(NEAR_CARD, place, turn);
+    if (far < 160.0 && inside(frame.shadows[1], middle, radius, true)) add(NEAR_CARD + 1, place, turn);
+    if (far < 420.0 && inside(frame.shadows[2], middle, radius, true)) add(FAR_SHADE, place, turn);
+    if (far < 900.0 && inside(frame.shadows[3], middle, radius, true)) add(FAR_SHADE + 1, place, turn);
+}
+
+void stone(vec2 p, float ground_, uint seed, float size) {
+    int kind = int(hash(uvec3(seed, 4, 1)) * 2.999);
+    vec3 at = vec3(p.x, ground_ - 0.08 * size, p.y), seen = at - frame.eye.xyz;
+    float far = length(seen);
+    vec4 place = vec4(at, size), turn = vec4(hash(uvec3(seed, 5, 2)) * 2.0 * PI, 2, 0, hash(uvec3(seed, 6, 2)));
+    if (inside(frame.clip, seen, size * 2.0, false)) add(STONES + kind * 2 + (far > 14.0 * size ? 1 : 0), place, turn);
+    if (inside(frame.shadows[0], seen, size * 2.0, true)) add(SHADE + kind, place, turn);
+    if (inside(frame.shadows[1], seen, size * 2.0, true)) add(SHADE + 3 + kind, place, turn);
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    int n = int(push.d);
+    if (push.a == 2u) {
+        /* Trees that the driving simulation collides with. */
+        if (cell.x >= 8 || cell.y >= n) return;
+        int side = cell.x, row = int(floor(frame.eye.z / 16.0)) - n / 2 + cell.y;
+        int key = ((row & 65535) * 7919 + side * 19471) & 65535, code = (key * 1237 + (key / 256) * 823) & 65535;
+        float z = float(row) * 16.0 + float(code % 10), center = floor(roadCenter(z) * 1024.0 + 0.5) / 1024.0;
+        vec2 p = vec2(center + float((side % 2) * 2 - 1) * (6.75 + float(side / 2) * 8.0 + 0.25 * float((code / 256) & 31)), z);
+        tree(p, ground(p), uint(key) * 31u + uint(row & 1023), side < 2, 0.0);
+        return;
+    }
+    if (cell.x >= n || cell.y >= n) return;
+    ivec2 id = ivec2(floor(frame.eye.xz / push.p.x)) - n / 2 + cell;
+    uint seed = uint(id.x + 100000) * 7919u + uint(id.y + 100000) * 104729u + push.a * 15485863u;
+    float r1 = hash(uvec3(seed, id)), r2 = hash(uvec3(seed ^ 5u, id)), r3 = hash(uvec3(seed ^ 9u, id));
+    vec2 p = (vec2(id) + vec2(r1, r2)) * push.p.x;
+    float flat_ = distance(p, frame.eye.xz);
+    if (flat_ >= push.p.z || flat_ < push.p.y) return;
+    float h = ground(p);
+    vec3 seen = vec3(p.x, h, p.y) - frame.eye.xyz;
+    bool shown = inside(frame.clip, seen, push.a > 2u ? 4.0 : 24.0, false);
+    if (!shown && (push.a > 3u || !inside(frame.shadows[3], seen, 24.0, true) || flat_ > 1000.0)) return;
+    vec3 normal = groundNormal(p);
+    vec4 wide = noiseAt(p / 410.0), broad = noiseAt(p / 67.0), fine = noiseAt(p / 11.0);
+    Cover c = coverAt(p, h, 1.0 - normal.y, wide, broad, fine);
+    float lateral = abs(p.x - roadCenter(p.y)) / sqrt(1.0 + square(roadSlope(p.y)));
+    if (push.a < 2u) {
+        float lone = 0.012 * (1.0 - c.high) * (1.0 - c.rock);
+        if (lateral < 42.0 || h < 13.4 || r3 > max(c.forest * 0.92, lone)) return;
+        tree(p, h, seed, r3 < c.forest * 0.25 || c.high > 0.35, 0.0);
+    } else if (push.a == 3u) {
+        if (lateral < 5.6) return;
+        float shore = 1.0 - smoothstep(11.9, 13.4, h);
+        float stones = max(max(shore * 0.3, c.scree * 0.22), 0.012);
+        if (r3 < stones) { stone(p, h, seed, mix(0.16, 0.75, r1 * r1) * (hash(uvec3(seed, 8, 8)) > 0.97 ? 3.0 : 1.0)); return; }
+        if (h < 12.6 || c.rock > 0.4) return;
+        float kind = hash(uvec3(seed, 7, 3));
+        int list = c.forest > 0.3 ? (kind < 0.6 ? 4 + int(kind * 3.3) : int(kind * 4.0)) : int(kind * 3.999);
+        if (flat_ < 34.0) add(HERBS + list, vec4(p.x, h, p.y, mix(1.6, 2.9, r1) * (list > 3 ? 0.8 : 1.0)), vec4(r2 * 6.28, 3, 0, r1));
+    } else {
+        float bare = max(max(c.rock, c.snow), c.scree * 0.9);
+        float room = smoothstep(4.7, 6.6, lateral + (fine.r - 0.5) * 2.0) * smoothstep(12.3, 13.4, h) * (1.0 - bare) * (1.0 - 0.45 * c.forest);
+        if (r3 > room) return;
+        float edge = 1.0 - smoothstep(push.p.z * 0.75, push.p.z, flat_);
+        float tall = mix(0.55, 1.25, broad.a) * mix(0.7, 1.15, r1) * mix(0.45, 1.0, sat(edge * 1.5));
+        add(BLADES + int(push.a) - 4, vec4(p.x, h, p.y, tall), vec4(r2 * 6.28, r1, edge, fract(r3 * 91.7)));
+    }
+}

@@ -1,0 +1,44 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+/* AgX display transform. */
+vec3 agx(vec3 c) {
+    c = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+             0.0784335999999992, 0.878468636469772, 0.0784336,
+             0.0792237451477643, 0.0791661274605434, 0.879142973793104) * c;
+    c = clamp((log2(max(c, vec3(1e-10))) + 12.47393) / 16.5, 0.0, 1.0);
+    vec3 x2 = c * c, x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
+}
+
+vec3 look(vec3 c) {
+    c = pow(max(c, vec3(0)), vec3(1.32));
+    return max(vec3(0), mix(vec3(luma(c)), c, 1.28));
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
+    vec2 uv = (vec2(pixel) + 0.5) * frame.target.zw;
+    vec3 c = texelFetch(images[push.a], pixel, 0).rgb;
+    /* Contrast adaptive sharpening on compressed values, limited by the neighbors. */
+    vec3 m = c / (1.0 + luma(c)), low = m, high = m, sum = vec3(0);
+    const ivec2 around[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    for (int i = 0; i < 4; ++i) {
+        vec3 s = texelFetch(images[push.a], clamp(pixel + around[i], ivec2(0), ivec2(frame.target.xy) - 1), 0).rgb;
+        s /= 1.0 + luma(s);
+        low = min(low, s); high = max(high, s); sum += s;
+    }
+    float room = sat(min(luma(low), 1.0 - luma(high)) / max(luma(high), 1e-4));
+    float w = -sqrt(room) * 0.16;
+    m = clamp((m + sum * w) / (1.0 + 4.0 * w), low, high);
+    c = m / max(1.0 - luma(m), 1e-4);
+    c = mix(c, mapLod(push.b, CLAMP, uv, 0.0).rgb, 0.045);
+    vec2 o = uv - 0.5;
+    c *= reals[PROBE].v[9].x * (1.0 - 0.42 * dot(o, o));
+    c = look(agx(c));
+    c += (dither(vec2(pixel), frame.weather.w) - 0.5) / 255.0;
+    imageStore(stores[push.c], pixel, vec4(sat(c), 1));
+}

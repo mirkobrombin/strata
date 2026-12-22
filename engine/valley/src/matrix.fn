@@ -1,0 +1,115 @@
+package strata.valley
+
+extern c fn root(value f64) f64 as sqrt
+extern c fn sine(value f64) f64 as sin
+extern c fn cosine(value f64) f64 as cos
+extern c fn tangent(value f64) f64 as tan
+extern c fn floorReal(value f64) f64 as floor
+extern c fn exponential(value f64) f64 as exp
+extern c fn power(value f64, exponent f64) f64 as pow
+
+struct vec3 {
+    x f64 = 0.0
+    y f64 = 0.0
+    z f64 = 0.0
+}
+
+fn vector(x f64, y f64, z f64) vec3 { vec3 { x = x y = y z = z } }
+
+fn add(a vec3, b vec3) vec3 { vector(a.x + b.x, a.y + b.y, a.z + b.z) }
+
+fn subtract(a vec3, b vec3) vec3 { vector(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+fn scale(a vec3, k f64) vec3 { vector(a.x * k, a.y * k, a.z * k) }
+
+fn dot(a vec3, b vec3) f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+fn cross(a vec3, b vec3) vec3 {
+    vector(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+fn unit(a vec3) vec3 {
+    const length = root(dot(a, a))
+    if length == 0.0 { return a }
+    scale(a, 1.0 / length)
+}
+
+fn least(a f64, b f64) f64 {
+    if a < b { return a }
+    b
+}
+
+fn most(a f64, b f64) f64 {
+    if a > b { return a }
+    b
+}
+
+fn smooth(low f64, high f64, value f64) f64 {
+    const t = most(0.0, least(1.0, (value - low) / (high - low)))
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn magnitude(value f64) f64 {
+    if value < 0.0 { return -value }
+    value
+}
+
+struct axes {
+    side vec3
+    up vec3
+    ahead vec3
+}
+
+fn lookAlong(ahead vec3) axes {
+    const front = unit(ahead)
+    const side = unit(cross(front, vector(0.0, 1.0, 0.0)))
+    axes { side = side up = cross(side, front) ahead = front }
+}
+
+/// Column-major matrix for GLSL.
+struct matrix {
+    m [16]f64
+}
+
+fn multiply(a matrix, b matrix) matrix {
+    var result = matrix { m = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    var column usize = 0
+    while column < 4 {
+        var row usize = 0
+        while row < 4 {
+            var sum = 0.0
+            var k usize = 0
+            while k < 4 {
+                sum += a.m[k * 4 + row] * b.m[column * 4 + k]
+                k += 1
+            }
+            result.m[column * 4 + row] = sum
+            row += 1
+        }
+        column += 1
+    }
+    result
+}
+
+fn viewMatrix(frame axes, eye vec3) matrix {
+    const s = frame.side
+    const u = frame.up
+    const f = frame.ahead
+    matrix {
+        m = [
+            s.x, u.x, -f.x, 0.0, s.y, u.y, -f.y, 0.0, s.z, u.z, -f.z, 0.0,
+            -dot(s, eye), -dot(u, eye), dot(f, eye), 1.0
+        ]
+    }
+}
+
+/// Reversed depth with an infinite far plane. The jitter is in clip units.
+fn perspective(lens f64, aspect f64, near f64, jitterX f64, jitterY f64) matrix {
+    matrix { m = [lens / aspect, 0.0, 0.0, 0.0, 0.0, lens, 0.0, 0.0, -jitterX, -jitterY, 0.0, -1.0, 0.0, 0.0, near, 0.0] }
+}
+
+/// Reversed depth from the near plane at one to the far plane at zero.
+fn orthographic(radius f64, near f64, far f64) matrix {
+    const depth = 1.0 / (far - near)
+    matrix { m = [1.0 / radius, 0.0, 0.0, 0.0, 0.0, 1.0 / radius, 0.0, 0.0, 0.0, 0.0, depth, 0.0, 0.0, 0.0, far * depth, 1.0] }
+}

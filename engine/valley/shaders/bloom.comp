@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+/* e 0 shrinks a into c with four taps that cover up to sixteen texels, e 1 widens a into c on top of b. */
+void main() {
+    vec2 size = push.p.xy, uv = (vec2(gl_GlobalInvocationID.xy) + 0.5) / size, t = push.p.zw;
+    vec3 c = vec3(0);
+    if (push.e == 0) {
+        for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2) {
+            vec3 s = mapLod(push.a, CLAMP, uv + vec2(x, y) * t, 0.0).rgb;
+            c += (push.f == 1 ? s / (1.0 + luma(s) * 0.05) : s) * 0.25;
+        }
+    } else {
+        for (int y = -1; y <= 1; y += 2) for (int x = -1; x <= 1; x += 2)
+            c += mapLod(push.a, CLAMP, uv + vec2(x, y) * t * 0.5, 0.0).rgb * 0.25;
+        c = mix(mapLod(push.b, CLAMP, uv, 0.0).rgb, c, 0.62);
+    }
+    imageStore(stores[push.c], ivec2(gl_GlobalInvocationID.xy), vec4(c, 1));
+}

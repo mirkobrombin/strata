@@ -1,0 +1,71 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec3 toYcc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 toRgb(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
+vec3 squash(vec3 c) { return c / (1.0 + luma(c)); }
+vec3 expand(vec3 c) { return c / max(1.0 - luma(c), 1e-4); }
+
+vec3 past(vec2 uv) {
+    vec2 size = frame.target.xy, p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
+    vec2 t0 = (c - 1.0) / size, t3 = (c + 2.0) / size, t12 = (c + w2 / w12) / size;
+    vec3 r = mapLod(push.b, CLAMP, vec2(t12.x, t0.y), 0.0).rgb * w12.x * w0.y +
+        mapLod(push.b, CLAMP, vec2(t0.x, t12.y), 0.0).rgb * w0.x * w12.y +
+        mapLod(push.b, CLAMP, t12, 0.0).rgb * w12.x * w12.y +
+        mapLod(push.b, CLAMP, vec2(t3.x, t12.y), 0.0).rgb * w3.x * w12.y +
+        mapLod(push.b, CLAMP, vec2(t12.x, t3.y), 0.0).rgb * w12.x * w3.y;
+    float w = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(r / w, vec3(0));
+}
+
+/* Reconstructs the output resolution from jittered smaller frames. */
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
+    vec2 uv = (vec2(pixel) + 0.5) * frame.target.zw;
+    vec2 source = uv * frame.size.xy + frame.jitter.xy;
+    ivec2 center = ivec2(floor(source));
+    vec3 sum = vec3(0), mean = vec3(0), power = vec3(0);
+    float total = 0.0, best = 0.0, nearest = 0.0, mass = 0.0;
+    ivec2 front = center, last = ivec2(frame.size.xy) - 1;
+    float ratio = frame.target.x * frame.size.z;
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        ivec2 q = clamp(center + ivec2(x, y), ivec2(0), last);
+        vec3 c = toYcc(squash(texelFetch(images[push.a], q, 0).rgb));
+        vec2 o = (vec2(center + ivec2(x, y)) + 0.5 - source) * mix(1.0, ratio, 0.5);
+        float w = exp(-2.29 * dot(o, o));
+        sum += c * w; total += w;
+        best = max(best, w);
+        /* Moments fade with distance, so the limits do not step between source pixels. */
+        float m = exp(-0.75 * dot(o, o));
+        mean += c * m; power += c * c * m; mass += m;
+        if ((x == 0) != (y == 0)) continue;
+        float z = texelFetch(images[DEPTH], q, 0).r;
+        if (z > nearest) { nearest = z; front = q; }
+    }
+    vec3 current = sum / total;
+    mean /= mass;
+    vec3 spread = sqrt(max(power / mass - mean * mean, vec3(0)));
+    float z = texelFetch(images[DEPTH], front, 0).r;
+    vec4 point = frame.inverse * vec4(source.x * frame.size.z * 2.0 - 1.0, 1.0 - source.y * frame.size.w * 2.0, max(z, 1e-7), 1);
+    vec4 old = frame.previous * vec4(point.xyz / point.w, 1);
+    vec2 before = vec2(old.x, -old.y) / old.w * 0.5 + 0.5;
+    vec4 moved = texelFetch(images[VELOCITY], front, 0);
+    if (moved.x != 0.0 || moved.y != 0.0) before = uv - moved.xy;
+    vec3 color = current;
+    if (all(greaterThan(before, vec2(0))) && all(lessThan(before, vec2(1))) && frame.weather.z > 0.0) {
+        vec3 history = toYcc(squash(past(before)));
+        vec3 low = mean - 1.35 * spread, high = mean + 1.35 * spread;
+        vec3 toward = history - mean, unitBox = abs(toward / max(spread * 1.35, vec3(1e-4)));
+        float over = max(unitBox.x, max(unitBox.y, unitBox.z));
+        if (over > 1.0) history = mean + toward / over;
+        float speed = length((before - uv) * frame.target.xy);
+        float blend = mix(0.03, 0.12, sat(best)) + 0.1 * sat(speed / 40.0);
+        color = mix(history, current, sat(blend));
+    }
+    imageStore(stores[push.c], pixel, vec4(expand(toRgb(color)), 1));
+}

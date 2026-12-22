@@ -1,0 +1,121 @@
+package strata.valley
+
+import strata.gpu
+
+fn patchLimit() u32 { 2048 }
+
+/// Six planes would include near and far; the four side planes are enough here.
+struct cone {
+    planes [4]vec3
+    origin vec3
+    slack f64 = 0.0
+
+    fn sees(self, x f64, z f64, size f64, low f64, high f64) bool {
+        for plane in self.planes {
+            var px = x
+            var py = low
+            var pz = z
+            if plane.x > 0.0 { px += size }
+            if plane.y > 0.0 { py = high }
+            if plane.z > 0.0 { pz += size }
+            if dot(plane, subtract(vector(px, py, pz), self.origin)) < -self.slack { return false }
+        }
+        true
+    }
+}
+
+fn viewCone(frame axes, eye vec3, lens f64, aspect f64) cone {
+    const w = aspect / lens
+    const h = 1.0 / lens
+    const f = frame.ahead
+    cone {
+        origin = eye
+        planes = [
+            add(scale(f, w), frame.side),
+            subtract(scale(f, w), frame.side),
+            add(scale(f, h), frame.up),
+            subtract(scale(f, h), frame.up)
+        ]
+    }
+}
+
+struct patchList {
+    buffer u32
+    base u32
+    count u32 = 0
+
+    fn push(&self, &device gpu.Device, x f64, z f64, size f64, range f64) void {
+        if self.count == patchLimit() { return }
+        const word = (self.base + self.count) * 4
+        device.WriteReal(self.buffer, word, x)
+        device.WriteReal(self.buffer, word + 1, z)
+        device.WriteReal(self.buffer, word + 2, size)
+        device.WriteReal(self.buffer, word + 3, range)
+        self.count += 1
+    }
+
+    fn split(&self, &device gpu.Device, seen cone, eye vec3, x f64, z f64, size f64) void {
+        if !seen.sees(x, z, size, -20.0, 2200.0) { return }
+        const dx = most(0.0, most(x - eye.x, eye.x - x - size))
+        const dz = most(0.0, most(z - eye.z, eye.z - z - size))
+        const distance = root(dx * dx + dz * dz)
+        const range = size * 2.6
+        if size <= 16.0 || distance > range * 0.5 {
+            self.push(&device, x, z, size, range)
+            return
+        }
+        const half = size / 2.0
+        self.split(&device, seen, eye, x, z, half)
+        self.split(&device, seen, eye, x + half, z, half)
+        self.split(&device, seen, eye, x, z + half, half)
+        self.split(&device, seen, eye, x + half, z + half, half)
+    }
+
+    fn cover(&self, &device gpu.Device, seen cone, eye vec3) void {
+        const size = 4096.0
+        const cx = floorReal(eye.x / size)
+        const cz = floorReal(eye.z / size)
+        var j = -3
+        while j <= 3 {
+            var i = -3
+            while i <= 3 {
+                self.split(&device, seen, eye, (cx + f64.From(i)) * size, (cz + f64.From(j)) * size, size)
+                i += 1
+            }
+            j += 1
+        }
+    }
+}
+
+/// Index list of one patch, followed by a second list with half the detail.
+fn createGrid(&device gpu.Device) u32 {
+    const buffer = device.CreateBuffer((32 * 32 + 16 * 16) * 6 * 4, true)
+    var word u32 = 0
+    var j u32 = 0
+    while j < 32 {
+        var i u32 = 0
+        while i < 32 {
+            const a = j * 33 + i
+            for index in [a, a + 33, a + 1, a + 1, a + 33, a + 34] {
+                device.WriteWord(buffer, word, index)
+                word += 1
+            }
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < 32 {
+        var i u32 = 0
+        while i < 32 {
+            const a = j * 33 + i
+            for index in [a, a + 66, a + 2, a + 2, a + 66, a + 68] {
+                device.WriteWord(buffer, word, index)
+                word += 1
+            }
+            i += 2
+        }
+        j += 2
+    }
+    buffer
+}

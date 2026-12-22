@@ -1,0 +1,12 @@
+Car Concept
+Copyright 2024 Darmstadt Graphics Group GmbH
+Model and textures by Eric Chadwick
+
+Licensed under the Creative Commons Attribution 4.0 International License.
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+
+Changes: rescaled to a wheelbase of 2.7 m, converted to one vertex and one index
+buffer, textures resized and repacked. The license plate and the steering wheel
+emblem were removed. The Khronos and 3D Commerce logos are not used.

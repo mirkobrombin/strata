@@ -1,0 +1,47 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec3 pointAt(vec2 uv) {
+    return pointFrom(uv, mapLod(DEPTH, NEAREST, uv, 0.0).r);
+}
+
+/* Ground truth ambient occlusion on half the resolution. */
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    vec2 uv = (vec2(pixel) * 2.0 + 1.0) * frame.size.zw;
+    if (uv.x > 1.0 || uv.y > 1.0) return;
+    float z = texelFetch(images[DEPTH], pixel * 2, 0).r;
+    if (z == 0.0) { imageStore(stores[push.a], pixel, vec4(1)); return; }
+    vec3 p = pointAt(uv), v = normalize(-p);
+    vec3 n = unpackNormal(texelFetch(images[NORMAL], pixel * 2, 0).xy);
+    float world = 1.6 + length(p) * 0.02;
+    float radius = clamp(world / length(p) * frame.size.y * 0.8, 6.0, 160.0);
+    float spin = dither(vec2(pixel), frame.weather.w), start = dither(vec2(pixel) + 17.0, frame.weather.w + 7.0);
+    float open = 0.0;
+    for (int i = 0; i < 2; ++i) {
+        float a = (float(i) + spin) * PI * 0.5;
+        vec2 step = vec2(cos(a), -sin(a));
+        float best[2] = float[2](-1.0, -1.0);
+        vec3 along = pointAt(uv + step * 2.0 * frame.size.zw) - p;
+        for (int side = 0; side < 2; ++side) for (int k = 0; k < 5; ++k) {
+            float t = square((float(k) + start) / 5.0) * radius + 1.5;
+            vec2 q = uv + step * (side == 0 ? t : -t) * frame.size.zw;
+            if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break;
+            vec3 w = pointAt(q) - p;
+            float len = length(w);
+            float c = mix(-1.0, dot(w / len, v), sat(2.0 - len / world));
+            best[side] = max(best[side], c);
+        }
+        vec3 side = normalize(cross(v, along)), tangent = cross(side, v);
+        vec3 flat_ = n - side * dot(n, side);
+        float len = max(length(flat_), 1e-4);
+        float g = sign(dot(flat_, tangent)) * acos(clamp(dot(flat_ / len, v), -1.0, 1.0));
+        float h1 = acos(best[0]), h2 = -acos(best[1]);
+        h1 = g + min(h1 - g, PI * 0.5);
+        h2 = g + max(h2 - g, -PI * 0.5);
+        open += len * 0.25 * (-cos(2.0 * h1 - g) + cos(g) + 2.0 * h1 * sin(g) - cos(2.0 * h2 - g) + cos(g) + 2.0 * h2 * sin(g));
+    }
+    imageStore(stores[push.a], pixel, vec4(sat(open * 0.5)));
+}
