@@ -1,0 +1,697 @@
+package strata.graph
+
+import sinty.collections
+import std.format
+import std.parse
+import std.text
+
+/// Instructions of a compiled graph. Each takes four numbers: the operation and three operands.
+enum Op {
+    /// Ends the current block.
+    Done
+    /// Marks the start of node A.
+    Mark
+    /// Continues at A.
+    Jump
+    /// Continues at B when register A is false.
+    Unless
+    /// Runs the block at A, then goes on.
+    Block
+    /// Stores constant B in register A.
+    Constant
+    /// Copies register B to register A.
+    Move
+    /// Copies variable cell B to register A.
+    Load
+    /// Copies register B to variable cell A.
+    Store
+    /// Runs function A with inputs at B and outputs at C.
+    Call
+    /// Leaves the current function.
+    Leave
+    /// Runs operation A with inputs at B and outputs at C.
+    Run
+    /// Sleeps for the seconds in register A.
+    Wait
+    /// Adds one to register A.
+    Next
+    /// Sets register A to whether register B is less than register C.
+    Less
+}
+
+struct Entry implements collections.Cloner<Entry> {
+    Event String
+    Address i32
+    /// First register for the values of the event.
+    Output i32
+    Count i32
+
+    fn Clone(self) Entry { Entry { Event = text.Copy(self.Event) Address = self.Address Output = self.Output Count = self.Count } }
+}
+
+/// A compiled function, or the event graph at index zero.
+struct Routine implements collections.Cloner<Routine> {
+    Name String
+    Address i32
+    /// First cell of this routine in the table of watched values.
+    Origin i32
+    Size i32
+    /// First register of the inputs and how many there are.
+    Input i32
+    Taken i32
+    /// First register of the results and how many there are.
+    Result i32
+    Given i32
+
+    fn Clone(self) Routine {
+        Routine {
+            Name = text.Copy(self.Name)
+            Address = self.Address
+            Origin = self.Origin
+            Size = self.Size
+            Input = self.Input
+            Taken = self.Taken
+            Result = self.Result
+            Given = self.Given
+        }
+    }
+}
+
+/// Where the last value of a pin is kept.
+struct Slot implements collections.Cloner<Slot> {
+    Node i32
+    Pin String
+    Kind PinKind
+    Output bool
+    Cell i32
+
+    fn Clone(self) Slot { Slot { Node = self.Node Pin = text.Copy(self.Pin) Kind = self.Kind Output = self.Output Cell = self.Cell } }
+}
+
+struct Cell implements collections.Cloner<Cell> {
+    Name String
+    Kind PinKind
+    Index i32
+
+    fn Clone(self) Cell { Cell { Name = text.Copy(self.Name) Kind = self.Kind Index = self.Index } }
+}
+
+/// The registers that a host operation uses. Text is the position of its first text input, or -1.
+struct Shape implements collections.Cloner<Shape> {
+    Code i32
+    Taken i32
+    Given i32
+    Text i32
+
+    fn Clone(self) Shape { Shape { Code = self.Code Taken = self.Taken Given = self.Given Text = self.Text } }
+}
+
+/// A graph ready to run. It does not refer to the document.
+struct Program {
+    code collections.Vec<i32>
+    constants collections.Vec<f64>
+    texts collections.Vec<String>
+    entries collections.Vec<Entry>
+    routines collections.Vec<Routine>
+    slots collections.Vec<Slot>
+    shapes collections.Vec<Shape>
+    cells collections.Vec<Cell>
+    initial collections.Vec<f64>
+    watched i32
+
+    fn text(&self, value String) i32 {
+        var i = 0
+        while i < self.texts.Len() {
+            if collections.TextAt(self.texts, i) == value { return i }
+            i += 1
+        }
+        self.texts.Push(text.Copy(value))
+        i
+    }
+
+    fn emit(&self, op Op, a i32, b i32, c i32) i32 {
+        const at = self.code.Len() / 4
+        self.code.Push(opCode(op))
+        self.code.Push(a)
+        self.code.Push(b)
+        self.code.Push(c)
+        at
+    }
+
+    fn patch(&self, at i32, operand i32, value i32) void { self.code.Put(at * 4 + operand, value) }
+
+    fn here(self) i32 { self.code.Len() / 4 }
+
+    /// Number of instructions.
+    fn Len(self) i32 { self.here() }
+
+    fn cell(self, name String) i32 {
+        var i = 0
+        while i < self.cells.Len() {
+            const cell = collections.At(self.cells, i)
+            if cell.Name == name { return cell.Index }
+            i += 1
+        }
+        - 1
+    }
+}
+
+fn opCode(op Op) i32 {
+    match op {
+        Done: 0
+        Mark: 1
+        Jump: 2
+        Unless: 3
+        Block: 4
+        Constant: 5
+        Move: 6
+        Load: 7
+        Store: 8
+        Call: 9
+        Leave: 10
+        Run: 11
+        Wait: 12
+        Next: 13
+        Less: 14
+    }
+}
+
+/// A node during compilation.
+struct part implements collections.Cloner<part> {
+    node Node
+    design Design
+    /// First registers of the inputs, the outputs and the hidden state.
+    input i32
+    output i32
+    hidden i32
+    address i32
+    /// Zero before the values of this node are read, one while they are, two afterwards.
+    visit i32
+
+    fn Clone(self) part {
+        part {
+            node = self.node.Clone()
+            design = self.design.Clone()
+            input = self.input
+            output = self.output
+            hidden = self.hidden
+            address = self.address
+            visit = self.visit
+        }
+    }
+}
+
+/// A jump to a node whose address is not known yet.
+struct debt implements collections.Cloner<debt> {
+    at i32
+    target i32
+
+    fn Clone(self) debt { debt { at = self.at target = self.target } }
+}
+
+/// The result of compiling: a program without problems, or the list of problems.
+struct Build {
+    Program Program
+    Problems collections.Vec<Problem>
+}
+
+struct builder {
+    program Program
+    problems collections.Vec<Problem>
+    parts collections.Vec<part>
+    debts collections.Vec<debt>
+    queue collections.Vec<i32>
+    size i32
+
+    fn fault(&self, node i32, pin String, message String) void {
+        self.problems.Push(Problem { Node = node Pin = text.Copy(pin) Message = text.Copy(message) })
+    }
+
+    fn find(self, id i32) i32 {
+        var i = 0
+        while i < self.parts.Len() {
+            if collections.At(self.parts, i).node.Id == id { return i }
+            i += 1
+        }
+        - 1
+    }
+
+    /// Reads a literal into constants. Reports a problem when the text does not fit the type.
+    fn literal(&self, node i32, pin Pin, value String, register i32) void {
+        match pin.Kind {
+            Flow: {}
+            Number: {
+                const number = parse.F64("0" if value == "" else text.Copy(value)) else {
+                    self.fault(node, pin.Name, "expected a number")
+                    return
+                }
+                self.constant(register, number)
+            }
+            Flag: {
+                if value != "" && value != "true" && value != "false" { self.fault(node, pin.Name, "expected true or false") }
+                self.constant(register, 1.0 if value == "true" else 0.0)
+            }
+            Object: {
+                if value != "" { self.fault(node, pin.Name, "an object needs a wire") }
+                self.constant(register, -1.0)
+            }
+            Text: { self.constant(register, f64.From(self.program.text(value))) }
+            Vector: {
+                const words = split(value, 32)
+                if words.Len() != 3 && words.Len() != 0 { self.fault(node, pin.Name, "expected three numbers") }
+                var i = 0
+                while i < 3 {
+                    const word = collections.TextAt(words, i) if i < words.Len() else "0"
+                    const number = parse.F64(word) else {
+                        self.fault(node, pin.Name, "expected three numbers")
+                        return
+                    }
+                    self.constant(register + i, number)
+                    i += 1
+                }
+            }
+        }
+    }
+
+    fn constant(&self, register i32, value f64) void {
+        var i = 0
+        while i < self.program.constants.Len() && collections.RealAt(self.program.constants, i) != value { i += 1 }
+        if i == self.program.constants.Len() { self.program.constants.Push(value) }
+        discard self.program.emit(.Constant, register, i, 0)
+    }
+
+    /// Returns a built-in code, or the index of the shape for a host operation.
+    fn operation(&self, design Design) i32 {
+        if design.Code < 0 { return design.Code }
+        var i = 0
+        while i < self.program.shapes.Len() {
+            if collections.At(self.program.shapes, i).Code == design.Code { return i }
+            i += 1
+        }
+        var words = -1
+        var j = design.Pins.Len() - 1
+        while j >= 0 {
+            const pin = collections.At(design.Pins, j)
+            if !pin.Output && sameKind(pin.Kind, .Text) { words = pin.Offset }
+            j -= 1
+        }
+        self.program.shapes.Push(Shape { Code = design.Code Taken = design.Taken Given = design.Given Text = words })
+        i
+    }
+
+    fn setVisit(&self, index i32, state i32) void {
+        self.parts.Edit(index, fn(&entry part) void capture(state) { entry.visit = state })
+    }
+
+    /// Fills the input registers of a node. Value nodes feeding it run first, once for each block.
+    fn feed(&self, document Document, index i32) void {
+        const entry = collections.At(self.parts, index)
+        var i = 0
+        while i < entry.design.Pins.Len() {
+            const pin = collections.At(entry.design.Pins, i)
+            i += 1
+            if pin.Output || sameKind(pin.Kind, .Flow) { continue }
+            const register = entry.input + pin.Offset
+            match document.Source(entry.node.Id, pin.Name) {
+                None: {
+                    var value = ""
+                    match document.Constant(entry.node.Id, pin.Name) {
+                        None: {}
+                        Some(found): { value = found }
+                    }
+                    self.literal(entry.node.Id, pin, value, register)
+                }
+                Some(link): {
+                    const from = self.find(link.From)
+                    if from < 0 { continue }
+                    const source = collections.At(self.parts, from)
+                    self.pull(document, from, entry.node.Id, pin.Name)
+                    const at = source.design.Find(link.Out, true)
+                    if at < 0 { continue }
+                    const given = collections.At(source.design.Pins, at)
+                    var part = 0
+                    while part < width(pin.Kind) {
+                        discard self.program.emit(.Move, register + part, source.output + given.Offset + part, 0)
+                        part += 1
+                    }
+                }
+            }
+        }
+    }
+
+    /// Emits a value node unless this block already did. Nodes with a flow pin keep their last outputs.
+    fn pull(&self, document Document, index i32, reader i32, pin String) void {
+        const entry = collections.At(self.parts, index)
+        const isValue = match entry.design.Role {
+            Value: true
+            Get: true
+            _: false
+        }
+        if !isValue || entry.visit == 2 { return }
+        if entry.visit == 1 {
+            self.fault(reader, pin, "this value depends on itself")
+            return
+        }
+        self.setVisit(index, 1)
+        self.feed(document, index)
+        match entry.design.Role {
+            Get: {
+                const cell = self.program.cell(after(entry.node.Kind, 4))
+                var i = 0
+                while i < entry.design.Given {
+                    discard self.program.emit(.Load, entry.output + i, cell + i, 0)
+                    i += 1
+                }
+            }
+            _: { discard self.program.emit(.Run, self.operation(entry.design), entry.input, entry.output) }
+        }
+        self.setVisit(index, 2)
+    }
+
+    fn fresh(&self) void {
+        var i = 0
+        while i < self.parts.Len() {
+            self.setVisit(i, 0)
+            i += 1
+        }
+    }
+
+    /// Emits a jump or a block call to whatever a flow pin leads to.
+    fn follow(&self, document Document, id i32, pin String, tail bool) void {
+        const link = document.Target(id, pin) else {
+            if tail { discard self.program.emit(.Done, 0, 0, 0) }
+            return
+        }
+        const target = self.find(link.To)
+        if target < 0 { return }
+        const at = self.program.emit(.Jump if tail else .Block, 0, 0, 0)
+        self.debts.Push(debt { at = at target = target })
+        self.queue.Push(target)
+    }
+
+    /// Emits the block of a node with a flow input.
+    fn block(&self, document Document, index i32) void {
+        const entry = collections.At(self.parts, index)
+        if entry.address >= 0 { return }
+        const address = self.program.here()
+        self.parts.Edit(index, fn(&item part) void capture(address) { item.address = address })
+        self.fresh()
+        const id = entry.node.Id
+        discard self.program.emit(.Mark, id, 0, 0)
+        match entry.design.Role {
+            While: {
+                const top = self.program.here()
+                self.feed(document, index)
+                const test = self.program.emit(.Unless, entry.input, 0, 0)
+                self.follow(document, id, "body", false)
+                discard self.program.emit(.Mark, id, 0, 0)
+                discard self.program.emit(.Jump, top, 0, 0)
+                self.program.patch(test, 2, self.program.here())
+                self.follow(document, id, "done", true)
+            }
+            Count: {
+                self.feed(document, index)
+                self.constant(entry.output, 0.0)
+                const top = self.program.here()
+                discard self.program.emit(.Less, entry.hidden, entry.output, entry.input)
+                const test = self.program.emit(.Unless, entry.hidden, 0, 0)
+                self.follow(document, id, "body", false)
+                discard self.program.emit(.Next, entry.output, 0, 0)
+                discard self.program.emit(.Mark, id, 0, 0)
+                discard self.program.emit(.Jump, top, 0, 0)
+                self.program.patch(test, 2, self.program.here())
+                self.follow(document, id, "done", true)
+            }
+            Branch: {
+                self.feed(document, index)
+                const test = self.program.emit(.Unless, entry.input, 0, 0)
+                self.follow(document, id, "yes", true)
+                self.program.patch(test, 2, self.program.here())
+                self.follow(document, id, "no", true)
+            }
+            Sequence: {
+                self.follow(document, id, "first", false)
+                self.follow(document, id, "second", false)
+                self.follow(document, id, "third", true)
+            }
+            Wait: {
+                self.feed(document, index)
+                discard self.program.emit(.Wait, entry.input, 0, 0)
+                self.follow(document, id, "next", true)
+            }
+            Set: {
+                self.feed(document, index)
+                const cell = self.program.cell(after(entry.node.Kind, 4))
+                var i = 0
+                while i < entry.design.Taken {
+                    discard self.program.emit(.Store, cell + i, entry.input + i, 0)
+                    i += 1
+                }
+                self.follow(document, id, "next", true)
+            }
+            Call: {
+                self.feed(document, index)
+                const wanted = after(entry.node.Kind, 5)
+                discard self.program.emit(.Call, routine(document, wanted), entry.input, entry.output)
+                self.follow(document, id, "next", true)
+            }
+            Leave: {
+                self.feed(document, index)
+                var i = 0
+                while i < entry.design.Taken {
+                    discard self.program.emit(.Move, entry.output + i, entry.input + i, 0)
+                    i += 1
+                }
+                discard self.program.emit(.Leave, 0, 0, 0)
+            }
+            _: {
+                self.feed(document, index)
+                discard self.program.emit(.Run, self.operation(entry.design), entry.input, entry.output)
+                self.follow(document, id, "next", true)
+            }
+        }
+    }
+
+    fn settle(&self, document Document) void {
+        while !self.queue.IsEmpty() {
+            const next = self.queue.Pop() else { return }
+            self.block(document, next)
+        }
+        var i = 0
+        while i < self.debts.Len() {
+            const owed = collections.At(self.debts, i)
+            self.program.patch(owed.at, 1, collections.At(self.parts, owed.target).address)
+            i += 1
+        }
+        self.debts.Clear()
+    }
+
+    /// Checks the nodes and wires of one scope and gives registers to every node.
+    fn arrange(&self, document Document, catalog Catalog, scope String) void {
+        self.parts.Clear()
+        self.size = 0
+        var result = -1
+        var i = 0
+        while i < document.Nodes.Len() {
+            const node = collections.At(document.Nodes, i)
+            i += 1
+            if node.Scope != scope { continue }
+            const kind = document.Design(catalog, node) else {
+                self.fault(node.Id, "", "unknown node type " + node.Kind)
+                continue
+            }
+            var input = self.size
+            var output = input + kind.Taken
+            var hidden = output + kind.Given
+            self.size = hidden + 1
+            const leaves = match kind.Role {
+                Leave: true
+                _: false
+            }
+            if leaves {
+                if result < 0 {
+                    result = output
+                    self.size += kind.Taken
+                }
+                output = result
+            }
+            var j = 0
+            while j < kind.Pins.Len() {
+                const pin = collections.At(kind.Pins, j)
+                const at = (output if pin.Output else input) + pin.Offset
+                if !sameKind(pin.Kind, .Flow) {
+                    self.program.slots.Push(
+                        Slot { Node = node.Id Pin = text.Copy(pin.Name) Kind = pin.Kind Output = pin.Output Cell = self.program.watched + at }
+                    )
+                }
+                j += 1
+            }
+            self.parts.Push(part { node = node design = kind input = input output = output hidden = hidden address = -1 visit = 0 })
+        }
+    }
+
+    /// Reports wires and values that do not fit their pins.
+    fn inspect(&self, document Document, catalog Catalog) void {
+        var i = 0
+        while i < document.Links.Len() {
+            const link = collections.At(document.Links, i)
+            const reason = document.refusal(catalog, link.From, link.Out, link.To, link.In)
+            if reason != "" {
+                const known = document.IndexOf(link.To) >= 0
+                self.fault(link.To if known else link.From, text.Copy(link.In) if known else text.Copy(link.Out), reason)
+            } else {
+                const flow = document.isFlow(catalog, link.From, link.Out)
+                var j = 0
+                while j < i {
+                    const other = collections.At(document.Links, j)
+                    if flow && other.From == link.From && other.Out == link.Out {
+                        self.fault(link.From, link.Out, "a flow output holds one wire")
+                    }
+                    if !flow && other.To == link.To && other.In == link.In { self.fault(link.To, link.In, "a value input holds one wire") }
+                    j += 1
+                }
+            }
+            i += 1
+        }
+        i = 0
+        while i < document.Constants.Len() {
+            const entry = collections.At(document.Constants, i)
+            i += 1
+            const at = document.IndexOf(entry.Node)
+            if at < 0 {
+                self.fault(entry.Node, entry.Pin, "the node does not exist")
+                continue
+            }
+            const kind = document.Design(catalog, collections.At(document.Nodes, at)) else { continue }
+            if kind.Find(entry.Pin, false) < 0 { self.fault(entry.Node, entry.Pin, "no input named " + entry.Pin) }
+        }
+    }
+
+    fn variables(&self, document Document) void {
+        var i = 0
+        while i < document.Variables.Len() {
+            const v = collections.At(document.Variables, i)
+            i += 1
+            self.program.cells.Push(Cell { Name = text.Copy(v.Name) Kind = v.Kind Index = self.program.initial.Len() })
+            const known = self.problems.Len()
+            const start = self.program.here()
+            self.literal(0, Pin { Name = text.Copy(v.Name) Kind = v.Kind Output = false Offset = 0 }, v.Value, 0)
+            if self.problems.Len() > known {
+                discard self.problems.Pop()
+                self.fault(0, "", "variable " + v.Name + " has a value of the wrong type")
+            }
+            var at = start
+            while at < self.program.here() {
+                self.program.initial.Push(collections.RealAt(self.program.constants, collections.IntAt(self.program.code, at * 4 + 2)))
+                at += 1
+            }
+            self.program.code.Truncate(start * 4)
+        }
+    }
+
+    /// Compiles one function, or the event graph for an empty name.
+    fn scope(&self, document Document, catalog Catalog, name String) void {
+        self.arrange(document, catalog, name)
+        var made = Routine {
+            Name = text.Copy(name)
+            Address = -1
+            Origin = self.program.watched
+            Size = self.size
+            Input = 0
+            Taken = 0
+            Result = 0
+            Given = 0
+        }
+        var i = 0
+        while i < self.parts.Len() {
+            const entry = collections.At(self.parts, i)
+            i += 1
+            const starts = match entry.design.Role {
+                Event: true
+                Enter: true
+                _: false
+            }
+            const leaves = match entry.design.Role {
+                Leave: true
+                _: false
+            }
+            if leaves {
+                made.Result = entry.output
+                made.Given = entry.design.Taken
+            }
+            if !starts { continue }
+            const address = self.program.emit(.Mark, entry.node.Id, 0, 0)
+            self.follow(document, entry.node.Id, "next", true)
+            if name == "" {
+                self.program.entries.Push(
+                    Entry { Event = text.Copy(entry.node.Kind) Address = address Output = entry.output Count = entry.design.Given }
+                )
+            } else {
+                if made.Address >= 0 { self.fault(entry.node.Id, "", "a function has one entry") }
+                made.Address = address
+                made.Input = entry.output
+                made.Taken = entry.design.Given
+            }
+        }
+        self.settle(document)
+        if name != "" && made.Address < 0 { self.fault(0, "", "function " + name + " has no entry") }
+        self.program.routines.Push($made)
+        const size = self.size
+        self.program.watched += size
+    }
+}
+
+/// Index of a function. The event graph has index zero.
+fn routine(document Document, name String) i32 {
+    var i = 0
+    while i < document.Functions.Len() {
+        if collections.At(document.Functions, i).Name == name { return i + 1 }
+        i += 1
+    }
+    0
+}
+
+/// Compiles a graph. Every problem names its node and pin.
+fn Compile(document Document, catalog Catalog) Build {
+    var made = builder {
+        program = Program {
+            code = collections.NewVec<i32>()
+            constants = collections.NewVec<f64>()
+            texts = collections.NewVec<String>()
+            entries = collections.NewVec<Entry>()
+            routines = collections.NewVec<Routine>()
+            slots = collections.NewVec<Slot>()
+            shapes = collections.NewVec<Shape>()
+            cells = collections.NewVec<Cell>()
+            initial = collections.NewVec<f64>()
+            watched = 0
+        }
+        problems = collections.NewVec<Problem>()
+        parts = collections.NewVec<part>()
+        debts = collections.NewVec<debt>()
+        queue = collections.NewVec<i32>()
+        size = 0
+    }
+    discard made.program.text("")
+    made.inspect(document, catalog)
+    made.variables(document)
+    made.scope(document, catalog, "")
+    var i = 0
+    while i < document.Functions.Len() {
+        made.scope(document, catalog, collections.At(document.Functions, i).Name)
+        i += 1
+    }
+    i = 0
+    while i < document.Nodes.Len() {
+        const node = collections.At(document.Nodes, i)
+        i += 1
+        if node.Scope == "" { continue }
+        if routine(document, node.Scope) == 0 { made.fault(node.Id, "", "unknown function " + node.Scope) }
+    }
+    const builder { program problems parts debts queue size } = made
+    discard parts
+    discard debts
+    discard queue
+    discard size
+    Build { Program = program Problems = problems }
+}

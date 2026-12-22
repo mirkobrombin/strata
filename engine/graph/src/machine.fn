@@ -1,0 +1,519 @@
+package strata.graph
+
+import sinty.collections
+import std.format
+import std.text
+
+extern c fn floorOf(x f64) f64 as floor
+extern c fn sineOf(x f64) f64 as sin
+extern c fn cosineOf(x f64) f64 as cos
+extern c fn rootOf(x f64) f64 as sqrt
+
+/// What a graph asks of its host. Text holds the first text input.
+struct Request {
+    Code i32
+    Values [12]f64
+    Text String
+}
+
+/// The answer of the host. Failure stops the event and is shown on the node.
+struct Reply {
+    Values [12]f64
+    Failure String
+}
+
+/// Gives a graph access to the game that runs it.
+contract Host {
+    fn Answer(&self, request Request) Reply
+}
+
+fn NoValues() [12]f64 { [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+
+fn Accept() Reply { Reply { Values = NoValues() Failure = "" } }
+
+fn Refuse(reason String) Reply { Reply { Values = NoValues() Failure = text.Copy(reason) } }
+
+/// A return address. Routine is negative when only a block returns.
+struct frame implements collections.Cloner<frame> {
+    address i32
+    routine i32
+    base i32
+    result i32
+
+    fn Clone(self) frame { frame { address = self.address routine = self.routine base = self.base result = self.result } }
+}
+
+/// One event in progress. It may sleep between ticks.
+struct fiber {
+    registers collections.Vec<f64>
+    frames collections.Vec<frame>
+    address i32
+    routine i32
+    base i32
+    wake f64
+    node i32
+
+    fn at(self, register i32) f64 { collections.RealAt(self.registers, self.base + register) }
+}
+
+/// Runs one instance of a graph with its own variables.
+struct Machine {
+    program Program
+    cells collections.Vec<f64>
+    seen collections.Vec<f64>
+    fibers collections.Vec<fiber>
+    breakpoints collections.Vec<i32>
+    visited collections.Vec<i32>
+    /// Problems found while running.
+    Faults collections.Vec<Problem>
+    Log collections.Vec<String>
+    clock f64
+    seed u64
+    paused i32
+    stepping bool
+    passing bool
+
+    /// Node where execution stopped, or zero while running.
+    fn PausedAt(self) i32 { self.paused }
+
+    fn Clock(self) f64 { self.clock }
+
+    /// Events that sleep or wait at a breakpoint.
+    fn Waiting(self) i32 { self.fibers.Len() }
+
+    fn SetBreakpoint(&self, node i32, enabled bool) void {
+        var i = self.breakpoints.Len() - 1
+        while i >= 0 {
+            if collections.IntAt(self.breakpoints, i) == node { discard self.breakpoints.RemoveAt(i) }
+            i -= 1
+        }
+        if enabled { self.breakpoints.Push(node) }
+    }
+
+    /// Nodes that ran since the last call.
+    fn TakeVisited(&self) collections.Vec<i32> { replace self.visited with collections.NewVec<i32>() }
+
+    /// Reads a variable, or part of a vector.
+    fn Variable(self, name String, part i32) Option<f64> {
+        const at = self.program.cell(name)
+        if at < 0 || part < 0 || at + part >= self.cells.Len() { return .None }
+        .Some(collections.RealAt(self.cells, at + part))
+    }
+
+    /// Changes a variable from outside, for example for the properties of a placed object.
+    fn SetVariable(&self, name String, part i32, value f64) bool {
+        const at = self.program.cell(name)
+        if at < 0 || part < 0 || at + part >= self.cells.Len() { return false }
+        self.cells.Put(at + part, value)
+        true
+    }
+
+    /// Shows the last value of a pin as text.
+    fn Watch(self, node i32, pin String, output bool) Option<String> {
+        var i = 0
+        while i < self.program.slots.Len() {
+            const slot = collections.At(self.program.slots, i)
+            i += 1
+            if slot.Node != node || slot.Output != output || slot.Pin != pin { continue }
+            const value = collections.RealAt(self.seen, slot.Cell)
+            const shown = match slot.Kind {
+                Flag: "true" if value != 0.0 else "false"
+                Text: self.textAt(value)
+                Vector: format.F64(value) + " " + format.F64(collections.RealAt(self.seen, slot.Cell + 1)) + " " +
+                    format.F64(collections.RealAt(self.seen, slot.Cell + 2))
+                _: format.F64(value)
+            }
+            return .Some(shown)
+        }
+        .None
+    }
+
+    fn textAt(self, value f64) String {
+        const index = whole(value)
+        if index < 0 || index >= self.program.texts.Len() { return "" }
+        collections.TextAt(self.program.texts, index)
+    }
+
+    /// Fires an event at once. Values fill its outputs in order.
+    fn Fire(&self, &host Host, event String, values [12]f64) void {
+        if self.paused != 0 { return }
+        var i = 0
+        const count = self.program.entries.Len()
+        while i < count {
+            const entry = collections.At(self.program.entries, i)
+            i += 1
+            if entry.Event != event { continue }
+            const root = collections.At(self.program.routines, 0)
+            var run = fiber {
+                registers = collections.NewVec<f64>()
+                frames = collections.NewVec<frame>()
+                address = entry.Address
+                routine = 0
+                base = 0
+                wake = self.clock
+                node = 0
+            }
+            grow(&run.registers, root.Size)
+            var j = 0
+            while j < entry.Count {
+                const at = usize.From(j) else { 0 }
+                self.put(&run, entry.Output + j, values[at])
+                j += 1
+            }
+            self.advance(&host, $run)
+        }
+    }
+
+    /// Advances time, wakes sleeping events and fires event.tick.
+    fn Tick(&self, &host Host, seconds f64) void {
+        if self.paused != 0 { return }
+        self.clock += seconds
+        self.wake(&host)
+        var values = NoValues()
+        values[0] = seconds
+        self.Fire(&host, "event.tick", values)
+    }
+
+    fn wake(&self, &host Host) void {
+        var left = self.fibers.Len()
+        while left > 0 && self.paused == 0 {
+            left -= 1
+            const next = self.fibers.RemoveAt(0)
+            if next.wake <= self.clock { self.advance(&host, $next) } else { self.fibers.Push($next) }
+        }
+    }
+
+    /// Goes on after a breakpoint.
+    fn Resume(&self, &host Host) void { self.release(&host, false) }
+
+    /// Runs one node after a breakpoint and stops again.
+    fn Step(&self, &host Host) void { self.release(&host, true) }
+
+    fn release(&self, &host Host, step bool) void {
+        if self.paused == 0 { return }
+        self.paused = 0
+        self.stepping = step
+        self.passing = true
+        self.wake(&host)
+    }
+
+    fn put(&self, &run fiber, register i32, value f64) void {
+        run.registers.Put(run.base + register, value)
+        const origin = collections.At(self.program.routines, run.routine).Origin
+        self.seen.Put(origin + register, value)
+    }
+
+    fn fail(&self, node i32, message String) void {
+        self.Faults.Push(Problem { Node = node Pin = "" Message = text.Copy(message) })
+    }
+
+    /// Runs an event until it ends, sleeps, fails or meets a breakpoint.
+    fn advance(&self, &host Host, $source fiber) void {
+        var run = source
+        var budget = 200000
+        while true {
+            if budget == 0 {
+                self.fail(run.node, "ran for too many steps")
+                return
+            }
+            budget -= 1
+            const at = run.address * 4
+            const op = collections.IntAt(self.program.code, at)
+            const a = collections.IntAt(self.program.code, at + 1)
+            const b = collections.IntAt(self.program.code, at + 2)
+            const c = collections.IntAt(self.program.code, at + 3)
+            if op == 1 {
+                if !self.passing && (self.stepping || collections.HasInt(self.breakpoints, a)) {
+                    self.paused = a
+                    self.stepping = false
+                    run.wake = self.clock
+                    self.fibers.Insert(0, $run)
+                    return
+                }
+                self.passing = false
+                run.node = a
+                if self.visited.Len() < 4096 { self.visited.Push(a) }
+            }
+            run.address += 1
+            if op == 0 {
+                const back = run.frames.Pop() else { return }
+                self.back(&run, back)
+            }
+            if op == 2 { run.address = a }
+            if op == 3 { if run.at(a) == 0.0 { run.address = b } }
+            if op == 4 {
+                if run.frames.Len() >= 512 {
+                    self.fail(run.node, "too many nested calls")
+                    return
+                }
+                run.frames.Push(frame { address = run.address routine = -1 base = 0 result = 0 })
+                run.address = a
+            }
+            if op == 5 { self.put(&run, a, collections.RealAt(self.program.constants, b)) }
+            if op == 6 {
+                const value = run.at(b)
+                self.put(&run, a, value)
+            }
+            if op == 7 { self.put(&run, a, collections.RealAt(self.cells, b)) }
+            if op == 8 { self.cells.Put(a, run.at(b)) }
+            if op == 9 {
+                if run.frames.Len() >= 512 {
+                    self.fail(run.node, "too many nested calls")
+                    return
+                }
+                self.enter(&run, a, b, c)
+            }
+            if op == 10 {
+                var open = true
+                while open {
+                    const back = run.frames.Pop() else { return }
+                    open = back.routine < 0
+                    if !open { self.back(&run, back) }
+                }
+            }
+            if op == 11 {
+                const reason = self.perform(&host, &run, a, b, c)
+                if reason != "" {
+                    self.fail(run.node, reason)
+                    return
+                }
+            }
+            if op == 12 {
+                run.wake = self.clock + run.at(a)
+                if run.at(a) > 0.0 {
+                    self.fibers.Push($run)
+                    return
+                }
+            }
+            if op == 13 {
+                const count = run.at(a)
+                self.put(&run, a, count + 1.0)
+            }
+            if op == 14 {
+                const less = truth(run.at(b) < run.at(c))
+                self.put(&run, a, less)
+            }
+        }
+    }
+
+    fn enter(&self, &run fiber, index i32, input i32, result i32) void {
+        const from = collections.At(self.program.routines, run.routine)
+        const target = collections.At(self.program.routines, index)
+        const base = run.base + from.Size
+        run.frames.Push(frame { address = run.address routine = run.routine base = run.base result = result })
+        run.registers.Truncate(base)
+        grow(&run.registers, base + target.Size)
+        var given = NoValues()
+        var i = 0
+        while i < target.Taken && i < 12 {
+            const slot = usize.From(i) else { 0 }
+            given[slot] = run.at(input + i)
+            i += 1
+        }
+        run.base = base
+        run.routine = index
+        run.address = target.Address
+        i = 0
+        while i < target.Taken && i < 12 {
+            const slot = usize.From(i) else { 0 }
+            self.put(&run, target.Input + i, given[slot])
+            i += 1
+        }
+    }
+
+    fn back(&self, &run fiber, frame frame) void {
+        run.address = frame.address
+        if frame.routine < 0 { return }
+        const left = collections.At(self.program.routines, run.routine)
+        const base = run.base
+        run.base = frame.base
+        run.routine = frame.routine
+        var i = 0
+        while i < left.Given {
+            const value = collections.RealAt(run.registers, base + left.Result + i)
+            self.put(&run, frame.result + i, value)
+            i += 1
+        }
+    }
+
+    /// Runs a node operation and returns the reason when it fails.
+    fn perform(&self, &host Host, &run fiber, code i32, input i32, output i32) String {
+        if code >= 0 { return self.ask(&host, &run, code, input, output) }
+        if code == -1 {
+            if self.Log.Len() >= 1024 { discard self.Log.RemoveAt(0) }
+            self.Log.Push(self.textAt(run.at(input)) + " " + format.F64(run.at(input + 1)))
+            return ""
+        }
+        if code == -50 {
+            self.put(&run, output, self.clock)
+            return ""
+        }
+        const x = run.at(input)
+        if code == -36 {
+            const same = truth(x == run.at(input + 1))
+            self.put(&run, output, same)
+            return ""
+        }
+        if code <= -40 {
+            self.vectors(&run, code, input, output)
+            return ""
+        }
+        if code == -17 || code == -35 || (code <= -18 && code >= -21) {
+            if code == -21 && x < 0.0 { return "the root of a negative number" }
+            self.put(&run, output, single(code, x))
+            return ""
+        }
+        const y = run.at(input + 1)
+        if (code == -13 || code == -14) && y == 0.0 { return "division by zero" }
+        if code == -24 {
+            self.seed = self.seed ^ (self.seed << 13)
+            self.seed = self.seed ^ (self.seed >> 7)
+            self.seed = self.seed ^ (self.seed << 17)
+            const bits = u32.From(self.seed >> 33) else { 0 }
+            self.put(&run, output, x + (y - x) * f64.From(bits) / 2147483648.0)
+            return ""
+        }
+        if code == -22 {
+            const amount = run.at(input + 2)
+            self.put(&run, output, x + (y - x) * amount)
+            return ""
+        }
+        if code == -23 {
+            const other = run.at(input + 2)
+            self.put(&run, output, y if x != 0.0 else other)
+            return ""
+        }
+        self.put(&run, output, double(code, x, y))
+        ""
+    }
+
+    fn ask(&self, &host Host, &run fiber, index i32, input i32, output i32) String {
+        const shape = collections.At(self.program.shapes, index)
+        var request = Request { Code = shape.Code Values = NoValues() Text = "" }
+        var i = 0
+        while i < shape.Taken {
+            const slot = usize.From(i) else { 0 }
+            request.Values[slot] = run.at(input + i)
+            i += 1
+        }
+        if shape.Text >= 0 { request.Text = self.textAt(run.at(input + shape.Text)) }
+        const reply = host.Answer(request)
+        if reply.Failure != "" { return text.Copy(reply.Failure) }
+        i = 0
+        while i < shape.Given {
+            const slot = usize.From(i) else { 0 }
+            self.put(&run, output + i, reply.Values[slot])
+            i += 1
+        }
+        ""
+    }
+
+    fn vectors(&self, &run fiber, code i32, input i32, output i32) void {
+        const a = [run.at(input), run.at(input + 1), run.at(input + 2)]
+        if code == -40 {
+            self.triple(&run, output, a)
+            return
+        }
+        if code == -43 {
+            const amount = run.at(input + 3)
+            self.triple(&run, output, [a[0] * amount, a[1] * amount, a[2] * amount])
+            return
+        }
+        if code == -44 {
+            self.put(&run, output, rootReal(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]))
+            return
+        }
+        const b = [run.at(input + 3), run.at(input + 4), run.at(input + 5)]
+        if code == -41 { self.triple(&run, output, [a[0] + b[0], a[1] + b[1], a[2] + b[2]]) }
+        const gap = [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+        if code == -42 { self.triple(&run, output, gap) }
+        if code == -45 { self.put(&run, output, rootReal(gap[0] * gap[0] + gap[1] * gap[1] + gap[2] * gap[2])) }
+        if code == -46 { self.put(&run, output, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) }
+    }
+
+    fn triple(&self, &run fiber, output i32, value [3]f64) void {
+        self.put(&run, output, value[0])
+        self.put(&run, output + 1, value[1])
+        self.put(&run, output + 2, value[2])
+    }
+}
+
+fn grow(&list collections.Vec<f64>, size i32) void {
+    while list.Len() < size { list.Push(0.0) }
+}
+
+fn whole(value f64) i32 {
+    if !(value >= -2147483648.0 && value <= 2147483647.0) { return -1 }
+    const number = i32.From(floorReal(value)) else { -1 }
+    number
+}
+
+fn truth(value bool) f64 {
+    if value { return 1.0 }
+    0.0
+}
+
+fn floorReal(x f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return floorOf(x) }
+}
+
+fn rootReal(x f64) f64 {
+    // SAFETY: The C function has no memory effects.
+    unsafe { return rootOf(x) }
+}
+
+fn single(code i32, x f64) f64 {
+    if code == -17 { return x if x >= 0.0 else -x }
+    if code == -18 { return floorReal(x) }
+    if code == -21 { return rootReal(x) }
+    if code == -35 { return truth(x == 0.0) }
+    // SAFETY: The C functions have no memory effects.
+    unsafe {
+        if code == -19 { return sineOf(x) }
+        return cosineOf(x)
+    }
+}
+
+fn double(code i32, x f64, y f64) f64 {
+    if code == -10 { return x + y }
+    if code == -11 { return x - y }
+    if code == -12 { return x * y }
+    if code == -13 { return x / y }
+    if code == -14 { return x - y * floorReal(x / y) }
+    if code == -15 { return x if x < y else y }
+    if code == -16 { return x if x > y else y }
+    if code == -30 { return truth(x < y) }
+    if code == -31 { return truth(x > y) }
+    if code == -32 { return truth(x == y) }
+    if code == -33 { return truth(x != 0.0 && y != 0.0) }
+    if code == -34 { return truth(x != 0.0 || y != 0.0) }
+    panic("unknown operation")
+}
+
+/// Prepares a compiled graph. Fire event.start to begin.
+fn NewMachine($program Program) Machine {
+    var cells = collections.NewVec<f64>()
+    var i = 0
+    while i < program.initial.Len() {
+        cells.Push(collections.RealAt(program.initial, i))
+        i += 1
+    }
+    var seen = collections.NewVec<f64>()
+    grow(&seen, program.watched)
+    Machine {
+        program = program
+        cells = cells
+        seen = seen
+        fibers = collections.NewVec<fiber>()
+        breakpoints = collections.NewVec<i32>()
+        visited = collections.NewVec<i32>()
+        Faults = collections.NewVec<Problem>()
+        Log = collections.NewVec<String>()
+        clock = 0.0
+        seed = 88172645463325252
+        paused = 0
+        stepping = false
+        passing = false
+    }
+}

@@ -1,0 +1,455 @@
+package strata.graph
+
+import sinty.collections
+import std.format
+import std.fs
+import std.parse
+import std.text
+
+/// A problem in a graph. Node and pin say where it is; node zero means the whole file.
+struct Problem implements collections.Cloner<Problem> {
+    Node i32
+    Pin String
+    Message String
+
+    fn Clone(self) Problem { Problem { Node = self.Node Pin = text.Copy(self.Pin) Message = text.Copy(self.Message) } }
+
+    fn Text(self) String {
+        if self.Node == 0 { return text.Copy(self.Message) }
+        var place = "node " + format.I32(self.Node)
+        if self.Pin != "" { place = place + " pin " + self.Pin }
+        place + ": " + self.Message
+    }
+}
+
+/// A placed node. Scope is the function that holds it, or empty for the event graph.
+struct Node implements collections.Cloner<Node> {
+    Id i32
+    Kind String
+    Scope String
+    X f64
+    Y f64
+
+    fn Clone(self) Node { Node { Id = self.Id Kind = text.Copy(self.Kind) Scope = text.Copy(self.Scope) X = self.X Y = self.Y } }
+}
+
+/// A wire from an output pin to an input pin.
+struct Link implements collections.Cloner<Link> {
+    From i32
+    Out String
+    To i32
+    In String
+
+    fn Clone(self) Link { Link { From = self.From Out = text.Copy(self.Out) To = self.To In = text.Copy(self.In) } }
+}
+
+/// The value typed into an input pin without a wire.
+struct Constant implements collections.Cloner<Constant> {
+    Node i32
+    Pin String
+    Value String
+
+    fn Clone(self) Constant { Constant { Node = self.Node Pin = text.Copy(self.Pin) Value = text.Copy(self.Value) } }
+}
+
+/// A variable of the graph. Every running graph has its own copy.
+struct Variable implements collections.Cloner<Variable> {
+    Name String
+    Kind PinKind
+    Value String
+
+    fn Clone(self) Variable { Variable { Name = text.Copy(self.Name) Kind = self.Kind Value = text.Copy(self.Value) } }
+}
+
+/// A reusable subgraph with typed inputs and outputs, written like the pins of a node type.
+struct Function implements collections.Cloner<Function> {
+    Name String
+    Pins String
+
+    fn Clone(self) Function { Function { Name = text.Copy(self.Name) Pins = text.Copy(self.Pins) } }
+}
+
+/// An editable graph. Node identifiers stay the same for the life of the file.
+struct Document {
+    Nodes collections.Vec<Node>
+    Links collections.Vec<Link>
+    Constants collections.Vec<Constant>
+    Variables collections.Vec<Variable>
+    Functions collections.Vec<Function>
+
+    fn IndexOf(self, id i32) i32 {
+        var at = -1
+        self.Nodes.Each(
+            fn(i i32, node Node) void capture(&at, id) {
+                if node.Id == id { at = i }
+            }
+        )
+        at
+    }
+
+    /// Finds the wire that ends at an input pin.
+    fn Source(self, node i32, pin String) Option<Link> {
+        var at = -1
+        self.Links.Each(
+            fn(i i32, link Link) void capture(&at, node, pin) {
+                if link.To == node && text.Equal(link.In, pin) { at = i }
+            }
+        )
+        if at < 0 { return .None }
+        .Some(collections.At(self.Links, at))
+    }
+
+    /// Finds the first wire that starts at an output pin.
+    fn Target(self, node i32, pin String) Option<Link> {
+        var at = -1
+        self.Links.Each(
+            fn(i i32, link Link) void capture(&at, node, pin) {
+                if at < 0 && link.From == node && text.Equal(link.Out, pin) { at = i }
+            }
+        )
+        if at < 0 { return .None }
+        .Some(collections.At(self.Links, at))
+    }
+
+    fn Constant(self, node i32, pin String) Option<String> {
+        var found Option<String> = .None
+        self.Constants.Each(
+            fn(i i32, entry Constant) void capture(&found, node, pin) {
+                discard i
+                if entry.Node == node && text.Equal(entry.Pin, pin) { found = .Some(text.Copy(entry.Value)) }
+            }
+        )
+        found
+    }
+
+    fn Variable(self, name String) Option<Variable> {
+        var i = 0
+        while i < self.Variables.Len() {
+            const entry = collections.At(self.Variables, i)
+            if entry.Name == name { return .Some(entry) }
+            i += 1
+        }
+        .None
+    }
+
+    fn Function(self, name String) Option<Function> {
+        var i = 0
+        while i < self.Functions.Len() {
+            const entry = collections.At(self.Functions, i)
+            if entry.Name == name { return .Some(entry) }
+            i += 1
+        }
+        .None
+    }
+
+    /// Finds the node type, including those made by variables and functions of this graph.
+    fn Design(self, catalog Catalog, node Node) Option<Design> {
+        if text.StartsWith(node.Kind, "get:") {
+            const variable = self.Variable(after(node.Kind, 4)) else { return .None }
+            return design(node.Kind, .Get, 0, "> value:" + KindName(variable.Kind))
+        }
+        if text.StartsWith(node.Kind, "set:") {
+            const variable = self.Variable(after(node.Kind, 4)) else { return .None }
+            return design(node.Kind, .Set, 0, "run:flow value:" + KindName(variable.Kind) + " > next:flow")
+        }
+        if text.StartsWith(node.Kind, "call:") {
+            const function = self.Function(after(node.Kind, 5)) else { return .None }
+            return design(node.Kind, .Call, 0, "run:flow " + side(function.Pins, false) + " > next:flow " + side(function.Pins, true))
+        }
+        if node.Kind == "function.enter" || node.Kind == "function.leave" {
+            const function = self.Function(node.Scope) else { return .None }
+            if node.Kind == "function.enter" { return design(node.Kind, .Enter, 0, "> next:flow " + side(function.Pins, false)) }
+            return design(node.Kind, .Leave, 0, "run:flow " + side(function.Pins, true))
+        }
+        catalog.Find(node.Kind)
+    }
+
+    /// Adds a node and returns its identifier.
+    fn AddNode(&self, kind String, scope String, x f64, y f64) i32 {
+        var id = 1
+        self.Nodes.Each(
+            fn(i i32, node Node) void capture(&id) {
+                discard i
+                if node.Id >= id { id = node.Id + 1 }
+            }
+        )
+        self.Nodes.Push(Node { Id = id Kind = text.Copy(kind) Scope = text.Copy(scope) X = x Y = y })
+        id
+    }
+
+    /// Removes a node with its wires and values.
+    fn RemoveNode(&self, id i32) bool {
+        const at = self.IndexOf(id)
+        if at < 0 { return false }
+        discard self.Nodes.RemoveAt(at)
+        var i = self.Links.Len() - 1
+        while i >= 0 {
+            const link = collections.At(self.Links, i)
+            if link.From == id || link.To == id { discard self.Links.RemoveAt(i) }
+            i -= 1
+        }
+        i = self.Constants.Len() - 1
+        while i >= 0 {
+            if collections.At(self.Constants, i).Node == id { discard self.Constants.RemoveAt(i) }
+            i -= 1
+        }
+        true
+    }
+
+    fn MoveNode(&self, id i32, x f64, y f64) bool {
+        const at = self.IndexOf(id)
+        if at < 0 { return false }
+        self.Nodes.Edit(
+            at,
+            fn(&node Node) void capture(x, y) {
+                node.X = x
+                node.Y = y
+            }
+        )
+        true
+    }
+
+    /// Connects two pins. A value input and a flow output hold one wire, so the earlier wire goes away.
+    fn Connect(&self, catalog Catalog, from i32, out String, to i32, into String) Result<void, String> {
+        const reason = self.refusal(catalog, from, out, to, into)
+        if reason != "" { return .Err(reason) }
+        const flow = self.isFlow(catalog, from, out)
+        var i = self.Links.Len() - 1
+        while i >= 0 {
+            const link = collections.At(self.Links, i)
+            const old = link.From == from && link.Out == out if flow else link.To == to && link.In == into
+            if old { discard self.Links.RemoveAt(i) }
+            i -= 1
+        }
+        self.Links.Push(Link { From = from Out = text.Copy(out) To = to In = text.Copy(into) })
+        .Ok()
+    }
+
+    fn isFlow(self, catalog Catalog, id i32, out String) bool {
+        const node = collections.At(self.Nodes, self.IndexOf(id))
+        const kind = self.Design(catalog, node) else { return false }
+        const at = kind.Find(out, true)
+        at >= 0 && sameKind(collections.At(kind.Pins, at).Kind, .Flow)
+    }
+
+    /// Explains why two pins cannot be connected, or returns an empty text.
+    fn refusal(self, catalog Catalog, from i32, out String, to i32, into String) String {
+        const first = self.IndexOf(from)
+        const second = self.IndexOf(to)
+        if first < 0 || second < 0 { return "the node does not exist" }
+        const a = collections.At(self.Nodes, first)
+        const b = collections.At(self.Nodes, second)
+        if a.Scope != b.Scope { return "the nodes belong to different functions" }
+        const source = self.Design(catalog, a) else { return "unknown node type " + a.Kind }
+        const target = self.Design(catalog, b) else { return "unknown node type " + b.Kind }
+        const left = source.Find(out, true)
+        const right = target.Find(into, false)
+        if left < 0 { return "no output named " + out }
+        if right < 0 { return "no input named " + into }
+        const given = collections.At(source.Pins, left).Kind
+        const wanted = collections.At(target.Pins, right).Kind
+        if !sameKind(given, wanted) { return "a " + KindName(given) + " cannot feed a " + KindName(wanted) }
+        ""
+    }
+
+    fn Disconnect(&self, to i32, into String) bool {
+        var i = self.Links.Len() - 1
+        var found = false
+        while i >= 0 {
+            const link = collections.At(self.Links, i)
+            if link.To == to && link.In == into {
+                discard self.Links.RemoveAt(i)
+                found = true
+            }
+            i -= 1
+        }
+        found
+    }
+
+    fn SetConstant(&self, node i32, pin String, value String) void {
+        var i = self.Constants.Len() - 1
+        while i >= 0 {
+            const entry = collections.At(self.Constants, i)
+            if entry.Node == node && entry.Pin == pin { discard self.Constants.RemoveAt(i) }
+            i -= 1
+        }
+        self.Constants.Push(Constant { Node = node Pin = text.Copy(pin) Value = text.Copy(value) })
+    }
+
+    fn Encode(self) String {
+        var result = "strata.graph/1\n"
+        var i = 0
+        while i < self.Variables.Len() {
+            const v = collections.At(self.Variables, i)
+            result = result + "variable " + v.Name + " " + KindName(v.Kind) + " " + v.Value + "\n"
+            i += 1
+        }
+        i = 0
+        while i < self.Functions.Len() {
+            const f = collections.At(self.Functions, i)
+            result = result + "function " + f.Name + " " + f.Pins + "\n"
+            i += 1
+        }
+        i = 0
+        while i < self.Nodes.Len() {
+            const n = collections.At(self.Nodes, i)
+            const scope = "-" if n.Scope == "" else text.Copy(n.Scope)
+            result = result + "node " + format.I32(n.Id) + " " + n.Kind + " " + scope + " " + format.F64(n.X) + " " + format.F64(n.Y) + "\n"
+            i += 1
+        }
+        i = 0
+        while i < self.Constants.Len() {
+            const c = collections.At(self.Constants, i)
+            result = result + "value " + format.I32(c.Node) + " " + c.Pin + " " + c.Value + "\n"
+            i += 1
+        }
+        i = 0
+        while i < self.Links.Len() {
+            const l = collections.At(self.Links, i)
+            result = result + "link " + format.I32(l.From) + " " + l.Out + " " + format.I32(l.To) + " " + l.In + "\n"
+            i += 1
+        }
+        result
+    }
+
+    fn Save(self, path String) bool {
+        fs.WriteTextAtomic(path, self.Encode(), 4194304) else { return false }
+        true
+    }
+}
+
+fn after(source String, count u64) String {
+    const rest = text.Slice(source, count, text.ByteLen(source)) else { return "" }
+    text.Copy(rest)
+}
+
+/// Returns the pins before or after the arrow.
+fn side(pins String, output bool) String {
+    var result = ""
+    var past = false
+    const words = split(pins, 32)
+    var i = 0
+    while i < words.Len() {
+        const word = collections.TextAt(words, i)
+        if word == ">" { past = true } else {
+            if past == output { result = result + word + " " }
+        }
+        i += 1
+    }
+    result
+}
+
+fn NewDocument() Document {
+    Document {
+        Nodes = collections.NewVec<Node>()
+        Links = collections.NewVec<Link>()
+        Constants = collections.NewVec<Constant>()
+        Variables = collections.NewVec<Variable>()
+        Functions = collections.NewVec<Function>()
+    }
+}
+
+/// Takes the next word of a line, or the rest of it.
+struct line {
+    source String
+    pos u64
+
+    fn word(&self) String {
+        const start = self.pos
+        while self.pos < text.ByteLen(self.source) {
+            const ch = text.ByteAt(self.source, self.pos) else { 32 }
+            if ch == 32 { break }
+            self.pos += 1
+        }
+        const found = text.Slice(self.source, start, self.pos) else { return "" }
+        self.pos += 1
+        text.Copy(found)
+    }
+
+    fn rest(&self) String {
+        if self.pos >= text.ByteLen(self.source) { return "" }
+        after(self.source, self.pos)
+    }
+}
+
+fn invalid(number i32, reason String) Problem {
+    Problem { Node = 0 Pin = "" Message = "line " + format.I32(number) + ": " + reason }
+}
+
+/// Reads a graph file. Wrong wires and types are left to Compile, which can name the node.
+fn Decode(source String) Result<Document, Problem> {
+    if text.ByteLen(source) > 4194304 { return .Err(invalid(0, "the file is too large")) }
+    const lines = split(source, 10)
+    if lines.Len() == 0 || collections.TextAt(lines, 0) != "strata.graph/1" { return .Err(invalid(1, "expected strata.graph/1")) }
+    var made = NewDocument()
+    var i = 1
+    while i < lines.Len() {
+        const reason = made.read(collections.TextAt(lines, i))
+        i += 1
+        if reason != "" { return .Err(invalid(i, reason)) }
+    }
+    .Ok(made)
+}
+
+fn Load(path String) Result<Document, Problem> {
+    const source = fs.ReadTextSync(path, 4194304) else {
+        return .Err(Problem { Node = 0 Pin = "" Message = "cannot read " + path })
+    }
+    Decode(source)
+}
+
+methods Document {
+    fn read(&self, source String) String {
+        var at = line { source = text.Copy(source) pos = 0 }
+        const word = at.word()
+        if word == "variable" {
+            const name = at.word()
+            const kind = kindNamed(at.word()) else { return "unknown type" }
+            if !ValidName(name) || sameKind(kind, .Flow) { return "invalid variable" }
+            match self.Variable(name) {
+                Some(found): { return "variable exists: " + found.Name }
+                None: {}
+            }
+            self.Variables.Push(Variable { Name = name Kind = kind Value = at.rest() })
+            return ""
+        }
+        if word == "function" {
+            const name = at.word()
+            const pins = at.rest()
+            const checked = design(name, .Call, 0, pins) else { return "invalid function pins" }
+            if !ValidName(name) || checked.Has(.Flow, true) || checked.Has(.Flow, false) { return "invalid function" }
+            match self.Function(name) {
+                Some(found): { return "function exists: " + found.Name }
+                None: {}
+            }
+            self.Functions.Push(Function { Name = name Pins = pins })
+            return ""
+        }
+        const id = parse.I32(at.word()) else { return "expected a node number" }
+        if id <= 0 { return "node numbers start at one" }
+        if word == "node" {
+            const kind = at.word()
+            const scope = at.word()
+            const x = parse.F64(at.word()) else { return "invalid position" }
+            const y = parse.F64(at.word()) else { return "invalid position" }
+            if self.IndexOf(id) >= 0 { return "node exists: " + format.I32(id) }
+            self.Nodes.Push(Node { Id = id Kind = kind Scope = "" if scope == "-" else scope X = x Y = y })
+            return ""
+        }
+        if word == "value" {
+            const pin = at.word()
+            if !ValidName(pin) { return "invalid pin" }
+            self.Constants.Push(Constant { Node = id Pin = pin Value = at.rest() })
+            return ""
+        }
+        if word == "link" {
+            const out = at.word()
+            const to = parse.I32(at.word()) else { return "expected a node number" }
+            const into = at.word()
+            if !ValidName(out) || !ValidName(into) { return "invalid pin" }
+            self.Links.Push(Link { From = id Out = out To = to In = into })
+            return ""
+        }
+        "unknown record " + word
+    }
+}

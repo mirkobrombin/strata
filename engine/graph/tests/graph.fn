@@ -1,0 +1,158 @@
+package strata.graph
+
+import sinty.collections
+import std.format
+
+/// Remembers what a graph asked for.
+struct probe implements Host {
+    calls i32
+    total f64
+    text String
+
+    fn Answer(&self, request Request) Reply {
+        self.calls += 1
+        if request.Code == 1 { self.total += request.Values[0] }
+        if request.Code == 2 {
+            self.text = request.Text + ""
+            self.total = request.Values[1]
+        }
+        if request.Code == 3 { return Refuse("the door is locked") }
+        var reply = Accept()
+        if request.Code == 4 { reply.Values[0] = 7.0 }
+        reply
+    }
+}
+
+fn offered() Catalog {
+    var all = NewCatalog()
+    all.AddEvent("event.gate", "gate:number")
+    all.AddAction("test.add", 1, "amount:number")
+    all.AddAction("test.say", 2, "text:text amount:number")
+    all.AddAction("test.fail", 3, "")
+    all.AddValue("test.seven", 4, "> value:number")
+    all
+}
+
+fn quiet() probe { probe { calls = 0 total = 0.0 text = "" } }
+
+fn ready(source String) Machine {
+    const document = Decode("strata.graph/1\n" + source) else problem { panic(problem.Text()) }
+    const Build { Program Problems } = Compile(document, offered())
+    if Problems.Len() > 0 { panic(collections.At(Problems, 0).Text()) }
+    NewMachine($Program)
+}
+
+fn firstProblem(source String) String {
+    const document = Decode("strata.graph/1\n" + source) else problem { return problem.Text() }
+    const made = Compile(document, offered())
+    if made.Problems.Len() == 0 { return "" }
+    collections.At(made.Problems, 0).Text()
+}
+
+test "a counting loop runs its body with the index" {
+    var host = quiet()
+    var game = ready("node 1 event.start - 0 0\nnode 2 loop.count - 1 0\nnode 3 test.add - 2 0\nnode 4 test.say - 2 1\nvalue 2 count 5\nvalue 4 text all done\nvalue 4 amount 3\nlink 1 next 2 run\nlink 2 body 3 run\nlink 2 index 3 amount\nlink 2 done 4 run\n")
+    game.Fire(&host, "event.start", NoValues())
+    expect(host.calls == 6)
+    expect(host.text == "all done" && host.total == 3.0)
+}
+
+test "variables keep their value between events" {
+    var host = quiet()
+    var game = ready("variable laps number 2\nnode 1 event.gate - 0 0\nnode 2 set:laps - 1 0\nnode 3 get:laps - 0 1\nnode 4 number.add - 1 1\nlink 1 next 2 run\nlink 3 value 4 a\nlink 1 gate 4 b\nlink 4 result 2 value\n")
+    var values = NoValues()
+    values[0] = 3.0
+    game.Fire(&host, "event.gate", values)
+    game.Fire(&host, "event.gate", values)
+    const laps = game.Variable("laps", 0) else { -1.0 }
+    expect(laps == 8.0)
+    const shown = game.Watch(4, "result", true) else { "" }
+    expect(shown == format.F64(8.0))
+}
+
+test "branches follow their test" {
+    var host = quiet()
+    var game = ready("node 1 event.gate - 0 0\nnode 2 number.greater - 0 0\nnode 3 branch - 0 0\nnode 4 test.add - 0 0\nnode 5 test.add - 0 0\nvalue 2 b 2\nvalue 4 amount 10\nvalue 5 amount 1\nlink 1 next 3 run\nlink 1 gate 2 a\nlink 2 result 3 test\nlink 3 yes 4 run\nlink 3 no 5 run\n")
+    var values = NoValues()
+    game.Fire(&host, "event.gate", values)
+    expect(host.total == 1.0)
+    values[0] = 3.0
+    game.Fire(&host, "event.gate", values)
+    expect(host.total == 11.0)
+}
+
+test "waiting events continue when their time comes" {
+    var host = quiet()
+    var game = ready("node 1 event.start - 0 0\nnode 2 wait - 0 0\nnode 3 test.add - 0 0\nvalue 2 seconds 0.5\nvalue 3 amount 1\nlink 1 next 2 run\nlink 2 next 3 run\n")
+    game.Fire(&host, "event.start", NoValues())
+    expect(game.Waiting() == 1 && host.calls == 0)
+    game.Tick(&host, 0.25)
+    expect(host.calls == 0)
+    game.Tick(&host, 0.25)
+    expect(host.calls == 1 && game.Waiting() == 0)
+}
+
+test "functions return values and may call themselves" {
+    var host = quiet()
+    var game = ready("function factorial n:number > result:number\nnode 1 event.start - 0 0\nnode 2 call:factorial - 0 0\nnode 3 test.add - 0 0\nvalue 2 n 6\nlink 1 next 2 run\nlink 2 next 3 run\nlink 2 result 3 amount\nnode 10 function.enter factorial 0 0\nnode 11 number.less factorial 0 0\nnode 12 branch factorial 0 0\nnode 13 function.leave factorial 0 0\nnode 14 number.subtract factorial 0 0\nnode 15 call:factorial factorial 0 0\nnode 16 number.multiply factorial 0 0\nnode 17 function.leave factorial 0 0\nvalue 11 b 2\nvalue 13 result 1\nvalue 14 b 1\nlink 10 next 12 run\nlink 10 n 11 a\nlink 11 result 12 test\nlink 12 yes 13 run\nlink 12 no 15 run\nlink 10 n 14 a\nlink 14 result 15 n\nlink 15 next 17 run\nlink 10 n 16 a\nlink 15 result 16 b\nlink 16 result 17 result\n")
+    game.Fire(&host, "event.start", NoValues())
+    expect(game.Faults.Len() == 0)
+    expect(host.total == 720.0)
+}
+
+test "problems name the node and the pin" {
+    expect(firstProblem("node 1 event.start - 0 0\nnode 2 branch - 0 0\nnode 3 test.seven - 0 0\nlink 1 next 2 run\nlink 3 value 2 test\n") == "node 2 pin test: a number cannot feed a flag")
+    expect(firstProblem("node 1 event.start - 0 0\nnode 2 test.add - 0 0\nvalue 2 amount fast\nlink 1 next 2 run\n") == "node 2 pin amount: expected a number")
+    expect(firstProblem("node 7 test.unknown - 0 0\n") == "node 7: unknown node type test.unknown")
+    expect(firstProblem("node 1 event.start - 0 0\nnode 2 test.add - 0 0\nnode 3 number.add - 0 0\nlink 1 next 2 run\nlink 3 result 2 amount\nlink 3 result 3 a\n") == "node 3 pin a: this value depends on itself")
+    expect(firstProblem("node 1 event.start - 0 0\nnode 1 branch - 0 0\n") == "line 3: node exists: 1")
+}
+
+test "failures stop the event at their node" {
+    var host = quiet()
+    var game = ready("node 1 event.start - 0 0\nnode 2 test.fail - 0 0\nnode 3 test.add - 0 0\nlink 1 next 2 run\nlink 2 next 3 run\n")
+    game.Fire(&host, "event.start", NoValues())
+    expect(game.Faults.Len() == 1 && host.calls == 1)
+    expect(collections.At(game.Faults, 0).Text() == "node 2: the door is locked")
+    var endless = ready("node 1 event.start - 0 0\nnode 2 loop.while - 0 0\nvalue 2 test true\nlink 1 next 2 run\n")
+    endless.Fire(&host, "event.start", NoValues())
+    expect(collections.At(endless.Faults, 0).Text() == "node 2: ran for too many steps")
+}
+
+test "breakpoints stop before a node and steps run one node" {
+    var host = quiet()
+    var game = ready("node 1 event.start - 0 0\nnode 2 test.add - 0 0\nnode 3 test.add - 0 0\nnode 4 test.add - 0 0\nvalue 2 amount 1\nvalue 3 amount 1\nvalue 4 amount 1\nlink 1 next 2 run\nlink 2 next 3 run\nlink 3 next 4 run\n")
+    game.SetBreakpoint(3, true)
+    game.Fire(&host, "event.start", NoValues())
+    expect(game.PausedAt() == 3 && host.calls == 1)
+    game.Tick(&host, 1.0)
+    expect(game.Clock() == 0.0 && host.calls == 1)
+    game.Step(&host)
+    expect(game.PausedAt() == 4 && host.calls == 2)
+    game.Resume(&host)
+    expect(game.PausedAt() == 0 && host.calls == 3)
+}
+
+test "a saved graph reads back unchanged" {
+    const source = "strata.graph/1\nvariable speed number 3\nfunction twice a:number > b:number\nnode 1 event.start - 10 20.5\nvalue 1 x hello there\nlink 1 next 2 run\n"
+    const document = Decode(source) else problem { panic(problem.Text()) }
+    const again = Decode(document.Encode()) else problem { panic(problem.Text()) }
+    expect(again.Encode() == document.Encode())
+    expect(again.Nodes.Len() == 1 && again.Links.Len() == 1 && again.Variables.Len() == 1)
+}
+
+test "editing keeps one wire where only one fits" {
+    const all = offered()
+    var document = NewDocument()
+    const start = document.AddNode("event.start", "", 0.0, 0.0)
+    const first = document.AddNode("test.add", "", 1.0, 0.0)
+    const second = document.AddNode("test.add", "", 2.0, 0.0)
+    const seven = document.AddNode("test.seven", "", 0.0, 1.0)
+    document.Connect(all, start, "next", first, "run") else reason { panic(reason) }
+    document.Connect(all, start, "next", second, "run") else reason { panic(reason) }
+    document.Connect(all, seven, "value", first, "amount") else reason { panic(reason) }
+    document.Connect(all, seven, "value", second, "amount") else reason { panic(reason) }
+    expect(document.Links.Len() == 3)
+    expect(document.refusal(all, seven, "value", first, "run") == "a number cannot feed a flow")
+    expect(document.RemoveNode(seven) && document.Links.Len() == 1)
+}

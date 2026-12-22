@@ -1,0 +1,292 @@
+package strata.graph
+
+import sinty.collections
+import std.text
+
+/// The type of a pin. Flow pins carry execution, the others carry values.
+enum PinKind {
+    Flow
+    Number
+    Flag
+    Object
+    Text
+    Vector
+}
+
+fn sameKind(a PinKind, b PinKind) bool { kindCode(a) == kindCode(b) }
+
+fn kindCode(kind PinKind) i32 {
+    match kind {
+        Flow: 0
+        Number: 1
+        Flag: 2
+        Object: 3
+        Text: 4
+        Vector: 5
+    }
+}
+
+/// Name of a pin type as written in files.
+fn KindName(kind PinKind) String {
+    match kind {
+        Flow: "flow"
+        Number: "number"
+        Flag: "flag"
+        Object: "object"
+        Text: "text"
+        Vector: "vector"
+    }
+}
+
+fn kindNamed(name String) Option<PinKind> {
+    if name == "flow" { return .Some(.Flow) }
+    if name == "number" { return .Some(.Number) }
+    if name == "flag" { return .Some(.Flag) }
+    if name == "object" { return .Some(.Object) }
+    if name == "text" { return .Some(.Text) }
+    if name == "vector" { return .Some(.Vector) }
+    .None
+}
+
+/// Registers that a value of this type occupies.
+fn width(kind PinKind) i32 {
+    match kind {
+        Flow: 0
+        Vector: 3
+        _: 1
+    }
+}
+
+/// A pin of a node type. Offset counts registers from the first pin on the same side.
+struct Pin implements collections.Cloner<Pin> {
+    Name String
+    Kind PinKind
+    Output bool
+    Offset i32
+
+    fn Clone(self) Pin { Pin { Name = text.Copy(self.Name) Kind = self.Kind Output = self.Output Offset = self.Offset } }
+}
+
+/// How the compiler treats a node type.
+enum Role {
+    Event
+    Action
+    Value
+    Branch
+    Sequence
+    Count
+    While
+    Wait
+    Enter
+    Leave
+    Call
+    Get
+    Set
+    Note
+}
+
+/// A node type with its pins.
+struct Design implements collections.Cloner<Design> {
+    Name String
+    Role Role
+    Code i32
+    Pins collections.Vec<Pin>
+    /// Registers used by the input pins.
+    Taken i32
+    /// Registers used by the output pins.
+    Given i32
+
+    fn Find(self, name String, output bool) i32 {
+        var i = 0
+        while i < self.Pins.Len() {
+            const pin = collections.At(self.Pins, i)
+            if pin.Output == output && pin.Name == name { return i }
+            i += 1
+        }
+        - 1
+    }
+
+    fn Has(self, kind PinKind, output bool) bool {
+        var i = 0
+        while i < self.Pins.Len() {
+            const pin = collections.At(self.Pins, i)
+            if pin.Output == output && sameKind(pin.Kind, kind) { return true }
+            i += 1
+        }
+        false
+    }
+}
+
+methods Design {
+    fn Clone(self) Design {
+        Design {
+            Name = text.Copy(self.Name)
+            Role = self.Role
+            Code = self.Code
+            Pins = collections.CloneVec(self.Pins)
+            Taken = self.Taken
+            Given = self.Given
+        }
+    }
+}
+
+/// Splits text at a separator byte and leaves out empty parts.
+fn split(source String, separator u64) collections.Vec<String> {
+    var parts = collections.NewVec<String>()
+    const size = text.ByteLen(source)
+    var start u64 = 0
+    var i u64 = 0
+    while i <= size {
+        var ends = i == size
+        if !ends {
+            const ch = text.ByteAt(source, i) else { separator }
+            ends = ch == separator
+        }
+        if ends {
+            const part = text.Slice(source, start, i) else { "" }
+            if part != "" { parts.Push(text.Copy(part)) }
+            start = i + 1
+        }
+        i += 1
+    }
+    parts
+}
+
+/// Reads pins such as "run:flow speed:number > next:flow". Pins after the arrow are outputs.
+fn design(name String, role Role, code i32, pins String) Option<Design> {
+    var made = Design { Name = text.Copy(name) Role = role Code = code Pins = collections.NewVec<Pin>() Taken = 0 Given = 0 }
+    const words = split(pins, 32)
+    var output = false
+    var i = 0
+    while i < words.Len() {
+        const word = collections.TextAt(words, i)
+        i += 1
+        if word == ">" {
+            output = true
+            continue
+        }
+        const halves = split(word, 58)
+        if halves.Len() != 2 { return .None }
+        const label = collections.TextAt(halves, 0)
+        const kind = kindNamed(collections.TextAt(halves, 1)) else { return .None }
+        if !ValidName(label) || made.Find(label, output) >= 0 { return .None }
+        const pin = Pin { Name = label Kind = kind Output = output Offset = made.Given if output else made.Taken }
+        made.Pins.Push($pin)
+        if output { made.Given += width(kind) } else { made.Taken += width(kind) }
+    }
+    .Some(made)
+}
+
+/// Accepts lowercase letters, digits, dots, dashes and underscores, at most 48 bytes.
+fn ValidName(name String) bool {
+    const size = text.ByteLen(name)
+    if size == 0 || size > 48 { return false }
+    var i u64 = 0
+    while i < size {
+        const ch = text.ByteAt(name, i) else { return false }
+        const letter = ch >= 97 && ch <= 122
+        const digit = ch >= 48 && ch <= 57
+        if !letter && !digit && ch != 45 && ch != 46 && ch != 95 { return false }
+        i += 1
+    }
+    true
+}
+
+/// The node types that a program offers to its graphs.
+struct Catalog {
+    designs collections.Vec<Design>
+
+    fn Len(self) i32 { self.designs.Len() }
+
+    fn At(self, index i32) Design { collections.At(self.designs, index) }
+
+    fn Find(self, name String) Option<Design> {
+        var at = -1
+        self.designs.Each(
+            fn(i i32, entry Design) void capture(&at, name) {
+                if text.Equal(entry.Name, name) { at = i }
+            }
+        )
+        if at < 0 { return .None }
+        .Some(collections.At(self.designs, at))
+    }
+
+    fn add(&self, name String, role Role, code i32, pins String) void {
+        const made = design(name, role, code, pins) else { panic("invalid pins for " + name) }
+        if made.Taken > 12 || made.Given > 12 { panic("too many pins for " + name) }
+        match self.Find(name) {
+            Some(found): panic("node type exists: " + found.Name)
+            None: {}
+        }
+        self.designs.Push($made)
+    }
+
+    /// Adds an event that the program fires by name. The pins are its outputs without the flow pin.
+    fn AddEvent(&self, name String, pins String) void { self.add(name, .Event, 0, "> next:flow " + pins) }
+
+    /// Adds a node that runs in order and asks the host for the numbered action.
+    fn AddAction(&self, name String, code i32, pins String) void {
+        const sides = split(pins, 62)
+        var given = ""
+        var taken = ""
+        if sides.Len() > 0 { taken = collections.TextAt(sides, 0) }
+        if sides.Len() > 1 { given = collections.TextAt(sides, 1) }
+        if text.StartsWith(pins, ">") {
+            given = text.Copy(taken)
+            taken = ""
+        }
+        self.add(name, .Action, code, "run:flow " + taken + " > next:flow " + given)
+    }
+
+    /// Adds a node that asks the host for values whenever another node reads them.
+    fn AddValue(&self, name String, code i32, pins String) void { self.add(name, .Value, code, pins) }
+}
+
+/// Makes a catalog with the node types that need no host. Host codes start at zero.
+fn NewCatalog() Catalog {
+    var all = Catalog { designs = collections.NewVec<Design>() }
+    all.add("event.start", .Event, 0, "> next:flow")
+    all.add("event.tick", .Event, 0, "> next:flow seconds:number")
+    all.add("branch", .Branch, 0, "run:flow test:flag > yes:flow no:flow")
+    all.add("sequence", .Sequence, 0, "run:flow > first:flow second:flow third:flow")
+    all.add("loop.count", .Count, 0, "run:flow count:number > body:flow done:flow index:number")
+    all.add("loop.while", .While, 0, "run:flow test:flag > body:flow done:flow")
+    all.add("wait", .Wait, 0, "run:flow seconds:number > next:flow")
+    all.add("function.enter", .Enter, 0, "> next:flow")
+    all.add("function.leave", .Leave, 0, "run:flow")
+    all.add("note", .Note, 0, "text:text width:number height:number")
+    all.add("log", .Action, -1, "run:flow text:text value:number > next:flow")
+    all.add("number.add", .Value, -10, "a:number b:number > result:number")
+    all.add("number.subtract", .Value, -11, "a:number b:number > result:number")
+    all.add("number.multiply", .Value, -12, "a:number b:number > result:number")
+    all.add("number.divide", .Value, -13, "a:number b:number > result:number")
+    all.add("number.remainder", .Value, -14, "a:number b:number > result:number")
+    all.add("number.least", .Value, -15, "a:number b:number > result:number")
+    all.add("number.most", .Value, -16, "a:number b:number > result:number")
+    all.add("number.absolute", .Value, -17, "a:number > result:number")
+    all.add("number.floor", .Value, -18, "a:number > result:number")
+    all.add("number.sine", .Value, -19, "a:number > result:number")
+    all.add("number.cosine", .Value, -20, "a:number > result:number")
+    all.add("number.root", .Value, -21, "a:number > result:number")
+    all.add("number.mix", .Value, -22, "a:number b:number amount:number > result:number")
+    all.add("number.select", .Value, -23, "test:flag yes:number no:number > result:number")
+    all.add("number.random", .Value, -24, "low:number high:number > result:number")
+    all.add("number.less", .Value, -30, "a:number b:number > result:flag")
+    all.add("number.greater", .Value, -31, "a:number b:number > result:flag")
+    all.add("number.equal", .Value, -32, "a:number b:number > result:flag")
+    all.add("flag.and", .Value, -33, "a:flag b:flag > result:flag")
+    all.add("flag.or", .Value, -34, "a:flag b:flag > result:flag")
+    all.add("flag.not", .Value, -35, "a:flag > result:flag")
+    all.add("object.equal", .Value, -32, "a:object b:object > result:flag")
+    all.add("text.equal", .Value, -36, "a:text b:text > result:flag")
+    all.add("vector.make", .Value, -40, "x:number y:number z:number > result:vector")
+    all.add("vector.split", .Value, -40, "a:vector > x:number y:number z:number")
+    all.add("vector.add", .Value, -41, "a:vector b:vector > result:vector")
+    all.add("vector.subtract", .Value, -42, "a:vector b:vector > result:vector")
+    all.add("vector.scale", .Value, -43, "a:vector amount:number > result:vector")
+    all.add("vector.length", .Value, -44, "a:vector > result:number")
+    all.add("vector.distance", .Value, -45, "a:vector b:vector > result:number")
+    all.add("vector.dot", .Value, -46, "a:vector b:vector > result:number")
+    all.add("time.now", .Value, -50, "> seconds:number")
+    all
+}
