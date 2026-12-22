@@ -1,0 +1,26 @@
+# Demos
+
+| Demo | Start | About |
+|---|---|---|
+| Night Run | `tools/game demos/nightrun` | A night race against four cars, made with `strata.game` |
+| Valley | `tools/valley` | Free drive through the valley, made with `strata.render` |
+| Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
+| Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
+
+Night Run and Valley need the asset archive, see the [README](../README.md#demos). The other scripts need
+`TMPDIR` set to a private folder. `tools/package-linux all` builds the four games as archives.
+
+## Controls
+
+W A S D or the arrows drive or walk, and Escape quits. A controller works in every game.
+
+| Game | Keys |
+|---|---|
+| Night Run | Space handbrake, H automatic driver, R restart |
+| Valley | Space brake, H automatic driver, R restart |
+| Valley road | Space follows the road, T time trial, E endurance, C last gate, L load, R free drive |
+| Relay | W, Up or Space jump, R restart |
+| Vault | Space stuns the sentry, L last checkpoint, R restart |
+| Pulse | Three goals win. `./pulse` in the archive starts a match against the computer |
+
+Set `STRATA_INPUT` to a file such as `templates/input/ijkl.input` to change the keys of the last four.
