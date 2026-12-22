@@ -14,6 +14,7 @@ mkdir -p "$STRATA_ASSETS"
 "$TMPDIR/cook" --import "$TMPDIR/smooth.obj" loop "$STRATA_ASSETS"
 "$TMPDIR/cook" --import "$TMPDIR/smooth.obj" twin "$STRATA_ASSETS"
 "$TMPDIR/cook" --import templates/still-life/plinth.obj plinth "$STRATA_ASSETS"
+python3 tests/ceramics.py
 python3 tests/textures.py
 "$TMPDIR/cook" --import "$TMPDIR/enamel.glb" glaze "$STRATA_ASSETS"
 python3 tests/composition.py
