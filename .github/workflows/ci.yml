@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: mirkobrombin/setup-foundation@b5c53478b1353a7138d07eb72bd785d2f309b5d3
+        with:
+          foundation-version: "1.6.0"
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
+      - name: Check packages
+        run: |
+          for package in math catalog gpu runtime graph screen render game demos/nightrun demos/valley demos/launch demos/headless; do
+            foundation package update "$package" --compiler "$(command -v foundationc)"
+            foundationc format --check "$package"
+            foundationc package check "$package"
+          done
+      - name: Test
+        run: |
+          for package in math runtime graph screen game; do
+            foundationc test "$package" --backend c --native-link m
+          done
+      - name: Compile shaders
+        run: tools/shaders build/shaders
+      - name: Build a game
+        run: foundationc build demos/nightrun --backend c --native-link m -o build/nightrun
