@@ -1,0 +1,267 @@
+package strata.gpu
+
+extern c fn initialize(flags u32) i32 as SDL_Init
+extern c fn quit() void as SDL_Quit
+extern c fn createWindow(title *const u8, x i32, y i32, width i32, height i32, flags u32) usize as SDL_CreateWindow
+extern c fn destroyWindow(window usize) void as SDL_DestroyWindow
+extern c fn windowFlags(window usize) u32 as SDL_GetWindowFlags
+extern c fn windowExtensions(window usize, count *u32, names *usize) i32 as SDL_Vulkan_GetInstanceExtensions
+extern c fn windowSurface(window usize, instance usize, surface *u64) i32 as SDL_Vulkan_CreateSurface
+extern c fn drawableSize(window usize, width *i32, height *i32) void as SDL_Vulkan_GetDrawableSize
+extern c fn delay(milliseconds u32) void as SDL_Delay
+extern c fn pollEvent(event *void) i32 as SDL_PollEvent
+extern c fn keyboard(length *i32) *const u8 as SDL_GetKeyboardState
+
+struct host {
+    instance usize
+    window usize = 0
+    surface u64 = 0
+}
+
+struct Swapchain {
+    handle u64 = 0
+    images *u64
+    rendered *u64
+    count u32 = 0
+    width u32 = 0
+    height u32 = 0
+    stale bool = true
+}
+
+struct Size {
+    Width u32
+    Height u32
+}
+
+fn openInstance(options Options) Result<host, String> {
+    // SAFETY: Names, structures and results outlive the calls that use them.
+    unsafe {
+        const names = pointerCast<*usize>(zeroed(32, 8))
+        var count u32 = 0
+        var window usize = 0
+        if options.Windowed {
+            if initialize(0x2020) < 0 { return .Err("SDL cannot start") }
+            const title = terminated(options.Title)
+            const centered = 0x2fff0000
+            window = createWindow(title, centered, centered, options.Width, options.Height, 0x10002020)
+            free(title)
+            count = 32
+            if window == 0 || windowExtensions(window, addressOf(count), names) == 0 {
+                quit()
+                return .Err("SDL cannot open a Vulkan window")
+            }
+        }
+        var app = VkApplicationInfo { PApplicationName = pointerAddress(cString("Strata")) ApiVersion = 4206592 }
+        var info = VkInstanceCreateInfo {
+            PApplicationInfo = pointerAddress(addressOf(app))
+            EnabledExtensionCount = count PpEnabledExtensionNames = pointerAddress(names)
+        }
+        var instance usize = 0
+        const created = vkCreateInstance(addressOf(info), 0, addressOf(instance))
+        free(names)
+        if created != 0 { return .Err("no Vulkan 1.3 instance") }
+        var surface u64 = 0
+        if window != 0 && windowSurface(window, instance, addressOf(surface)) == 0 {
+            closeInstance(instance, window, 0)
+            return .Err("SDL cannot create a Vulkan surface")
+        }
+        return .Ok(host { instance = instance window = window surface = surface })
+    }
+}
+
+fn closeInstance(instance usize, window usize, surface u64) void {
+    // SAFETY: The caller passes handles that nothing else uses.
+    unsafe {
+        if surface != 0 { vkDestroySurfaceKHR(instance, surface, 0) }
+        vkDestroyInstance(instance, 0)
+        if window != 0 {
+            destroyWindow(window)
+            quit()
+        }
+    }
+}
+
+fn within(value i32, low u32, high u32) u32 {
+    const size = u32.From(value) else { return low }
+    if size < low { return low }
+    if size > high { return high }
+    size
+}
+
+methods Device {
+    fn releaseSwapchain(&self) void {
+        // SAFETY: Callers wait for the device before the images are released.
+        unsafe {
+            var i u32 = 0
+            while i < self.swapchain.count {
+                vkDestroySemaphore(self.device, *(self.swapchain.rendered + usize.From(i)), 0)
+                i += 1
+            }
+            if self.swapchain.handle != 0 { vkDestroySwapchainKHR(self.device, self.swapchain.handle, 0) }
+            free(self.swapchain.images)
+            free(self.swapchain.rendered)
+            self.swapchain = Swapchain { images = null<*u64>() rendered = null<*u64>() }
+        }
+    }
+
+    fn swapFormat(self) i32 {
+        // SAFETY: Vulkan writes at most count formats.
+        unsafe {
+            var count u32 = 0
+            demand(vkGetPhysicalDeviceSurfaceFormatsKHR(self.physical, self.surface, addressOf(count), null<*VkSurfaceFormatKHR>()), "vkGetPhysicalDeviceSurfaceFormatsKHR")
+            const formats = pointerCast<*VkSurfaceFormatKHR>(zeroed(count + 1, sizeOf<VkSurfaceFormatKHR>()))
+            demand(vkGetPhysicalDeviceSurfaceFormatsKHR(self.physical, self.surface, addressOf(count), formats), "vkGetPhysicalDeviceSurfaceFormatsKHR")
+            var found = 0
+            var i u32 = 0
+            while i < count {
+                const kind = (*(formats + usize.From(i))).Format
+                if found == 0 && (kind == vkFormatB8g8r8a8Unorm() || kind == vkFormatR8g8b8a8Unorm()) { found = kind }
+                i += 1
+            }
+            free(formats)
+            if found == 0 { panic("the display has no 8-bit color format") }
+            return found
+        }
+    }
+
+    /// Returns the drawable size, or None while the window is hidden.
+    fn Drawable(&self) Option<Size> {
+        var width = 0
+        var height = 0
+        // SAFETY: SDL and Vulkan write live locals; the old swapchain is idle before it is released.
+        unsafe {
+            drawableSize(self.window, addressOf(width), addressOf(height))
+            if width <= 0 || height <= 0 || (windowFlags(self.window) & 0x40) != 0 {
+                delay(32)
+                return .None
+            }
+            if !self.swapchain.stale {
+                return .Some(Size { Width = self.swapchain.width Height = self.swapchain.height })
+            }
+            var caps = VkSurfaceCapabilitiesKHR {}
+            demand(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(self.physical, self.surface, addressOf(caps)), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+            var extent = caps.CurrentExtent
+            if extent.Width == 0xffffffff {
+                extent.Width = within(width, caps.MinImageExtent.Width, caps.MaxImageExtent.Width)
+                extent.Height = within(height, caps.MinImageExtent.Height, caps.MaxImageExtent.Height)
+            }
+            if extent.Width == 0 || extent.Height == 0 {
+                delay(32)
+                return .None
+            }
+            var count = caps.MinImageCount + 1
+            if caps.MaxImageCount != 0 && count > caps.MaxImageCount { count = caps.MaxImageCount }
+            var alpha u32 = 1
+            while (caps.SupportedCompositeAlpha & alpha) == 0 { alpha = alpha * 2 }
+            self.Idle()
+            var info = VkSwapchainCreateInfoKHR {
+                Surface = self.surface MinImageCount = count ImageFormat = self.swapFormat() ImageExtent = extent
+                ImageArrayLayers = 1 ImageUsage = vkImageUsageTransferDstBit() PreTransform = caps.CurrentTransform
+                CompositeAlpha = signed(alpha) PresentMode = vkPresentModeFifoKhr() Clipped = 1
+                OldSwapchain = self.swapchain.handle
+            }
+            var handle u64 = 0
+            demand(vkCreateSwapchainKHR(self.device, addressOf(info), 0, addressOf(handle)), "vkCreateSwapchainKHR")
+            self.releaseSwapchain()
+            demand(vkGetSwapchainImagesKHR(self.device, handle, addressOf(count), null<*u64>()), "vkGetSwapchainImagesKHR")
+            const images = pointerCast<*u64>(zeroed(count, 8))
+            demand(vkGetSwapchainImagesKHR(self.device, handle, addressOf(count), images), "vkGetSwapchainImagesKHR")
+            const rendered = pointerCast<*u64>(zeroed(count, 8))
+            var i u32 = 0
+            while i < count {
+                var semaphore = VkSemaphoreCreateInfo {}
+                demand(vkCreateSemaphore(self.device, addressOf(semaphore), 0, rendered + usize.From(i)), "vkCreateSemaphore")
+                i += 1
+            }
+            self.swapchain = Swapchain {
+                handle = handle images = images rendered = rendered count = count
+                width = extent.Width height = extent.Height stale = false
+            }
+            return .Some(Size { Width = extent.Width Height = extent.Height })
+        }
+    }
+
+    /// Submits the frame and shows the image. Returns false when the frame was skipped.
+    fn Present(&self, id u32) bool {
+        // SAFETY: Handles are live, structures are locals and semaphores follow the image they guard.
+        unsafe {
+            const slot = self.slot()
+            var index u32 = 0
+            const acquired = vkAcquireNextImageKHR(self.device, self.swapchain.handle, 250000000, (*slot).Acquired, 0, addressOf(index))
+            if acquired == vkErrorOutOfDateKhr() || acquired == vkTimeout() {
+                self.swapchain.stale = true
+                self.submit(0, 0)
+                return false
+            }
+            if acquired != vkSuboptimalKhr() { demand(acquired, "vkAcquireNextImageKHR") }
+            self.copySource(id)
+            const image = self.image(id)
+            const shown = *(self.swapchain.images + usize.From(index))
+            const color = vkImageAspectColorBit()
+            var barrier = VkImageMemoryBarrier2 {
+                SrcStageMask = vkPipelineStage2TransferBit() DstStageMask = vkPipelineStage2TransferBit()
+                DstAccessMask = vkAccess2TransferWriteBit() NewLayout = vkImageLayoutTransferDstOptimal()
+                SrcQueueFamilyIndex = 0xffffffff DstQueueFamilyIndex = 0xffffffff Image = shown
+                SubresourceRange = VkImageSubresourceRange { AspectMask = color LevelCount = 1 LayerCount = 1 }
+            }
+            self.enqueue(barrier)
+            self.flush()
+            const plane = VkImageSubresourceLayers { AspectMask = color LayerCount = 1 }
+            const corner = VkOffset3D {}
+            var blit = VkImageBlit {
+                SrcSubresource = plane SrcOffsets = [corner, VkOffset3D { X = signed((*image).Width) Y = signed((*image).Height) Z = 1 }]
+                DstSubresource = plane DstOffsets = [corner, VkOffset3D { X = signed(self.swapchain.width) Y = signed(self.swapchain.height) Z = 1 }]
+            }
+            vkCmdBlitImage(self.commands, (*image).Handle, vkImageLayoutTransferSrcOptimal(), shown, vkImageLayoutTransferDstOptimal(), 1, addressOf(blit), vkFilterLinear())
+            barrier.SrcAccessMask = vkAccess2TransferWriteBit()
+            barrier.DstStageMask = 0
+            barrier.DstAccessMask = 0
+            barrier.OldLayout = vkImageLayoutTransferDstOptimal()
+            barrier.NewLayout = vkImageLayoutPresentSrcKhr()
+            self.enqueue(barrier)
+            self.flush()
+            var rendered = *(self.swapchain.rendered + usize.From(index))
+            self.submit((*slot).Acquired, rendered)
+            var info = VkPresentInfoKHR {
+                WaitSemaphoreCount = 1 PWaitSemaphores = pointerAddress(addressOf(rendered)) SwapchainCount = 1
+                PSwapchains = pointerAddress(addressOf(self.swapchain.handle)) PImageIndices = pointerAddress(addressOf(index))
+            }
+            const status = vkQueuePresentKHR(self.queue, addressOf(info))
+            if status == vkErrorOutOfDateKhr() || status == vkSuboptimalKhr() || acquired == vkSuboptimalKhr() {
+                self.swapchain.stale = true
+                return status != vkErrorOutOfDateKhr()
+            }
+            demand(status, "vkQueuePresentKHR")
+        }
+        true
+    }
+
+    /// Processes window events. Returns false when the player closes the window.
+    fn Poll(&self) bool {
+        // SAFETY: SDL writes one 56 byte event and the offsets follow SDL_events.h.
+        unsafe {
+            const event = pointerCast<*u32>(zeroed(16, 4))
+            var open = true
+            while pollEvent(event) != 0 {
+                const kind = *event
+                if kind == 0x100 { open = false }
+                if kind == 0x200 && (*(event + 3) & 0xff) == 6 { self.swapchain.stale = true }
+                if kind == 0x300 && *(event + 4) == 41 { open = false }
+            }
+            free(event)
+            return open
+        }
+    }
+
+    /// Reports whether the key with this SDL scan code is held.
+    fn Held(self, code u32) bool {
+        // SAFETY: SDL owns the returned table and reports its length.
+        unsafe {
+            var length = 0
+            const keys = keyboard(addressOf(length))
+            const count = u32.From(length) else { return false }
+            if code >= count { return false }
+            return *(keys + usize.From(code)) != 0
+        }
+    }
+}

@@ -1,0 +1,61 @@
+package strata.gpu
+
+extern c fn startSystem(flags u32) i32 as SDL_InitSubSystem
+extern c fn openAudio(device *const u8, recording i32, wanted *u32, obtained *u32, changes i32) u32 as SDL_OpenAudioDevice
+extern c fn queueAudio(device u32, data *const void, length u32) i32 as SDL_QueueAudio
+extern c fn queuedAudio(device u32) u32 as SDL_GetQueuedAudioSize
+extern c fn pauseAudio(device u32, pause i32) void as SDL_PauseAudioDevice
+extern c fn closeAudio(device u32) void as SDL_CloseAudioDevice
+
+/// A stereo output at 48 kHz that the game fills between frames.
+struct Speaker {
+    device u32 = 0
+    Pushed u64 = 0
+    Gaps u32 = 0
+
+    /// Returns the sample pairs needed to keep the given number of pairs queued.
+    fn Wanted(&self, depth u32) u32 {
+        if self.device == 0 { return 0 }
+        const waiting = queued(self.device) / 4
+        if waiting == 0 && self.Pushed > 0 { self.Gaps += 1 }
+        if waiting >= depth { return 0 }
+        depth - waiting
+    }
+
+    /// Queues packed pairs of signed 16 bit samples, left in the low half.
+    fn Push(&self, pairs [u32]) void {
+        const count = u32.From(len(pairs)) else { return }
+        if self.device == 0 || count == 0 { return }
+        // SAFETY: SDL copies the samples before the call returns.
+        unsafe { discard queueAudio(self.device, pointerCast<*const void>(addressOf(pairs[0])), count * 4) }
+        self.Pushed += u64.From(count)
+    }
+
+    fn Close(&self) void {
+        if self.device == 0 { return }
+        // SAFETY: Nothing uses the device after it is cleared.
+        unsafe { closeAudio(self.device) }
+        self.device = 0
+    }
+}
+
+fn queued(device u32) u32 {
+    // SAFETY: The device stays open until Close.
+    unsafe { return queuedAudio(device) }
+}
+
+/// Opens the default output. A system without sound returns a silent speaker.
+fn OpenSpeaker() Speaker {
+    // SAFETY: The 32 byte record follows SDL_AudioSpec and outlives the call.
+    unsafe {
+        if startSystem(16) < 0 { return Speaker {} }
+        const spec = pointerCast<*u32>(zeroed(8, 4))
+        *spec = 48000
+        *(spec + 1) = 0x28010
+        *(spec + 2) = 1024
+        const device = openAudio(null<*const u8>(), 0, spec, null<*u32>(), 0)
+        free(pointerCast<*void>(spec))
+        if device != 0 { pauseAudio(device, 0) }
+        return Speaker { device = device }
+    }
+}

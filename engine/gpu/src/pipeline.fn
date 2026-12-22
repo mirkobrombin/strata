@@ -1,0 +1,142 @@
+package strata.gpu
+
+import std.fs
+
+struct RasterOptions {
+    Colors [4]Option<Format> = [.None, .None, .None, .None]
+    TwoSided bool = false
+    Shadow bool = false
+    Blend bool = false
+    DepthTest bool = true
+    DepthWrite bool = true
+    DepthEqual bool = false
+}
+
+methods Device {
+    fn loadShader(self, path String) u64 {
+        const code = fs.ReadBytesSync(path, 4194304) else { panic("cannot read shader " + path) }
+        const length = code.Len() else { panic("shader length") }
+        if length == 0 || length % 4 != 0 { panic("invalid shader " + path) }
+        const size = u32.From(length) else { panic("shader length") }
+        // SAFETY: The aligned copy holds the whole shader until the module is created.
+        unsafe {
+            const words = pointerCast<*u8>(zeroed(size, 1))
+            code.CopyToRaw(words, length) else { panic("shader copy") }
+            var info = VkShaderModuleCreateInfo { CodeSize = usize.From(length) PCode = pointerAddress(words) }
+            var shader u64 = 0
+            demand(vkCreateShaderModule(self.device, addressOf(info), 0, addressOf(shader)), "vkCreateShaderModule " + path)
+            free(words)
+            return shader
+        }
+    }
+
+    fn register(&self, handle u64, point i32) u32 {
+        const id = self.programCount
+        // SAFETY: Callers check the limit before they build the pipeline.
+        unsafe {
+            const slot = self.programs + usize.From(id)
+            *slot = Program { Handle = handle Point = point }
+        }
+        self.programCount += 1
+        id
+    }
+
+    fn Compute(&self, path String) u32 {
+        if self.programCount >= self.limits.Programs { panic("program limit reached") }
+        const shader = self.loadShader(path)
+        var handle u64 = 0
+        // SAFETY: The structure outlives the call and the module is destroyed after its last use.
+        unsafe {
+            var info = VkComputePipelineCreateInfo {
+                Layout = self.pipelineLayout
+                Stage = VkPipelineShaderStageCreateInfo {
+                    Stage = signed(vkShaderStageComputeBit()) Module = shader PName = pointerAddress(cString("main"))
+                }
+            }
+            demand(vkCreateComputePipelines(self.device, 0, 1, addressOf(info), 0, addressOf(handle)), "vkCreateComputePipelines " + path)
+            vkDestroyShaderModule(self.device, shader, 0)
+        }
+        self.register(handle, vkPipelineBindPointCompute())
+    }
+
+    fn Raster(&self, vertexPath String, fragmentPath String, options RasterOptions) u32 {
+        if self.programCount >= self.limits.Programs { panic("program limit reached") }
+        const shaded = fragmentPath != ""
+        var handle u64 = 0
+        // SAFETY: Every linked structure is a local that outlives the call.
+        unsafe {
+            const entry = pointerAddress(cString("main"))
+            const first = self.loadShader(vertexPath)
+            var second u64 = 0
+            if shaded { second = self.loadShader(fragmentPath) }
+            var stages = [
+                VkPipelineShaderStageCreateInfo { Stage = signed(vkShaderStageVertexBit()) Module = first PName = entry },
+                VkPipelineShaderStageCreateInfo { Stage = signed(vkShaderStageFragmentBit()) Module = second PName = entry }
+            ]
+            var formats = [0, 0, 0, 0]
+            const mix = VkPipelineColorBlendAttachmentState {
+                BlendEnable = flag(options.Blend) ColorWriteMask = 15
+                SrcColorBlendFactor = vkBlendFactorOne() DstColorBlendFactor = vkBlendFactorOneMinusSrcAlpha()
+                SrcAlphaBlendFactor = vkBlendFactorZero() DstAlphaBlendFactor = vkBlendFactorOne()
+            }
+            var blends = [mix, mix, mix, mix]
+            var count u32 = 0
+            for color in options.Colors {
+                match color {
+                    None: {}
+                    Some(value): {
+                        formats[usize.From(count)] = native(value)
+                        count += 1
+                    }
+                }
+            }
+            var depthFormat = 0
+            if options.DepthTest { depthFormat = vkFormatD32Sfloat() }
+            var rendering = VkPipelineRenderingCreateInfo {
+                ColorAttachmentCount = count PColorAttachmentFormats = pointerAddress(addressOf(formats[0]))
+                DepthAttachmentFormat = depthFormat
+            }
+            var vertices = VkPipelineVertexInputStateCreateInfo {}
+            var assembly = VkPipelineInputAssemblyStateCreateInfo { Topology = vkPrimitiveTopologyTriangleList() }
+            var viewport = VkPipelineViewportStateCreateInfo { ViewportCount = 1 ScissorCount = 1 }
+            var cull = vkCullModeBackBit()
+            if options.TwoSided { cull = 0 }
+            var surface = VkPipelineRasterizationStateCreateInfo {
+                DepthClampEnable = flag(options.Shadow) CullMode = cull
+                FrontFace = vkFrontFaceCounterClockwise() LineWidth = 1.0
+                DepthBiasEnable = flag(options.Shadow) DepthBiasConstantFactor = -1.5 DepthBiasSlopeFactor = -2.2
+            }
+            var samples = VkPipelineMultisampleStateCreateInfo { RasterizationSamples = signed(vkSampleCount1Bit()) }
+            var compare = vkCompareOpGreaterOrEqual()
+            if options.DepthEqual { compare = vkCompareOpEqual() }
+            var depth = VkPipelineDepthStencilStateCreateInfo {
+                DepthTestEnable = flag(options.DepthTest) DepthWriteEnable = flag(options.DepthTest && options.DepthWrite && !options.DepthEqual)
+                DepthCompareOp = compare
+            }
+            var blend = VkPipelineColorBlendStateCreateInfo {
+                AttachmentCount = count PAttachments = pointerAddress(addressOf(blends[0]))
+            }
+            var states = [vkDynamicStateViewport(), vkDynamicStateScissor()]
+            var dynamic = VkPipelineDynamicStateCreateInfo {
+                DynamicStateCount = 2 PDynamicStates = pointerAddress(addressOf(states[0]))
+            }
+            var info = VkGraphicsPipelineCreateInfo {
+                PNext = pointerAddress(addressOf(rendering)) StageCount = 1 + flag(shaded)
+                PStages = pointerAddress(addressOf(stages[0])) PVertexInputState = pointerAddress(addressOf(vertices))
+                PInputAssemblyState = pointerAddress(addressOf(assembly)) PViewportState = pointerAddress(addressOf(viewport))
+                PRasterizationState = pointerAddress(addressOf(surface)) PMultisampleState = pointerAddress(addressOf(samples))
+                PDepthStencilState = pointerAddress(addressOf(depth)) PColorBlendState = pointerAddress(addressOf(blend))
+                PDynamicState = pointerAddress(addressOf(dynamic)) Layout = self.pipelineLayout
+            }
+            demand(vkCreateGraphicsPipelines(self.device, 0, 1, addressOf(info), 0, addressOf(handle)), "vkCreateGraphicsPipelines " + vertexPath)
+            vkDestroyShaderModule(self.device, first, 0)
+            if shaded { vkDestroyShaderModule(self.device, second, 0) }
+        }
+        self.register(handle, vkPipelineBindPointGraphics())
+    }
+}
+
+fn signed(value u32) i32 {
+    const result = i32.From(value) else { panic("value exceeds the signed range") }
+    result
+}

@@ -1,0 +1,128 @@
+package strata.gpu
+
+import std.bytes
+
+methods Device {
+    fn CreateBuffer(&self, size u32, host bool) u32 {
+        const id = self.bufferCount
+        if id >= self.limits.Buffers { panic("buffer limit reached") }
+        var info = VkBufferCreateInfo {
+            Size = u64.From(size)
+            Usage = vkBufferUsageStorageBufferBit() | vkBufferUsageIndexBufferBit() | vkBufferUsageIndirectBufferBit() |
+                vkBufferUsageTransferSrcBit() | vkBufferUsageTransferDstBit()
+        }
+        var wanted = vkMemoryPropertyDeviceLocalBit()
+        if host { wanted = vkMemoryPropertyHostVisibleBit() | vkMemoryPropertyHostCoherentBit() }
+        var handle u64 = 0
+        // SAFETY: Vulkan reads and writes live locals; the mapping lasts until the memory is freed.
+        unsafe {
+            demand(vkCreateBuffer(self.device, addressOf(info), 0, addressOf(handle)), "vkCreateBuffer")
+            var needs = VkMemoryRequirements {}
+            vkGetBufferMemoryRequirements(self.device, handle, addressOf(needs))
+            const memory = self.allocate(needs, wanted)
+            demand(vkBindBufferMemory(self.device, handle, memory, 0), "vkBindBufferMemory")
+            var data usize = 0
+            if host { demand(vkMapMemory(self.device, memory, 0, 0xffffffffffffffff, 0, addressOf(data)), "vkMapMemory") }
+            const slot = self.buffers + usize.From(id)
+            *slot = Buffer { Handle = handle Memory = memory Size = size Data = pointerFromAddress<*u8>(data) }
+        }
+        self.bufferCount += 1
+        self.bindBuffer(id, handle)
+        id
+    }
+
+    /// Frees an idle buffer. Its identifier is not reused.
+    fn ReleaseBuffer(&self, id u32) void {
+        // SAFETY: The caller waited for the device, and null handles are ignored by later releases.
+        unsafe {
+            const buffer = self.buffer(id)
+            vkDestroyBuffer(self.device, (*buffer).Handle, 0)
+            vkFreeMemory(self.device, (*buffer).Memory, 0)
+            *buffer = Buffer { Data = null<*u8>() }
+        }
+    }
+
+    fn mapped(self, id u32, offset u32, length u32) *u8 {
+        // SAFETY: The range is checked against the mapped buffer.
+        unsafe {
+            const buffer = self.buffer(id)
+            if isNull((*buffer).Data) { panic("buffer is not visible to the host") }
+            if u64.From(offset) + u64.From(length) > u64.From((*buffer).Size) { panic("buffer write out of range") }
+            return (*buffer).Data + usize.From(offset)
+        }
+    }
+
+    fn WriteWord(self, id u32, word u32, value u32) void {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const target = pointerCast<*u32>(self.mapped(id, word * 4, 4))
+            *target = value
+        }
+    }
+
+    fn WriteReal(self, id u32, word u32, value f64) void {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const target = pointerCast<*f32>(self.mapped(id, word * 4, 4))
+            *target = Narrow(value)
+        }
+    }
+
+    fn ReadWord(self, id u32, word u32) u32 {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const source = pointerCast<*u32>(self.mapped(id, word * 4, 4))
+            return *source
+        }
+    }
+
+    fn ReadReal(self, id u32, word u32) f64 {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const source = pointerCast<*f32>(self.mapped(id, word * 4, 4))
+            return f64.From(*source)
+        }
+    }
+
+    fn WriteBytes(self, id u32, offset u32, data bytes.Bytes) void {
+        const length = data.Len() else { panic("byte length") }
+        const size = u32.From(length) else { panic("byte length") }
+        // SAFETY: The checked range holds every byte.
+        unsafe { data.CopyToRaw(self.mapped(id, offset, size), length) else { panic("byte copy") } }
+    }
+
+    fn CopyBuffer(&self, source u32, from u32, target u32, to u32, length u32) void {
+        // SAFETY: Both buffers are live and the region outlives the call.
+        unsafe {
+            var region = VkBufferCopy { SrcOffset = u64.From(from) DstOffset = u64.From(to) Size = u64.From(length) }
+            vkCmdCopyBuffer(self.commands, (*self.buffer(source)).Handle, (*self.buffer(target)).Handle, 1, addressOf(region))
+        }
+    }
+
+    /// Writes the first bytes of a host buffer to a file.
+    fn Save(self, id u32, length u32, path String) bool {
+        // SAFETY: The checked range stays mapped while the file is written.
+        unsafe { return save(path, self.mapped(id, 0, length), usize.From(length)) }
+    }
+
+    /// Submits the frame, waits for it and writes the RGBA8 image to a file.
+    fn Export(&self, image u32, buffer u32, path String) bool {
+        self.copySource(image)
+        // SAFETY: The records are live and the host range is checked before it is read.
+        unsafe {
+            const source = self.image(image)
+            const length = (*source).Width * (*source).Height * 4
+            if (*source).Format != vkFormatR8g8b8a8Unorm() { panic("only RGBA8 images can be exported") }
+            const data = self.mapped(buffer, 0, length)
+            var copy = VkBufferImageCopy {
+                ImageSubresource = VkImageSubresourceLayers { AspectMask = vkImageAspectColorBit() LayerCount = 1 }
+                ImageExtent = VkExtent3D { Width = (*source).Width Height = (*source).Height Depth = 1 }
+            }
+            vkCmdCopyImageToBuffer(self.commands, (*source).Handle, vkImageLayoutTransferSrcOptimal(), (*self.buffer(buffer)).Handle, 1, addressOf(copy))
+            self.Order()
+            self.Submit()
+            demand(vkQueueWaitIdle(self.queue), "vkQueueWaitIdle")
+            return save(path, data, usize.From(length))
+        }
+    }
+}

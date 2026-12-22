@@ -1,0 +1,51 @@
+package strata.gpu
+
+extern c fn countSticks() i32 as SDL_NumJoysticks
+extern c fn isPad(index i32) i32 as SDL_IsGameController
+extern c fn openPad(index i32) usize as SDL_GameControllerOpen
+extern c fn closePad(pad usize) void as SDL_GameControllerClose
+extern c fn padAttached(pad usize) i32 as SDL_GameControllerGetAttached
+extern c fn padAxis(pad usize, axis i32) i16 as SDL_GameControllerGetAxis
+extern c fn padButton(pad usize, button i32) u8 as SDL_GameControllerGetButton
+
+/// The first connected game controller. Call Refresh once per frame after Poll.
+struct Pad {
+    handle usize = 0
+
+    fn Refresh(&self) void {
+        // SAFETY: The handle is cleared as soon as SDL reports it detached.
+        unsafe {
+            if self.handle != 0 {
+                if padAttached(self.handle) != 0 { return }
+                closePad(self.handle)
+                self.handle = 0
+            }
+            const count = countSticks()
+            var i = 0
+            while i < count && self.handle == 0 {
+                if isPad(i) != 0 { self.handle = openPad(i) }
+                i += 1
+            }
+        }
+    }
+
+    /// Returns an axis from minus one to one without its dead zone.
+    fn Axis(self, axis i32) f64 {
+        if self.handle == 0 { return 0.0 }
+        const value = position(self.handle, axis)
+        if value > 0.12 { return (value - 0.12) / 0.88 }
+        if value < -0.12 { return (value + 0.12) / 0.88 }
+        0.0
+    }
+
+    fn Held(self, button i32) bool {
+        if self.handle == 0 { return false }
+        // SAFETY: The handle is live after Refresh.
+        unsafe { return padButton(self.handle, button) != 0 }
+    }
+}
+
+fn position(pad usize, axis i32) f64 {
+    // SAFETY: The caller holds an open controller.
+    unsafe { return f64.From(padAxis(pad, axis)) / 32767.0 }
+}

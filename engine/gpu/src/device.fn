@@ -1,0 +1,339 @@
+package strata.gpu
+
+import std.format
+
+@layout(c)
+struct Image {
+    Handle u64 = 0
+    View u64 = 0
+    Levels *u64
+    Memory u64 = 0
+    Format i32 = 0
+    Width u32 = 0
+    Height u32 = 0
+    Layers u32 = 0
+    Mips u32 = 0
+    Volume bool = false
+    Layout i32 = 0
+    Stage u64 = 0
+    Access u64 = 0
+}
+
+@layout(c)
+struct Buffer {
+    Handle u64 = 0
+    Memory u64 = 0
+    Size u32 = 0
+    Data *u8
+}
+
+@layout(c)
+struct Program {
+    Handle u64 = 0
+    Point i32 = 0
+}
+
+@layout(c)
+struct Slot {
+    Pool u64 = 0
+    Commands usize = 0
+    Fence u64 = 0
+    Acquired u64 = 0
+    Queries u64 = 0
+    Marks u32 = 0
+    Pending bool = false
+}
+
+struct Limits {
+    Images u32 = 128
+    Buffers u32 = 32
+    Programs u32 = 64
+    Spans u32 = 32
+    Frames u32 = 2
+    Barriers u32 = 64
+    Words u32 = 32
+}
+
+struct Device {
+    limits Limits
+    instance usize
+    window usize
+    surface u64
+    physical usize
+    device usize
+    queue usize
+    family u32
+    period f64
+    setLayout u64 = 0
+    descriptors u64 = 0
+    set u64 = 0
+    pipelineLayout u64 = 0
+    samplers [4]u64 = [0, 0, 0, 0]
+    images *Image
+    imageCount u32 = 0
+    buffers *Buffer
+    bufferCount u32 = 0
+    programs *Program
+    programCount u32 = 0
+    slots *Slot
+    frame u32 = 0
+    commands usize = 0
+    colors [4]VkRenderingAttachmentInfo
+    colorCount u32 = 0
+    depth VkRenderingAttachmentInfo
+    hasDepth bool = false
+    barriers *VkImageMemoryBarrier2
+    barrierCount u32 = 0
+    push *u32
+    names *u32
+    totals *f64
+    samples u32 = 0
+    swapchain Swapchain
+
+    fn image(self, id u32) *Image {
+        if id >= self.limits.Images { panic("image id out of range") }
+        // SAFETY: The table holds limits.Images records.
+        unsafe { return self.images + usize.From(id) }
+    }
+
+    fn buffer(self, id u32) *Buffer {
+        if id >= self.bufferCount { panic("buffer id out of range") }
+        // SAFETY: The table holds bufferCount initialized records.
+        unsafe { return self.buffers + usize.From(id) }
+    }
+
+    fn slot(self) *Slot {
+        // SAFETY: The table holds limits.Frames records.
+        unsafe { return self.slots + usize.From(self.frame % self.limits.Frames) }
+    }
+
+    fn Slot(self) u32 { self.frame % self.limits.Frames }
+
+    fn allocate(self, needs VkMemoryRequirements, wanted u32) u64 {
+        // SAFETY: The properties buffer and the structures outlive the calls that fill or read them.
+        unsafe {
+            const memory = pointerCast<*VkPhysicalDeviceMemoryProperties>(zeroed(1, sizeOf<VkPhysicalDeviceMemoryProperties>()))
+            vkGetPhysicalDeviceMemoryProperties(self.physical, memory)
+            var kind u32 = 0
+            const count = (*memory).MemoryTypeCount
+            while kind < count {
+                const flags = (*memory).MemoryTypes[usize.From(kind)].PropertyFlags
+                if ((needs.MemoryTypeBits >> kind) & 1) == 1 && (flags & wanted) == wanted { break }
+                kind += 1
+            }
+            free(memory)
+            if kind == count { panic("no memory type has the requested properties") }
+            var info = VkMemoryAllocateInfo { AllocationSize = needs.Size MemoryTypeIndex = kind }
+            var result u64 = 0
+            demand(vkAllocateMemory(self.device, addressOf(info), 0, addressOf(result)), "vkAllocateMemory")
+            return result
+        }
+    }
+
+    fn Idle(self) void {
+        // SAFETY: The device is alive until Close.
+        unsafe { demand(vkDeviceWaitIdle(self.device), "vkDeviceWaitIdle") }
+    }
+
+    fn Close(&self) void {
+        self.Idle()
+        self.releaseSwapchain()
+        const d = self.device
+        // SAFETY: The device is idle and every handle was created by this object.
+        unsafe {
+            var i u32 = 0
+            while i < self.limits.Frames {
+                const slot = self.slots + usize.From(i)
+                vkDestroyQueryPool(d, (*slot).Queries, 0)
+                vkDestroySemaphore(d, (*slot).Acquired, 0)
+                vkDestroyFence(d, (*slot).Fence, 0)
+                vkDestroyCommandPool(d, (*slot).Pool, 0)
+                i += 1
+            }
+            i = 0
+            while i < self.programCount {
+                vkDestroyPipeline(d, (*(self.programs + usize.From(i))).Handle, 0)
+                i += 1
+            }
+            i = 0
+            while i < self.imageCount {
+                self.destroyImage(i)
+                i += 1
+            }
+            i = 0
+            while i < self.bufferCount {
+                const buffer = self.buffer(i)
+                vkDestroyBuffer(d, (*buffer).Handle, 0)
+                vkFreeMemory(d, (*buffer).Memory, 0)
+                i += 1
+            }
+            vkDestroyPipelineLayout(d, self.pipelineLayout, 0)
+            vkDestroyDescriptorPool(d, self.descriptors, 0)
+            vkDestroyDescriptorSetLayout(d, self.setLayout, 0)
+            for sampler in self.samplers { vkDestroySampler(d, sampler, 0) }
+            vkDestroyDevice(d, 0)
+            free(self.images)
+            free(self.buffers)
+            free(self.programs)
+            free(self.slots)
+            free(self.barriers)
+            free(self.push)
+            free(self.names)
+            free(self.totals)
+        }
+        closeInstance(self.instance, self.window, self.surface)
+    }
+}
+
+struct candidate {
+    physical usize = 0
+    family u32 = 0
+    period f64 = 0.0
+    score i32 = 0
+}
+
+fn score(physical usize, surface u64, software bool) candidate {
+    var best = candidate {}
+    // SAFETY: Vulkan fills the properties and at most count queue families.
+    unsafe {
+        const props = pointerCast<*VkPhysicalDeviceProperties>(zeroed(1, sizeOf<VkPhysicalDeviceProperties>()))
+        vkGetPhysicalDeviceProperties(physical, props)
+        const kind = (*props).DeviceType
+        const period = f64.From((*props).Limits.TimestampPeriod)
+        const modern = (*props).ApiVersion >= 4206592
+        free(props)
+        if !modern || software != (kind == vkPhysicalDeviceTypeCpu()) { return best }
+        var value = 1
+        if kind == vkPhysicalDeviceTypeIntegratedGpu() { value = 2 }
+        if kind == vkPhysicalDeviceTypeDiscreteGpu() { value = 3 }
+        var count u32 = 0
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, addressOf(count), null<*VkQueueFamilyProperties>())
+        const families = pointerCast<*VkQueueFamilyProperties>(zeroed(count, sizeOf<VkQueueFamilyProperties>()))
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, addressOf(count), families)
+        var i u32 = 0
+        while i < count {
+            const both = vkQueueGraphicsBit() | vkQueueComputeBit()
+            var usable = ((*(families + usize.From(i))).QueueFlags & both) == both
+            if usable && surface != 0 {
+                var shown u32 = 0
+                demand(vkGetPhysicalDeviceSurfaceSupportKHR(physical, i, surface, addressOf(shown)), "vkGetPhysicalDeviceSurfaceSupportKHR")
+                usable = shown == 1
+            }
+            if usable && best.score == 0 {
+                best = candidate { physical = physical family = i period = period score = value }
+            }
+            i += 1
+        }
+        free(families)
+    }
+    best
+}
+
+fn choose(instance usize, surface u64, software bool) candidate {
+    var best = candidate {}
+    // SAFETY: Vulkan writes at most count handles.
+    unsafe {
+        var count u32 = 0
+        demand(vkEnumeratePhysicalDevices(instance, addressOf(count), null<*usize>()), "vkEnumeratePhysicalDevices")
+        const devices = pointerCast<*usize>(zeroed(count + 1, 8))
+        demand(vkEnumeratePhysicalDevices(instance, addressOf(count), devices), "vkEnumeratePhysicalDevices")
+        var i u32 = 0
+        while i < count {
+            const found = score(*(devices + usize.From(i)), surface, software)
+            if found.score > best.score { best = found }
+            i += 1
+        }
+        free(devices)
+    }
+    best
+}
+
+fn connect(physical usize, family u32, presents bool) usize {
+    // SAFETY: Every linked structure is a local that outlives the call.
+    unsafe {
+        var priority f32 = 1.0
+        var queue = VkDeviceQueueCreateInfo {
+            QueueFamilyIndex = family QueueCount = 1 PQueuePriorities = pointerAddress(addressOf(priority))
+        }
+        var modern = VkPhysicalDeviceVulkan13Features {
+            DynamicRendering = 1 Synchronization2 = 1 ShaderDemoteToHelperInvocation = 1
+        }
+        var indexing = VkPhysicalDeviceVulkan12Features {
+            PNext = pointerAddress(addressOf(modern))
+            DescriptorIndexing = 1 RuntimeDescriptorArray = 1 DescriptorBindingPartiallyBound = 1
+            DescriptorBindingSampledImageUpdateAfterBind = 1 DescriptorBindingStorageImageUpdateAfterBind = 1
+            DescriptorBindingStorageBufferUpdateAfterBind = 1 ShaderSampledImageArrayNonUniformIndexing = 1
+        }
+        var features = VkPhysicalDeviceFeatures2 {
+            PNext = pointerAddress(addressOf(indexing))
+            Features = VkPhysicalDeviceFeatures {
+                ShaderSampledImageArrayDynamicIndexing = 1
+                ShaderStorageImageArrayDynamicIndexing = 1
+                ShaderStorageBufferArrayDynamicIndexing = 1
+                SamplerAnisotropy = 1 DepthClamp = 1 MultiDrawIndirect = 1 DrawIndirectFirstInstance = 1
+                IndependentBlend = 1 ShaderStorageImageWriteWithoutFormat = 1 TextureCompressionBC = 1
+                FragmentStoresAndAtomics = 1 VertexPipelineStoresAndAtomics = 1
+            }
+        }
+        var extension = pointerAddress(cString("VK_KHR_swapchain"))
+        var info = VkDeviceCreateInfo {
+            PNext = pointerAddress(addressOf(features))
+            QueueCreateInfoCount = 1 PQueueCreateInfos = pointerAddress(addressOf(queue))
+            EnabledExtensionCount = flag(presents) PpEnabledExtensionNames = pointerAddress(addressOf(extension))
+        }
+        var device usize = 0
+        demand(vkCreateDevice(physical, addressOf(info), 0, addressOf(device)), "vkCreateDevice")
+        return device
+    }
+}
+
+struct Options {
+    Title String = "Strata"
+    Windowed bool = false
+    Software bool = false
+    Width i32 = 1280
+    Height i32 = 720
+}
+
+fn Open(options Options) Result<Device, String> {
+    const host = openInstance(options) else reason { return .Err(reason) }
+    const chosen = choose(host.instance, host.surface, options.Software)
+    if chosen.score == 0 {
+        closeInstance(host.instance, host.window, host.surface)
+        return .Err("no graphics device with Vulkan 1.3")
+    }
+    const device = connect(chosen.physical, chosen.family, options.Windowed)
+    const limits = Limits {}
+    // SAFETY: Each table is zeroed and sized for the matching limit.
+    unsafe {
+        var queue usize = 0
+        vkGetDeviceQueue(device, chosen.family, 0, addressOf(queue))
+        const blank = VkRenderingAttachmentInfo {}
+        var result = Device {
+            limits = limits
+            instance = host.instance
+            window = host.window
+            surface = host.surface
+            physical = chosen.physical
+            device = device
+            queue = queue
+            family = chosen.family
+            period = chosen.period
+            images = pointerCast<*Image>(zeroed(limits.Images, sizeOf<Image>()))
+            buffers = pointerCast<*Buffer>(zeroed(limits.Buffers, sizeOf<Buffer>()))
+            programs = pointerCast<*Program>(zeroed(limits.Programs, sizeOf<Program>()))
+            slots = pointerCast<*Slot>(zeroed(limits.Frames, sizeOf<Slot>()))
+            colors = [blank, blank, blank, blank]
+            depth = blank
+            barriers = pointerCast<*VkImageMemoryBarrier2>(zeroed(limits.Barriers, sizeOf<VkImageMemoryBarrier2>()))
+            push = pointerCast<*u32>(zeroed(limits.Words, 4))
+            names = pointerCast<*u32>(zeroed(limits.Spans, 4))
+            totals = pointerCast<*f64>(zeroed(limits.Spans, 8))
+            swapchain = Swapchain { images = null<*u64>() rendered = null<*u64>() }
+        }
+        result.createSamplers()
+        result.createLayout()
+        result.createSlots()
+        return .Ok(result)
+    }
+}

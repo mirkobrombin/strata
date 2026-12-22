@@ -1,0 +1,75 @@
+package strata.gpu
+
+import std.bytes
+import std.format
+
+extern c fn calloc(count usize, size usize) *void as calloc
+extern c fn free(memory *void) void as free
+extern c fn createFile(path *const u8, mode u32) i32 as creat
+extern c fn writeFile(file i32, data *const u8, length usize) isize as write
+extern c fn closeFile(file i32) i32 as close
+
+fn demand(result i32, call String) void {
+    if result != 0 { panic(call + " returned " + format.I32(result)) }
+}
+
+fn flag(value bool) u32 {
+    if value { return 1 }
+    0
+}
+
+fn zeroed(count u32, size usize) *void {
+    // SAFETY: calloc accepts any count and size and returns null on failure.
+    unsafe {
+        const memory = calloc(usize.From(count), size)
+        if isNull(memory) { panic("out of memory") }
+        return memory
+    }
+}
+
+fn terminated(value String) *u8 {
+    const source = bytes.FromText(value)
+    const length = source.Len() else { panic("text length") }
+    // SAFETY: The buffer holds the text and one zero byte.
+    unsafe {
+        const result = pointerCast<*u8>(calloc(usize.From(length + 1), 1))
+        if isNull(result) { panic("out of memory") }
+        source.CopyToRaw(result, length) else { panic("text copy") }
+        return result
+    }
+}
+
+fn save(path String, data *const u8, length usize) bool {
+    const name = terminated(path)
+    // SAFETY: The name is terminated and the caller owns length readable bytes.
+    unsafe {
+        const file = createFile(name, 0x1a4)
+        free(name)
+        if file < 0 { return false }
+        var done usize = 0
+        while done < length {
+            const wrote = usize.From(writeFile(file, data + done, length - done)) else { 0 }
+            if wrote == 0 { break }
+            done += wrote
+        }
+        return closeFile(file) == 0 && done == length
+    }
+}
+
+/// Rounds to the nearest single precision value. Results below the normal range become zero.
+fn Narrow(value f64) f32 {
+    var source = value
+    // SAFETY: Each cast reads a live local through a type of the same size.
+    unsafe {
+        const wide = *pointerCast<*u64>(addressOf(source))
+        const exponent = (wide >> 52) & 0x7ff
+        const sign = (wide >> 63) << 31
+        if exponent < 897 { return 0.0 }
+        if exponent > 1150 { panic("number does not fit in single precision") }
+        const packed = ((exponent - 896) << 23) | ((wide >> 29) & 0x7fffff)
+        const rounded = (packed + ((wide >> 28) & 1)) | sign
+        const checked = u32.From(rounded) else { panic("number does not fit in single precision") }
+        var word = checked
+        return *pointerCast<*f32>(addressOf(word))
+    }
+}

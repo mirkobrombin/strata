@@ -1,0 +1,323 @@
+package strata.gpu
+
+enum Format {
+    Rgba8
+    Srgb8
+    Rgba16F
+    Rgb11F
+    Rg16F
+    R16
+    R32F
+    R8
+    Depth
+    R16F
+    Bc7Srgb
+    Bc7
+}
+
+enum Shape {
+    Plain
+    Array
+    Cube
+    Volume
+}
+
+fn native(format Format) i32 {
+    match format {
+        Rgba8: vkFormatR8g8b8a8Unorm()
+        Srgb8: vkFormatR8g8b8a8Srgb()
+        Rgba16F: vkFormatR16g16b16a16Sfloat()
+        Rgb11F: vkFormatB10g11r11UfloatPack32()
+        Rg16F: vkFormatR16g16Sfloat()
+        R16: vkFormatR16Unorm()
+        R32F: vkFormatR32Sfloat()
+        R8: vkFormatR8Unorm()
+        Depth: vkFormatD32Sfloat()
+        R16F: vkFormatR16Sfloat()
+        Bc7Srgb: vkFormatBc7SrgbBlock()
+        Bc7: vkFormatBc7UnormBlock()
+    }
+}
+
+fn aspect(kind i32) u32 {
+    if kind == vkFormatD32Sfloat() { return vkImageAspectDepthBit() }
+    vkImageAspectColorBit()
+}
+
+fn shaderStages() u64 {
+    vkPipelineStage2ComputeShaderBit() | vkPipelineStage2FragmentShaderBit() | vkPipelineStage2VertexShaderBit()
+}
+
+fn writeAccess() u64 {
+    vkAccess2ShaderStorageWriteBit() | vkAccess2ColorAttachmentWriteBit() |
+        vkAccess2DepthStencilAttachmentWriteBit() | vkAccess2TransferWriteBit()
+}
+
+struct ImageOptions {
+    Format Format
+    Width u32
+    Height u32
+    Layers u32 = 1
+    Mips u32 = 1
+    Shape Shape = Shape.Plain
+}
+
+fn MipCount(width u32, height u32) u32 {
+    var size = width
+    if height > size { size = height }
+    var count u32 = 1
+    while size > 1 {
+        size = size / 2
+        count += 1
+    }
+    count
+}
+
+methods Device {
+    fn createView(self, image u64, kind i32, format i32, mip u32, mips u32, layer u32, layers u32) u64 {
+        var info = VkImageViewCreateInfo {
+            Image = image ViewType = kind Format = format
+            SubresourceRange = VkImageSubresourceRange {
+                AspectMask = aspect(format) BaseMipLevel = mip LevelCount = mips BaseArrayLayer = layer LayerCount = layers
+            }
+        }
+        var plane u64 = 0
+        // SAFETY: The structure and the result outlive the call.
+        unsafe { demand(vkCreateImageView(self.device, addressOf(info), 0, addressOf(plane)), "vkCreateImageView") }
+        plane
+    }
+
+    fn CreateImage(&self, options ImageOptions) u32 {
+        const id = self.imageCount
+        if id >= self.limits.Images { panic("image limit reached") }
+        const kind = native(options.Format)
+        const depth = kind == vkFormatD32Sfloat()
+        const packed = kind == vkFormatBc7SrgbBlock() || kind == vkFormatBc7UnormBlock()
+        const volume = options.Shape == Shape.Volume
+        const storage = !depth && !packed && kind != vkFormatR8g8b8a8Srgb()
+        var usage = vkImageUsageSampledBit() | vkImageUsageTransferDstBit() | vkImageUsageTransferSrcBit()
+        if depth { usage = usage | vkImageUsageDepthStencilAttachmentBit() }
+        if !depth && !packed && !volume { usage = usage | vkImageUsageColorAttachmentBit() }
+        if storage { usage = usage | vkImageUsageStorageBit() }
+        var slices = options.Layers
+        var deep u32 = 1
+        var base = vkImageType2d()
+        if volume {
+            slices = 1
+            deep = options.Layers
+            base = vkImageType3d()
+        }
+        var flags u32 = 0
+        if options.Shape == Shape.Cube { flags = vkImageCreateCubeCompatibleBit() }
+        var info = VkImageCreateInfo {
+            Flags = flags ImageType = base Format = kind
+            Extent = VkExtent3D { Width = options.Width Height = options.Height Depth = deep }
+            MipLevels = options.Mips ArrayLayers = slices Samples = signed(vkSampleCount1Bit())
+            Usage = usage
+        }
+        var handle u64 = 0
+        // SAFETY: Vulkan reads and writes live locals and the record of this new image.
+        unsafe {
+            demand(vkCreateImage(self.device, addressOf(info), 0, addressOf(handle)), "vkCreateImage")
+            var needs = VkMemoryRequirements {}
+            vkGetImageMemoryRequirements(self.device, handle, addressOf(needs))
+            const memory = self.allocate(needs, vkMemoryPropertyDeviceLocalBit())
+            demand(vkBindImageMemory(self.device, handle, memory, 0), "vkBindImageMemory")
+            const shape = match options.Shape {
+                Plain: vkImageViewType2d()
+                Array: vkImageViewType2dArray()
+                Cube: vkImageViewTypeCube()
+                Volume: vkImageViewType3d()
+            }
+            var single = vkImageViewType2d()
+            if volume { single = vkImageViewType3d() }
+            const levels = pointerCast<*u64>(zeroed(options.Mips * slices, 8))
+            var mip u32 = 0
+            while mip < options.Mips && !packed {
+                var layer u32 = 0
+                while layer < slices {
+                    *(levels + usize.From(mip * slices + layer)) = self.createView(handle, single, kind, mip, 1, layer, 1)
+                    layer += 1
+                }
+                mip += 1
+            }
+            const plane = self.createView(handle, shape, kind, 0, options.Mips, 0, slices)
+            const slot = self.image(id)
+            *slot = Image {
+                Handle = handle View = plane Levels = levels Memory = memory Format = kind
+                Width = options.Width Height = options.Height Layers = options.Layers Mips = options.Mips Volume = volume
+            }
+            self.bindImage(id, 0, plane)
+            if storage { self.bindImage(id, 1, *levels) }
+        }
+        self.imageCount += 1
+        id
+    }
+
+    /// Registers one mip and layer of an image as its own storage slot.
+    fn StorageLevel(&self, image u32, mip u32, layer u32) u32 {
+        const id = self.imageCount
+        if id >= self.limits.Images { panic("image limit reached") }
+        // SAFETY: The checked mip and layer index the plane table of a live image.
+        unsafe {
+            const source = self.image(image)
+            var slices = (*source).Layers
+            if (*source).Volume { slices = 1 }
+            if mip >= (*source).Mips || layer >= slices { panic("image level out of range") }
+            self.bindImage(id, 1, *((*source).Levels + usize.From(mip * slices + layer)))
+        }
+        self.imageCount += 1
+        id
+    }
+
+    fn destroyImage(self, id u32) void {
+        // SAFETY: The device is idle and the record owns its handles.
+        unsafe {
+            const image = self.image(id)
+            if (*image).Handle == 0 { return }
+            var views = (*image).Mips
+            if !(*image).Volume { views = views * (*image).Layers }
+            var i u32 = 0
+            while i < views {
+                vkDestroyImageView(self.device, *((*image).Levels + usize.From(i)), 0)
+                i += 1
+            }
+            free((*image).Levels)
+            vkDestroyImageView(self.device, (*image).View, 0)
+            vkDestroyImage(self.device, (*image).Handle, 0)
+            vkFreeMemory(self.device, (*image).Memory, 0)
+        }
+    }
+
+    fn enqueue(&self, barrier VkImageMemoryBarrier2) void {
+        if self.barrierCount == self.limits.Barriers { self.flush() }
+        // SAFETY: The count is below the table length.
+        unsafe {
+            const slot = self.barriers + usize.From(self.barrierCount)
+            *slot = barrier
+        }
+        self.barrierCount += 1
+    }
+
+    fn flush(&self) void {
+        if self.barrierCount == 0 { return }
+        // SAFETY: The barrier table holds barrierCount records during the call.
+        unsafe {
+            var info = VkDependencyInfo {
+                ImageMemoryBarrierCount = self.barrierCount PImageMemoryBarriers = pointerAddress(self.barriers)
+            }
+            vkCmdPipelineBarrier2(self.commands, addressOf(info))
+        }
+        self.barrierCount = 0
+    }
+
+    fn transition(&self, id u32, layout i32, stage u64, access u64) void {
+        // SAFETY: The record of a live image is updated on the recording thread.
+        unsafe {
+            const image = self.image(id)
+            const old = *image
+            const writes = ((old.Access | access) & writeAccess()) != 0
+            if old.Layout == layout && !writes && (old.Stage & stage) == stage { return }
+            self.enqueue(VkImageMemoryBarrier2 {
+                SrcStageMask = old.Stage SrcAccessMask = old.Access & writeAccess()
+                DstStageMask = stage DstAccessMask = access OldLayout = old.Layout NewLayout = layout
+                SrcQueueFamilyIndex = 0xffffffff DstQueueFamilyIndex = 0xffffffff Image = old.Handle
+                SubresourceRange = VkImageSubresourceRange {
+                    AspectMask = aspect(old.Format) LevelCount = 0xffffffff LayerCount = 0xffffffff
+                }
+            })
+            (*image).Layout = layout
+            (*image).Stage = stage
+            (*image).Access = access
+        }
+    }
+
+    fn Sample(&self, image u32) void {
+        self.transition(image, vkImageLayoutShaderReadOnlyOptimal(), shaderStages(), vkAccess2ShaderSampledReadBit())
+    }
+
+    fn Store(&self, image u32) void {
+        self.transition(image, vkImageLayoutGeneral(), vkPipelineStage2ComputeShaderBit(), vkAccess2ShaderStorageReadBit() | vkAccess2ShaderStorageWriteBit())
+    }
+
+    fn copyTarget(&self, image u32) void {
+        self.transition(image, vkImageLayoutTransferDstOptimal(), vkPipelineStage2TransferBit(), vkAccess2TransferWriteBit())
+        self.flush()
+    }
+
+    fn copySource(&self, image u32) void {
+        self.transition(image, vkImageLayoutTransferSrcOptimal(), vkPipelineStage2TransferBit(), vkAccess2TransferReadBit())
+        self.flush()
+    }
+
+    /// Copies tightly packed texels from a host buffer into one mip and layer.
+    fn Fill(&self, buffer u32, offset u32, image u32, mip u32, layer u32, x i32, y i32, width u32, height u32) void {
+        self.copyTarget(image)
+        // SAFETY: Both records are live and the copy structure outlives the call.
+        unsafe {
+            const target = self.image(image)
+            var slice = layer
+            var z = 0
+            if (*target).Volume {
+                slice = 0
+                z = signed(layer)
+            }
+            var copy = VkBufferImageCopy {
+                BufferOffset = u64.From(offset)
+                ImageSubresource = VkImageSubresourceLayers {
+                    AspectMask = vkImageAspectColorBit() MipLevel = mip BaseArrayLayer = slice LayerCount = 1
+                }
+                ImageOffset = VkOffset3D { X = x Y = y Z = z }
+                ImageExtent = VkExtent3D { Width = width Height = height Depth = 1 }
+            }
+            vkCmdCopyBufferToImage(self.commands, (*self.buffer(buffer)).Handle, (*target).Handle, vkImageLayoutTransferDstOptimal(), 1, addressOf(copy))
+        }
+    }
+
+    fn Mipmaps(&self, id u32) void {
+        self.copyTarget(id)
+        // SAFETY: Barriers and blits refer to live locals and one live image.
+        unsafe {
+            const image = self.image(id)
+            var width = signed((*image).Width)
+            var height = signed((*image).Height)
+            const layers = (*image).Layers
+            const color = vkImageAspectColorBit()
+            var mip u32 = 0
+            while mip < (*image).Mips {
+                self.enqueue(VkImageMemoryBarrier2 {
+                    SrcStageMask = vkPipelineStage2TransferBit() SrcAccessMask = vkAccess2TransferWriteBit()
+                    DstStageMask = vkPipelineStage2TransferBit() DstAccessMask = vkAccess2TransferReadBit()
+                    OldLayout = vkImageLayoutTransferDstOptimal() NewLayout = vkImageLayoutTransferSrcOptimal()
+                    SrcQueueFamilyIndex = 0xffffffff DstQueueFamilyIndex = 0xffffffff Image = (*image).Handle
+                    SubresourceRange = VkImageSubresourceRange {
+                        AspectMask = color BaseMipLevel = mip LevelCount = 1 LayerCount = layers
+                    }
+                })
+                self.flush()
+                mip += 1
+                if mip < (*image).Mips {
+                    const nextWidth = half(width)
+                    const nextHeight = half(height)
+                    const zero = VkOffset3D {}
+                    var blit = VkImageBlit {
+                        SrcSubresource = VkImageSubresourceLayers { AspectMask = color MipLevel = mip - 1 LayerCount = layers }
+                        SrcOffsets = [zero, VkOffset3D { X = width Y = height Z = 1 }]
+                        DstSubresource = VkImageSubresourceLayers { AspectMask = color MipLevel = mip LayerCount = layers }
+                        DstOffsets = [zero, VkOffset3D { X = nextWidth Y = nextHeight Z = 1 }]
+                    }
+                    vkCmdBlitImage(self.commands, (*image).Handle, vkImageLayoutTransferSrcOptimal(), (*image).Handle, vkImageLayoutTransferDstOptimal(), 1, addressOf(blit), vkFilterLinear())
+                    width = nextWidth
+                    height = nextHeight
+                }
+            }
+            (*image).Layout = vkImageLayoutTransferSrcOptimal()
+            (*image).Access = vkAccess2TransferReadBit()
+        }
+    }
+}
+
+fn half(size i32) i32 {
+    if size > 1 { return size / 2 }
+    1
+}

@@ -1,0 +1,247 @@
+package strata.gpu
+
+enum Load {
+    Discard
+    Keep
+    Clear
+}
+
+methods Device {
+    fn Begin(&self) u32 {
+        const slot = self.slot()
+        // SAFETY: The slot belongs to this device and its fence guards every reuse.
+        unsafe {
+            if (*slot).Pending {
+                demand(vkWaitForFences(self.device, 1, addressOf((*slot).Fence), 1, 0xffffffffffffffff), "vkWaitForFences")
+                demand(vkResetFences(self.device, 1, addressOf((*slot).Fence)), "vkResetFences")
+                self.collect()
+                (*slot).Pending = false
+            }
+            demand(vkResetCommandPool(self.device, (*slot).Pool, 0), "vkResetCommandPool")
+            var begin = VkCommandBufferBeginInfo { Flags = vkCommandBufferUsageOneTimeSubmitBit() }
+            const commands = (*slot).Commands
+            demand(vkBeginCommandBuffer(commands, addressOf(begin)), "vkBeginCommandBuffer")
+            self.commands = commands
+            for point in [vkPipelineBindPointGraphics(), vkPipelineBindPointCompute()] {
+                vkCmdBindDescriptorSets(commands, point, self.pipelineLayout, 0, 1, addressOf(self.set), 0, null<*const u32>())
+            }
+            vkCmdResetQueryPool(commands, (*slot).Queries, 0, self.limits.Spans)
+            vkCmdWriteTimestamp2(commands, vkPipelineStage2AllCommandsBit(), (*slot).Queries, 0)
+            (*slot).Marks = 1
+        }
+        self.Slot()
+    }
+
+    /// Closes the timed span that started at the previous mark.
+    fn Mark(&self, name u32) void {
+        if name >= self.limits.Spans { panic("span name out of range") }
+        // SAFETY: The mark count stays below the query pool and name table length.
+        unsafe {
+            const slot = self.slot()
+            const index = (*slot).Marks
+            if index >= self.limits.Spans { return }
+            const label = self.names + usize.From(index)
+            *label = name
+            vkCmdWriteTimestamp2(self.commands, vkPipelineStage2AllCommandsBit(), (*slot).Queries, index)
+            (*slot).Marks = index + 1
+        }
+    }
+
+    fn collect(&self) void {
+        // SAFETY: The buffer holds one tick for every mark written by the finished frame.
+        unsafe {
+            const slot = self.slot()
+            const count = (*slot).Marks
+            if count < 2 { return }
+            const ticks = pointerCast<*u64>(zeroed(count, 8))
+            const result = vkGetQueryPoolResults(self.device, (*slot).Queries, 0, count, usize.From(count) * 8, ticks, 8, vkQueryResult64Bit())
+            if result == 0 {
+                var i usize = 1
+                while i < usize.From(count) {
+                    const start = *(ticks + (i - 1))
+                    const end = *(ticks + i)
+                    const total = self.totals + usize.From(*(self.names + i))
+                    const elapsed = u32.From(end - start) else { 0xffffffff }
+                    *total = *total + f64.From(elapsed) * self.period * 0.000001
+                    i += 1
+                }
+                self.samples += 1
+            }
+            free(ticks)
+        }
+    }
+
+    fn Milliseconds(self, name u32) f64 {
+        if name >= self.limits.Spans || self.samples == 0 { return 0.0 }
+        // SAFETY: The name is below the table length.
+        unsafe { return *(self.totals + usize.From(name)) / f64.From(self.samples) }
+    }
+
+    fn ResetTimes(&self) void {
+        // SAFETY: The table holds limits.Spans values.
+        unsafe { setMemory(self.totals, 0, usize.From(self.limits.Spans) * 8) }
+        self.samples = 0
+    }
+
+    fn Target(&self, id u32, slice u32, load Load) void {
+        const operation = match load {
+            Discard: vkAttachmentLoadOpDontCare()
+            Keep: vkAttachmentLoadOpLoad()
+            Clear: vkAttachmentLoadOpClear()
+        }
+        // SAFETY: The checked slice indexes the plane table of a live image.
+        unsafe {
+            const image = self.image(id)
+            if slice >= (*image).Layers * (*image).Mips { panic("target slice out of range") }
+            const plane = *((*image).Levels + usize.From(slice))
+            if (*image).Format == vkFormatD32Sfloat() {
+                const layout = vkImageLayoutDepthAttachmentOptimal()
+                self.transition(id, layout, vkPipelineStage2EarlyFragmentTestsBit() | vkPipelineStage2LateFragmentTestsBit(),
+                    vkAccess2DepthStencilAttachmentReadBit() | vkAccess2DepthStencilAttachmentWriteBit())
+                self.depth = VkRenderingAttachmentInfo { ImageView = plane ImageLayout = layout LoadOp = operation }
+                self.hasDepth = true
+                return
+            }
+            if self.colorCount == 4 { panic("a pass has at most four color targets") }
+            const layout = vkImageLayoutColorAttachmentOptimal()
+            self.transition(id, layout, vkPipelineStage2ColorAttachmentOutputBit(),
+                vkAccess2ColorAttachmentReadBit() | vkAccess2ColorAttachmentWriteBit())
+            self.colors[usize.From(self.colorCount)] = VkRenderingAttachmentInfo { ImageView = plane ImageLayout = layout LoadOp = operation }
+            self.colorCount += 1
+        }
+    }
+
+    fn BeginPass(&self, width u32, height u32) void {
+        self.flush()
+        // SAFETY: Attachments are fields and the remaining structures are locals that outlive the calls.
+        unsafe {
+            var depth usize = 0
+            if self.hasDepth { depth = pointerAddress(addressOf(self.depth)) }
+            const area = VkRect2D { Extent = VkExtent2D { Width = width Height = height } }
+            var info = VkRenderingInfo {
+                RenderArea = area LayerCount = 1 ColorAttachmentCount = self.colorCount
+                PColorAttachments = pointerAddress(addressOf(self.colors[0])) PDepthAttachment = depth
+            }
+            vkCmdBeginRendering(self.commands, addressOf(info))
+            const high = Narrow(f64.From(height))
+            var viewport = VkViewport { Y = high Width = Narrow(f64.From(width)) Height = -high MaxDepth = 1.0 }
+            var scissor = area
+            vkCmdSetViewport(self.commands, 0, 1, addressOf(viewport))
+            vkCmdSetScissor(self.commands, 0, 1, addressOf(scissor))
+        }
+    }
+
+    fn EndPass(&self) void {
+        // SAFETY: Callers pair this with BeginPass.
+        unsafe { vkCmdEndRendering(self.commands) }
+        self.colorCount = 0
+        self.hasDepth = false
+    }
+
+    fn Word(self, index u32, value u32) void {
+        if index >= self.limits.Words { panic("push word out of range") }
+        // SAFETY: The index is below the table length.
+        unsafe {
+            const target = self.push + usize.From(index)
+            *target = value
+        }
+    }
+
+    fn Whole(self, index u32, value i32) void {
+        if index >= self.limits.Words { panic("push word out of range") }
+        // SAFETY: The index is below the table length and both types are four aligned bytes.
+        unsafe {
+            const target = pointerCast<*i32>(self.push + usize.From(index))
+            *target = value
+        }
+    }
+
+    fn Real(self, index u32, value f64) void {
+        if index >= self.limits.Words { panic("push word out of range") }
+        // SAFETY: The index is below the table length and both types are four aligned bytes.
+        unsafe {
+            const target = pointerCast<*f32>(self.push + usize.From(index))
+            *target = Narrow(value)
+        }
+    }
+
+    fn bind(self, program u32) void {
+        if program >= self.programCount { panic("program id out of range") }
+        // SAFETY: The program is live and the push table covers the declared range.
+        unsafe {
+            const record = *(self.programs + usize.From(program))
+            vkCmdBindPipeline(self.commands, record.Point, record.Handle)
+            vkCmdPushConstants(self.commands, self.pipelineLayout, everyStage(), 0, self.limits.Words * 4, self.push)
+        }
+    }
+
+    fn Draw(self, program u32, vertices u32, instances u32) void {
+        self.bind(program)
+        // SAFETY: A pass is open and the pipeline is bound.
+        unsafe { vkCmdDraw(self.commands, vertices, instances, 0, 0) }
+    }
+
+    fn DrawIndexed(self, program u32, indices u32, first u32, count u32, instances u32, instance u32) void {
+        self.bind(program)
+        // SAFETY: A pass is open and the index buffer is live.
+        unsafe {
+            vkCmdBindIndexBuffer(self.commands, (*self.buffer(indices)).Handle, 0, vkIndexTypeUint32())
+            vkCmdDrawIndexed(self.commands, count, instances, first, 0, instance)
+        }
+    }
+
+    fn DrawIndirect(self, program u32, indices u32, commands u32, offset u32, count u32) void {
+        self.bind(program)
+        // SAFETY: A pass is open and both buffers are live.
+        unsafe {
+            vkCmdBindIndexBuffer(self.commands, (*self.buffer(indices)).Handle, 0, vkIndexTypeUint32())
+            vkCmdDrawIndexedIndirect(self.commands, (*self.buffer(commands)).Handle, u64.From(offset), count, 20)
+        }
+    }
+
+    fn Dispatch(&self, program u32, x u32, y u32, z u32) void {
+        self.flush()
+        self.bind(program)
+        // SAFETY: Commands are being recorded outside a pass.
+        unsafe { vkCmdDispatch(self.commands, x, y, z) }
+    }
+
+    /// Orders storage buffer writes before any later read.
+    fn Order(self) void {
+        // SAFETY: The structures outlive the call.
+        unsafe {
+            var memory = VkMemoryBarrier2 {
+                SrcStageMask = vkPipelineStage2ComputeShaderBit() | vkPipelineStage2TransferBit()
+                SrcAccessMask = vkAccess2ShaderStorageWriteBit() | vkAccess2TransferWriteBit()
+                DstStageMask = shaderStages() | vkPipelineStage2DrawIndirectBit() | vkPipelineStage2IndexInputBit() |
+                    vkPipelineStage2TransferBit() | vkPipelineStage2HostBit()
+                DstAccessMask = vkAccess2ShaderStorageReadBit() | vkAccess2ShaderStorageWriteBit() |
+                    vkAccess2IndirectCommandReadBit() | vkAccess2IndexReadBit() | vkAccess2TransferReadBit() |
+                    vkAccess2TransferWriteBit() | vkAccess2HostReadBit()
+            }
+            var info = VkDependencyInfo { MemoryBarrierCount = 1 PMemoryBarriers = pointerAddress(addressOf(memory)) }
+            vkCmdPipelineBarrier2(self.commands, addressOf(info))
+        }
+    }
+
+    fn submit(&self, wait u64, signal u64) void {
+        // SAFETY: Every linked structure is a local and the fence belongs to this slot.
+        unsafe {
+            const slot = self.slot()
+            demand(vkEndCommandBuffer(self.commands), "vkEndCommandBuffer")
+            var commands = VkCommandBufferSubmitInfo { CommandBuffer = self.commands }
+            var before = VkSemaphoreSubmitInfo { Semaphore = wait StageMask = vkPipelineStage2TransferBit() }
+            var after = VkSemaphoreSubmitInfo { Semaphore = signal StageMask = vkPipelineStage2AllCommandsBit() }
+            var info = VkSubmitInfo2 {
+                CommandBufferInfoCount = 1 PCommandBufferInfos = pointerAddress(addressOf(commands))
+                WaitSemaphoreInfoCount = flag(wait != 0) PWaitSemaphoreInfos = pointerAddress(addressOf(before))
+                SignalSemaphoreInfoCount = flag(signal != 0) PSignalSemaphoreInfos = pointerAddress(addressOf(after))
+            }
+            demand(vkQueueSubmit2(self.queue, 1, addressOf(info), (*slot).Fence), "vkQueueSubmit2")
+            (*slot).Pending = true
+        }
+        self.frame += 1
+    }
+
+    fn Submit(&self) void { self.submit(0, 0) }
+}

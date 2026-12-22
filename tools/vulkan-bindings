@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Writes engine/gpu/src/vulkan.fn from vulkan_core.h."""
+import re
+import sys
+from pathlib import Path
+
+FUNCTIONS = """
+CreateInstance DestroyInstance EnumeratePhysicalDevices GetPhysicalDeviceProperties
+GetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceMemoryProperties CreateDevice DestroyDevice
+GetDeviceQueue DeviceWaitIdle QueueWaitIdle QueueSubmit2 AllocateMemory FreeMemory MapMemory
+CreateImage DestroyImage GetImageMemoryRequirements BindImageMemory CreateImageView DestroyImageView
+CreateBuffer DestroyBuffer GetBufferMemoryRequirements BindBufferMemory CreateSampler DestroySampler
+CreateDescriptorSetLayout DestroyDescriptorSetLayout CreateDescriptorPool DestroyDescriptorPool
+AllocateDescriptorSets UpdateDescriptorSets CreatePipelineLayout DestroyPipelineLayout
+CreateShaderModule DestroyShaderModule CreateComputePipelines CreateGraphicsPipelines DestroyPipeline
+CreateCommandPool DestroyCommandPool ResetCommandPool AllocateCommandBuffers BeginCommandBuffer
+EndCommandBuffer CreateFence DestroyFence WaitForFences ResetFences CreateSemaphore DestroySemaphore
+CreateQueryPool DestroyQueryPool GetQueryPoolResults CmdBindDescriptorSets CmdResetQueryPool
+CmdWriteTimestamp2 CmdPipelineBarrier2 CmdBeginRendering CmdEndRendering CmdSetViewport CmdSetScissor
+CmdBindPipeline CmdPushConstants CmdBindIndexBuffer CmdDraw CmdDrawIndexed CmdDrawIndexedIndirect
+CmdDispatch CmdDispatchIndirect CmdCopyBufferToImage CmdCopyImageToBuffer CmdCopyBuffer CmdBlitImage
+CmdFillBuffer GetPhysicalDeviceSurfaceSupportKHR GetPhysicalDeviceSurfaceCapabilitiesKHR
+GetPhysicalDeviceSurfaceFormatsKHR GetPhysicalDeviceSurfacePresentModesKHR DestroySurfaceKHR
+CreateSwapchainKHR DestroySwapchainKHR GetSwapchainImagesKHR AcquireNextImageKHR QueuePresentKHR
+""".split()
+
+CHAINED = """
+VkPhysicalDeviceVulkan12Features VkPhysicalDeviceVulkan13Features VkPhysicalDeviceFeatures2
+VkDescriptorSetLayoutBindingFlagsCreateInfo VkPipelineRenderingCreateInfo VkDrawIndexedIndirectCommand
+VkApplicationInfo
+""".split()
+
+SCALARS = {
+    'void': 'void', 'char': 'u8', 'uint8_t': 'u8', 'uint32_t': 'u32', 'int32_t': 'i32',
+    'uint64_t': 'u64', 'float': 'f32', 'size_t': 'usize',
+}
+
+
+class Header:
+    def __init__(self, text):
+        text = re.sub(r'//[^\n]*|/\*.*?\*/', '', text, flags=re.S)
+        self.version = re.search(r'#define VK_HEADER_VERSION (\d+)', text)[1]
+        self.defines = {n: int(v) for n, v in re.findall(r'#define (VK_\w+)\s+(\d+)U?\b', text)}
+        self.handles = {n: 'usize' for n in re.findall(r'VK_DEFINE_HANDLE\((\w+)\)', text)}
+        self.handles |= {n: 'u64' for n in re.findall(r'VK_DEFINE_NON_DISPATCHABLE_HANDLE\((\w+)\)', text)}
+        self.aliases = {n: t for t, n in re.findall(r'typedef (\w+) (\w+);', text)}
+        self.enums = set(re.findall(r'typedef enum (\w+) \{', text))
+        self.structs = dict(re.findall(r'typedef struct (\w+) \{(.*?)\n\} \w+;', text, flags=re.S))
+        self.unions = set(re.findall(r'typedef union (\w+) \{', text))
+        self.values = {}
+        for name, value in re.findall(r'\b(VK_\w+) = ([^,\n}]+)', text):
+            value = value.strip().rstrip(';')
+            found = re.fullmatch(r'(-?(?:0x[0-9a-fA-F]+|\d+))(?:U?LL)?', value)
+            self.values[name] = int(found[1], 0) if found else self.values.get(value)
+        self.functions = {n: p for n, p in
+                          re.findall(r'VKAPI_ATTR \w+ VKAPI_CALL vk(\w+)\((.*?)\);', text, flags=re.S)}
+        self.results = dict((n, r) for r, n in re.findall(r'VKAPI_ATTR (\w+) VKAPI_CALL vk(\w+)\(', text))
+        self.types = {re.sub('_', '', n[18:]).lower(): v for n, v in self.values.items()
+                      if n.startswith('VK_STRUCTURE_TYPE_')}
+
+    def scalar(self, name):
+        if name in SCALARS:
+            return SCALARS[name]
+        if name in self.handles:
+            return self.handles[name]
+        if name in self.enums:
+            return 'i32'
+        if name in self.aliases:
+            return self.scalar(self.aliases[name])
+        return None
+
+
+class Writer:
+    def __init__(self, header):
+        self.header = header
+        self.done = {}
+
+    def field(self, line):
+        found = re.fullmatch(r'(const )?(?:struct )?(\w+)(\s*\*(?:\s*const\s*\*)?)?\s+(\w+)((?:\[\w+\])*)', line)
+        assert found, line
+        _, base, pointer, name, dims = found.groups()
+        name = name[0].upper() + name[1:]
+        if pointer:
+            kind, zero = 'usize', '0'
+            if base in self.header.structs:
+                self.struct(base)
+        elif base in self.header.unions:
+            assert base == 'VkClearValue', base
+            return f'    {name} [4]u32 = [0, 0, 0, 0]'
+        else:
+            kind = self.header.scalar(base)
+            zero = '0.0' if kind == 'f32' else '0'
+            if kind is None:
+                self.struct(base)
+                kind, zero = base, base + ' {}'
+                if not self.done[base]:
+                    zero = None
+        for size in reversed(re.findall(r'\[(\w+)\]', dims)):
+            count = int(size) if size.isdigit() else self.header.defines[size]
+            kind = f'[{count}]{kind}'
+            zero = '[' + ', '.join([zero] * count) + ']' if zero and count <= 4 else None
+        return f'    {name} {kind}' + (f' = {zero}' if zero else '')
+
+    def struct(self, name):
+        if name in self.done:
+            return
+        lines = []
+        for line in self.header.structs[name].split(';'):
+            line = ' '.join(line.split())
+            if line:
+                lines.append(self.field(line))
+        if lines[0].startswith('    SType '):
+            lines[0] = f'    SType i32 = {self.header.types[name[2:].lower()]}'
+        self.done[name] = all(' = ' in line for line in lines)
+        self.output.append('@layout(c)\nstruct ' + name + ' {\n' + '\n'.join(lines) + '\n}\n')
+
+    def function(self, name):
+        parts = []
+        for line in self.header.functions[name].split(','):
+            line = ' '.join(line.split())
+            const, base, pointer, label = re.fullmatch(r'(const )?(\w+)(\*+)?\s*(\w+)(?:\[\d+\])?', line).groups()
+            kind = self.header.scalar(base)
+            if base == 'VkAllocationCallbacks':
+                kind, pointer = 'usize', None
+            if pointer == '**':
+                kind = 'usize'
+            if kind is None:
+                self.struct(base)
+                kind = base
+            if '[' in line:
+                pointer = '*'
+            if pointer:
+                kind = ('*const ' if const else '*') + kind
+            label = {'range': 'span', 'pipeline': 'program', 'timeout': 'limit'}.get(label, label)
+            parts.append(f'{label} {kind}')
+        result = self.header.scalar(self.header.results[name])
+        self.output.append(f'extern c fn vk{name}({", ".join(parts)}) {result} as vk{name}\n')
+
+    def constant(self, name):
+        value = self.header.values.get(name, self.header.defines.get(name))
+        if value is None:
+            raise SystemExit('Unknown constant ' + name)
+        wide = '_STAGE_2_' in name or '_ACCESS_2_' in name
+        kind = 'u64' if wide else 'u32' if '_BIT' in name or name in self.header.defines else 'i32'
+        self.output.append(f'fn {spelled(name)}() {kind} {{ {value} }}\n')
+
+
+def spelled(name):
+    parts = name[3:].split('_')
+    return 'vk' + ''.join(p[0] + p[1:].lower() for p in parts if p)
+
+
+def used(source, header):
+    names = {spelled(n): n for n in list(header.values) + list(header.defines)}
+    found = set()
+    for path in sorted(source.glob('*.fn')):
+        if path.name != 'vulkan.fn':
+            found |= set(re.findall(r'\bvk[A-Z]\w*(?=\(\))', path.read_text()))
+    return sorted(names[n] for n in found if n in names)
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit('Usage: tools/vulkan-bindings VULKAN_CORE_H')
+    source = Path(__file__).resolve().parent.parent / 'engine/gpu/src'
+    header = Header(Path(sys.argv[1]).read_text())
+    writer = Writer(header)
+    writer.output = [f'package strata.gpu\n\n// Written by tools/vulkan-bindings from Vulkan header {header.version}.\n']
+    for name in CHAINED:
+        writer.struct(name)
+    for name in FUNCTIONS:
+        writer.function(name)
+    for name in used(source, header):
+        writer.constant(name)
+    (source / 'vulkan.fn').write_text('\n'.join(writer.output))
+
+
+main()

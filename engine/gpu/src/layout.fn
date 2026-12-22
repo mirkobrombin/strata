@@ -1,0 +1,140 @@
+package strata.gpu
+
+fn poolSizes(limits Limits) [4]VkDescriptorPoolSize {
+    [
+        VkDescriptorPoolSize { Type = vkDescriptorTypeSampledImage() DescriptorCount = limits.Images },
+        VkDescriptorPoolSize { Type = vkDescriptorTypeStorageImage() DescriptorCount = limits.Images },
+        VkDescriptorPoolSize { Type = vkDescriptorTypeStorageBuffer() DescriptorCount = limits.Buffers },
+        VkDescriptorPoolSize { Type = vkDescriptorTypeSampler() DescriptorCount = 4 }
+    ]
+}
+
+fn everyStage() u32 { 0x7fffffff }
+
+methods Device {
+    fn createSamplers(&self) void {
+        var i usize = 0
+        while i < 4 {
+            const near = i == 2
+            var filter = vkFilterLinear()
+            var mode = vkSamplerMipmapModeLinear()
+            if near {
+                filter = vkFilterNearest()
+                mode = vkSamplerMipmapModeNearest()
+            }
+            var address = vkSamplerAddressModeRepeat()
+            if i == 1 || i == 3 { address = vkSamplerAddressModeClampToEdge() }
+            var info = VkSamplerCreateInfo {
+                MagFilter = filter MinFilter = filter MipmapMode = mode
+                AddressModeU = address AddressModeV = address AddressModeW = address
+                AnisotropyEnable = flag(i == 0) MaxAnisotropy = 8.0
+                CompareEnable = flag(i == 3) CompareOp = vkCompareOpGreaterOrEqual() MaxLod = 1000.0
+            }
+            // SAFETY: The structure and the result outlive the call.
+            unsafe {
+                demand(vkCreateSampler(self.device, addressOf(info), 0, addressOf(self.samplers[i])), "vkCreateSampler")
+            }
+            i += 1
+        }
+    }
+
+    fn createLayout(&self) void {
+        var sizes = poolSizes(self.limits)
+        // SAFETY: Every linked structure is a local or a field that outlives the calls.
+        unsafe {
+            var i usize = 0
+            const blank = VkDescriptorSetLayoutBinding {}
+            var bindings = [blank, blank, blank, blank]
+            while i < 4 {
+                const index = u32.From(i) else { panic("binding index") }
+                bindings[i] = VkDescriptorSetLayoutBinding {
+                    Binding = index DescriptorType = sizes[i].Type
+                    DescriptorCount = sizes[i].DescriptorCount StageFlags = everyStage()
+                }
+                i += 1
+            }
+            bindings[3].PImmutableSamplers = pointerAddress(addressOf(self.samplers[0]))
+            const late = vkDescriptorBindingPartiallyBoundBit() | vkDescriptorBindingUpdateAfterBindBit()
+            var flags = [late, late, late, 0]
+            var extra = VkDescriptorSetLayoutBindingFlagsCreateInfo {
+                BindingCount = 4 PBindingFlags = pointerAddress(addressOf(flags[0]))
+            }
+            var info = VkDescriptorSetLayoutCreateInfo {
+                PNext = pointerAddress(addressOf(extra))
+                Flags = vkDescriptorSetLayoutCreateUpdateAfterBindPoolBit()
+                BindingCount = 4 PBindings = pointerAddress(addressOf(bindings[0]))
+            }
+            demand(vkCreateDescriptorSetLayout(self.device, addressOf(info), 0, addressOf(self.setLayout)), "vkCreateDescriptorSetLayout")
+            var pool = VkDescriptorPoolCreateInfo {
+                Flags = vkDescriptorPoolCreateUpdateAfterBindBit()
+                MaxSets = 1 PoolSizeCount = 4 PPoolSizes = pointerAddress(addressOf(sizes[0]))
+            }
+            demand(vkCreateDescriptorPool(self.device, addressOf(pool), 0, addressOf(self.descriptors)), "vkCreateDescriptorPool")
+            var single = VkDescriptorSetAllocateInfo {
+                DescriptorPool = self.descriptors DescriptorSetCount = 1
+                PSetLayouts = pointerAddress(addressOf(self.setLayout))
+            }
+            demand(vkAllocateDescriptorSets(self.device, addressOf(single), addressOf(self.set)), "vkAllocateDescriptorSets")
+            var words = VkPushConstantRange { StageFlags = everyStage() Size = self.limits.Words * 4 }
+            var layout = VkPipelineLayoutCreateInfo {
+                SetLayoutCount = 1 PSetLayouts = pointerAddress(addressOf(self.setLayout))
+                PushConstantRangeCount = 1 PPushConstantRanges = pointerAddress(addressOf(words))
+            }
+            demand(vkCreatePipelineLayout(self.device, addressOf(layout), 0, addressOf(self.pipelineLayout)), "vkCreatePipelineLayout")
+        }
+    }
+
+    fn bindImage(self, id u32, binding u32, plane u64) void {
+        const stored = binding == 1
+        var layout = vkImageLayoutShaderReadOnlyOptimal()
+        var kind = vkDescriptorTypeSampledImage()
+        if stored {
+            layout = vkImageLayoutGeneral()
+            kind = vkDescriptorTypeStorageImage()
+        }
+        var image = VkDescriptorImageInfo { ImageView = plane ImageLayout = layout }
+        // SAFETY: The write and its image outlive the call.
+        unsafe {
+            var write = VkWriteDescriptorSet {
+                DstSet = self.set DstBinding = binding DstArrayElement = id DescriptorCount = 1
+                DescriptorType = kind PImageInfo = pointerAddress(addressOf(image))
+            }
+            vkUpdateDescriptorSets(self.device, 1, addressOf(write), 0, null<*const VkCopyDescriptorSet>())
+        }
+    }
+
+    fn bindBuffer(self, id u32, handle u64) void {
+        var span = VkDescriptorBufferInfo { Buffer = handle Range = 0xffffffffffffffff }
+        // SAFETY: The write and its buffer range outlive the call.
+        unsafe {
+            var write = VkWriteDescriptorSet {
+                DstSet = self.set DstBinding = 2 DstArrayElement = id DescriptorCount = 1
+                DescriptorType = vkDescriptorTypeStorageBuffer() PBufferInfo = pointerAddress(addressOf(span))
+            }
+            vkUpdateDescriptorSets(self.device, 1, addressOf(write), 0, null<*const VkCopyDescriptorSet>())
+        }
+    }
+
+    fn createSlots(&self) void {
+        var i u32 = 0
+        while i < self.limits.Frames {
+            // SAFETY: Vulkan writes each handle into a live slot record.
+            unsafe {
+                const slot = self.slots + usize.From(i)
+                var pool = VkCommandPoolCreateInfo { QueueFamilyIndex = self.family }
+                demand(vkCreateCommandPool(self.device, addressOf(pool), 0, addressOf((*slot).Pool)), "vkCreateCommandPool")
+                var commands = VkCommandBufferAllocateInfo { CommandPool = (*slot).Pool CommandBufferCount = 1 }
+                demand(vkAllocateCommandBuffers(self.device, addressOf(commands), addressOf((*slot).Commands)), "vkAllocateCommandBuffers")
+                var fence = VkFenceCreateInfo {}
+                demand(vkCreateFence(self.device, addressOf(fence), 0, addressOf((*slot).Fence)), "vkCreateFence")
+                var semaphore = VkSemaphoreCreateInfo {}
+                demand(vkCreateSemaphore(self.device, addressOf(semaphore), 0, addressOf((*slot).Acquired)), "vkCreateSemaphore")
+                var queries = VkQueryPoolCreateInfo {
+                    QueryType = vkQueryTypeTimestamp() QueryCount = self.limits.Spans
+                }
+                demand(vkCreateQueryPool(self.device, addressOf(queries), 0, addressOf((*slot).Queries)), "vkCreateQueryPool")
+            }
+            i += 1
+        }
+    }
+}
