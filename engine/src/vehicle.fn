@@ -212,6 +212,7 @@ struct DrivingSession {
     car Vehicle
     clock i32
     stopped i32
+    steer f64 = 0.0
 
     fn WeatherState(self) Weather { Sky(self.clock) }
 
@@ -242,6 +243,7 @@ struct DrivingSession {
             controls = followRoad(self.car)
         }
         const updated = vehicleStep(self.car, controls, Sky(self.clock).wet, &self.cache) else { return false }
+        self.steer = bounded(controls.steer, 1.0) * 0.55
         self.clock = (self.clock + 1) % 14400
         self.car = updated
         true
@@ -271,6 +273,9 @@ struct DrivingSession {
 
     fn Speed(self) f64 { self.car.speed }
 
+    /// Steering angle of the front wheels in the last step, in radians.
+    fn Steering(self) f64 { self.steer }
+
     fn RearContacts(self) i32 { self.car.rearContacts }
 
     fn Pose(self) [6]f64 {
@@ -281,4 +286,10 @@ struct DrivingSession {
 
 fn NewDrive() own DrivingSession {
     own DrivingSession { cache = newCache(Terrain { seed = 41 spacing = 1.0 }) car = startVehicle(-295.0) clock = 0 stopped = 0 }
+}
+
+/// Starts a drive on the ground that ValleyHeight describes.
+fn NewAlpineDrive() own DrivingSession {
+    const land = Terrain { seed = 41 spacing = 1.0 alpine = true }
+    own DrivingSession { cache = newCache(land) car = startVehicle(-295.0) clock = 0 stopped = 0 }
 }

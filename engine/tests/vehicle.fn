@@ -125,3 +125,23 @@ test "holding brake in a race cannot engage reverse" {
         tick = tick + 1
     }
 }
+
+test "alpine drives keep the road profile and settle on open ground" {
+    var i = 0
+    while i < 400 {
+        const z = f64.From(i) * 5.0 - 1000.0
+        expect(ValleyHeight(roadX(z) + 4.5, z) == roadY(z))
+        i = i + 1
+    }
+    var game = NewAlpineDrive()
+    game.car.position.x = roadX(-295.0) + 60.0
+    game.car.position.y = ValleyHeight(game.car.position.x, -295.0) + 0.75
+    var tick = 0
+    while tick < 600 {
+        expect(game.FreeDrive(0.0, 1.0, 0.0, false))
+        tick = tick + 1
+    }
+    const p = game.car.position
+    const gap = p.y - ValleyHeight(p.x, p.z)
+    expect(game.car.contacts == 4 && gap > 0.5 && gap < 1.0)
+}

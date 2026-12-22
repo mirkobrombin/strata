@@ -43,6 +43,7 @@ fn heightScale(column f64) f64 {
 struct Terrain {
     seed i32
     spacing f64
+    alpine bool = false
 
     fn Elevation(self, x f64, z f64) f64 {
         const warp = noise(x / 180.0, z / 180.0, self.seed) * 90.0
@@ -77,6 +78,7 @@ struct Terrain {
     }
 
     fn Surface(self, x f64, z f64) f64 {
+        if self.alpine { return ValleyHeight(x, z) }
         const u = x / self.spacing
         const v = z / self.spacing
         const i = floorReal(u)
@@ -117,3 +119,12 @@ fn writeTile(terrain Terrain, startX i32, startZ i32, cells i32) i32 {
     }
     0
 }
+
+/// Returns the terrain that the driving simulation uses.
+fn ValleyTerrain() Terrain { Terrain { seed = 41 spacing = 1.0 } }
+
+/// Returns the lateral position of the road center.
+fn RoadCenter(z f64) f64 { roadX(z) }
+
+/// Returns the height of the road surface.
+fn RoadHeight(z f64) f64 { roadY(z) }

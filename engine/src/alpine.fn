@@ -1,0 +1,172 @@
+package strata.runtime
+
+extern c fn exponential(value f64) f64 as exp
+
+fn least(a f64, b f64) f64 {
+    if a < b { return a }
+    b
+}
+
+fn most(a f64, b f64) f64 {
+    if a > b { return a }
+    b
+}
+
+fn smooth(low f64, high f64, value f64) f64 {
+    const t = most(0.0, least(1.0, (value - low) / (high - low)))
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn magnitude(value f64) f64 {
+    if value < 0.0 { return -value }
+    value
+}
+
+struct flow {
+    height f64 = 0.0
+    x f64 = 0.0
+    z f64 = 0.0
+}
+
+fn scramble(x f64, z f64, seed u64) u64 {
+    const a = u64.From(x + 1048576.0) else { 0 }
+    const b = u64.From(z + 1048576.0) else { 0 }
+    var h = ((a * 73856093) ^ (b * 19349663) ^ (seed * 83492791)) & 0xffffffff
+    h = ((h ^ (h >> 15)) * 44485709) & 0xffffffff
+    h = ((h ^ (h >> 13)) * 27644437) & 0xffffffff
+    h ^ (h >> 16)
+}
+
+fn fraction(bits u64) f64 {
+    const word = u32.From(bits & 0xffff) else { 0 }
+    f64.From(word) / 32767.5 - 1.0
+}
+
+/// Gradient noise in the range from minus one to one.
+fn relief(x f64, z f64, seed u64) f64 {
+    const i = floorReal(x)
+    const j = floorReal(z)
+    const u = x - i
+    const v = z - j
+    const a = scramble(i, j, seed)
+    const b = scramble(i + 1.0, j, seed)
+    const c = scramble(i, j + 1.0, seed)
+    const d = scramble(i + 1.0, j + 1.0, seed)
+    const va = fraction(a) * u + fraction(a >> 16) * v
+    const vb = fraction(b) * (u - 1.0) + fraction(b >> 16) * v
+    const vc = fraction(c) * u + fraction(c >> 16) * (v - 1.0)
+    const vd = fraction(d) * (u - 1.0) + fraction(d >> 16) * (v - 1.0)
+    const su = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+    const sv = v * v * v * (v * (v * 6.0 - 15.0) + 10.0)
+    va + su * (vb - va) + sv * (vc - va) + su * sv * (va - vb - vc + vd)
+}
+
+/// Stripes that run along the given slope. Each cell adds one phase, so gullies branch.
+fn gullies(x f64, z f64, along flow, seed u64) flow {
+    const i = floorReal(x)
+    const j = floorReal(z)
+    const u = x - i
+    const v = z - j
+    var sum = flow {}
+    var total = 0.0
+    var oz = -1.0
+    while oz < 2.5 {
+        var ox = -1.0
+        while ox < 2.5 {
+            const h = scramble(i + ox, j + oz, seed)
+            const px = u - ox + 0.42 * fraction(h)
+            const pz = v - oz + 0.42 * fraction(h >> 16)
+            const far = px * px + pz * pz
+            if far < 3.2 {
+                const weight = exponential(-2.0 * far)
+                const phase = (px * along.x + pz * along.z) * 6.2831853
+                const wave = sine(phase) * weight
+                sum.height += cosine(phase) * weight
+                sum.x -= wave * along.x
+                sum.z -= wave * along.z
+                total += weight
+            }
+            ox += 1.0
+        }
+        oz += 1.0
+    }
+    flow { height = sum.height / total x = sum.x / total z = sum.z / total }
+}
+
+struct profile {
+    height f64
+    wall f64
+}
+
+/// Glacial trough, side valleys and the masses above them, before erosion.
+fn massif(x f64, z f64) profile {
+    const bend = relief(z / 1700.0, 3.5, 61) * 260.0
+    const wide = 270.0 + 260.0 * relief(z / 900.0, x / 2600.0 + 7.5, 62)
+    const away = magnitude(x - 45.0 - bend)
+    const wall = smooth(wide * 0.7, wide * 0.7 + 1150.0, away)
+    const qx = x + 210.0 * relief(x / 830.0, z / 830.0, 66)
+    const qz = z + 210.0 * relief(x / 830.0 + 5.0, z / 830.0 + 5.0, 67)
+    const a = relief(qx / 2300.0, qz / 2300.0, 63)
+    const b = magnitude(relief(qx / 1250.0 + 4.0, qz / 1250.0, 64))
+    const c = magnitude(relief(qx / 560.0, qz / 560.0 + 9.0, 65))
+    var bank = 27.7
+    if x < 0.0 { bank = 11.3 }
+    const side = magnitude(relief(qz / 1500.0, bank, 68))
+    const crest = (640.0 + 1000.0 * a + 1050.0 * (0.36 - b) + 330.0 * (0.25 - c)) * (0.32 + 0.68 * smooth(0.02, 0.2, side))
+    const steep = wall * (0.5 + 0.5 * wall)
+    const near = least(away, 500.0)
+    profile { height = 19.0 + 0.00016 * near * near + steep * most(crest, 170.0) wall = wall }
+}
+
+/// The landscape without the river and the road. alpine.glsl evaluates the same function on the GPU.
+fn alpine(x f64, z f64) f64 {
+    const base = massif(x, z)
+    var height = base.height
+    if base.wall > 0.0 {
+        const reach = 14.0
+        const gx = (massif(x + reach, z).height - height) / reach
+        const gz = (massif(x, z + reach).height - height) / reach
+        const grade = root(gx * gx + gz * gz)
+        const pull = least(1.05, grade * 1.5) / most(grade, 0.0001)
+        const force = least(1.3, most(0.12, 0.65 + 1.3 * relief(x / 620.0, z / 620.0, 74)))
+        var sx = 0.0
+        var sz = 0.0
+        var weight = 78.0 * force * least(1.0, grade * 1.7) * smooth(0.0, 0.12, base.wall)
+        var size = 430.0
+        var seed u64 = 80
+        while seed < 86 {
+            const cut = gullies(x / size, z / size, flow { x = -(gz * pull + sz) z = gx * pull + sx }, seed)
+            height += (cut.height - 0.3) * weight
+            sx += cut.x * 0.2
+            sz += cut.z * 0.2
+            weight = weight * 0.5
+            size = size * 0.52
+            seed += 1
+        }
+        const bed = height / 74.0 + 1.6 * relief(x / 760.0, z / 760.0, 75) + 0.35 * relief(x / 90.0, z / 90.0, 76)
+        const t = bed - floorReal(bed)
+        const hard = smooth(-0.12, 0.3, relief(x / 340.0 + 3.0, z / 340.0 + 3.0, 77)) * smooth(0.35, 0.8, grade)
+        const crags = relief(x / 23.0, z / 23.0, 81) * 5.5 + relief(x / 9.0, z / 9.0, 82) * 2.2 + relief(x / 3.7, z / 3.7, 83) * 0.8
+        height += (smooth(0.32, 0.68, t) - t) * 46.0 * hard + crags * smooth(0.35, 0.9, grade)
+    }
+    const meadow = relief(x / 105.0, z / 105.0, 91) * 6.5 + relief(x / 38.0, z / 38.0, 92) * 2.0 + relief(x / 11.0, z / 11.0, 93) * 0.35
+    height + meadow * (1.0 - smooth(0.1, 0.5, base.wall))
+}
+
+fn waterLevel() f64 { 11.5 }
+
+/// Returns the ground height of the alpine valley with its river bed and road.
+fn ValleyHeight(x f64, z f64) f64 {
+    const bend = 65.0 * sine(z / 118.0)
+    const lateral = magnitude(x - roadX(z))
+    const road = roadY(z)
+    if lateral <= 5.0 { return road }
+    var height = alpine(x, z)
+    const river = magnitude(x - (bend + 9.0 * relief(z / 70.0, 1.5, 95)))
+    const wet = 8.0 + 5.0 * relief(z / 60.0, 5.5, 96)
+    if river < 60.0 {
+        const bed = waterLevel() - 1.9 + 0.035 * river * river * least(1.0, 8.0 / wet)
+        height = height + (least(height, bed) - height) * (1.0 - smooth(wet, 56.0, river))
+    }
+    road + (height - road) * smooth(5.0, 26.0, lateral)
+}

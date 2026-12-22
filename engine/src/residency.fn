@@ -83,6 +83,7 @@ struct TileCache {
         if !(u >= -1000000000.0 && u <= 1000000000.0 && v >= -1000000000.0 && v <= 1000000000.0) {
             return .Err(.Coordinate)
         }
+        if self.land.alpine { return .Ok(ValleyHeight(x, z)) }
         const tx = floorReal(u / 128.0) * 128.0
         const tz = floorReal(v / 128.0) * 128.0
         self.clock = self.clock + 1
