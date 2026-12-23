@@ -1,5 +1,7 @@
 package strata.runtime
 
+import sinty.collections
+
 /// Position and motion of a car for drawing, sound and rules. Lengths are meters and angles radians.
 struct Ride {
     X f64
@@ -79,6 +81,15 @@ struct Car {
         if self.gear < 6 && next.speed > gearTop(self.gear) * 0.97 { self.gear += 1 }
         if self.gear > 1 && next.speed < gearTop(self.gear - 1) * 0.78 { self.gear -= 1 }
         true
+    }
+
+    /// Puts hills under the car. A standing car rises or falls with them.
+    fn Sculpt(&self, hills collections.Vec<Hill>) void {
+        const x = self.body.position.x
+        const z = self.body.position.z
+        const change = Lift(hills, x, z) - Lift(self.cache.hills, x, z)
+        self.cache.hills = collections.CloneVec(hills)
+        self.body.position.y += change
     }
 
     fn controls(&self, input Inputs, feet [2]f64) Controls {
@@ -168,6 +179,8 @@ struct Car {
         const s = sine(self.body.yaw)
         self.body.position.x += c * lane
         self.body.position.z -= s * lane
+        const lift = Lift(self.cache.hills, self.body.position.x, self.body.position.z)
+        self.body.position.y += lift
         self.stopped = 0
         self.wheel = 0.0
         self.gear = 1

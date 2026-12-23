@@ -1,0 +1,74 @@
+package strata.runtime
+
+/// A standing box that cars cannot enter. Lengths are half extents along x and z before the turn.
+struct Wall {
+    X f64
+    Z f64
+    Wide f64
+    Deep f64
+    Yaw f64 = 0.0
+}
+
+methods Car {
+    /// Pushes the car out of a wall and lets it slide along. Returns the speed of the hit.
+    fn Strike(&self, wall Wall) f64 {
+        const s = sine(wall.Yaw)
+        const c = cosine(wall.Yaw)
+        const fromX = self.body.position.x - wall.X
+        const fromZ = self.body.position.z - wall.Z
+        const dx = magnitude(c * fromX - s * fromZ) - wall.Wide
+        const dz = magnitude(s * fromX + c * fromZ) - wall.Deep
+        if dx > 3.2 || dz > 3.2 { return 0.0 }
+        var hit = 0.0
+        for along in [1.45, 0.0, -1.45] {
+            const px = self.body.position.x + sine(self.body.yaw) * along
+            const pz = self.body.position.z + cosine(self.body.yaw) * along
+            const ox = c * (px - wall.X) - s * (pz - wall.Z)
+            const oz = s * (px - wall.X) + c * (pz - wall.Z)
+            const x = ox - bounded(ox, wall.Wide)
+            const z = oz - bounded(oz, wall.Deep)
+            const far = root(x * x + z * z)
+            if far >= 0.95 { continue }
+            var ax = 0.0
+            var az = 0.0
+            var depth = 0.95 - far
+            if far > 0.0001 {
+                ax = x / far
+                az = z / far
+            } else {
+                const gapX = wall.Wide - magnitude(ox)
+                const gapZ = wall.Deep - magnitude(oz)
+                if gapX < gapZ {
+                    ax = signOf(ox)
+                    depth = gapX + 0.95
+                } else {
+                    az = signOf(oz)
+                    depth = gapZ + 0.95
+                }
+            }
+            const nx = c * ax + s * az
+            const nz = c * az - s * ax
+            self.body.position.x += nx * depth
+            self.body.position.z += nz * depth
+            const v = self.velocity()
+            const closing = -(v.x * nx + v.z * nz)
+            if closing <= 0.0 { continue }
+            if closing > hit { hit = closing }
+            self.push(nx * closing * 1.22, nz * closing * 1.22)
+            self.body.speed = self.body.speed * 0.995
+            const face = sine(self.body.yaw) * nx + cosine(self.body.yaw) * nz
+            if along > 0.0 && face < 0.0 && face > -0.8 {
+                const side = cosine(self.body.yaw) * nx - sine(self.body.yaw) * nz
+                self.body.yaw += signOf(side) * 0.03 * -face
+                self.body.yawRate = self.body.yawRate * 0.8
+            }
+        }
+        if hit > 9.0 { self.sliding = false }
+        hit
+    }
+}
+
+fn signOf(value f64) f64 {
+    if value < 0.0 { return -1.0 }
+    1.0
+}

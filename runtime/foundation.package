@@ -1,7 +1,8 @@
 format foundation.package/v1
 name strata.runtime
-version 0.1.0
+version 0.2.0
 language 1
 source src
 test_source tests
-dependency strata.catalog 0.1.0 path ../catalog
+dependency strata.catalog 0.2.0 path ../catalog
+dependency sinty.collections ^0.1.2 registry foundation

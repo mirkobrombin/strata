@@ -1,0 +1,40 @@
+package strata.runtime
+
+import sinty.collections
+
+/// An oval that raises the ground of the valley, or digs into it when Rise is negative. Wide and Deep are half extents.
+struct Hill implements collections.Cloner<Hill> {
+    X f64
+    Z f64
+    Wide f64
+    Deep f64
+    Yaw f64 = 0.0
+    Rise f64
+    /// Share of the oval that slopes, from a sharp edge near 0 to a round hill at 1.
+    Edge f64 = 0.6
+
+    fn Clone(self) Hill { Hill { X = self.X Z = self.Z Wide = self.Wide Deep = self.Deep Yaw = self.Yaw Rise = self.Rise Edge = self.Edge } }
+
+    /// Change of the ground at a point. height.comp computes the same.
+    fn Lift(self, x f64, z f64) f64 {
+        const s = sine(self.Yaw)
+        const c = cosine(self.Yaw)
+        const along = (c * (x - self.X) - s * (z - self.Z)) / self.Wide
+        const across = (s * (x - self.X) + c * (z - self.Z)) / self.Deep
+        const far = root(along * along + across * across)
+        if far >= 1.0 { return 0.0 }
+        self.Rise * (1.0 - fade(saturate((far - 1.0 + self.Edge) / self.Edge)))
+    }
+}
+
+fn HillLimit() i32 { 64 }
+
+/// Change of the ground that all hills make together at a point.
+fn Lift(hills collections.Vec<Hill>, x f64, z f64) f64 {
+    var sum = 0.0
+    hills.Each(fn(i i32, hill Hill) void capture(&sum, x, z) {
+        discard i
+        sum += hill.Lift(x, z)
+    })
+    sum
+}

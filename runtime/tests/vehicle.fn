@@ -1,5 +1,6 @@
 package strata.runtime
 
+
 test "four suspension contacts accelerate and brake on a graded road" {
     var cache = newCache(Terrain { seed = 41 spacing = 1.0 })
     var car = startVehicle(0.0)
@@ -144,4 +145,17 @@ test "alpine drives keep the road profile and settle on open ground" {
     const p = game.car.position
     const gap = p.y - ValleyHeight(p.x, p.z)
     expect(game.car.contacts == 4 && gap > 0.5 && gap < 1.0)
+}
+
+test "no point of the valley rises above its ceiling" {
+    var closest = 100000.0
+    var i = 0
+    while i < 60000 {
+        const x = f64.From(i % 200) * 41.3 - 4100.0
+        const z = f64.From(i / 200) * 97.7 - 14600.0
+        const room = ValleyCeiling(x, x) - ValleyHeight(x, z)
+        if room < closest { closest = room }
+        i += 1
+    }
+    expect(closest > 40.0)
 }

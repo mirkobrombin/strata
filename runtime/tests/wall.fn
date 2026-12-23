@@ -1,0 +1,16 @@
+package strata.runtime
+
+test "a wall across the road stops a car" {
+    var car = NewCar(Build { Pull = 10.0 Grip = 1.9 Brake = 14.0 Arcade = true }, 0.0, 0.0)
+    const wall = Wall { X = RoadCenter(60.0) Z = 60.0 Wide = 12.0 Deep = 0.5 }
+    var hit = 0.0
+    var steps = 0
+    while steps < 900 {
+        expect(car.Step(Inputs { Throttle = 1.0 }, 0.0))
+        const now = car.Strike(wall)
+        if now > hit { hit = now }
+        expect(car.Ride().Z < 60.0)
+        steps += 1
+    }
+    expect(hit > 5.0)
+}

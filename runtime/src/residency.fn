@@ -2,6 +2,7 @@ package strata.runtime
 
 import std.bytes
 import std.format
+import sinty.collections
 
 enum TileError {
     Storage
@@ -73,6 +74,8 @@ struct TileCache {
     clock u64
     loads u64
     evictions u64
+    /// Hills on the valley of ValleyHeight.
+    hills collections.Vec<Hill>
 
     fn Height(&self, x f64, z f64) Result<f64, TileError> {
         if !(self.land.spacing > 0.0) {
@@ -83,7 +86,7 @@ struct TileCache {
         if !(u >= -1000000000.0 && u <= 1000000000.0 && v >= -1000000000.0 && v <= 1000000000.0) {
             return .Err(.Coordinate)
         }
-        if self.land.alpine { return .Ok(ValleyHeight(x, z)) }
+        if self.land.alpine { return .Ok(ValleyHeight(x, z) + Lift(self.hills, x, z)) }
         const tx = floorReal(u / 128.0) * 128.0
         const tz = floorReal(v / 128.0) * 128.0
         self.clock = self.clock + 1
@@ -132,6 +135,7 @@ fn newCache(land Terrain) own TileCache {
         clock = 0
         loads = 0
         evictions = 0
+        hills = collections.NewVec<Hill>()
     }
 }
 

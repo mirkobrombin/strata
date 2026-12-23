@@ -170,3 +170,12 @@ fn ValleyHeight(x f64, z f64) f64 {
     }
     road + (height - road) * smooth(5.0, 26.0, lateral)
 }
+
+/// Returns a height that ValleyHeight never exceeds between two distances along X. The valley floor is low and the walls rise
+/// away from it, so culling can skip most of the ground.
+fn ValleyCeiling(from f64, to f64) f64 {
+    var away = magnitude(from - 45.0)
+    if magnitude(to - 45.0) > away { away = magnitude(to - 45.0) }
+    const wall = smooth(20.0, 1250.0, away + 190.0)
+    70.0 + 2050.0 * wall * (0.5 + 0.5 * wall) + 100.0 * smooth(0.0, 0.15, wall)
+}
