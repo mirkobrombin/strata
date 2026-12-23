@@ -3,7 +3,7 @@ root strata.game 0.2.0
 target linux
 package sinty.collections 0.1.2 sha256:88bdbf198127a2d81d8f094c2f9847a64dd219dced83d58aefc0b7ada103f95e registry foundation
 package strata.catalog 0.2.0 sha256:18921a3ebac7bc15412d68c67a7c2b470fb6a4f18d75ed2b54d27e15edd17204 path ../catalog
-package strata.gpu 0.2.0 sha256:0313ab014876a64c1550301a65075fa0fd5e35711a21b11e632ad52169c5bfbf path ../gpu
+package strata.gpu 0.2.0 sha256:0bf26b69f3dfaf48581a74ff605e2fe1829cfd1328ac7a7d7ede62dd73413103 path ../gpu
 package strata.math 0.2.0 sha256:fff97a402ceaff40e4f38d44d88a1ad24f94def8d1fd1bec1219989d3a2f6b08 path ../math
 package strata.render 0.2.0 sha256:5c8c67177a578c84272da3cb63dc1cdc1e6cc771fb3ae6882f518604442a7e71 path ../render
 package strata.runtime 0.2.0 sha256:812d66f166e2440718bcfa7d1542c89b7a5f6f7d407f680a3f0cee9cc066df5f path ../runtime

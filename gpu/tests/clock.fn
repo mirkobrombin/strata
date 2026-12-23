@@ -1,0 +1,8 @@
+package strata.gpu
+
+test "a clock that starts again from zero keeps the time" {
+    expect(passed(100, 350, 36) == 250)
+    expect(passed(68719476700, 14, 36) == 50)
+    expect(passed(10, 4, 64) == 0)
+    expect(passed(10, 4, 0) == 0)
+}

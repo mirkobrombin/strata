@@ -11,7 +11,8 @@ layout(location = 5) flat out vec4 tint;
 layout(location = 6) flat out vec2 coat;
 
 vec3 levels(float packed) {
-    uint bits = uint(packed + 0.5);
+    /* Whole numbers up to 24 bits are exact. Adding a half would turn white into blue. */
+    uint bits = uint(packed);
     vec3 v = vec3(bits & 255u, (bits >> 8) & 255u, bits >> 16) / 255.0;
     return v * v;
 }

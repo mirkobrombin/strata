@@ -34,7 +34,7 @@ jobs:
           done
       - name: Test
         run: |
-          for package in math runtime graph screen render game play; do
+          for package in math gpu runtime graph screen render game play; do
             (cd "$package" && foundationc test . --backend c --native-link m)
           done
       - name: Compile shaders

@@ -67,6 +67,8 @@ struct Device {
     queue usize
     family u32
     period f64
+    /// Bits that the clock of the queue counts before it starts again from zero.
+    clock u32
     setLayout u64 = 0
     descriptors u64 = 0
     set u64 = 0
@@ -193,6 +195,7 @@ struct candidate {
     physical usize = 0
     family u32 = 0
     period f64 = 0.0
+    clock u32 = 0
     score i32 = 0
 }
 
@@ -224,7 +227,7 @@ fn score(physical usize, surface u64, software bool) candidate {
                 usable = shown == 1
             }
             if usable && best.score == 0 {
-                best = candidate { physical = physical family = i period = period score = value }
+                best = candidate { physical = physical family = i period = period clock = (*(families + usize.From(i))).TimestampValidBits score = value }
             }
             i += 1
         }
@@ -323,6 +326,7 @@ fn Open(options Options) Result<Device, String> {
             queue = queue
             family = chosen.family
             period = chosen.period
+            clock = chosen.clock
             images = pointerCast<*Image>(zeroed(limits.Images, sizeOf<Image>()))
             buffers = pointerCast<*Buffer>(zeroed(limits.Buffers, sizeOf<Buffer>()))
             programs = pointerCast<*Program>(zeroed(limits.Programs, sizeOf<Program>()))

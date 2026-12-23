@@ -61,12 +61,12 @@ methods Device {
                     const start = *(ticks + (i - 1))
                     const end = *(ticks + i)
                     const total = self.totals + usize.From(*(self.names + i))
-                    const elapsed = u32.From(end - start) else { 0xffffffff }
+                    const elapsed = u32.From(passed(start, end, self.clock)) else { 0xffffffff }
                     *total = *total + f64.From(elapsed) * self.period * 0.000001
                     i += 1
                 }
                 self.samples += 1
-                const whole = u32.From(*(ticks + (usize.From(count) - 1)) - *ticks) else { 0 }
+                const whole = u32.From(passed(*ticks, *(ticks + (usize.From(count) - 1)), self.clock)) else { 0 }
                 self.elapsed = f64.From(whole) * self.period * 0.000001
             }
             free(ticks)
@@ -249,4 +249,14 @@ methods Device {
     }
 
     fn Submit(&self) void { self.submit(0, 0) }
+}
+
+/// Ticks between two readings of a clock with a number of bits. The clock may have started again from zero in between.
+fn passed(start u64, end u64, bits u32) u64 {
+    if end >= start { return end - start }
+    if bits == 0 || bits > 63 { return 0 }
+    const one u64 = 1
+    const turn = one << u64.From(bits)
+    if start >= turn { return 0 }
+    turn - start + end
 }
