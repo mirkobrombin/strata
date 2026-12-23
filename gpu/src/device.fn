@@ -45,7 +45,7 @@ struct Slot {
 }
 
 struct Limits {
-    Images u32 = 128
+    Images u32 = 160
     Buffers u32 = 32
     Programs u32 = 64
     Spans u32 = 32
@@ -91,6 +91,7 @@ struct Device {
     names *u32
     totals *f64
     samples u32 = 0
+    elapsed f64 = 0.0
     swapchain Swapchain
 
     fn image(self, id u32) *Image {

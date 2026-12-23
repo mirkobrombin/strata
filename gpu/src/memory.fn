@@ -73,3 +73,10 @@ fn Narrow(value f64) f32 {
         return *pointerCast<*f32>(addressOf(word))
     }
 }
+
+/// Reads the bits of a single precision number.
+fn Widen(bits u32) f64 {
+    var word = bits
+    // SAFETY: The cast reads a live local through a type of the same size.
+    unsafe { return f64.From(*pointerCast<*f32>(addressOf(word))) }
+}

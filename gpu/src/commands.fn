@@ -66,6 +66,8 @@ methods Device {
                     i += 1
                 }
                 self.samples += 1
+                const whole = u32.From(*(ticks + (usize.From(count) - 1)) - *ticks) else { 0 }
+                self.elapsed = f64.From(whole) * self.period * 0.000001
             }
             free(ticks)
         }
@@ -76,6 +78,9 @@ methods Device {
         // SAFETY: The name is below the table length.
         unsafe { return *(self.totals + usize.From(name)) / f64.From(self.samples) }
     }
+
+    /// Milliseconds between the first and the last mark of the newest finished frame.
+    fn Elapsed(self) f64 { self.elapsed }
 
     fn ResetTimes(&self) void {
         // SAFETY: The table holds limits.Spans values.

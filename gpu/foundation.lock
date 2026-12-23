@@ -1,4 +1,4 @@
 format foundation.lock/v1
-root strata.gpu 0.1.0
+root strata.gpu 0.2.0
 target linux
 native c strata_gpu - sha256:7cd689f0e633e5717d27889b9fa69d6256b92d3bc57f2bea991e78c097563d03
