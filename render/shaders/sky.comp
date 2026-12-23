@@ -27,5 +27,9 @@ void main() {
     }
     if (d.y < 0.0 && hit > 0.0)
         light += kept * vec3(0.09, 0.1, 0.08) * max(frame.sun.y, 0.0) * transmit(0.0, frame.sun.y) / PI;
+    /* A closed cloud cover is grey, and three times brighter above than at the horizon. */
+    vec3 above = transmit(0.0, max(frame.sun.y, 0.0)) * max(frame.sun.y, 0.06) + vec3(0.02);
+    vec3 cover = vec3(0.92, 0.98, 1.06) * luma(above) * 0.4 / PI * (d.y > 0.0 ? (1.0 + 2.0 * d.y) / 3.0 : 0.12);
+    light = mix(light, cover, 0.95 * frame.weather.x);
     imageStore(stores[push.a], ivec2(gl_GlobalInvocationID.xy), vec4(light * frame.sun.w, 1));
 }

@@ -27,9 +27,29 @@ struct targets {
     display u32
     glow [6]u32
     widen [6]u32
+
+    /// Gives the images of the scene a resolution of their own.
+    fn size(&self, &device gpu.Device, render frameSize) void {
+        self.render = render
+        self.depth = plain(&device, gpu.Format.Depth, render)
+        self.albedo = plain(&device, gpu.Format.Rgba8, render)
+        self.normal = plain(&device, gpu.Format.Rg16F, render)
+        self.surface = plain(&device, gpu.Format.Rgba8, render)
+        self.velocity = plain(&device, gpu.Format.Rg16F, render)
+        self.occlusion = plain(&device, gpu.Format.R8, frameSize { width = halved(render.width) height = halved(render.height) })
+        self.light = plain(&device, gpu.Format.Rgb11F, render)
+    }
 }
 
-fn createTargets(&device gpu.Device, render frameSize, output frameSize) targets {
+/// Images of the output resolution.
+struct outputImages {
+    history [2]u32
+    display u32
+    glow [6]u32
+    widen [6]u32
+}
+
+fn createOutput(&device gpu.Device, output frameSize) outputImages {
     var glow [6]u32 = [0, 0, 0, 0, 0, 0]
     var widen [6]u32 = [0, 0, 0, 0, 0, 0]
     var width = halved(output.width)
@@ -42,31 +62,65 @@ fn createTargets(&device gpu.Device, render frameSize, output frameSize) targets
         widen[i] = plain(&device, gpu.Format.Rgb11F, frameSize { width = width height = height })
         i += 1
     }
-    const half = frameSize { width = halved(render.width) height = halved(render.height) }
-    const depth = plain(&device, gpu.Format.Depth, render)
-    const albedo = plain(&device, gpu.Format.Rgba8, render)
-    const normal = plain(&device, gpu.Format.Rg16F, render)
-    const surface = plain(&device, gpu.Format.Rgba8, render)
-    const velocity = plain(&device, gpu.Format.Rg16F, render)
-    const occlusion = plain(&device, gpu.Format.R8, half)
-    const light = plain(&device, gpu.Format.Rgb11F, render)
     const first = plain(&device, gpu.Format.Rgb11F, output)
     const second = plain(&device, gpu.Format.Rgb11F, output)
-    targets {
+    const display = plain(&device, gpu.Format.Rgba8, output)
+    outputImages { history = [first, second]display = display glow = glow widen = widen }
+}
+
+fn createTargets(&device gpu.Device, render frameSize, output frameSize) targets {
+    const images = createOutput(&device, output)
+    var made = targets {
         render = render
         output = output
-        depth = depth
-        albedo = albedo
-        normal = normal
-        surface = surface
-        velocity = velocity
-        occlusion = occlusion
-        light = light
-        history = [first, second]
-        display = plain(&device, gpu.Format.Rgba8, output)
-        glow = glow
-        widen = widen
+        depth = 0
+        albedo = 0
+        normal = 0
+        surface = 0
+        velocity = 0
+        occlusion = 0
+        light = 0
+        history = images.history
+        display = images.display
+        glow = images.glow
+        widen = images.widen
     }
+    made.size(&device, render)
+    made
+}
+
+/// Render resolutions in all.
+fn levelCount() i32 { 8 }
+
+/// Prepares every render resolution, from the wanted one down. They share the output images, so a change keeps earlier frames.
+fn createLevels(&device gpu.Device, wide u32, output frameSize) [8]targets {
+    const first = createTargets(&device, frameSize { width = wide * 8 height = wide * 9 / 2 }, output)
+    var all = [first, first, first, first, first, first, first, first]
+    var i usize = 1
+    var now = wide
+    while i < 8 {
+        now = now - now * 2 / 25
+        now = now - now % 2
+        all[i].size(&device, frameSize { width = now * 8 height = now * 9 / 2 })
+        i += 1
+    }
+    all
+}
+
+/// The same render resolutions with an output of another size.
+fn withOutput(&device gpu.Device, levels [8]targets, output frameSize) [8]targets {
+    var all = levels
+    const made = createOutput(&device, output)
+    var i usize = 0
+    while i < 8 {
+        all[i].output = output
+        all[i].history = made.history
+        all[i].display = made.display
+        all[i].glow = made.glow
+        all[i].widen = made.widen
+        i += 1
+    }
+    all
 }
 
 fn plain(&device gpu.Device, format gpu.Format, size frameSize) u32 {

@@ -135,7 +135,7 @@ void main() {
     }
     if (snowy > 0.0) over(ground, top, flatLayer(SNOW, p, n, 4.0), snowy);
 
-    float wet = frame.weather.y;
+    float wet = frame.weather.y, soaked = 0.0;
     if (offRoad < 5.6) {
         float dirt = fine.r * 0.35 + broad.r * 0.25;
         Layer road = flatLayer(ASPHALT, vec2(across, p.y), n, 3.0);
@@ -157,10 +157,17 @@ void main() {
         ground.ao = mix(ground.ao, road.ao, cover);
         float puddle = smoothstep(0.35, 0.6, broad.r + 0.3 * fine.b - 0.5 * road.height) * cover * wet;
         ground.normal = normalize(mix(ground.normal, n, puddle * 0.9));
+        if (frame.weather.x > 0.0 && puddle > 0.0 && distance < 40.0) {
+            vec2 ring = ripples(p, frame.eye.w) * 0.22 * puddle * frame.weather.x * (1.0 - smoothstep(20.0, 40.0, distance));
+            ground.normal = normalize(ground.normal + vec3(ring.x, 0, ring.y));
+        }
         ground.rough = mix(ground.rough, 0.04, puddle);
+        soaked = cover;
     }
-    ground.color *= mix(1.0, 0.55, wet * (1.0 - snowy));
-    ground.rough = mix(ground.rough, ground.rough * 0.45, wet * (1.0 - snowy));
+    /* Asphalt turns glossy; soil and grass drink the water and only darken. */
+    wet *= 1.0 - snowy;
+    ground.color *= mix(1.0, mix(0.68, 0.55, soaked), wet);
+    ground.rough *= mix(1.0, mix(0.92, 0.45, soaked), wet);
 
     outAlbedo = vec4(sqrt(sat(ground.color)), ground.ao);
     outNormal = packNormal(ground.normal);

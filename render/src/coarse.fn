@@ -1,0 +1,79 @@
+package strata.render
+
+import sinty.collections
+import strata.math
+
+/// Position, normal direction and part of a vertex.
+struct corner {
+    at math.Vec3
+    side i32
+    part i32
+}
+
+/// Finds one vertex for each small cube of space, part and direction of the surface.
+struct welder {
+    cell f64
+    slots collections.Vec<i32>
+    keysA collections.Vec<i32>
+    keysB collections.Vec<i32>
+
+    /// Returns the first vertex that fell into the cube of a corner.
+    fn meet(&self, item corner, vertex i32) i32 {
+        const x = math.Whole(math.Floor(item.at.X / self.cell)) + 512
+        const y = math.Whole(math.Floor(item.at.Y / self.cell)) + 512
+        const z = math.Whole(math.Floor(item.at.Z / self.cell)) + 512
+        const a = x + y * 1024 + z * 1024 * 1024
+        const b = item.part * 8 + item.side
+        const room = self.slots.Len()
+        var slot = ((x * 7919 + y * 104729 + z * 1299 + b * 6151) % room + room) % room
+        while collections.IntAt(self.slots, slot) >= 0 {
+            const same = collections.IntAt(self.keysA, slot) == a && collections.IntAt(self.keysB, slot) == b
+            if same { return collections.IntAt(self.slots, slot) }
+            slot = (slot + 1) % room
+        }
+        self.slots.Put(slot, vertex)
+        self.keysA.Put(slot, a)
+        self.keysB.Put(slot, b)
+        vertex
+    }
+}
+
+fn newWelder(cell f64, count i32) welder {
+    var made = welder { cell = cell slots = collections.NewVec<i32>() keysA = collections.NewVec<i32>() keysB = collections.NewVec<i32>() }
+    var i = 0
+    while i < count * 2 + 1 {
+        made.slots.Push(-1)
+        made.keysA.Push(0)
+        made.keysB.Push(0)
+        i += 1
+    }
+    made
+}
+
+/// Maps every vertex to the one that stands for its surroundings.
+fn weld(corners collections.Vec<corner>, cell f64) collections.Vec<i32> {
+    var welder = newWelder(cell, corners.Len())
+    var all = collections.NewVec<i32>()
+    corners.Each(fn(i i32, item corner) void capture(&welder, &all) {
+        const found = welder.meet(item, i)
+        all.Push(found)
+    })
+    all
+}
+
+/// Number of the axis that a normal follows most, from 0 to 5.
+fn sideOf(n math.Vec3) i32 {
+    const x = math.Magnitude(n.X)
+    const y = math.Magnitude(n.Y)
+    const z = math.Magnitude(n.Z)
+    if x >= y && x >= z { return 0 if n.X >= 0.0 else 1 }
+    if y >= z { return 2 if n.Y >= 0.0 else 3 }
+    4 if n.Z >= 0.0 else 5
+}
+
+/// Normal that a vertex stores in two numbers.
+fn unfolded(x f64, y f64) math.Vec3 {
+    const z = 1.0 - math.Magnitude(x) - math.Magnitude(y)
+    if z >= 0.0 { return math.Vector(x, y, z) }
+    math.Vector((1.0 - math.Magnitude(y)) * (1.0 if x >= 0.0 else -1.0), (1.0 - math.Magnitude(x)) * (1.0 if y >= 0.0 else -1.0), z)
+}

@@ -1,7 +1,9 @@
 package strata.render
 
+import sinty.collections
 import strata.gpu
 import strata.math
+import strata.runtime
 
 struct programs {
     transmit u32
@@ -58,6 +60,18 @@ struct Renderer {
     programs programs
     land landscape
     targets targets
+    levels [8]targets
+    /// The same levels with an output of 1280x720 for small windows.
+    small [8]targets
+    /// The same levels with an output of 1600x900, for scenes that stay too slow at the lowest level.
+    middle [8]targets
+    fitted bool = false
+    eased bool = false
+    level i32 = 0
+    /// Time that the GPU may spend on a frame, in milliseconds, or zero to keep the resolution.
+    Budget f64 = 0.0
+    busy f64 = 0.0
+    calm i32 = 0
     constants u32
     patches u32
     plants flora
@@ -80,6 +94,10 @@ struct Renderer {
     lastRain f64 = 0.0
     lastLight f64 = 0.0
     lastHeight f64 = 0.0
+    lastSeconds f64 = 0.0
+    /// Speed of the rain as the eye sees it, and the length that the drops fell.
+    rain math.Vec3
+    fallen f64 = 0.0
 
     fn put(self, &device gpu.Device, &word u32, values matrix) void {
         for value in values.m {
@@ -124,12 +142,79 @@ struct Renderer {
     /// Starts a frame and returns its slot. Solids and lamps are added between Begin and Show.
     fn Begin(&self, &device gpu.Device) u32 {
         const slot = device.Begin()
+        self.adapt(device.Elapsed())
         self.things.begin(slot)
         slot
     }
 
+    /// Chooses the output resolution for a window, 1280x720 or 1920x1080, so that a small window wastes no work.
+    fn Fit(&self, width u32) void {
+        const small = width > 0 && width <= 1440
+        if small == self.fitted { return }
+        self.fitted = small
+        self.eased = false
+        const level = self.level
+        self.settle(level)
+        self.Cut()
+    }
+
+    /// Share of the output width at which the scene is drawn now.
+    fn Sharpness(self) f64 { f64.From(self.targets.render.width) / f64.From(self.targets.output.width) }
+
+    /// Lowers the resolution when the GPU takes longer than the budget and raises it when there is time again.
+    fn adapt(&self, spent f64) void {
+        if self.Budget <= 0.0 || spent <= 0.0 || self.count < 8 { return }
+        const old = self.busy
+        self.busy = spent if old == 0.0 else old + (spent - old) * 0.12
+        self.calm += 1
+        if self.calm < 24 { return }
+        if self.busy > self.Budget && self.level < self.lowest() {
+            self.settle(self.level + 1)
+            return
+        }
+        if self.busy > self.Budget && !self.fitted && !self.eased {
+            self.ease(true)
+            return
+        }
+        if self.calm > 90 && self.level > 0 && self.busy < self.Budget * 0.84 {
+            if self.eased && self.level < self.lowest() - 1 { self.ease(false) } else { self.settle(self.level - 1) }
+        }
+    }
+
+    /// Changes between the full output and the one of 1600x900.
+    fn ease(&self, on bool) void {
+        self.eased = on
+        const level = self.level
+        self.settle(level)
+        self.Cut()
+    }
+
+    /// Number of the lowest resolution for the present output.
+    fn lowest(self) i32 { levelCount() - 1 }
+
+    fn settle(&self, level i32) void {
+        const at = usize.From(level) else { return }
+        self.level = level
+        const full = self.middle[at] if self.eased else self.levels[at]
+        self.targets = self.small[at] if self.fitted else full
+        self.calm = 0
+        self.busy = 0.0
+    }
+
     /// Adds a solid to this frame. Up to 8192 fit.
     fn Solid(&self, device gpu.Device, item Solid) void { self.things.add(device, item) }
+
+    /// Writes one record of a material. Row 0 holds the number of steps and the steps for color, roughness, metal and light.
+    /// The others hold an operation, three earlier steps and a constant. Solids use a material as pattern 100 plus its number.
+    fn Ink(&self, device gpu.Device, material i32, row i32, values [8]f64) void { self.things.ink(device, material, row, values) }
+
+    /// Changes the ground of the valley. Only the parts of the height maps that differ are computed again.
+    fn Sculpt(&self, hills collections.Vec<runtime.Hill>) void {
+        if self.land.sculpt(hills) { self.car.hills = collections.CloneVec(hills) }
+    }
+
+    /// Stores a model under a number for Solid.Model. False means that there is no room for it.
+    fn Mould(&self, device gpu.Device, number i32, model Model) bool { self.things.mould(device, number, model) }
 
     /// Adds a lamp to this frame. Up to 95 fit.
     fn Light(&self, device gpu.Device, item Lamp) void { self.things.light(device, item) }
@@ -189,19 +274,20 @@ struct Renderer {
         self.four(&device, &word, shake[0], -shake[1], jitterX, jitterY)
         self.four(&device, &word, seen.Rain, seen.Wet, f64.From(self.count), f64.From(self.count % 64))
         const t = self.targets
-        self.ids(&device, &word, self.land.image, 0, 0, 0)
+        self.ids(&device, &word, self.land.image, 0, self.things.vertices, self.land.mounds)
         self.ids(&device, &word, t.depth, t.albedo, t.normal, t.surface)
         self.ids(&device, &word, t.velocity, self.shadows, self.sky, self.transmit)
         self.ids(&device, &word, self.layers, self.reliefs, self.noise, t.occlusion)
         self.ids(&device, &word, self.probe, self.plants.vertices, self.plants.instances, self.plants.commands)
         self.ids(&device, &word, self.plants.leaves, self.plants.reliefs, self.plants.cards, self.plants.cardReliefs)
         self.ids(&device, &word, self.car.state, self.car.vertices, self.car.layers, self.things.lights)
-        self.ids(&device, &word, self.things.solids, 0, 0, 0)
+        self.ids(&device, &word, self.things.solids, 0, 0, self.things.steps)
+        self.car.zoom = height * 0.5 * seen.Lens
         self.car.place(&device, slot, vehicles, count, seen.Eye)
         self.things.finish(device)
 
         device.Word(0, slot)
-        self.land.follow(&device, seen.Eye)
+        self.land.follow(&device, slot, seen.Eye)
         self.plants.bake(&device)
         self.plants.scatter(&device, slot, seen.Eye)
         device.Mark(0)
@@ -209,7 +295,7 @@ struct Renderer {
         self.heavens(&device, seen)
         device.Mark(1)
 
-        var list = patchList { buffer = self.patches base = slot * patchLimit() }
+        var list = patchList { buffer = self.patches base = slot * patchLimit() lift = self.land.peak() }
         device.Word(1, self.patches)
         i = 0
         while i < 4 {
@@ -226,14 +312,10 @@ struct Renderer {
             device.Word(2, list.base + first)
             device.Word(3, 1)
             device.Word(4, layer)
-            if i == 0 {
-                device.DrawIndexed(self.programs.terrainShadow, self.grid, 0, 6144, list.count - first, 0)
-            } else {
-                device.DrawIndexed(self.programs.terrainShadow, self.grid, 6144, 1536, list.count - first, 0)
-            }
+            device.DrawIndexed(self.programs.terrainShadow, self.grid, 6144, 1536, list.count - first, 0)
             device.Mark(8)
             self.plants.shade(&device, slot, layer)
-            if i < 2 { self.car.shade(&device) }
+            if i < 2 { self.car.shade(&device, cones[i], i) }
             self.things.draw(&device, self.things.shadow)
             device.EndPass()
             device.Mark(9 + layer)
@@ -242,7 +324,8 @@ struct Renderer {
         device.Mark(2)
 
         const first = list.count
-        list.cover(&device, viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), seen.Eye)
+        const cone_ = viewCone(seen.Frame, seen.Eye, seen.Lens, aspect)
+        list.cover(&device, cone_, seen.Eye)
         device.Target(t.albedo, 0, gpu.Load.Discard)
         device.Target(t.normal, 0, gpu.Load.Discard)
         device.Target(t.surface, 0, gpu.Load.Discard)
@@ -250,7 +333,7 @@ struct Renderer {
         device.BeginPass(size.width, size.height)
         device.Word(2, list.base + first)
         device.Word(3, 0)
-        self.car.draw(&device, self.car.paint)
+        self.car.draw(&device, self.car.paint, cone_)
         self.things.draw(&device, self.things.paint)
         self.plants.draw(&device, slot)
         device.Word(2, list.base + first)
@@ -262,7 +345,7 @@ struct Renderer {
         device.Target(t.velocity, 0, gpu.Load.Clear)
         device.Target(t.depth, 0, gpu.Load.Keep)
         device.BeginPass(size.width, size.height)
-        self.car.draw(&device, self.car.move)
+        self.car.draw(&device, self.car.move, cone_)
         device.EndPass()
         device.Mark(3)
 
@@ -280,7 +363,7 @@ struct Renderer {
         device.Target(t.depth, 0, gpu.Load.Keep)
         device.BeginPass(size.width, size.height)
         device.Word(3, 0)
-        self.car.glaze(&device)
+        self.car.glaze(&device, cone_)
         device.EndPass()
         device.Sample(t.light)
         device.Sample(t.depth)
@@ -302,12 +385,37 @@ struct Renderer {
         device.Word(1, now)
         device.Word(2, t.widen[0])
         device.Word(3, t.display)
+        self.pour(seen)
+        const speed = math.Length(self.rain)
+        device.Real(8, self.rain.X / speed)
+        device.Real(9, self.rain.Y / speed)
+        device.Real(10, self.rain.Z / speed)
+        device.Real(11, self.fallen)
+        device.Real(12, speed)
         device.Dispatch(self.programs.tone, groups(output.width), groups(output.height), 1)
         device.Mark(7)
 
         self.past = steady
-        self.before = seen.Eye
         self.count += 1
+    }
+
+    /// Follows the eye so that rain leans toward a moving camera. Cuts keep the last speed.
+    fn pour(&self, seen Camera) void {
+        const passed = seen.Seconds - self.lastSeconds
+        const moved = math.Subtract(seen.Eye, self.before)
+        self.lastSeconds = seen.Seconds
+        self.before = seen.Eye
+        if passed <= 0.0 || passed > 0.25 { return }
+        const speed = math.Scale(moved, 1.0 / passed)
+        if math.Length(speed) < 120.0 {
+            const wanted = math.Subtract(math.Vector(1.4, -9.0, 0.7), speed)
+            const old = self.rain
+            const part = math.Ease(7.0, passed)
+            self.rain = math.Add(old, math.Scale(math.Subtract(wanted, old), part))
+        }
+        const length = math.Length(self.rain)
+        const fallen = self.fallen + length * passed
+        self.fallen = fallen
     }
 
     /// Recomputes the sky and its light only when the sun, the rain or the altitude has changed.
@@ -453,7 +561,8 @@ fn cascade(seen Camera, aspect f64, near f64, far f64) cascadeView {
     const relative = math.Subtract(snapped, seen.Eye)
     const box = cone {
         origin = snapped
-        planes = [light.Side, math.Scale(light.Side, -1.0), light.Up, math.Scale(light.Up, -1.0)]
+        planes = [light.Side, math.Scale(light.Side, -1.0), light.Up, math.Scale(light.Up, -1.0),
+            math.Scale(light.Ahead, -1.0), math.Scale(light.Ahead, radius / reach)]
         slack = radius
     }
     cascadeView {
@@ -465,7 +574,6 @@ fn cascade(seen Camera, aspect f64, near f64, far f64) cascadeView {
 /// Loads shaders and prepared data. It must own the first buffer of the device. Scale is the share of 1920x1080 that is drawn before reconstruction.
 fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Renderer {
     const wide = u32.From(math.Whole(240.0 * math.Clamp(scale, 0.4, 1.0) + 0.5)) else { 160 }
-    const render = frameSize { width = wide * 8 height = wide * 9 / 2 }
     const output = frameSize { width = 1920 height = 1080 }
     const blank = matrix { m = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
     const constants = device.CreateBuffer(2048, true)
@@ -475,10 +583,17 @@ fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Rende
     const noise = loadLayers(&device, data + "/noise.raw", gpu.Format.Rgba8, 512, 1, gpu.Shape.Plain)
     const patches = device.CreateBuffer(patchLimit() * 32, true)
     const grid = createGrid(&device)
+    const programs_ = createPrograms(&device, shaders)
+    const levels = createLevels(&device, wide, output)
+    const middle = withOutput(&device, levels, frameSize { width = 1600 height = 900 })
+    const small = withOutput(&device, levels, frameSize { width = 1280 height = 720 })
     Renderer {
-        programs = createPrograms(&device, shaders)
+        programs = programs_
         land = newLandscape(&device, shaders)
-        targets = createTargets(&device, render, output)
+        targets = levels[0]
+        levels = levels
+        small = small
+        middle = middle
         constants = constants
         patches = patches
         plants = newFlora(&device, shaders, data)
@@ -502,6 +617,7 @@ fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Rende
         before = math.Vector(0.0, 0.0, 0.0)
         held = [blank, blank, blank, blank]
         lastSun = math.Vector(0.0, 0.0, 0.0)
+        rain = math.Vector(1.4, -9.0, 0.7)
         heldEye = [math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0), math.Vector(0.0, 0.0, 0.0)]
     }
 }

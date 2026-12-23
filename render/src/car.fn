@@ -1,5 +1,6 @@
 package strata.render
 
+import sinty.collections
 import strata.gpu
 import strata.math
 import strata.runtime
@@ -28,9 +29,17 @@ struct carModel {
     shell section
     cabin section
     glass section
+    /// Lighter versions of the shell, the cabin and the windows, for cars that are small on the screen.
+    coarse u32
+    light [6]section
+    places [8]math.Vec3
+    /// Pixels that one meter covers at a distance of one meter.
+    zoom f64 = 1000.0
+    eye math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
     pivots [4]math.Vec3
     past [8]Pose
     seen usize = 0
+    hills collections.Vec<runtime.Hill>
     shown u32 = 0
     paint u32
     shadow u32
@@ -41,10 +50,12 @@ struct carModel {
     fn place(&self, &device gpu.Device, slot u32, cars [Pose], count usize, eye math.Vec3) void {
         var i usize = 0
         self.shown = 0
+        self.eye = eye
         while i < count && i < carLimit() {
             if i >= self.seen { self.past[i] = cars[i] }
             self.one(&device, (slot * 8 + self.shown) * 96, cars[i], self.past[i], eye)
             self.past[i] = cars[i]
+            self.places[i] = cars[i].Position
             self.shown += 1
             i += 1
         }
@@ -85,6 +96,10 @@ struct carModel {
         }
     }
 
+    fn ground(self, x f64, z f64) f64 {
+        runtime.ValleyHeight(x, z) + runtime.Lift(self.hills, x, z)
+    }
+
     fn wheels(self, &device gpu.Device, &word u32, at Pose) void {
         const along = [1.35, 1.35, -1.35, -1.35]
         const across = [0.8, -0.8, 0.8, -0.8]
@@ -94,7 +109,7 @@ struct carModel {
         while i < 4 {
             const x = at.Position.X + s * along[i] + c * across[i]
             const z = at.Position.Z + c * along[i] - s * across[i]
-            const clearance = at.Position.Y + along[i] * at.Pitch + across[i] * at.Roll - runtime.ValleyHeight(x, z)
+            const clearance = at.Position.Y + along[i] * at.Pitch + across[i] * at.Roll - self.ground(x, z)
             var turn = 0.0
             if i < 2 { turn = at.Steer }
             for value in [at.Spin, turn, math.Most(-0.12, math.Least(0.1, 0.75 - clearance)), 0.0] {
@@ -105,30 +120,109 @@ struct carModel {
         }
     }
 
-    fn shade(self, &device gpu.Device) void {
-        self.part(&device, self.shadow, self.shell)
-        self.part(&device, self.shadow, self.glass)
+    /// Draws the shadows of the cars into the first or the second shadow map.
+    fn shade(self, &device gpu.Device, sight cone, layer usize) void {
+        self.part(&device, self.shadow, 0, sight, layer + 1)
+        self.part(&device, self.shadow, 2, sight, layer + 1)
     }
 
     /// Lays the windows over the lit image.
-    fn glaze(self, &device gpu.Device) void {
-        self.part(&device, self.pane, self.glass)
+    fn glaze(self, &device gpu.Device, sight cone) void { self.part(&device, self.pane, 2, sight, 0) }
+
+    fn draw(self, &device gpu.Device, program u32, sight cone) void {
+        self.part(&device, program, 0, sight, 0)
+        self.part(&device, program, 1, sight, 0)
     }
 
-    fn draw(self, &device gpu.Device, program u32) void {
-        for part in [self.shell, self.cabin] {
-            self.part(&device, program, part)
-        }
-    }
-
-    fn part(self, &device gpu.Device, program u32, piece section) void {
+    /// Draws the shell, the cabin or the windows of every car that the cone sees, at least as light as the given level.
+    fn part(self, &device gpu.Device, program u32, piece usize, sight cone, least usize) void {
+        const whole = [self.shell, self.cabin, self.glass]
         var i u32 = 0
         while i < self.shown {
+            const row = usize.From(i)
+            const at = self.places[row]
+            if !sight.holds(at, 2.9) {
+                i += 1
+                continue
+            }
+            var level = self.level(at)
+            if level < least { level = least }
             device.Word(5, i)
-            device.DrawIndexed(program, self.indices, piece.first, piece.count, 1, 0)
+            if level == 0 { device.DrawIndexed(program, self.indices, whole[piece].first, whole[piece].count, 1, 0) } else {
+                const part = self.light[(level - 1) * 3 + piece]
+                device.DrawIndexed(program, self.coarse, part.first, part.count, 1, 0)
+            }
             i += 1
         }
     }
+
+    /// The lightest version whose cubes stay below a pixel.
+    fn level(self, at math.Vec3) usize {
+        const pixel = math.Length(math.Subtract(at, self.eye)) / self.zoom
+        if pixel > cubes()[1] { return 2 }
+        1 if pixel > cubes()[0] else 0
+    }
+}
+
+/// Edges of the cubes in which the vertices of the lighter cars meet, in meters.
+fn cubes() [2]f64 { [0.022, 0.055] }
+
+/// Builds the lighter cars from the whole one.
+fn lighten(&device gpu.Device, vertices section, indices section, parts [3]section) lighter {
+    var corners = collections.NewVec<corner>()
+    var word u32 = 0
+    while word * 4 < vertices.count {
+        const at = math.Vector(device.ReadReal(vertices.first, word), device.ReadReal(vertices.first, word + 1), device.ReadReal(vertices.first, word + 2))
+        const kind = math.Whole(device.ReadReal(vertices.first, word + 3) + 0.5)
+        const normal = unfolded(device.ReadReal(vertices.first, word + 4), device.ReadReal(vertices.first, word + 5))
+        corners.Push(corner { at = at side = sideOf(normal) part = kind })
+        word += 12
+    }
+    var all = collections.NewVec<i32>()
+    var made [6]section = [parts[0], parts[0], parts[0], parts[0], parts[0], parts[0]]
+    var row usize = 0
+    for cube in cubes() {
+        const merged = weld(corners, cube)
+        for part in parts {
+            const first = all.Len()
+            var i = part.first
+            while i < part.first + part.count {
+                const a = meeting(device, merged, indices.first, i)
+                const b = meeting(device, merged, indices.first, i + 1)
+                const c = meeting(device, merged, indices.first, i + 2)
+                if a != b && b != c && c != a {
+                    all.Push(a)
+                    all.Push(b)
+                    all.Push(c)
+                }
+                i += 3
+            }
+            const start = u32.From(first) else { 0 }
+            const count = u32.From(all.Len() - first) else { 0 }
+            made[row] = section { first = start count = count }
+            row += 1
+        }
+    }
+    const size = u32.From(all.Len() * 4) else { panic("the car is too large") }
+    const buffer = device.CreateBuffer(size, true)
+    var i = 0
+    while i < all.Len() {
+        const at = u32.From(i) else { 0 }
+        const vertex = u32.From(collections.IntAt(all, i)) else { 0 }
+        device.WriteWord(buffer, at, vertex)
+        i += 1
+    }
+    lighter { indices = buffer parts = made }
+}
+
+struct lighter {
+    indices u32
+    parts [6]section
+}
+
+fn meeting(device gpu.Device, merged collections.Vec<i32>, indices u32, at u32) i32 {
+    const vertex = i32.From(device.ReadWord(indices, at)) else { return 0 }
+    collections.IntAt(merged, vertex)
 }
 
 /// A car that stands on the road.
@@ -151,11 +245,14 @@ fn newCar(&device gpu.Device, shaders String, data String) carModel {
         word += 2
         i += 1
     }
+    const easy = lighten(&device, vertices, indices, parts)
+    const nowhere = math.Vector(0.0, 0.0, 0.0)
     const surfaces [4]Option<gpu.Format> = [.Some(gpu.Format.Rgba8), .Some(gpu.Format.Rg16F), .Some(gpu.Format.Rgba8), .None]
     const motion [4]Option<gpu.Format> = [.Some(gpu.Format.Rg16F), .None, .None, .None]
     const vertex = shaders + "/car.vert.spv"
     const still = Pose { Position = math.Vector(0.0, 0.0, 0.0) }
     carModel {
+        hills = collections.NewVec<runtime.Hill>()
         vertices = vertices.first
         indices = indices.first
         layers = loadLayers(&device, data + "/car-layers.raw", gpu.Format.Rgba8, 1024, 4, gpu.Shape.Array)
@@ -163,6 +260,9 @@ fn newCar(&device gpu.Device, shaders String, data String) carModel {
         shell = parts[0]
         cabin = parts[1]
         glass = parts[2]
+        coarse = easy.indices
+        light = easy.parts
+        places = [nowhere, nowhere, nowhere, nowhere, nowhere, nowhere, nowhere, nowhere]
         pivots = [math.Vector(0.941, 0.37, 1.35), math.Vector(-0.942, 0.37, 1.348), math.Vector(0.948, 0.37, -1.35), math.Vector(-0.947, 0.37, -1.35)]
         past = [still, still, still, still, still, still, still, still]
         paint = device.Raster(vertex, shaders + "/car.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })

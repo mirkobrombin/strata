@@ -34,9 +34,11 @@ void tree(vec2 p, float ground_, uint seed, bool small, float thin) {
     vec3 middle = at + vec3(0, tall * 0.5, 0) - frame.eye.xyz;
     float far = length(at - frame.eye.xyz), radius = tall * 0.56;
     vec4 place = vec4(at, size), turn = vec4(d * 2.0 * PI, kind, thin, a * 7.0 + b);
+    /* Fewer pixels show less detail, so the lighter trees come nearer. */
+    float detail = clamp(frame.size.y / 760.0, 0.6, 1.0);
     if (inside(frame.clip, middle, radius, false)) {
-        if (far < 42.0) add(kind * 2, place, turn);
-        else if (far < 105.0) add(kind * 2 + 1, place, turn);
+        if (far < 42.0 * detail) add(kind * 2, place, turn);
+        else if (far < 105.0 * detail) add(kind * 2 + 1, place, turn);
         else add(CARD, place, turn);
     }
     if (far < 60.0 && inside(frame.shadows[0], middle, radius, true)) add(NEAR_CARD, place, turn);

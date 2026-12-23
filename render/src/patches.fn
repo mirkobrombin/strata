@@ -2,12 +2,13 @@ package strata.render
 
 import strata.gpu
 import strata.math
+import strata.runtime
 
 fn patchLimit() u32 { 2048 }
 
-/// Six planes would include near and far; the four side planes are enough here.
+/// The space that a camera or a light sees. Points inside lie on the positive side of every plane.
 struct cone {
-    planes [4]math.Vec3
+    planes [6]math.Vec3
     origin math.Vec3
     slack f64 = 0.0
 
@@ -23,6 +24,15 @@ struct cone {
         }
         true
     }
+
+    /// Whether a sphere touches the cone.
+    fn holds(self, center math.Vec3, radius f64) bool {
+        const to = math.Subtract(center, self.origin)
+        for plane in self.planes {
+            if math.Dot(plane, to) < -self.slack - radius * math.Length(plane) { return false }
+        }
+        true
+    }
 }
 
 fn viewCone(frame math.Axes, eye math.Vec3, lens f64, aspect f64) cone {
@@ -35,7 +45,9 @@ fn viewCone(frame math.Axes, eye math.Vec3, lens f64, aspect f64) cone {
             math.Add(math.Scale(f, w), frame.Side),
             math.Subtract(math.Scale(f, w), frame.Side),
             math.Add(math.Scale(f, h), frame.Up),
-            math.Subtract(math.Scale(f, h), frame.Up)
+            math.Subtract(math.Scale(f, h), frame.Up),
+            f,
+            f
         ]
     }
 }
@@ -44,6 +56,8 @@ struct patchList {
     buffer u32
     base u32
     count u32 = 0
+    /// Highest hill of the project.
+    lift f64 = 0.0
 
     fn push(&self, &device gpu.Device, x f64, z f64, size f64, range f64) void {
         if self.count == patchLimit() { return }
@@ -56,7 +70,7 @@ struct patchList {
     }
 
     fn split(&self, &device gpu.Device, seen cone, eye math.Vec3, x f64, z f64, size f64) void {
-        if !seen.sees(x, z, size, -20.0, 2200.0) { return }
+        if !seen.sees(x, z, size, -60.0, runtime.ValleyCeiling(x, x + size) + self.lift) { return }
         const dx = math.Most(0.0, math.Most(x - eye.X, eye.X - x - size))
         const dz = math.Most(0.0, math.Most(z - eye.Z, eye.Z - z - size))
         const distance = math.Root(dx * dx + dz * dz)

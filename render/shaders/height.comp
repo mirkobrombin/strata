@@ -5,10 +5,24 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 #include "alpine.glsl"
 
+/* Hills of the project, as hill.fn computes them. g: first record, which holds their number */
+#define MOUNDS frame.maps[0][3]
+float lift(vec2 p) {
+    float sum = 0.0;
+    int count = int(reals[MOUNDS].v[push.g].x);
+    for (int i = 0; i < count; ++i) {
+        vec4 a = reals[MOUNDS].v[push.g + 1 + i * 2], b = reals[MOUNDS].v[push.g + 2 + i * 2];
+        vec2 o = p - a.xy;
+        float away = length(vec2(b.y * o.x - b.x * o.y, b.x * o.x + b.y * o.y) / a.zw);
+        if (away < 1.0) sum += b.z * (1.0 - smoothstep(1.0 - b.w, 1.0, away));
+    }
+    return sum;
+}
+
 /* a: target, b: spacing, c d: first texel, e f: first sample */
 void main() {
     ivec2 q = ivec2(gl_GlobalInvocationID.xy);
     if (q.x >= int(push.p.x) || q.y >= int(push.p.y)) return;
     vec2 p = vec2(ivec2(push.e, push.f) + q) * uintBitsToFloat(push.b);
-    imageStore(stores[push.a], ivec2(push.c, push.d) + q, vec4(valleyHeight(p)));
+    imageStore(stores[push.a], ivec2(push.c, push.d) + q, vec4(valleyHeight(p) + lift(p)));
 }

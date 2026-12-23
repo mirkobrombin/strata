@@ -1,0 +1,58 @@
+package strata.render
+
+import sinty.collections
+import std.bytes
+import std.text
+
+test "an OBJ file becomes triangles in a box with its size in meters" {
+    const model = readObj("v -1 0 -1\nv 3 0 -1\nv 3 0 1\nv -1 0 1\nv 1 5 0\nf 1 2 3 4\nf -1/1 -5//1 2\n", "") else reason { panic(reason) }
+    expect(model.Vertices.Len() == 9 * 8)
+    expect(model.Size.X == 4.0 && model.Size.Y == 5.0 && model.Size.Z == 2.0)
+    expect(collections.RealAt(model.Vertices, 0) == -1.0 && collections.RealAt(model.Vertices, 1) == -1.0)
+    expect(collections.RealAt(model.Vertices, 6 * 8 + 1) == 1.0)
+    match readObj("v 0 0 0\nf 1 2 3\n", "") {
+        Ok(found): { panic("the vertex is missing") }
+        Err(reason): { expect(reason == "a face names a missing vertex") }
+    }
+}
+
+fn long(&all bytes.Builder, value u64) void {
+    var left = value
+    var i = 0
+    while i < 4 {
+        all.WriteByte(left & 255) else { panic("cannot write") }
+        left = left >> 8
+        i += 1
+    }
+}
+
+fn triangle(json String, body [u64]) own bytes.Bytes {
+    var source = json + ""
+    while text.ByteLen(source) % 4 != 0 { source = source + " " }
+    const made = bytes.NewBuilder(65536) else { panic("cannot build") }
+    var all = made
+    const size = text.ByteLen(source)
+    const head [5]u64 = [1179937895, 2, 28 + size + 36, size, 1313821514]
+    for value in head { long(&all, value) }
+    all.Write(bytes.FromText(source)) else { panic("cannot write") }
+    long(&all, 36)
+    long(&all, 5130562)
+    for value in body { long(&all, value) }
+    const done = all.Finish() else { panic("cannot finish") }
+    done
+}
+
+test "a glTF file keeps its nodes, colors and light" {
+    const one u64 = 1065353216
+    const json = "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"children\":[1],\"scale\":[2,3,1]},{\"mesh\":0,\"translation\":[0,1,0]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0,0,1],\"metallicFactor\":0},\"emissiveFactor\":[0,0,1]}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}]}"
+    const body [9]u64 = [0, 0, 0, one, 0, 0, 0, one, 0]
+    const model = readGlb(triangle(json, body)) else reason { panic(reason) }
+    expect(model.Vertices.Len() == 24)
+    expect(model.Size.X == 2.0 && model.Size.Y == 3.0)
+    expect(collections.RealAt(model.Vertices, 3) == 255.0 * 65536.0)
+    expect(collections.RealAt(model.Vertices, 7) >= 65536.0)
+    match readGlb(bytes.FromText("not a model at all, only some words")) {
+        Ok(found): { panic("this is no model") }
+        Err(reason): { expect(reason == "the file is not a glTF 2 file") }
+    }
+}

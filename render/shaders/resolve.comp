@@ -33,24 +33,32 @@ void main() {
     float total = 0.0, best = 0.0, nearest = 0.0, mass = 0.0;
     ivec2 front = center, last = ivec2(frame.size.xy) - 1;
     float ratio = frame.target.x * frame.size.z;
+    /* Both weights are products of one factor for each axis. */
+    vec2 off = vec2(center) + 0.5 - source;
+    float scale = mix(1.0, ratio, 0.5);
+    vec3 ox = (off.x + vec3(-1, 0, 1)) * scale, oy = (off.y + vec3(-1, 0, 1)) * scale;
+    vec3 wx = exp(-2.29 * ox * ox), wy = exp(-2.29 * oy * oy), mx = exp(-0.75 * ox * ox), my = exp(-0.75 * oy * oy);
     for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        /* The corners add little to the sum and cost as much as the rest. */
+        if (x * y != 0) continue;
         ivec2 q = clamp(center + ivec2(x, y), ivec2(0), last);
         vec3 c = toYcc(squash(texelFetch(images[push.a], q, 0).rgb));
-        vec2 o = (vec2(center + ivec2(x, y)) + 0.5 - source) * mix(1.0, ratio, 0.5);
-        float w = exp(-2.29 * dot(o, o));
+        float w = wx[x + 1] * wy[y + 1];
         sum += c * w; total += w;
         best = max(best, w);
         /* Moments fade with distance, so the limits do not step between source pixels. */
-        float m = exp(-0.75 * dot(o, o));
+        float m = mx[x + 1] * my[y + 1];
         mean += c * m; power += c * c * m; mass += m;
-        if ((x == 0) != (y == 0)) continue;
-        float z = texelFetch(images[DEPTH], q, 0).r;
-        if (z > nearest) { nearest = z; front = q; }
     }
+    /* The nearest of the four pixels around the point carries the motion. */
+    vec2 between = floor(source - 0.5) + 1.0;
+    vec4 near4 = textureGather(sampler2D(images[DEPTH], CLAMP), between * frame.size.zw, 0);
+    const ivec2 four[4] = ivec2[4](ivec2(-1, 0), ivec2(0, 0), ivec2(0, -1), ivec2(-1, -1));
+    for (int i = 0; i < 4; ++i) if (near4[i] > nearest) { nearest = near4[i]; front = clamp(ivec2(between) + four[i], ivec2(0), last); }
     vec3 current = sum / total;
     mean /= mass;
     vec3 spread = sqrt(max(power / mass - mean * mean, vec3(0)));
-    float z = texelFetch(images[DEPTH], front, 0).r;
+    float z = nearest;
     vec4 point = frame.inverse * vec4(source.x * frame.size.z * 2.0 - 1.0, 1.0 - source.y * frame.size.w * 2.0, max(z, 1e-7), 1);
     vec4 old = frame.previous * vec4(point.xyz / point.w, 1);
     vec2 before = vec2(old.x, -old.y) / old.w * 0.5 + 0.5;

@@ -1,7 +1,9 @@
 package strata.render
 
+import sinty.collections
 import strata.gpu
 import strata.math
+import strata.runtime
 
 fn gridSize() i32 { 1024 }
 
@@ -18,16 +20,88 @@ struct landscape {
     image u32
     program u32
     levels [4]level
+    /// Hills as height.comp reads them, once for each frame in flight.
+    mounds u32
+    hills collections.Vec<runtime.Hill>
+    /// Hills whose ground must be computed again.
+    stale collections.Vec<runtime.Hill>
 
     /// Moves every level and computes only the rows and columns that enter it.
-    fn follow(&self, &device gpu.Device, eye math.Vec3) void {
+    fn follow(&self, &device gpu.Device, slot u32, eye math.Vec3) void {
+        const base = slot * moundRows()
+        self.write(device, base * 4)
+        device.Word(7, base)
         device.Store(self.image)
         var i usize = 0
         while i < 4 {
             self.scroll(&device, i, eye)
             i += 1
         }
+        self.stale.Clear()
         device.Sample(self.image)
+    }
+
+    /// Takes new hills and notes which ground changes. Returns whether any does.
+    fn sculpt(&self, hills collections.Vec<runtime.Hill>) bool {
+        const count = math.Whole(math.Most(f64.From(hills.Len()), f64.From(self.hills.Len())))
+        var changed = false
+        var i = 0
+        while i < count {
+            const was = i < self.hills.Len()
+            const will = i < hills.Len()
+            if !was || !will || !sameHill(collections.At(self.hills, i), collections.At(hills, i)) {
+                changed = true
+                if was {
+                    const old = collections.At(self.hills, i)
+                    self.stale.Push($old)
+                }
+                if will { self.stale.Push(collections.At(hills, i)) }
+            }
+            i += 1
+        }
+        if changed { self.hills = collections.CloneVec(hills) }
+        changed
+    }
+
+    /// Height that all hills together can add at most.
+    fn peak(self) f64 {
+        var sum = 0.0
+        self.hills.Each(fn(i i32, hill runtime.Hill) void capture(&sum) {
+            discard i
+            sum += math.Most(0.0, hill.Rise)
+        })
+        sum
+    }
+
+    fn write(self, device gpu.Device, start u32) void {
+        const buffer = self.mounds
+        const count = math.Whole(math.Least(f64.From(self.hills.Len()), f64.From(runtime.HillLimit())))
+        device.WriteReal(buffer, start, f64.From(count))
+        var word = start + 4
+        self.hills.Each(fn(i i32, hill runtime.Hill) void capture(&word, device, buffer, count) {
+            if i >= count { return }
+            for value in [hill.X, hill.Z, hill.Wide, hill.Deep, math.Sine(hill.Yaw), math.Cosine(hill.Yaw), hill.Rise, hill.Edge] {
+                device.WriteReal(buffer, word, value)
+                word += 1
+            }
+        })
+    }
+
+    /// Computes the ground around the changed hills again.
+    fn mend(self, &device gpu.Device, index usize) void {
+        const n = gridSize()
+        const at = self.levels[index]
+        var i = 0
+        while i < self.stale.Len() {
+            const hill = collections.At(self.stale, i)
+            i += 1
+            const reach = math.Most(hill.Wide, hill.Deep) + at.spacing
+            const left = clipped((hill.X - reach) / at.spacing, at.column, n)
+            const right = clipped((hill.X + reach) / at.spacing + 1.0, at.column, n)
+            const top = clipped((hill.Z - reach) / at.spacing, at.row, n)
+            const low = clipped((hill.Z + reach) / at.spacing + 1.0, at.row, n)
+            if right > left && low > top { self.region(&device, index, left, top, right - left, low - top) }
+        }
     }
 
     fn scroll(&self, &device gpu.Device, index usize, eye math.Vec3) void {
@@ -48,6 +122,7 @@ struct landscape {
         if shiftX < 0 { self.region(&device, index, x, z, -shiftX, n) }
         if shiftZ > 0 { self.region(&device, index, x, old.row + n, n, shiftZ) }
         if shiftZ < 0 { self.region(&device, index, x, z, n, -shiftZ) }
+        self.mend(&device, index)
     }
 
     /// Computes one rectangle and splits it where the texture wraps.
@@ -81,6 +156,13 @@ struct landscape {
     }
 }
 
+/// Vectors that the hills of one frame take: the count and two for each hill.
+fn moundRows() u32 { 129 }
+
+fn sameHill(a runtime.Hill, b runtime.Hill) bool { a.X == b.X && a.Z == b.Z && a.Wide == b.Wide && a.Deep == b.Deep && a.Yaw == b.Yaw && a.Rise == b.Rise && a.Edge == b.Edge }
+
+fn clipped(value f64, start i32, count i32) i32 { math.Whole(math.Clamp(math.Floor(value), f64.From(start), f64.From(start + count))) }
+
 fn snapped(value f64, step i32) i32 {
     const cell = i32.From(math.Floor(value / f64.From(step))) else { panic("eye outside the world") }
     cell * step
@@ -98,6 +180,9 @@ fn newLandscape(&device gpu.Device, shaders String) landscape {
     })
     landscape {
         image = image
+        mounds = device.CreateBuffer(moundRows() * 32, true)
+        hills = collections.NewVec<runtime.Hill>()
+        stale = collections.NewVec<runtime.Hill>()
         program = device.Compute(shaders + "/height.comp.spv")
         levels = [
             level { spacing = 0.5 target = device.StorageLevel(image, 0, 0) },

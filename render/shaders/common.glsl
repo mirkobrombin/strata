@@ -152,6 +152,22 @@ float hash(uvec3 v) {
     return float(v.x >> 8) / 16777216.0;
 }
 
+/* Slope of the rings that drops leave on standing water. */
+vec2 ripples(vec2 p, float seconds) {
+    vec2 slope = vec2(0);
+    for (int i = 0; i < 3; ++i) {
+        vec2 q = p / 0.32 + float(i) * vec2(0.37, 0.71), cell = floor(q);
+        float shift = hash(uvec3(ivec3(cell, i)));
+        float beat = seconds * 1.6 + shift, age = fract(beat);
+        uint turn = uint(int(floor(beat)));
+        vec2 at = 0.3 + 0.4 * vec2(hash(uvec3(ivec2(cell), turn)), hash(uvec3(ivec2(cell).yx, turn + 7u)));
+        vec2 o = fract(q) - at;
+        float away = length(o), ring = away - age * 0.3;
+        slope += o / max(away, 1e-3) * sin(ring * 90.0) * exp(-square(ring * 26.0)) * (1.0 - age);
+    }
+    return slope;
+}
+
 float dither(vec2 pixel, float time) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))) + time * 0.61803399);
 }

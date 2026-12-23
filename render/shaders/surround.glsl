@@ -23,6 +23,7 @@ float shadow(vec3 point, vec3 n, float depth, float noise) {
     return mix(lit, 1.0, smoothstep(0.85, 1.0, depth / frame.splits.w));
 }
 
+
 vec3 irradiance(vec3 n) {
     vec4 c[9];
     for (int i = 0; i < 9; ++i) c[i] = reals[PROBE].v[i];

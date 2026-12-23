@@ -1,5 +1,6 @@
 package strata.render
 
+import sinty.collections
 import strata.gpu
 import strata.math
 
@@ -13,8 +14,20 @@ struct Solid {
     Rough f64 = 0.6
     Metal f64 = 0.0
     Glows bool = false
+    /// Look of the surface: 0 plain, 1 warning stripes, 2 concrete. The ones from 100 on are the
+    /// materials written with Renderer.Ink.
     Pattern i32 = 0
+    /// Number of a model from Renderer.Mould, or -1 for a box or a cylinder. The model fills the size, and its colors, roughness
+    /// and metal are multiplied.
+    Model i32 = -1
+    /// Varies the look of solids with the same pattern, from 0 to 1.
+    Seed f64 = 0.0
 }
+
+fn MaterialLimit() i32 { 64 }
+
+/// Records of one material: a heading and its steps.
+fn StepLimit() i32 { 64 }
 
 struct Lamp {
     Position math.Vec3
@@ -31,6 +44,29 @@ fn propLimit() u32 { 8192 }
 
 fn lampLimit() u32 { 95 }
 
+fn writeSolid(device gpu.Device, buffer u32, start u32, item Solid) void {
+    var word = start
+    const p = item.Position
+    var shape = 0.0
+    if item.Round { shape = 1.0 }
+    var glow = 0.0
+    if item.Glows { glow = 1.0 }
+    const values = [p.X, p.Y, p.Z, item.Yaw, item.Size.X, item.Size.Y, item.Size.Z, shape, item.Color.X, item.Color.Y, item.Color.Z, item.Seed,
+        item.Rough, item.Metal, glow, f64.From(item.Pattern)]
+    for value in values {
+        device.WriteReal(buffer, word, value)
+        word += 1
+    }
+}
+
+/// First vertex and number of vertices of a model.
+struct mold implements collections.Cloner<mold> {
+    first u32 = 0
+    count u32 = 0
+
+    fn Clone(self) mold { mold { first = self.first count = self.count } }
+}
+
 /// Solids and lamps of the current frame. The game fills both lists before every draw.
 struct props {
     solids u32
@@ -40,27 +76,31 @@ struct props {
     count u32 = 0
     lamps u32 = 0
     slot u32 = 0
+    /// Steps of the materials. material.glsl describes them.
+    steps u32
+    vertices u32
+    molds collections.Vec<mold>
+    used u32 = 0
+    /// Models of the solids that lie at the end of the list.
+    shown collections.Vec<i32>
 
     fn begin(&self, slot u32) void {
         self.slot = slot
         self.count = 0
         self.lamps = 0
+        self.shown.Clear()
     }
 
     fn add(&self, device gpu.Device, item Solid) void {
-        if self.count >= propLimit() { return }
-        var word = (self.slot * propLimit() + self.count) * 16
-        const p = item.Position
-        var shape = 0.0
-        if item.Round { shape = 1.0 }
-        var glow = 0.0
-        if item.Glows { glow = 1.0 }
-        const values = [p.X, p.Y, p.Z, item.Yaw, item.Size.X, item.Size.Y, item.Size.Z, shape, item.Color.X, item.Color.Y, item.Color.Z, 0.0,
-            item.Rough, item.Metal, glow, f64.From(item.Pattern)]
-        for value in values {
-            device.WriteReal(self.solids, word, value)
-            word += 1
+        const taken = u32.From(self.shown.Len()) else { return }
+        if self.count + taken >= propLimit() { return }
+        if item.Model >= 0 {
+            if item.Model >= self.molds.Len() { return }
+            self.shown.Push(item.Model)
+            writeSolid(device, self.solids, ((self.slot + 1) * propLimit() - 1 - taken) * 16, item)
+            return
         }
+        writeSolid(device, self.solids, (self.slot * propLimit() + self.count) * 16, item)
         self.count += 1
     }
 
@@ -76,12 +116,51 @@ struct props {
         }
     }
 
+    fn ink(self, device gpu.Device, material i32, row i32, values [8]f64) void {
+        if material < 0 || material >= MaterialLimit() || row < 0 || row >= StepLimit() { panic("the material does not fit") }
+        const first = u32.From((material * StepLimit() + row) * 8) else { return }
+        var word = first
+        for value in values {
+            device.WriteReal(self.steps, word, value)
+            word += 1
+        }
+    }
+
+    /// Stores a model. False means that no room is left.
+    fn mould(&self, device gpu.Device, number i32, model Model) bool {
+        const count = u32.From(model.Vertices.Len() / 8) else { return false }
+        const limit = u32.From(VertexLimit()) else { return false }
+        if number < 0 || number >= ModelLimit() || self.used + count > limit { return false }
+        var word = self.used * 8
+        const buffer = self.vertices
+        model.Vertices.Each(fn(i i32, value f64) void capture(&word, device, buffer) {
+            discard i
+            device.WriteReal(buffer, word, value)
+            word += 1
+        })
+        while self.molds.Len() <= number { self.molds.Push(mold {}) }
+        self.molds.Put(number, mold { first = self.used count = count })
+        self.used += count
+        true
+    }
+
     fn finish(self, device gpu.Device) void { device.WriteReal(self.lights, self.slot * (lampLimit() + 1) * 12 + 4, f64.From(self.lamps)) }
 
     fn draw(self, &device gpu.Device, program u32) void {
-        if self.count == 0 { return }
+        device.Word(5, 0)
         device.Word(2, self.slot * propLimit())
-        device.Draw(program, 192, self.count)
+        if self.count > 0 { device.Draw(program, 192, self.count) }
+        var i = 0
+        var row = (self.slot + 1) * propLimit() - 1
+        while i < self.shown.Len() {
+            const about = collections.At(self.molds, collections.IntAt(self.shown, i))
+            device.Word(2, row)
+            device.Word(5, about.first + 1)
+            if about.count > 0 { device.Draw(program, about.count, 1) }
+            row -= 1
+            i += 1
+        }
+        device.Word(5, 0)
     }
 }
 
@@ -91,6 +170,10 @@ fn newProps(&device gpu.Device, shaders String) props {
     props {
         solids = device.CreateBuffer(propLimit() * 64 * 2, true)
         lights = device.CreateBuffer((lampLimit() + 1) * 48 * 2 + 16, true)
+        steps = device.CreateBuffer(64 * 64 * 32, true)
+        vertices = device.CreateBuffer(393216 * 32, true)
+        molds = collections.NewVec<mold>()
+        shown = collections.NewVec<i32>()
         paint = device.Raster(vertex, shaders + "/prop.frag.spv", gpu.RasterOptions { Colors = surfaces TwoSided = true })
         shadow = device.Raster(vertex, "", gpu.RasterOptions { Shadow = true TwoSided = true })
     }

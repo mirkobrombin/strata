@@ -52,7 +52,8 @@ vec3 skyDirection(vec2 uv) {
 vec3 skyColor(vec3 d) { return mapLod(SKY, WRAP, skyUv(d), 0.0).rgb; }
 
 /* A faint light is the moon, which the eye sees as blue. */
-vec3 sunLight() { return frame.sun.w * transmit(frame.eye.y * 1e-3, frame.sun.y) * (frame.sun.w < 1.0 ? vec3(0.62, 0.78, 1.12) : vec3(1)); }
+/* Rain clouds let almost none of it through. */
+vec3 sunLight() { return (1.0 - 0.97 * frame.weather.x) * frame.sun.w * transmit(frame.eye.y * 1e-3, frame.sun.y) * (frame.sun.w < 1.0 ? vec3(0.62, 0.78, 1.12) : vec3(1)); }
 
 /* Air between the eye and a point: rgb light added, a light kept. */
 vec4 haze(vec3 toPoint) {

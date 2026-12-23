@@ -18,6 +18,34 @@ vec3 look(vec3 c) {
     return max(vec3(0), mix(vec3(luma(c)), c, 1.28));
 }
 
+/* Falling drops as streaks on cylinders around the eye. The axis p is the way of the drops as the eye sees it,
+   so that they come toward a fast car. p.w is the length they fell and q.x their speed. */
+float rainfall(vec3 d, float reach) {
+    vec3 a = push.p.xyz;
+    float along = dot(d, a), side = length(d - a * along), pixel = 2.0 * frame.target.w / 1.5, sum = 0.0;
+    if (side < 0.02) return 0.0;
+    vec3 e = normalize(cross(a, vec3(1, 0, 0))), g = cross(a, e);
+    float angle = atan(dot(d, g), dot(d, e)) / (2.0 * PI) + 0.5, trail = push.q.x / 70.0, radius = 1.1;
+    for (int i = 0; i < 5; ++i) {
+        float away = radius / side, columns = floor(2.0 * PI * radius / 0.055);
+        if (away < reach) {
+            float x = angle * columns, column = floor(x), cell = 1.4 + trail;
+            float start = hash(uvec3(uint(column), i, 3));
+            float y = (along * away - push.p.w) / cell + start * 17.0, row = floor(y);
+            uvec3 key = uvec3(uint(column), uint(int(row)), i);
+            if (hash(key) < 0.75 * frame.weather.x) {
+                float center = 0.2 + 0.6 * hash(key + 11u), across = abs(fract(x) - center) * 0.055;
+                float thin = 0.0011, wide = max(thin, pixel * away * 0.6);
+                float down = fract(y) * cell / trail;
+                float shape = smoothstep(0.0, 0.25, down) * (1.0 - smoothstep(0.6, 1.0, down));
+                sum += shape * (1.0 - smoothstep(wide * 0.5, wide, across)) * thin / wide;
+            }
+        }
+        radius *= 1.9;
+    }
+    return sum * smoothstep(0.02, 0.16, side);
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
@@ -36,6 +64,12 @@ void main() {
     m = clamp((m + sum * w) / (1.0 + 4.0 * w), low, high);
     c = m / max(1.0 - luma(m), 1e-4);
     c = mix(c, mapLod(push.b, CLAMP, uv, 0.0).rgb, 0.045);
+    if (frame.weather.x > 0.0) {
+        float z = texelFetch(images[DEPTH], ivec2(uv * frame.size.xy), 0).r;
+        vec3 seen = pointFrom(uv, z);
+        float drops = rainfall(normalize(seen), z > 0.0 ? length(seen) : 1e6);
+        c = mix(c, max(reals[PROBE].v[0].rgb, vec3(0)) / PI * 1.5 + c * 0.4, min(drops * 0.75, 0.6));
+    }
     vec2 o = uv - 0.5;
     c *= reals[PROBE].v[9].x * (1.0 - 0.42 * dot(o, o));
     c = look(agx(c));

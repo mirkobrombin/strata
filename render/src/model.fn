@@ -1,0 +1,551 @@
+package strata.render
+
+import sinty.collections
+import std.bytes
+import std.fs
+import std.json
+import std.parse
+import std.text
+import strata.gpu
+import strata.math
+
+/// Triangles of a model file in a box from -1 to 1. Three vertices make a triangle and eight numbers a vertex: place, packed
+/// color, normal, and packed roughness, metal and light.
+struct Model {
+    Vertices collections.Vec<f64>
+    /// Size in meters as the file has it.
+    Size math.Vec3
+}
+
+fn ModelLimit() i32 { 64 }
+
+/// Vertices that all models together may have.
+fn VertexLimit() i32 { 393216 }
+
+/// Linear color and finish of a part of a model.
+struct finish implements collections.Cloner<finish> {
+    name String
+    color math.Vec3
+    rough f64 = 0.7
+    metal f64 = 0.0
+    glows bool = false
+
+    fn Clone(self) finish { finish { name = text.Copy(self.name) color = self.color rough = self.rough metal = self.metal glows = self.glows } }
+
+    fn tint(self) f64 { level(self.color.X) + level(self.color.Y) * 256.0 + level(self.color.Z) * 65536.0 }
+
+    fn coat(self) f64 { level(self.rough) + level(self.metal) * 256.0 + (65536.0 if self.glows else 0.0) }
+}
+
+/// A share as one of 256 steps. The root keeps dark colors apart.
+fn level(value f64) f64 { math.Floor(math.Root(math.Clamp(value, 0.0, 1.0)) * 255.0 + 0.5) }
+
+fn unpainted() finish { finish { name = "" color = math.Vector(0.6, 0.6, 0.6) } }
+
+struct maker {
+    vertices collections.Vec<f64>
+
+    fn point(&self, at math.Vec3, normal math.Vec3, look finish) void {
+        for value in [at.X, at.Y, at.Z, look.tint(), normal.X, normal.Y, normal.Z, look.coat()] { self.vertices.Push(value) }
+    }
+
+    fn full(self) bool { self.vertices.Len() / 8 > VertexLimit() }
+
+    /// Moves the triangles into the box from -1 to 1. The lowest point becomes the ground of the model.
+    fn finish(&self) Result<Model, String> {
+        if self.vertices.Len() == 0 { return .Err("the file has no triangles") }
+        if self.full() { return .Err("the model has too many triangles") }
+        var low = math.Vector(1.0e30, 1.0e30, 1.0e30)
+        var high = math.Vector(-1.0e30, -1.0e30, -1.0e30)
+        var i = 0
+        while i < self.vertices.Len() {
+            const x = collections.RealAt(self.vertices, i)
+            const y = collections.RealAt(self.vertices, i + 1)
+            const z = collections.RealAt(self.vertices, i + 2)
+            low = math.Vector(math.Least(low.X, x), math.Least(low.Y, y), math.Least(low.Z, z))
+            high = math.Vector(math.Most(high.X, x), math.Most(high.Y, y), math.Most(high.Z, z))
+            i += 8
+        }
+        const middle = math.Scale(math.Add(low, high), 0.5)
+        const span = math.Scale(math.Subtract(high, low), 0.5)
+        const half = math.Vector(math.Most(span.X, 0.005), math.Most(span.Y, 0.005), math.Most(span.Z, 0.005))
+        const centers = [middle.X, middle.Y, middle.Z]
+        const halves = [half.X, half.Y, half.Z]
+        i = 0
+        while i < self.vertices.Len() {
+            var axis usize = 0
+            while axis < 3 {
+                const step = i32.From(axis) else { 0 }
+                const place = (collections.RealAt(self.vertices, i + step) - centers[axis]) / halves[axis]
+                self.vertices.Put(i + step, place)
+                const slope = collections.RealAt(self.vertices, i + 4 + step) * halves[axis]
+                self.vertices.Put(i + 4 + step, slope)
+                axis += 1
+            }
+            i += 8
+        }
+        const made = replace self.vertices with collections.NewVec<f64>()
+        .Ok(Model { Vertices = made Size = math.Scale(half, 2.0) })
+    }
+}
+
+fn newMaker() maker { maker { vertices = collections.NewVec<f64>() } }
+
+/// Reads a .glb or .obj file, or explains why it cannot.
+fn ReadModel(path String) Result<Model, String> {
+    if text.EndsWith(path, ".glb") {
+        const data = fs.ReadBytesSync(path, 268435456) else { return .Err("cannot read the file") }
+        return readGlb($data)
+    }
+    if text.EndsWith(path, ".obj") {
+        const source = fs.ReadTextSync(path, 134217728) else { return .Err("cannot read the file") }
+        return readObj(source, folderOf(path))
+    }
+    .Err("a model is a .glb or an .obj file")
+}
+
+fn folderOf(path String) String {
+    var end = text.ByteLen(path)
+    while end > 0 {
+        const byte = text.ByteAt(path, end - 1) else { return "" }
+        if byte == 47 { break }
+        end -= 1
+    }
+    const folder = text.Slice(path, 0, end) else { return "" }
+    text.Copy(folder)
+}
+
+/// Splits a text into words, line by line.
+struct words {
+    source String
+    at u64 = 0
+
+    fn byte(self) u64 {
+        const found = text.ByteAt(self.source, self.at) else { return 10 }
+        found
+    }
+
+    fn over(self) bool { self.at >= text.ByteLen(self.source) }
+
+    /// The next word of the line, or an empty text at its end.
+    fn next(&self) String {
+        while !self.over() && (self.byte() == 32 || self.byte() == 9 || self.byte() == 13) { self.at += 1 }
+        const start = self.at
+        while !self.over() && self.byte() > 32 { self.at += 1 }
+        const found = text.Slice(self.source, start, self.at) else { return "" }
+        text.Copy(found)
+    }
+
+    fn skip(&self) void {
+        while !self.over() && self.byte() != 10 { self.at += 1 }
+        self.at += 1
+    }
+
+    fn real(&self, other f64) f64 {
+        const word = self.next()
+        const found = parse.F64(word) else { return other }
+        found
+    }
+
+    fn place(&self) math.Vec3 {
+        const x = self.real(0.0)
+        const y = self.real(0.0)
+        const z = self.real(0.0)
+        math.Vector(x, y, z)
+    }
+}
+
+fn readFinishes(path String, &all collections.Vec<finish>) void {
+    const source = fs.ReadTextSync(path, 4194304) else { return }
+    var file = words { source = text.Copy(source) }
+    while !file.over() {
+        const word = file.next()
+        if word == "newmtl" {
+            const name = file.next()
+            var made = unpainted()
+            made.name = name
+            all.Push($made)
+        }
+        const last = all.Len() - 1
+        if last >= 0 && word == "Kd" {
+            const color = file.place()
+            all.Edit(last, fn(&item finish) void capture(color) { item.color = color })
+        }
+        if last >= 0 && word == "Ke" {
+            const color = file.place()
+            if math.Length(color) > 0.0 {
+                all.Edit(last, fn(&item finish) void capture(color) {
+                    item.color = color
+                    item.glows = true
+                })
+            }
+        }
+        if last >= 0 && word == "Pr" {
+            const value = file.real(0.7)
+            all.Edit(last, fn(&item finish) void capture(value) { item.rough = value })
+        }
+        if last >= 0 && word == "Pm" {
+            const value = file.real(0.0)
+            all.Edit(last, fn(&item finish) void capture(value) { item.metal = value })
+        }
+        file.skip()
+    }
+}
+
+fn triple(list collections.Vec<f64>, row i32) math.Vec3 {
+    math.Vector(collections.RealAt(list, row * 3), collections.RealAt(list, row * 3 + 1), collections.RealAt(list, row * 3 + 2))
+}
+
+/// Number of a corner in the lists of the file. Negative ones count from the end.
+fn corner(word String, field i32, count i32) i32 {
+    var from u64 = 0
+    var left = field
+    var at u64 = 0
+    const size = text.ByteLen(word)
+    while at <= size {
+        const byte = text.ByteAt(word, at) else { 47 }
+        if byte == 47 {
+            if left == 0 {
+                const part = text.Slice(word, from, at) else { return -1 }
+                const value = parse.I32(part) else { return -1 }
+                const row = count + value if value < 0 else value - 1
+                return row if row >= 0 && row < count else -1
+            }
+            left -= 1
+            from = at + 1
+        }
+        at += 1
+    }
+    - 1
+}
+
+fn readObj(source String, folder String) Result<Model, String> {
+    var made = newMaker()
+    var places = collections.NewVec<f64>()
+    var normals = collections.NewVec<f64>()
+    var finishes = collections.NewVec<finish>()
+    var look = unpainted()
+    var file = words { source = text.Copy(source) }
+    while !file.over() {
+        const word = file.next()
+        if word == "v" || word == "vn" {
+            const at = file.place()
+            for value in [at.X, at.Y, at.Z] { if word == "v" { places.Push(value) } else { normals.Push(value) } }
+        }
+        if word == "mtllib" { readFinishes(folder + file.next(), &finishes) }
+        if word == "usemtl" {
+            const name = file.next()
+            look = unpainted()
+            var i = 0
+            while i < finishes.Len() {
+                const item = collections.At(finishes, i)
+                if item.name == name { look = item }
+                i += 1
+            }
+        }
+        if word == "f" {
+            var corners = collections.NewVec<i32>()
+            var slopes = collections.NewVec<i32>()
+            while true {
+                const each = file.next()
+                if each == "" { break }
+                const row = corner(each, 0, places.Len() / 3)
+                if row < 0 { return .Err("a face names a missing vertex") }
+                corners.Push(row)
+                slopes.Push(corner(each, 2, normals.Len() / 3))
+            }
+            var i = 2
+            while i < corners.Len() {
+                const a = triple(places, collections.IntAt(corners, 0))
+                const b = triple(places, collections.IntAt(corners, i - 1))
+                const c = triple(places, collections.IntAt(corners, i))
+                const flat = math.Unit(math.Cross(math.Subtract(b, a), math.Subtract(c, a)))
+                for k in [0, i - 1, i] {
+                    const slope = collections.IntAt(slopes, k)
+                    const normal = triple(normals, slope) if slope >= 0 else flat
+                    made.point(triple(places, collections.IntAt(corners, k)), normal, look)
+                }
+                i += 1
+            }
+            if made.full() { return .Err("the model has too many triangles") }
+        }
+        file.skip()
+    }
+    made.finish()
+}
+
+/// Axes and origin of a node.
+struct stand {
+    x math.Vec3
+    y math.Vec3
+    z math.Vec3
+    at math.Vec3
+
+    fn turn(self, by math.Vec3) math.Vec3 { math.Add(math.Scale(self.x, by.X), math.Add(math.Scale(self.y, by.Y), math.Scale(self.z, by.Z))) }
+
+    fn move(self, by math.Vec3) math.Vec3 { math.Add(self.at, self.turn(by)) }
+
+    /// Turns a normal, which stays at a right angle to the surface when the axes are uneven.
+    fn slope(self, by math.Vec3) math.Vec3 {
+        const mirrored = -1.0 if math.Dot(math.Cross(self.x, self.y), self.z) < 0.0 else 1.0
+        const sum = math.Add(math.Scale(math.Cross(self.y, self.z), by.X), math.Add(math.Scale(math.Cross(self.z, self.x), by.Y), math.Scale(math.Cross(self.x, self.y), by.Z)))
+        math.Unit(math.Scale(sum, mirrored))
+    }
+
+    fn inside(self, inner stand) stand { stand { x = self.turn(inner.x) y = self.turn(inner.y) z = self.turn(inner.z) at = self.move(inner.at) } }
+}
+
+fn upright() stand { stand { x = math.Vector(1.0, 0.0, 0.0) y = math.Vector(0.0, 1.0, 0.0) z = math.Vector(0.0, 0.0, 1.0) at = math.Vector(0.0, 0.0, 0.0) } }
+
+/// Numbers of one attribute inside the binary part.
+struct run {
+    start u64 = 0
+    step u64 = 0
+    count i32 = 0
+    kind i32 = 0
+}
+
+/// A binary glTF file. Tokens of the document are found by their index; zero stands for a missing one.
+struct glb {
+    data own bytes.Bytes
+    document own json.Document
+    body u64
+    problem String = ""
+
+    fn fail(&self, message String) void { if self.problem == "" { self.problem = message + "" } }
+
+    fn byte(&self, at u64) u64 {
+        const found = self.data.At(at) else {
+            self.fail("the file ends too early")
+            return 0
+        }
+        found
+    }
+
+    fn word(&self, at u64) u64 { self.byte(at) | (self.byte(at + 1) << 8) | (self.byte(at + 2) << 16) | (self.byte(at + 3) << 24) }
+
+    fn real(&self, at u64) f64 {
+        const bits = u32.From(self.word(at)) else { 0 }
+        gpu.Widen(bits)
+    }
+
+    fn after(self, index u64) u64 {
+        const token = self.document.TokenAt(index) else { return index + 1 }
+        token.Next
+    }
+
+    /// Value of a key of an object.
+    fn field(self, object u64, key String) u64 {
+        const about = self.document.TokenAt(object) else { return 0 }
+        match about.Kind {
+            Object: {}
+            _: { return 0 }
+        }
+        var at = object + 1
+        while at < about.Next {
+            const name = self.document.CopyText(at) else { return 0 }
+            if name == key { return at + 1 }
+            at = self.after(at + 1)
+        }
+        0
+    }
+
+    /// Entry of a list.
+    fn item(self, list u64, row i32) u64 {
+        if list == 0 || row < 0 { return 0 }
+        const about = self.document.TokenAt(list) else { return 0 }
+        match about.Kind {
+            Array: {}
+            _: { return 0 }
+        }
+        var at = list + 1
+        var left = row
+        while at < about.Next {
+            if left == 0 { return at }
+            left -= 1
+            at = self.after(at)
+        }
+        0
+    }
+
+    fn number(self, index u64, other f64) f64 {
+        if index == 0 { return other }
+        const word = self.document.CopyText(index) else { return other }
+        const found = parse.F64(word) else { return other }
+        found
+    }
+
+    fn whole(self, object u64, key String, other i32) i32 { math.Whole(self.number(self.field(object, key), f64.From(other))) }
+
+    fn vector(self, list u64, other math.Vec3) math.Vec3 {
+        if list == 0 { return other }
+        math.Vector(self.number(self.item(list, 0), other.X), self.number(self.item(list, 1), other.Y), self.number(self.item(list, 2), other.Z))
+    }
+
+    fn run(&self, accessor i32) run {
+        const about = self.item(self.field(0, "accessors"), accessor)
+        const part = self.item(self.field(0, "bufferViews"), self.whole(about, "bufferView", -1))
+        if part == 0 || self.field(about, "sparse") != 0 {
+            self.fail("the file stores its numbers in an unknown way")
+            return run {}
+        }
+        const kind = self.whole(about, "componentType", 0)
+        const size = 1 if kind == 5121 else (2 if kind == 5123 else 4)
+        const shape = self.document.CopyText(self.field(about, "type")) else { "" }
+        const width = 3 if shape == "VEC3" else 1
+        const start = u64.From(self.whole(about, "byteOffset", 0) + self.whole(part, "byteOffset", 0)) else { 0 }
+        const step = u64.From(self.whole(part, "byteStride", size * width)) else { 0 }
+        run { start = self.body + start step = step count = self.whole(about, "count", 0) kind = kind }
+    }
+
+    fn at(&self, from run, row i32) u64 {
+        if row < 0 || row >= from.count { self.fail("a triangle names a missing vertex") }
+        const line = u64.From(row) else { 0 }
+        from.start + line * from.step
+    }
+
+    fn place(&self, from run, row i32) math.Vec3 {
+        const start = self.at(from, row)
+        math.Vector(self.real(start), self.real(start + 4), self.real(start + 8))
+    }
+
+    fn index(&self, from run, row i32) i32 {
+        const start = self.at(from, row)
+        var value = self.byte(start)
+        if from.kind == 5123 { value = value | (self.byte(start + 1) << 8) }
+        if from.kind == 5125 { value = self.word(start) }
+        const found = i32.From(value) else { return -1 }
+        found
+    }
+
+    fn look(self, row i32) finish {
+        const about = self.item(self.field(0, "materials"), row)
+        const base = self.field(about, "pbrMetallicRoughness") if about != 0 else 0
+        var made = finish { name = "" color = math.Vector(1.0, 1.0, 1.0) rough = 1.0 metal = 1.0 if about != 0 else 0.0 }
+        if base != 0 {
+            made.color = self.vector(self.field(base, "baseColorFactor"), made.color)
+            made.rough = self.number(self.field(base, "roughnessFactor"), 1.0)
+            made.metal = self.number(self.field(base, "metallicFactor"), 1.0)
+        }
+        const light = self.vector(self.field(about, "emissiveFactor") if about != 0 else 0, math.Vector(0.0, 0.0, 0.0))
+        if math.Length(light) > 0.0 {
+            made.color = light
+            made.glows = true
+        }
+        made
+    }
+
+    fn mesh(&self, &made maker, row i32, frame stand) void {
+        const parts = self.field(self.item(self.field(0, "meshes"), row), "primitives")
+        var p = 0
+        while true {
+            const part = self.item(parts, p)
+            p += 1
+            if part == 0 || self.problem != "" { return }
+            if self.whole(part, "mode", 4) != 4 {
+                self.fail("the model has lines, points or strips; export it as triangles")
+                return
+            }
+            const names = self.field(part, "attributes")
+            const places = self.run(self.whole(names, "POSITION", -1))
+            const bent = self.field(names, "NORMAL") != 0
+            const normals = self.run(self.whole(names, "NORMAL", -1)) if bent else run {}
+            const listed = self.field(part, "indices") != 0
+            const indices = self.run(self.whole(part, "indices", -1)) if listed else run {}
+            if self.problem == "" && (places.kind != 5126 || (bent && normals.kind != 5126)) { self.fail("the file stores its numbers in an unknown way") }
+            const look = self.look(self.whole(part, "material", -1))
+            const count = indices.count if listed else places.count
+            var i = 0
+            while i + 2 < count && self.problem == "" {
+                var rows [3]i32 = [i, i + 1, i + 2]
+                if listed { rows = [self.index(indices, i), self.index(indices, i + 1), self.index(indices, i + 2)] }
+                const a = frame.move(self.place(places, rows[0]))
+                const b = frame.move(self.place(places, rows[1]))
+                const c = frame.move(self.place(places, rows[2]))
+                const corners = [a, b, c]
+                const flat = math.Unit(math.Cross(math.Subtract(b, a), math.Subtract(c, a)))
+                var k usize = 0
+                while k < 3 {
+                    const normal = frame.slope(self.place(normals, rows[k])) if bent else flat
+                    made.point(corners[k], normal, look)
+                    k += 1
+                }
+                i += 3
+                if made.full() { self.fail("the model has too many triangles") }
+            }
+        }
+    }
+
+    fn stand(self, node u64) stand {
+        const all = self.field(node, "matrix")
+        if all != 0 {
+            var v [12]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            var i usize = 0
+            while i < 12 {
+                const row = i32.From(i / 3 * 4 + i % 3) else { 0 }
+                v[i] = self.number(self.item(all, row), 0.0)
+                i += 1
+            }
+            return stand { x = math.Vector(v[0], v[1], v[2]) y = math.Vector(v[3], v[4], v[5]) z = math.Vector(v[6], v[7], v[8]) at = math.Vector(v[9], v[10], v[11]) }
+        }
+        const zero = math.Vector(0.0, 0.0, 0.0)
+        const turn = self.field(node, "rotation")
+        const q = self.vector(turn, zero)
+        const w = self.number(self.item(turn, 3), 1.0)
+        const size = self.vector(self.field(node, "scale"), math.Vector(1.0, 1.0, 1.0))
+        const x = math.Vector(1.0 - 2.0 * (q.Y * q.Y + q.Z * q.Z), 2.0 * (q.X * q.Y + w * q.Z), 2.0 * (q.X * q.Z - w * q.Y))
+        const y = math.Vector(2.0 * (q.X * q.Y - w * q.Z), 1.0 - 2.0 * (q.X * q.X + q.Z * q.Z), 2.0 * (q.Y * q.Z + w * q.X))
+        const z = math.Vector(2.0 * (q.X * q.Z + w * q.Y), 2.0 * (q.Y * q.Z - w * q.X), 1.0 - 2.0 * (q.X * q.X + q.Y * q.Y))
+        stand { x = math.Scale(x, size.X) y = math.Scale(y, size.Y) z = math.Scale(z, size.Z) at = self.vector(self.field(node, "translation"), zero) }
+    }
+
+    fn node(&self, &made maker, row i32, above stand, depth i32) void {
+        const about = self.item(self.field(0, "nodes"), row)
+        if about == 0 || depth > 64 {
+            self.fail("the nodes of the file are broken")
+            return
+        }
+        const frame = above.inside(self.stand(about))
+        const mesh = self.whole(about, "mesh", -1)
+        if mesh >= 0 { self.mesh(&made, mesh, frame) }
+        const children = self.field(about, "children")
+        var i = 0
+        while self.item(children, i) != 0 && self.problem == "" {
+            const child = math.Whole(self.number(self.item(children, i), -1.0))
+            self.node(&made, child, frame, depth + 1)
+            i += 1
+        }
+    }
+}
+
+fn wordAt(data bytes.Bytes, at u64) u64 {
+    var value u64 = 0
+    var i u64 = 0
+    while i < 4 {
+        const byte = data.At(at + i) else { return 0 }
+        value = value | (byte << (i * 8))
+        i += 1
+    }
+    value
+}
+
+fn readGlb($data own bytes.Bytes) Result<Model, String> {
+    if wordAt(data, 0) != 1179937895 || wordAt(data, 4) != 2 { return .Err("the file is not a glTF 2 file") }
+    const length = wordAt(data, 12)
+    const head = data.Slice(20, 20 + length) else { return .Err("the file ends too early") }
+    const source = head.Text() else { return .Err("the description in the file is broken") }
+    const document = json.ParseDocument(source) else { return .Err("the description in the file is broken") }
+    var file = glb { data = $data document = $document body = 28 + length }
+    if file.item(file.field(0, "extensionsRequired"), 0) != 0 { return .Err("the file is compressed or needs an extension; export it without") }
+    var made = newMaker()
+    const scene = file.item(file.field(0, "scenes"), file.whole(0, "scene", 0))
+    const roots = file.field(scene, "nodes") if scene != 0 else 0
+    var i = 0
+    while file.item(roots, i) != 0 && file.problem == "" {
+        const row = math.Whole(file.number(file.item(roots, i), -1.0))
+        file.node(&made, row, upright(), 0)
+        i += 1
+    }
+    if file.problem != "" { return .Err(text.Copy(file.problem)) }
+    made.finish()
+}

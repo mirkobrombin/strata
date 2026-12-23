@@ -3,8 +3,9 @@
 #include "sky.glsl"
 #include "surround.glsl"
 #include "clouds.glsl"
-#include "lamps.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "lamps.glsl"
 
 const float WATER = 11.5;
 
@@ -24,23 +25,17 @@ vec3 stars(vec3 d) {
 }
 
 #ifdef POLISH
-float tableAt(vec3 seen) {
-    vec4 c = frame.clip * vec4(seen, 1);
-    vec2 uv = vec2(c.x, -c.y) / c.w * 0.5 + 0.5;
-    if (c.w <= 0.0 || any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return -1.0;
-    return mapLod(DEPTH, NEAREST, uv, 0.0).r;
-}
-
 /* What a ray leaving a visible surface meets: rgb light, a found. */
 vec4 trace(vec3 at, vec3 r, float reach, float blur) {
-    for (int i = 0; i < 20; ++i) {
-        vec3 q = at + r * reach * (0.8 + 0.4 * blur);
-        float z = tableAt(q);
-        if (z < 0.0) break;
-        vec4 c = frame.clip * vec4(q, 1);
-        float mine = c.z / c.w;
+    vec4 start = frame.clip * vec4(at, 1), slope = frame.clip * vec4(r, 0);
+    for (int i = 0; i < 13; ++i) {
+        float far = reach * (0.8 + 0.4 * blur);
+        vec4 c = start + slope * far;
+        vec2 uv = vec2(c.x, -c.y) / c.w * 0.5 + 0.5;
+        if (c.w <= 0.0 || any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) break;
+        float z = mapLod(DEPTH, NEAREST, uv, 0.0).r, mine = c.z / c.w;
         if (z > mine && (z - mine) / z < 0.35) {
-            vec2 uv = vec2(c.x, -c.y) / c.w * 0.5 + 0.5;
+            vec3 q = at + r * far;
             ivec2 k = ivec2(uv * frame.size.xy);
             vec3 albedo = square3(texelFetch(images[ALBEDO], k, 0).rgb), m = unpackNormal(texelFetch(images[NORMAL], k, 0).xy);
             float lit = shadow(q, m, length(q), blur);
@@ -48,7 +43,7 @@ vec4 trace(vec3 at, vec3 r, float reach, float blur) {
             vec4 air = haze(q);
             return vec4(light * air.a + air.rgb, 1);
         }
-        reach *= 1.34;
+        reach *= 1.56;
     }
     return vec4(0);
 }
@@ -91,10 +86,12 @@ vec3 river(vec3 below, vec3 point, vec3 d, vec2 pixel) {
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    gather(pixel);
     if (any(greaterThanEqual(pixel, ivec2(frame.size.xy)))) return;
     vec2 uv = (vec2(pixel) + 0.5) * frame.size.zw;
     float z = texelFetch(images[DEPTH], pixel, 0).r;
-    vec3 point = pointFrom(uv, z), d = normalize(point);
+    vec3 point = pointFrom(uv, z);
+    vec3 d = normalize(point);
     vec3 color;
     if (z == 0.0) {
 #ifdef POLISH
@@ -113,8 +110,10 @@ void main() {
         vec4 a = texelFetch(images[ALBEDO], pixel, 0);
         vec3 n = unpackNormal(texelFetch(images[NORMAL], pixel, 0).xy);
         vec3 albedo = a.rgb * a.rgb;
-        float rough = s.x, metal = s.y, thin = s.z, coat = s.w;
+        float rough = s.x, metal = s.y, coat = s.w;
+        /* Surfaces with their own light keep the share that is missing to full strength in the third value. */
         bool lamp = coat > 0.4 && coat < 0.6;
+        float thin = lamp ? 0.0 : s.z, layer = coat > 0.6 ? sat((coat - 0.6) / 0.4) : 0.0;
         vec3 v = -d, l = frame.sun.xyz, h = normalize(v + l);
         float nl = dot(n, l), nv = max(abs(dot(n, v)), 1e-3), nh = sat(dot(n, h)), vh = sat(dot(v, h));
         float depth = length(point);
@@ -132,7 +131,7 @@ void main() {
         float room = 0.25 * (mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, -1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(1, -1), 0.0).r +
             mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, 1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_, 0.0).r);
         float open = min(a.a, room);
-        color += lamplight(point, n, v, diffuse, f0, alpha, coat > 0.6 ? 1.0 : 0.0);
+        color += lamplight(point, n, v, diffuse, f0, alpha, layer);
         color += diffuse * irradiance(n) * (open + albedo * (1.0 - open) * 0.4);
         vec3 r = reflect(d, n);
         vec2 e = environment(nv, rough);
@@ -143,22 +142,28 @@ void main() {
         if (metal > 0.5 || coat > 0.6) {
             /* Replaces the rough sky estimate for metal, then adds the clear layer. */
             float blur = dither(vec2(pixel) + 31.0, frame.weather.w);
+            float f = coat > 0.6 ? (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * layer : 0.0;
             vec4 met = trace(point + n * 0.02, r, 0.12, blur);
             vec3 sharp = met.rgb;
             if (met.a == 0.0) {
-                vec4 cloud = clouds(r, 6, blur);
-                sharp = around(r) * cloud.a + cloud.rgb;
+                sharp = around(r);
+                /* Clouds show only in mirrors that are strong enough. */
+                if (r.y > 0.05 && max(f, metal) > 0.10) {
+                    vec4 cloud = clouds(r, 6, blur);
+                    sharp = sharp * cloud.a + cloud.rgb;
+                }
             }
-            vec3 soft = mix(sharp, around(normalize(r + n * 0.4)), sat(rough * 1.5));
-            color += (soft - mirror) * (f0 * e.x + e.y) * open * metal;
+            if (metal > 0.0) {
+                vec3 soft = mix(sharp, around(normalize(r + n * 0.4)), sat(rough * 1.5));
+                color += (soft - mirror) * (f0 * e.x + e.y) * open * metal;
+            }
             if (coat > 0.6) {
-                float f = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
                 color = color * (1.0 - f) + sharp * f * mix(0.45, 1.0, open);
                 color += sun * max(nl, 0.0) * f * min(ggx(nh, 0.0035) * 0.25 / max(nl * nv, 0.05), 400.0);
             }
         }
 #endif
-        if (lamp) color += albedo * 9.0;
+        if (lamp) color += albedo * 9.0 * (1.0 - s.z);
         vec4 air = haze(point);
 #ifdef POLISH
         if (wet) color = river(color, point, d, vec2(pixel));

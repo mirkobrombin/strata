@@ -7,7 +7,7 @@ vec4 smoothNoise(vec2 p) { return textureLod(sampler2D(images[NOISE], WRAP), p, 
 float cloudCover(vec2 p) {
     p += frame.eye.w * vec2(7.0, 3.0);
     float wide = smoothNoise(p / 17000.0).r, broad = smoothNoise(p / 7300.0 + 0.37).g;
-    float limit = mix(0.56, 0.30, frame.weather.x);
+    float limit = mix(0.56, 0.12, frame.weather.x);
     return smoothstep(limit, limit + 0.26, wide * 0.5 + broad * 0.5);
 }
 
@@ -25,9 +25,12 @@ float cloudDensity(vec3 p, bool fine) {
     float top = 0.25 + 0.75 * cover, body = cover * smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(top * 0.45, top, h));
     vec3 q = p + frame.eye.w * vec3(7.0, 0.0, 3.0);
     float billow = solidNoise(q / 3400.0, 14.0).b;
+    /* Most of the slab is empty: what no wisp can fill needs no fine noise. */
+    float room = body * 1.85 - (1.0 - billow) * 0.95;
+    if (room <= 0.0) return 0.0;
     float wisps = 0.5;
     if (fine) wisps = solidNoise(q / 1050.0, 14.0).a * 0.62 + solidNoise(q / 390.0, 14.0).r * 0.38;
-    return sat(body * 1.85 - (1.0 - billow) * 0.95 - (1.0 - wisps) * 0.72 * (0.5 + 0.5 * h)) * 1.6;
+    return sat(room - (1.0 - wisps) * 0.72 * (0.5 + 0.5 * h)) * 1.6;
 }
 
 float lobe(float c, float g) { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
