@@ -13,4 +13,4 @@ if [[ ! -d $STRATA_DATA ]]; then
     echo "No materials in $STRATA_DATA. The README explains how to download them." >&2
     exit 1
 fi
-"$out/$name"
+"$out/$name" "${@:2}"

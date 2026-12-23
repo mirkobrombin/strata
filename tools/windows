@@ -1,0 +1,32 @@
+#!/bin/bash
+# Builds a game for 64-bit Windows from Linux.
+# usage: tools/windows GAME OUTPUT.exe      example: tools/windows demos/player build/play.exe
+# Needs foundationc and zig. The program needs SDL2.dll beside it and a driver with Vulkan 1.3.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+game=${1:?usage: tools/windows GAME OUTPUT.exe}
+output=$(realpath -m "${2:?usage: tools/windows GAME OUTPUT.exe}")
+runtime=$(dirname "$(dirname "$(readlink -f "$(command -v foundationc)")")")/runtime
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/$(dirname "$game")" "$work/obj" "$(dirname "$output")"
+for package in math catalog gpu runtime graph screen render game play; do cp -r "$root/$package" "$work/$package"; done
+cp -r "$root/$game" "$work/$game"
+# The packages are the same on both systems; only the locks name their target.
+find "$work" -name foundation.lock -exec sed -i 's/^target linux$/target windows/' {} +
+(cd "$work/$game" && foundationc emit-c . -o "$work/game.c" --target windows < /dev/null 2> "$work/log") || { cat "$work/log" >&2; exit 1; }
+for file in "$runtime"/src/*.c "$work/game.c"; do
+    name=$(basename "$file" .c)
+    case $name in *_posix | core_print) continue ;; esac
+    zig cc -target x86_64-windows-gnu -std=gnu11 -O2 -w -I"$runtime/include" -I"$runtime/src" -c "$file" -o "$work/obj/$name.o"
+done
+library() {
+    { echo "LIBRARY $1.dll"; echo EXPORTS; grep -oE "\b$2[A-Z][A-Za-z0-9_]*" "$work/game.c" | sort -u; } > "$work/$1.def"
+    zig dlltool -m i386:x86-64 -d "$work/$1.def" -l "$work/lib$1.a"
+}
+library SDL2 SDL_
+library vulkan-1 vk
+zig cc -target x86_64-windows-gnu "$work"/obj/*.o "$work/libSDL2.a" "$work/libvulkan-1.a" \
+    -lws2_32 -lbcrypt -liphlpapi -lgdi32 -luser32 -lshell32 -lole32 -ladvapi32 -o "$output"
+rm -f "${output%.exe}.pdb"
+echo "built $output"
