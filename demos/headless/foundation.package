@@ -1,6 +1,6 @@
 format foundation.package/v1
 name strata.headless
-version 0.1.0
+version 0.2.0
 language 1
 source src
-dependency strata.runtime 0.1.0 path ../../runtime
+dependency strata.runtime 0.2.0 path ../../runtime

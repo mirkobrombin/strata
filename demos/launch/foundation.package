@@ -1,6 +1,6 @@
 format foundation.package/v1
 name strata.launch
-version 0.1.0
+version 0.2.0
 language 1
 source src
-dependency strata.gpu 0.1.0 path ../../gpu
+dependency strata.gpu 0.2.0 path ../../gpu
