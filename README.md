@@ -6,7 +6,8 @@
 
 Strata is a set of [Foundation](https://github.com/mirkobrombin/foundation-lang) packages for making 3D
 games in code. It opens a window, simulates cars and terrain, draws them with Vulkan and plays the sound.
-No editor and no project file are needed. Gameplay graphs are optional.
+A game needs only code. Projects with
+graphs, scenes and an editor are there for those who want them.
 
 ![Night Run, one of the demos](assets/media/night-run.jpg)
 
@@ -15,6 +16,7 @@ No editor and no project file are needed. Gameplay graphs are optional.
 | Package | Directory | Contains |
 |---|---|---|
 | `strata.game` | `game` | Game loop, world, cars, computer drivers, races, sound, chase camera and dashboard |
+| `strata.play` | `play` | Projects: gameplay graphs, scenes, materials, camera moves, a menu, a map and the editor |
 | `strata.render` | `render` | Terrain, cars, plants, lamps, sky, shadows and temporal reconstruction |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
@@ -26,7 +28,7 @@ No editor and no project file are needed. Gameplay graphs are optional.
 ## Use
 
 ```text
-dependency strata.game ^0.1.0 registry foundation
+dependency strata.game ^0.2.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -51,7 +53,7 @@ fn main() i32 {
         const ride = world.Ride(car)
         app.Sounds.Listen(world, car)
         game.Gauge(&app, ride)
-        app.Show(world, chase.Follow(ride, app.Seconds))
+        app.Show(world, chase.Follow(world, ride, app.Seconds))
     }
     app.Close()
     0
@@ -62,17 +64,30 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.1.0/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.2.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
 Bold from `/usr/share/fonts/inter`.
 
+## Projects
+
+A project is a folder with text files: a graph, a scene, materials, models and camera moves.
+[projects/valley](projects/valley) is a time trial and [projects/night](projects/night) a race.
+
+```sh
+tools/game demos/player projects/valley
+```
+
+Tab opens the editor over the running game. It edits the graph, the scene, the materials and the camera
+moves, and shows live values and breakpoints. Files that change on disk load while the game runs.
+`build/player --export projects/valley build/valley` writes a folder with the game and everything it needs.
+
 ## Demos
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.1.0/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.2.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 
@@ -80,15 +95,18 @@ tools/game demos/nightrun
 
 ## Requirements
 
-Foundation 1.6.0, x86_64 Linux, SDL2 and a GPU with Vulkan 1.3. The scripts in `tools` also use Zig as C
-compiler and `glslangValidator`. `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` contain
-no Linux code and pass the compiler checks for macOS and Windows.
+Foundation 1.6.0, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
+`tools/windows demos/player build/play.exe` builds one for Windows. The scripts in `tools` also use Zig as C
+compiler and `glslangValidator`. `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also
+pass the compiler checks for macOS.
 
 ## Current limits
 
 - `strata.game` has one map, the alpine valley, with up to eight cars and 95 lamps in a frame.
-- Lamps do not cast shadows, and solids attached to an entity do not collide.
-- Night Run takes about 33 ms for a frame on an Intel Iris Xe laptop.
+- Lamps do not cast shadows, and solids collide only when the scene or `World.Fence` says so.
+- An Intel Iris Xe laptop runs the projects at 57 to 60 frames per second in a 1920x1080 window. The scene
+  itself is drawn at a lower resolution, which follows the load, and is then enlarged.
+- Models come from OBJ files, without textures.
 
 ## License
 
