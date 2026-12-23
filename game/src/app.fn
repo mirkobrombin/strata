@@ -2,7 +2,9 @@ package strata.game
 
 import std.env
 import std.format
+import std.fs
 import std.parse
+import std.process
 import std.text
 import strata.gpu
 import strata.math
@@ -25,6 +27,13 @@ enum Key {
     L
     P
     R
+    T
+    Tab
+    F5
+    F11
+    Escape
+    Q
+    E
 }
 
 fn scan(key Key) u32 {
@@ -43,6 +52,13 @@ fn scan(key Key) u32 {
         L: 15
         P: 19
         R: 21
+        T: 23
+        Tab: 43
+        F5: 62
+        F11: 68
+        Escape: 41
+        Q: 20
+        E: 8
     }
 }
 
@@ -52,6 +68,25 @@ fn setting(name String, fallback String) String {
         Some(value): value
         None: text.Copy(fallback)
     }
+}
+
+/// Finds a folder of the game: the one that a variable names, else the one beside the program, else the one here.
+fn Folder(variable String, name String) String {
+    const named = setting(variable, "")
+    if named != "" { return named }
+    const program = process.Executable() else { return text.Copy(name) }
+    var end = text.ByteLen(program)
+    while end > 0 {
+        const ch = text.ByteAt(program, end - 1) else { 0 }
+        if ch == 47 { break }
+        end -= 1
+    }
+    const place = text.Slice(program, 0, end) else { "" }
+    const beside = text.Copy(place) + name
+    const there = fs.IsDirectory(beside) else { false }
+    if there { return beside }
+    if name == "fonts" { return "/usr/share/fonts/inter" }
+    text.Copy(name)
 }
 
 /// Reads a number from the environment.
@@ -72,8 +107,12 @@ fn milliseconds() u64 {
 /// The window, the renderer, the sound and the input of one game.
 ///
 /// STRATA_SHADERS, STRATA_DATA and STRATA_FONTS name the folders with compiled shaders, prepared data and
-/// Inter-Medium.ttf with Inter-Bold.ttf. STRATA_FILM names a folder or a pipe: the game then runs without a
-/// window on a fixed clock of 60 frames per second and writes its pictures there.
+/// Inter-Medium.ttf with Inter-Bold.ttf. Without them the folders shaders, data and fonts beside the program are used.
+/// STRATA_FILM names a folder or a pipe: the game then runs without a window on a fixed clock of 60 frames per second
+/// and writes its pictures there.
+/// STRATA_SCALE is the highest resolution of the scene as a share of the window and STRATA_BUDGET the milliseconds that
+/// the GPU may take for a frame; the resolution follows it, and zero keeps it fixed.
+/// STRATA_FULLSCREEN=1 starts on the whole screen and STRATA_SOFTWARE=1 accepts a driver that draws on the processor.
 struct App {
     Device gpu.Device
     Scene render.Renderer
@@ -96,6 +135,11 @@ struct App {
     from i32 = 0
     stride i32 = 1
     written i32 = 0
+    full bool = false
+    /// Frames after the first two seconds, their milliseconds and how many took longer than 20.
+    paced i32 = 0
+    spent f64 = 0.0
+    late i32 = 0
     picture u32 = 0
     tape u32 = 0
     pairs u32 = 0
@@ -129,14 +173,45 @@ struct App {
             self.pending = self.pending % 1000
             const span = u32.From(elapsed) else { 0 }
             self.Seconds = f64.From(span) / 1000.0
+            if self.Time > 2.0 {
+                self.paced += 1
+                self.spent += f64.From(span) / 1000.0
+                if elapsed > 20 { self.late += 1 }
+            }
             self.pad.Refresh()
+            if self.Pressed(Key.F11) {
+                const on = !self.full
+                self.Fill(on)
+            }
         }
         const passed = self.Seconds
         self.Time += passed
         self.Frame += 1
+        if !self.Filming() {
+            const size = self.Device.Drawable()
+            match size {
+                Some(value): { self.Scene.Fit(value.Width) }
+                None: {}
+            }
+        }
         const slot = self.Scene.Begin(&self.Device)
-        self.Canvas.Begin(slot, self.Scene.Width(), self.Scene.Height())
+        self.Canvas.Begin(slot, 1920, 1080)
         true
+    }
+
+    /// Canvas units for each drawable pixel of the window, across and down.
+    fn PointerScale(self) [2]f64 {
+        const size = self.Device.WindowSize()
+        if size.Width == 0 || size.Height == 0 { return [1.0, 1.0] }
+        [self.Canvas.Width() / f64.From(size.Width), self.Canvas.Height() / f64.From(size.Height)]
+    }
+
+    fn Full(self) bool { self.full }
+
+    /// Fills the screen or returns to the window.
+    fn Fill(&self, on bool) void {
+        self.full = on
+        self.Device.Fullscreen(on)
     }
 
     fn Held(self, key Key) bool { !self.Filming() && self.Device.Held(scan(key)) }
@@ -172,11 +247,14 @@ struct App {
         view_.Rain = sky.Rain
         view_.Wet = sky.Wet
         view_.Seconds = self.Time
+        self.Scene.Sculpt(world.Hills)
         self.populate(world, view_)
         const cars = poses(world, view_)
         self.Scene.Show(&self.Device, view_, cars.list, cars.count)
         const display = self.Scene.Display()
-        self.Canvas.Draw(&self.Device, display)
+        const wide = self.Scene.Width()
+        const high = self.Scene.Height()
+        self.Canvas.Draw(&self.Device, display, wide, high)
         if self.Filming() {
             self.record()
             return
@@ -291,7 +369,11 @@ struct App {
             print("pictures " + format.I32(self.written))
         } else {
             const total = milliseconds() - self.began
-            print("frames " + format.I32(self.written) + " milliseconds " + format.U64(total) + " sound gaps " + format.U32(self.speaker.Gaps))
+            if self.spent > 0.0 {
+                const rate = f64.From(self.paced) / self.spent
+                print("steady " + Whole(rate) + " frames per second, " + format.I32(self.late) + " of " + format.I32(self.paced) + " late")
+            }
+            print("frames " + format.I32(self.written) + " milliseconds " + format.U64(total) + " sound gaps " + format.U32(self.speaker.Gaps) + " sharpness " + format.F64(self.Scene.Sharpness()))
         }
         var name u32 = 0
         while name < 14 && setting("STRATA_SPANS", "") != "" {
@@ -347,11 +429,11 @@ fn poses(world World, seen render.Camera) parade {
 /// Opens a game. The title appears on the window.
 fn Open(title String) Result<App, String> {
     const film = setting("STRATA_FILM", "")
-    const opened = gpu.Open(gpu.Options { Title = text.Copy(title) Windowed = film == "" }) else reason { return .Err(reason) }
+    const opened = gpu.Open(gpu.Options { Title = text.Copy(title) Windowed = film == "" Software = setting("STRATA_SOFTWARE", "") == "1" Width = math.Whole(Setting("STRATA_WIDTH", 1280.0)) Height = math.Whole(Setting("STRATA_HEIGHT", 720.0)) }) else reason { return .Err(reason) }
     var device = opened
-    const shaders = setting("STRATA_SHADERS", "shaders")
-    const fonts = setting("STRATA_FONTS", "/usr/share/fonts/inter")
-    const scene = render.NewRenderer(&device, shaders, setting("STRATA_DATA", "data"), Setting("STRATA_SCALE", 0.6667))
+    const shaders = Folder("STRATA_SHADERS", "shaders")
+    const fonts = Folder("STRATA_FONTS", "fonts")
+    const scene = render.NewRenderer(&device, shaders, Folder("STRATA_DATA", "data"), Setting("STRATA_SCALE", 0.6667))
     const canvas = screen.NewCanvas(&device, shaders, fonts + "/Inter-Medium.ttf", fonts + "/Inter-Bold.ttf") else reason {
         device.Close()
         return .Err(reason)
@@ -362,13 +444,18 @@ fn Open(title String) Result<App, String> {
     app.from = math.Whole(Setting("STRATA_FROM", 0.0))
     app.stride = math.Whole(math.Most(1.0, Setting("STRATA_STRIDE", 1.0)))
     if app.Filming() {
-        app.picture = app.Device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
+        app.picture = app.Device.CreateBuffer(1920 * 1080 * 4, true)
         const pictures = u32.From(app.frames) else { 0 }
         app.tape = app.Device.CreateBuffer((pictures + 1) * 3200, true)
     } else {
         app.speaker = gpu.OpenSpeaker()
+        app.Scene.Budget = Setting("STRATA_BUDGET", 14.5)
         app.last = milliseconds()
         app.began = app.last
+        if setting("STRATA_FULLSCREEN", "") == "1" {
+            app.full = true
+            app.Device.Fullscreen(true)
+        }
     }
     .Ok(app)
 }

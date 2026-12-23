@@ -12,6 +12,13 @@ struct Place {
     Yaw f64 = 0.0
 }
 
+/// A turned box.
+struct Extent {
+    Center math.Vec3
+    Half math.Vec3
+    Yaw f64
+}
+
 /// A solid that belongs to an entity. Its position and heading are relative to the place of the entity.
 struct part {
     owner i32
@@ -21,6 +28,12 @@ struct part {
 struct bulb {
     owner i32
     lamp render.Lamp
+}
+
+/// A wall and the entity that brings it, or zero.
+struct fence {
+    owner i32
+    wall runtime.Wall
 }
 
 /// A car model: how it drives and how it looks.
@@ -54,6 +67,7 @@ struct racer {
     paint math.Vec3
     lamps bool = false
     hit f64 = 0.0
+    near collections.Vec<runtime.Wall>
 }
 
 /// Sun, exposure and weather.
@@ -83,6 +97,9 @@ struct World {
     parts collections.Vec<part>
     bulbs collections.Vec<bulb>
     names Table<String>
+    walls collections.Vec<fence>
+    /// Changes of the ground in the valley. Sculpt sets them.
+    Hills collections.Vec<runtime.Hill>
     clock i32 = 0
 
     /// Creates an entity at a place.
@@ -91,6 +108,74 @@ struct World {
         self.next += 1
         self.places.Set(id, at)
         id
+    }
+
+    /// Height of the ground.
+    fn Ground(self, x f64, z f64) f64 { Ground(self.Hills, x, z) }
+
+    /// Entities in the order in which they were made.
+    fn Entities(self) collections.Vec<i32> {
+        var all = collections.NewVec<i32>()
+        self.places.Each(fn(entity i32, place Place) void capture(&all) {
+            discard place
+            all.Push(entity)
+        })
+        all
+    }
+
+    /// Name of an entity, or an empty text.
+    fn Called(self, entity i32) String {
+        var name = ""
+        discard self.names.Visit(entity, fn(value String) void capture(&name) { name = text.Copy(value) })
+        name
+    }
+
+    /// Box around the solids of an entity, along its own axes.
+    fn Extent(self, entity i32) Extent {
+        const place = self.Place(entity)
+        if self.IsCar(entity) { return Extent { Center = place.Position Half = math.Vector(1.02, 0.72, 2.4) Yaw = place.Yaw } }
+        var low = math.Vector(100000.0, 100000.0, 100000.0)
+        var high = math.Scale(low, -1.0)
+        self.parts.Each(fn(i i32, item part) void capture(&low, &high, entity) {
+            discard i
+            if item.owner != entity { return }
+            const at = item.solid.Position
+            const size = item.solid.Size
+            low = math.Vector(math.Least(low.X, at.X - size.X), math.Least(low.Y, at.Y - size.Y), math.Least(low.Z, at.Z - size.Z))
+            high = math.Vector(math.Most(high.X, at.X + size.X), math.Most(high.Y, at.Y + size.Y), math.Most(high.Z, at.Z + size.Z))
+        })
+        if low.X > high.X { return Extent { Center = place.Position Half = math.Vector(0.2, 0.2, 0.2) Yaw = place.Yaw } }
+        const middle = math.Scale(math.Add(low, high), 0.5)
+        Extent { Center = math.Offset(place.Position, place.Yaw, middle) Half = math.Scale(math.Subtract(high, low), 0.5) Yaw = place.Yaw }
+    }
+
+    /// Walls that belong to the place and to no entity.
+    fn Walls(self) collections.Vec<runtime.Wall> {
+        var all = collections.NewVec<runtime.Wall>()
+        self.walls.Each(fn(i i32, item fence) void capture(&all) {
+            discard i
+            if item.owner == 0 { all.Push(item.wall) }
+        })
+        all
+    }
+
+    /// Changes the ground of the valley under everything that drives.
+    fn Sculpt(&self, hills collections.Vec<runtime.Hill>) void {
+        self.Hills = collections.CloneVec(hills)
+        var i = 0
+        while i < self.cars.Len() {
+            const car = self.cars.Owner(i)
+            const copy = collections.CloneVec(hills)
+            discard self.cars.Edit(car, fn(&item racer) void capture(copy) { item.body.Sculpt(copy) })
+            self.settle(car)
+            i += 1
+        }
+    }
+
+    /// The same place, raised with the hills.
+    fn Raised(self, at Place) Place {
+        const p = at.Position
+        Place { Position = math.Vector(p.X, p.Y + runtime.Lift(self.Hills, p.X, p.Z), p.Z) Yaw = at.Yaw }
     }
 
     /// Removes an entity with everything that belongs to it.
@@ -108,11 +193,22 @@ struct World {
             i -= 1
             if self.bulbOwner(i) == entity { discard self.bulbs.RemoveAt(i) }
         }
+        i = self.walls.Len()
+        while i > 0 {
+            i -= 1
+            if self.wallOwner(i) == entity { discard self.walls.RemoveAt(i) }
+        }
     }
 
     fn partOwner(self, row i32) i32 {
         var owner = 0
         self.parts.Visit(row, fn(item part) void capture(&owner) { owner = item.owner })
+        owner
+    }
+
+    fn wallOwner(self, row i32) i32 {
+        var owner = 0
+        self.walls.Visit(row, fn(item fence) void capture(&owner) { owner = item.owner })
         owner
     }
 
@@ -134,6 +230,26 @@ struct World {
     fn Move(&self, entity i32, at Place) bool {
         self.places.Edit(entity, fn(&place Place) void capture(at) { place = at })
     }
+
+    /// Moves an entity with its walls by a distance.
+    fn Shift(&self, entity i32, by math.Vec3) void {
+        discard self.places.Edit(entity, fn(&place Place) void capture(by) { place.Position = math.Add(place.Position, by) })
+        var i = 0
+        while i < self.walls.Len() {
+            self.walls.Edit(
+                i,
+                fn(&item fence) void capture(entity, by) {
+                    if item.owner == entity {
+                        item.wall.X += by.X
+                        item.wall.Z += by.Z
+                    }
+                }
+            )
+            i += 1
+        }
+    }
+
+    fn Exists(self, entity i32) bool { self.places.Has(entity) }
 
     fn Place(self, entity i32) Place {
         var result = Place { Position = math.Vector(0.0, 0.0, 0.0) }
@@ -174,10 +290,33 @@ struct World {
     fn AddCar(&self, model Model, z f64, lane f64) i32 {
         var body = runtime.NewCar(model.Build, z, lane)
         body.Help = model.Help
+        body.Sculpt(self.Hills)
         const at = body.Ride()
         const id = self.Spawn(Place { Position = math.Vector(at.X, at.Y, at.Z) Yaw = at.Yaw })
-        self.cars.Set(id, racer { body = body paint = model.Paint })
+        self.cars.Set(id, racer { body = body paint = model.Paint near = collections.NewVec<runtime.Wall>() })
         id
+    }
+
+    /// Adds a box that cars cannot enter.
+    fn Block(&self, wall runtime.Wall) void { self.walls.Push(fence { owner = 0 wall = wall }) }
+
+    /// Adds a box that cars cannot enter and that goes away with its entity.
+    fn Fence(&self, entity i32, wall runtime.Wall) void { self.walls.Push(fence { owner = entity wall = wall }) }
+
+    /// Lists the walls that a car can reach before the next call.
+    fn approach(&self, row i32) void {
+        const at = self.Ride(self.cars.Owner(row))
+        var found = collections.NewVec<runtime.Wall>()
+        self.walls.Each(fn(i i32, item fence) void capture(&found, at) {
+            discard i
+            const wall = item.wall
+            const spare = 16.0 + (math.Least(wall.Wide, wall.Deep) if wall.Yaw != 0.0 else 0.0)
+            const long = math.Most(wall.Wide, wall.Deep)
+            const wide = long if wall.Yaw != 0.0 else wall.Wide
+            const deep = long if wall.Yaw != 0.0 else wall.Deep
+            if math.Magnitude(at.X - wall.X) < wide + spare && math.Magnitude(at.Z - wall.Z) < deep + spare { found.Push(wall) }
+        })
+        self.cars.values.Edit(row, fn(&item racer) void capture(&found) { item.near = replace found with collections.NewVec<runtime.Wall>() })
     }
 
     /// Sets the wheel and the pedals of a car until the next call and dismisses its pilot.
@@ -203,6 +342,13 @@ struct World {
         })
     }
 
+    /// Controls that an automatic driver would use now.
+    fn Guide(self, car i32, lane f64, top f64, courage f64) runtime.Inputs {
+        var input = runtime.Inputs {}
+        discard self.cars.Visit(car, fn(item racer) void capture(&input, lane, top, courage) { input = item.body.Pursue(lane, top, courage) })
+        input
+    }
+
     /// Stops a car: brakes on, no pilot.
     fn Halt(&self, car i32) void {
         discard self.cars.Edit(
@@ -221,6 +367,12 @@ struct World {
     }
 
     fn Headlamps(&self, car i32, on bool) void { discard self.cars.Edit(car, fn(&item racer) void capture(on) { item.lamps = on }) }
+
+    fn Lit(self, car i32) bool {
+        var on = false
+        discard self.cars.Visit(car, fn(item racer) void capture(&on) { on = item.lamps })
+        on
+    }
 
     fn Paint(&self, car i32, color math.Vec3) void { discard self.cars.Edit(car, fn(&item racer) void capture(color) { item.paint = color }) }
 
@@ -275,6 +427,11 @@ struct World {
     fn Step(&self, steps i32) void {
         var left = steps
         const wet = self.Sky.Wet
+        var index = 0
+        while index < self.cars.Len() {
+            self.approach(index)
+            index += 1
+        }
         while left > 0 {
             var row = 0
             while row < self.cars.Len() {
@@ -370,6 +527,15 @@ fn advance(&item racer, wet f64, side f64) void {
         None: {}
     }
     if !item.body.Step(item.input, wet) { panic("a car left the world") }
+    var hit = 0.0
+    var i = 0
+    while i < item.near.Len() {
+        var wall = runtime.Wall { X = 0.0 Z = 0.0 Wide = 0.0 Deep = 0.0 }
+        item.near.Visit(i, fn(value runtime.Wall) void capture(&wall) { wall = value })
+        hit = math.Most(hit, item.body.Strike(wall))
+        i += 1
+    }
+    item.hit = math.Most(item.hit, hit)
     if item.body.Ride().Obstacle != 0 { item.hit = math.Most(item.hit, 6.0) }
 }
 
@@ -381,8 +547,13 @@ fn NewWorld() World {
         parts = collections.NewVec<part>()
         bulbs = collections.NewVec<bulb>()
         names = NewTable<String>()
+        walls = collections.NewVec<fence>()
+        Hills = collections.NewVec<runtime.Hill>()
     }
 }
+
+/// Height of the ground with its hills.
+fn Ground(hills collections.Vec<runtime.Hill>, x f64, z f64) f64 { runtime.ValleyHeight(x, z) + runtime.Lift(hills, x, z) }
 
 /// Place on the road that faces along it.
 fn OnRoad(z f64, lane f64) Place {

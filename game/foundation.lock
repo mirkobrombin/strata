@@ -1,22 +1,25 @@
 format foundation.lock/v1
-root strata.game 0.1.0
+root strata.game 0.2.0
 target linux
 package sinty.collections 0.1.2 sha256:88bdbf198127a2d81d8f094c2f9847a64dd219dced83d58aefc0b7ada103f95e registry foundation
-package strata.catalog 0.1.0 sha256:e98233a2a5c2cece5c2b16df3d890cbbd8f89c613536c1f85eb80ec3e2236eb3 path ../catalog
-package strata.gpu 0.1.0 sha256:9403b651361e863a7c4d947ca50b80a3125f1a3a3bcc6a48ff41b00f80ec500e path ../gpu
-package strata.math 0.1.0 sha256:9a91ebb5f522fd6283cd374096c3e2ac24fd04b327bf872a6218e8cb2a71b54f path ../math
-package strata.render 0.1.0 sha256:29f3aadf13cf80056480ac7f355890eecbacff66559559b8825c0f8927528c8c path ../render
-package strata.runtime 0.1.0 sha256:5f5ced1e070e7cdd4cdc3b2cb242631e012c009a6665d55e4e6ad709aa38ff3c path ../runtime
-package strata.screen 0.1.0 sha256:b388608fc7af1f0cb8bf91fc09914e17556f9d708a3c552dd1e8b3527a8c658a path ../screen
+package strata.catalog 0.2.0 sha256:18921a3ebac7bc15412d68c67a7c2b470fb6a4f18d75ed2b54d27e15edd17204 path ../catalog
+package strata.gpu 0.2.0 sha256:0313ab014876a64c1550301a65075fa0fd5e35711a21b11e632ad52169c5bfbf path ../gpu
+package strata.math 0.2.0 sha256:fff97a402ceaff40e4f38d44d88a1ad24f94def8d1fd1bec1219989d3a2f6b08 path ../math
+package strata.render 0.2.0 sha256:5c8c67177a578c84272da3cb63dc1cdc1e6cc771fb3ae6882f518604442a7e71 path ../render
+package strata.runtime 0.2.0 sha256:812d66f166e2440718bcfa7d1542c89b7a5f6f7d407f680a3f0cee9cc066df5f path ../runtime
+package strata.screen 0.2.0 sha256:b7e43af154c337832f4b74d42df22090fa0d9f5d3f19383d29af652059dd5b4b path ../screen
 edge strata.game sinty.collections
 edge strata.game strata.gpu
 edge strata.game strata.math
 edge strata.game strata.render
 edge strata.game strata.runtime
 edge strata.game strata.screen
+edge strata.render sinty.collections
 edge strata.render strata.gpu
 edge strata.render strata.math
 edge strata.render strata.runtime
+edge strata.runtime sinty.collections
 edge strata.runtime strata.catalog
 edge strata.screen sinty.collections
 edge strata.screen strata.gpu
+edge strata.screen strata.math

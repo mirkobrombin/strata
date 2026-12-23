@@ -96,3 +96,6 @@ fn Countdown(&app App, race Race) void {
     const share = race.Clock - math.Floor(race.Clock)
     app.Canvas.Center(app.Device, x, y, 150.0 + 60.0 * share, screen.Weight.Bold, White().Fade(1.0 - share * 0.7), format.I32(left))
 }
+
+/// Text of a number without decimals.
+fn Whole(value f64) String { format.I32(math.Whole(value)) }

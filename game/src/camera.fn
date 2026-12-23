@@ -19,7 +19,7 @@ struct Chase {
     /// Jumps to the car in the next frame.
     fn Cut(&self) void { self.set = false }
 
-    fn Follow(&self, ride runtime.Ride, seconds f64) render.Camera {
+    fn Follow(&self, world World, ride runtime.Ride, seconds f64) render.Camera {
         if !self.set {
             self.yaw = ride.Yaw
             self.height = ride.Y
@@ -41,7 +41,7 @@ struct Chase {
         const back = math.Vector(math.Sine(self.yaw), 0.0, math.Cosine(self.yaw))
         const x = ride.X - back.X * self.distance + sway * math.Sine(self.seconds * 47.0)
         const z = ride.Z - back.Z * self.distance
-        const y = math.Most(self.height + 1.05, runtime.ValleyHeight(x, z) + 0.7) + sway * math.Sine(self.seconds * 61.0 + 1.0)
+        const y = math.Most(self.height + 1.05, world.Ground(x, z) + 0.7) + sway * math.Sine(self.seconds * 61.0 + 1.0)
         const eye = math.Vector(x, y, z)
         const target = math.Vector(ride.X + back.X * 6.0, self.height + 0.45, ride.Z + back.Z * 6.0)
         render.Camera { Eye = eye Frame = math.LookAlong(math.Subtract(target, eye)) Lens = 1.62 - 0.42 * pace Sun = math.Vector(0.0, 1.0, 0.0) }

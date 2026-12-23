@@ -145,7 +145,13 @@ fn final() math.Vec3 { math.Vector(1.0, 0.32, 0.06) }
 
 /// Builds a lit arch over the road and returns its entity.
 fn AddArch(&world World, z f64, color math.Vec3) i32 {
-    const id = world.Spawn(OnRoad(z, 0.0))
+    const at = world.Raised(OnRoad(z, 0.0))
+    StandArch(&world, at, color)
+}
+
+/// Builds a glowing arch at any place.
+fn StandArch(&world World, at Place, color math.Vec3) i32 {
+    const id = world.Spawn(at)
     const steel = math.Vector(0.09, 0.09, 0.10)
     for side in [-1.0, 1.0] {
         const x = side * 6.1
@@ -162,7 +168,7 @@ fn AddArch(&world World, z f64, color math.Vec3) i32 {
 
 /// Builds a street lamp beside the road.
 fn AddStreetLamp(&world World, z f64, lane f64) i32 {
-    const id = world.Spawn(OnGround(z, lane))
+    const id = world.Spawn(world.Raised(OnGround(z, lane)))
     var inward = 1.0
     if lane > 0.0 { inward = -1.0 }
     const steel = math.Vector(0.13, 0.13, 0.14)

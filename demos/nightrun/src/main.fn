@@ -82,7 +82,7 @@ fn main() i32 {
         game.Gauge(&app, ride)
         game.Countdown(&app, now.race)
         if mine.Done { result(&app, now, mine) }
-        app.Show(now.world, chase.Follow(ride, app.Seconds))
+        app.Show(now.world, chase.Follow(now.world, ride, app.Seconds))
     }
     app.Close()
     0
