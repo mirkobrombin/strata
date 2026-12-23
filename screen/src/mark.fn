@@ -1,0 +1,42 @@
+package strata.screen
+
+import strata.gpu
+
+methods Canvas {
+    /// Draws the letter of cubes that stands for the engine. X and y are its middle, tall is its height.
+    fn Mark(&self, device gpu.Device, x f64, y f64, tall f64) void {
+        const unit = tall / 8.67
+        const left = x - unit * 2.5
+        const low = y + unit * 2.6
+        var back = 1
+        while back >= 0 {
+            var row = 0
+            while row < 5 {
+                var column = 0
+                while column < 3 {
+                    const whole = row % 2 == 0
+                    if whole || row == 1 && column == 2 || row == 3 && column == 0 { self.cube(device, left, low, unit, column, back, row) }
+                    column += 1
+                }
+                row += 1
+            }
+            back -= 1
+        }
+    }
+
+    /// Draws the three sides of a cube that face the viewer.
+    fn cube(&self, device gpu.Device, left f64, low f64, unit f64, column i32, back i32, row i32) void {
+        const slope = unit * 0.578
+        const x = left + unit * f64.From(column + back)
+        const y = low + slope * f64.From(column - back) - slope * 2.0 * f64.From(row)
+        const rise = slope * 2.0
+        const light = 0.75 + 0.0625 * f64.From(row)
+        const top = Color { R = 0.54 * light G = 0.56 * light B = 0.61 * light }
+        const front = Color { R = 0.27 * light G = 0.29 * light B = 0.325 * light }
+        const side = Color { R = 0.11 * light G = 0.115 * light B = 0.13 * light }
+        const seam = unit * 0.02
+        self.Quad(device, [x, y - rise, x + unit, y - rise + slope, x + unit * 2.0, y - rise, x + unit, y - rise - slope], seam, top)
+        self.Quad(device, [x, y, x + unit, y + slope, x + unit, y + slope - rise, x, y - rise], seam, front)
+        self.Quad(device, [x + unit, y + slope, x + unit * 2.0, y, x + unit * 2.0, y - rise, x + unit, y + slope - rise], seam, side)
+    }
+}

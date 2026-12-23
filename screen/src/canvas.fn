@@ -3,6 +3,7 @@ package strata.screen
 import sinty.collections
 import std.text
 import strata.gpu
+import strata.math
 
 struct Color {
     R f64
@@ -109,6 +110,7 @@ struct Canvas {
     clip Rect
     width f64
     height f64
+    tilt [4]f64 = [0.0, 0.0, 0.0, 0.0]
 
     /// Starts a frame. The slot comes from Device.Slot after Device.Begin.
     fn Begin(&self, slot u32, width u32, height u32) void {
@@ -117,7 +119,18 @@ struct Canvas {
         self.width = f64.From(width)
         self.height = f64.From(height)
         self.clip = Area(0.0, 0.0, self.width, self.height)
+        self.Flat()
     }
+
+    /// Turns the following shapes like a panel in space around an upright line through x and y, seen from the given distance.
+    /// A positive turn moves the right side away.
+    fn Tilt(&self, x f64, y f64, turn f64, distance f64) void { self.tilt = [x, y, turn, distance] }
+
+    /// The point of the leaning panel that appears at a position of the canvas.
+    fn Under(self, x f64, y f64) [2]f64 { under(self.tilt, x, y) }
+
+    /// Ends the turn of Tilt.
+    fn Flat(&self) void { self.tilt = [0.0, 0.0, 0.0, 0.0] }
 
     fn Width(self) f64 { self.width }
 
@@ -137,9 +150,10 @@ struct Canvas {
         if self.count >= self.room { return }
         const c = self.clip
         if area.X > c.X + c.W || area.Y > c.Y + c.H || area.X + area.W < c.X || area.Y + area.H < c.Y { return }
-        var word = (self.slot * self.room + self.count) * 24
+        var word = (self.slot * self.room + self.count) * 28
         const values = [area.X, area.Y, area.W, area.H, color.R, color.G, color.B, color.A, edge.R, edge.G, edge.B, edge.A,
-            extra[0], extra[1], extra[2], extra[3], c.X, c.Y, c.X + c.W, c.Y + c.H, kind, more[0], more[1], more[2]]
+            extra[0], extra[1], extra[2], extra[3], c.X, c.Y, c.X + c.W, c.Y + c.H, kind, more[0], more[1], more[2],
+            self.tilt[0], self.tilt[1], self.tilt[2], self.tilt[3]]
         for value in values {
             device.WriteReal(self.buffer, word, value)
             word += 1
@@ -180,6 +194,26 @@ struct Canvas {
             py = y
             i += 1
         }
+    }
+
+    /// Fills a shape with four corners, given in turn. It grows by the given width on every side.
+    fn Quad(&self, device gpu.Device, corners [8]f64, grow f64, color Color) void {
+        var x = corners[0]
+        var y = corners[1]
+        var right = x
+        var low = y
+        var i usize = 2
+        while i < 8 {
+            x = least(x, corners[i])
+            right = most(right, corners[i])
+            y = least(y, corners[i + 1])
+            low = most(low, corners[i + 1])
+            i += 2
+        }
+        const pad = grow + 1.0
+        const area = Area(x - pad, y - pad, right - x + pad * 2.0, low - y + pad * 2.0)
+        const rest = Color { R = corners[4]G = corners[5]B = corners[6]A = corners[7] }
+        self.put(device, area, color, rest, [corners[0], corners[1], corners[2], corners[3]], 5.0, [grow, 0.0, 0.0])
     }
 
     /// Draws part of a ring. Angles are turns, clockwise from the top.
@@ -243,11 +277,22 @@ struct Canvas {
     }
 
     /// Draws the collected shapes over an image.
-    fn Draw(&self, &device gpu.Device, target u32) void {
+    fn Draw(&self, &device gpu.Device, target u32, width u32, height u32) void {
         if self.count == 0 { return }
         device.Target(target, 0, gpu.Load.Keep)
-        const width = u32.From(whole(self.width)) else { 0 }
-        const height = u32.From(whole(self.height)) else { 0 }
+        self.lay(&device, width, height)
+    }
+
+    /// Draws the collected shapes on one cleared layer of an image and waits for it. For pictures made while loading.
+    fn Print(&self, &device gpu.Device, target u32, layer u32, width u32, height u32) void {
+        discard device.Begin()
+        device.Target(target, layer, gpu.Load.Clear)
+        self.lay(&device, width, height)
+        device.Submit()
+        device.Idle()
+    }
+
+    fn lay(&self, &device gpu.Device, width u32, height u32) void {
         device.BeginPass(width, height)
         device.Word(0, self.buffer)
         device.Word(1, self.slot * self.room)
@@ -257,6 +302,15 @@ struct Canvas {
         device.Draw(self.program, 6, self.count)
         device.EndPass()
     }
+}
+
+fn under(tilt [4]f64, x f64, y f64) [2]f64 {
+    const far = tilt[3]
+    if far <= 0.0 { return [x, y] }
+    const s = math.Sine(tilt[2])
+    const across = x - tilt[0]
+    const from = across / most(math.Cosine(tilt[2]) - across * s / far, 0.05)
+    [tilt[0] + from, tilt[1] + (y - tilt[1]) * (1.0 + from * s / far)]
 }
 
 struct step {
@@ -391,7 +445,7 @@ fn NewCanvas(&device gpu.Device, shaders String, regular String, bold String) Re
     device.Idle()
     device.ReleaseBuffer(staging)
     const room u32 = 12288
-    const buffer = device.CreateBuffer(room * 96 * 2, true)
+    const buffer = device.CreateBuffer(room * 112 * 2, true)
     .Ok(
         Canvas {
         program = device.Raster(

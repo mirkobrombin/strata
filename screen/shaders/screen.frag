@@ -36,6 +36,16 @@ void main() {
         cover = clamp(s.more.y * 0.5 + 0.5 - abs(size - s.more.z), 0.0, 1.0);
         float lead = (turn - s.extra.z) * 6.2831853 * size, tail = (s.extra.w - turn) * 6.2831853 * size;
         cover *= clamp(lead + 0.5, 0.0, 1.0) * clamp(tail + 0.5, 0.0, 1.0);
+    } else if (kind == 5) {
+        /* Four corners in turn. The shape grows by the given width, so that neighbors leave no seam. */
+        vec2 p[4] = vec2[4](s.extra.xy, s.extra.zw, s.edge.xy, s.edge.zw);
+        vec2 a = p[2] - p[0], b = p[3] - p[1];
+        float way = a.x * b.y - a.y * b.x < 0.0 ? -1.0 : 1.0, d = -1e6;
+        for (int i = 0; i < 4; ++i) {
+            vec2 v = p[(i + 1) & 3] - p[i], q = at - p[i];
+            d = max(d, way * (v.y * q.x - v.x * q.y) / max(length(v), 1e-6));
+        }
+        cover = clamp(0.5 + s.more.y - d, 0.0, 1.0);
     } else {
         vec2 uv = (at - s.area.xy) / s.area.zw;
         c *= vec4(textureLod(sampler2D(images[nonuniformEXT(uint(s.more.z + 0.5))], samplers[1]), uv, 0.0).rgb, 1);

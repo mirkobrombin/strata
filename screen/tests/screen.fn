@@ -1,5 +1,7 @@
 package strata.screen
 
+import strata.math
+
 test "characters decode from UTF-8" {
     const value = "aé€"
     const a = decode(value, 0)
@@ -13,4 +15,16 @@ test "clips shrink and never grow" {
     expect(area.X == 60.0 && area.Y == 10.0 && area.W == 50.0 && area.H == 20.0)
     const none = Area(0.0, 0.0, 10.0, 10.0).within(Area(20.0, 20.0, 5.0, 5.0))
     expect(none.W == 0.0 && none.H == 0.0)
+}
+
+test "a leaning panel finds the point under the pointer" {
+    const turn = 0.5
+    const far = 1500.0
+    const x = 500.0
+    const y = 760.0
+    const away = 1.0 + (x - 120.0) * math.Sine(turn) / far
+    const seenX = 120.0 + (x - 120.0) * math.Cosine(turn) / away
+    const seenY = 540.0 + (y - 540.0) / away
+    const found = under([120.0, 540.0, turn, far], seenX, seenY)
+    expect(math.Magnitude(found[0] - x) < 0.001 && math.Magnitude(found[1] - y) < 0.001)
 }

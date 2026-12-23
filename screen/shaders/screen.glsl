@@ -1,6 +1,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
-struct Shape { vec4 area, color, edge, extra, clip, more; };
+/* tilt: the upright line around which a panel turns, the turn and the distance of the viewer, or zero for a flat shape. */
+struct Shape { vec4 area, color, edge, extra, clip, more, tilt; };
 
 layout(set = 0, binding = 0) uniform texture2D images[];
 layout(set = 0, binding = 2) readonly buffer Shapes { Shape shapes[]; } lists[];
