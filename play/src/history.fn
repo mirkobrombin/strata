@@ -1,0 +1,37 @@
+package strata.play
+
+import sinty.collections
+
+/// States of a document from before its changes, for undo and redo.
+struct history {
+    past collections.Vec<String>
+    future collections.Vec<String>
+
+    /// Keeps the state from before a change.
+    fn keep(&self, state String) void {
+        self.past.Push(state + "")
+        if self.past.Len() > 200 { discard self.past.RemoveAt(0) }
+        self.future.Clear()
+    }
+
+    /// Exchanges the present state for the one before it.
+    fn back(&self, now String) Option<String> {
+        const last = self.past.Pop() else { return .None }
+        self.future.Push(now + "")
+        .Some(last)
+    }
+
+    /// Exchanges the present state for the one that was undone.
+    fn again(&self, now String) Option<String> {
+        const next = self.future.Pop() else { return .None }
+        self.past.Push(now + "")
+        .Some(next)
+    }
+
+    fn clear(&self) void {
+        self.past.Clear()
+        self.future.Clear()
+    }
+}
+
+fn newHistory() history { history { past = collections.NewVec<String>() future = collections.NewVec<String>() } }

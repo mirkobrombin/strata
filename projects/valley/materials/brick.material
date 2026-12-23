@@ -1,0 +1,49 @@
+strata.graph/1
+node 1 surface - 1700 100
+value 1 rough 0.85
+node 2 place.face - 360 100
+node 3 vector.split - 580 100
+node 4 number.divide - 800 200
+value 4 b 0.25
+node 5 number.floor - 1020 260
+node 6 number.multiply - 1020 380
+value 6 b 0.5
+node 7 number.divide - 800 60
+value 7 b 0.6
+node 8 number.add - 1020 60
+node 9 number.fraction - 1240 60
+node 10 number.fraction - 1020 160
+node 11 number.edge - 1240 160
+value 11 low 0.02
+value 11 high 0.06
+node 12 number.edge - 1240 290
+value 12 low 0.05
+value 12 high 0.12
+node 13 number.multiply - 1460 200
+node 14 color.mix - 1460 320
+value 14 a 0.42 0.40 0.37
+node 15 noise - 580 420
+value 15 scale 0.35
+node 16 vector.split - 800 480
+node 17 color.mix - 1240 460
+value 17 a 0.30 0.075 0.04
+value 17 b 0.55 0.19 0.11
+link 2 place 3 a
+link 3 x 7 a
+link 3 y 4 a
+link 4 result 5 a
+link 5 result 6 a
+link 7 result 8 a
+link 6 result 8 b
+link 8 result 9 a
+link 4 result 10 a
+link 9 result 11 a
+link 10 result 12 a
+link 11 result 13 a
+link 12 result 13 b
+link 2 place 15 place
+link 15 color 16 a
+link 16 x 17 amount
+link 17 result 14 b
+link 13 result 14 amount
+link 14 result 1 color

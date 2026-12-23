@@ -1,0 +1,170 @@
+package strata.play
+
+import sinty.collections
+import std.text
+import strata.graph
+import strata.math
+
+/// A pin as it appears on the board. X and Y are the center of its dot in graph units.
+struct port implements collections.Cloner<port> {
+    node i32
+    name String
+    kind String
+    output bool
+    x f64
+    y f64
+    linked bool = false
+    value String = ""
+    /// Width of the box for the value.
+    room f64 = 76.0
+
+    fn Clone(self) port {
+        port { node = self.node name = text.Copy(self.name) kind = text.Copy(self.kind) output = self.output x = self.x y = self.y linked = self.linked value = text.Copy(self.value) room = self.room }
+    }
+}
+
+/// A node as it appears on the board.
+struct card implements collections.Cloner<card> {
+    node i32
+    title String
+    x f64
+    y f64
+    high f64
+    known bool
+
+    fn Clone(self) card { card { node = self.node title = text.Copy(self.title) x = self.x y = self.y high = self.high known = self.known } }
+}
+
+/// A wire between two ports, by their numbers.
+struct cable implements collections.Cloner<cable> {
+    from i32
+    to i32
+
+    fn Clone(self) cable { cable { from = self.from to = self.to } }
+}
+
+fn cardWide() f64 { 204.0 }
+
+fn cardHead() f64 { 30.0 }
+
+fn rowHigh() f64 { 22.0 }
+
+/// The nodes of one function, laid out for drawing and for the mouse.
+struct board {
+    cards collections.Vec<card>
+    ports collections.Vec<port>
+    cables collections.Vec<cable>
+
+    fn portOf(self, node i32, name String, output bool) i32 {
+        var found = -1
+        self.ports.Each(fn(i i32, item port) void capture(&found, node, name, output) {
+            if item.node == node && item.output == output && text.Equal(item.name, name) { found = i }
+        })
+        found
+    }
+
+    /// Finds the port nearest to a point, within a pin's reach.
+    fn portAt(self, x f64, y f64) i32 {
+        var found = -1
+        var best = 13.0
+        self.ports.Each(fn(i i32, item port) void capture(&found, &best, x, y) {
+            const far = math.Magnitude(item.x - x) + math.Magnitude(item.y - y)
+            if far < best {
+                best = far
+                found = i
+            }
+        })
+        found
+    }
+
+    /// Finds the box of a value that has no wire.
+    fn valueAt(self, x f64, y f64) i32 {
+        var found = -1
+        self.ports.Each(fn(i i32, item port) void capture(&found, x, y) {
+            const inside = x > item.x + 74.0 && x < item.x + 78.0 + item.room && math.Magnitude(y - item.y) < 10.0
+            if inside && !item.output && !item.linked && !text.Equal(item.kind, "flow") { found = i }
+        })
+        found
+    }
+
+    /// Finds the topmost node under a point and returns its identifier, or zero.
+    fn nodeAt(self, x f64, y f64) i32 {
+        var found = 0
+        self.cards.Each(fn(i i32, item card) void capture(&found, x, y) {
+            discard i
+            if x >= item.x && x <= item.x + cardWide() && y >= item.y && y <= item.y + item.high { found = item.node }
+        })
+        found
+    }
+}
+
+fn emptyBoard() board { board { cards = collections.NewVec<card>() ports = collections.NewVec<port>() cables = collections.NewVec<cable>() } }
+
+/// Lays out the nodes that belong to a function, or to the events for an empty name.
+fn layOut(document graph.Document, catalog graph.Catalog, scope String) board {
+    var made = emptyBoard()
+    var i = 0
+    while i < document.Nodes.Len() {
+        const node = collections.At(document.Nodes, i)
+        i += 1
+        if node.Scope != scope { continue }
+        const known = document.Design(catalog, node)
+        var rows = 0
+        var fine = false
+        match known {
+            Some(kind): {
+                fine = true
+                var left = 0
+                var right = 0
+                var j = 0
+                while j < kind.Pins.Len() {
+                    const pin = collections.At(kind.Pins, j)
+                    j += 1
+                    var row = left
+                    if pin.Output { row = right }
+                    var dot = port {
+                        node = node.Id
+                        name = text.Copy(pin.Name)
+                        kind = graph.KindName(pin.Kind)
+                        output = pin.Output
+                        x = node.X
+                        y = node.Y + cardHead() + rowHigh() * (f64.From(row) + 0.5)
+                    }
+                    if pin.Output {
+                        dot.x += cardWide()
+                        right += 1
+                    } else {
+                        left += 1
+                        const value = document.Constant(node.Id, pin.Name) else { "" }
+                        dot.value = value
+                    }
+                    made.ports.Push($dot)
+                }
+                var spot = made.ports.Len()
+                while spot > 0 && collections.At(made.ports, spot - 1).node == node.Id {
+                    spot -= 1
+                    const dot = collections.At(made.ports, spot)
+                    var room = 76.0
+                    if dot.kind == "text" || dot.kind == "vector" { room = 122.0 }
+                    if dot.y < node.Y + cardHead() + rowHigh() * f64.From(right) { room = 56.0 }
+                    made.ports.Edit(spot, fn(&item port) void capture(room) { item.room = room })
+                }
+                rows = left if left > right else right
+            }
+            None: {}
+        }
+        made.cards.Push(card { node = node.Id title = text.Copy(node.Kind) x = node.X y = node.Y high = cardHead() + rowHigh() * f64.From(rows) + 6.0 known = fine })
+    }
+    i = 0
+    while i < document.Links.Len() {
+        const link = collections.At(document.Links, i)
+        i += 1
+        const from = made.portOf(link.From, link.Out, true)
+        const to = made.portOf(link.To, link.In, false)
+        if from < 0 || to < 0 { continue }
+        made.cables.Push(cable { from = from to = to })
+        made.ports.Edit(from, fn(&item port) void { item.linked = true })
+        made.ports.Edit(to, fn(&item port) void { item.linked = true })
+    }
+    made
+}

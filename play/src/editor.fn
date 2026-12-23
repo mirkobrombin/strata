@@ -1,0 +1,673 @@
+package strata.play
+
+import sinty.collections
+import std.text
+import strata.graph
+import strata.math
+
+/// What the mouse and the keyboard did since the last frame, in units of the canvas.
+struct Hand {
+    X f64 = 0.0
+    Y f64 = 0.0
+    MoveX f64 = 0.0
+    MoveY f64 = 0.0
+    Wheel f64 = 0.0
+    /// Left button: held, went down and went up.
+    Down bool = false
+    Press bool = false
+    Release bool = false
+    /// The middle button is held.
+    Middle bool = false
+    /// The right button went down.
+    Menu bool = false
+    Text String = ""
+    Enter bool = false
+    Escape bool = false
+    Back bool = false
+    Delete bool = false
+    Undo bool = false
+    Redo bool = false
+    Save bool = false
+    Play bool = false
+    Break bool = false
+    Step bool = false
+    Copy bool = false
+    /// The right button is held.
+    Turn bool = false
+    /// Flight of the camera while the right button is held, from -1 to 1.
+    Ahead f64 = 0.0
+    Side f64 = 0.0
+    Rise f64 = 0.0
+    Fast bool = false
+    Seconds f64 = 0.0
+}
+
+/// A place in the side panel. Part 1 holds the variables and part 2 the functions; row -1 is a heading.
+struct cell {
+    part i32 = 0
+    row i32 = 0
+    column i32 = 0
+}
+
+enum Grip {
+    None
+    Pan
+    Move
+    Wire
+}
+
+enum Wish {
+    None
+    Play
+    Save
+    Step
+    Break
+}
+
+/// A graph that waits while another one is shown.
+struct sheet {
+    name String
+    source String
+    dirty bool
+    panX f64
+    panY f64
+    zoom f64
+    changes history
+}
+
+/// Edits a graph with the mouse: nodes, wires and values, with undo. It never touches the running game.
+struct Editor {
+    Open bool = false
+    /// The scene is shown instead of the graph.
+    Building bool = true
+    Stage Placer
+    /// What the user asked of the running game in the last call of Handle.
+    Wish Wish = Wish.None
+    Selected i32 = 0
+    /// Why the last wire was refused, or the first problem of the graph.
+    Notice String = ""
+    Broken i32 = 0
+    Dirty bool = false
+    PanX f64 = 360.0
+    PanY f64 = 150.0
+    Zoom f64 = 1.0
+    X f64 = 0.0
+    Y f64 = 0.0
+    /// The search for a new node is open at this place.
+    Search bool = false
+    Filter String = ""
+    placeX f64 = 0.0
+    placeY f64 = 0.0
+    /// Port whose value is being typed, or -1.
+    Field i32 = -1
+    Entry String = ""
+    /// Text of the side panel being typed, or a cell without a column.
+    cell cell = cell {}
+    /// Port from which a wire is being pulled, or -1.
+    Pull i32 = -1
+    grip Grip = Grip.None
+    before String = ""
+    scope String = ""
+    document graph.Document
+    catalog graph.Catalog
+    board board
+    changes history
+    /// Name of the shown material, or an empty text for the graph of the game.
+    Paint String = ""
+    /// Names of all materials.
+    Paints collections.Vec<String>
+    /// The shown material changed since the session looked.
+    Stale bool = false
+    sheets collections.Vec<sheet>
+    functions collections.Vec<String>
+
+    /// Whether the world waits and the free camera looks: in the scene and in materials.
+    fn Resting(self) bool { self.Open && (self.Building || self.Paint != "") }
+
+    fn Source(self) String { self.document.Encode() }
+
+    /// Names of the functions of the game graph, also while a material is shown.
+    fn Functions(self) collections.Vec<String> {
+        var names = collections.NewVec<String>()
+        if self.Paint != "" {
+            self.functions.Each(fn(i i32, item String) void capture(&names) {
+                discard i
+                names.Push(text.Copy(item))
+            })
+            return names
+        }
+        self.document.Functions.Each(fn(i i32, item graph.Function) void capture(&names) {
+            discard i
+            names.Push(text.Copy(item.Name))
+        })
+        names
+    }
+
+    /// Shows the graph of the game for an empty name, or a material. The source is used when it was not open before.
+    fn Show(&self, name String, source String) void {
+        if name == self.Paint { return }
+        self.functions = self.Functions()
+        const old = self.Paint + ""
+        const changes = replace self.changes with newHistory()
+        self.sheets.Push(sheet { name = old source = self.document.Encode() dirty = self.Dirty panX = self.PanX panY = self.PanY zoom = self.Zoom changes = changes })
+        self.Paint = name + ""
+        self.catalog = Nodes() if name == "" else Surfaces()
+        self.scope = ""
+        var row = -1
+        self.sheets.Each(fn(i i32, item sheet) void capture(&row, name) { if text.Equal(item.name, name) { row = i } })
+        if row < 0 {
+            self.load(source)
+            self.Dirty = false
+            self.PanX = 360.0
+            self.PanY = 150.0
+            self.Zoom = 1.0
+        } else {
+            const sheet { name source dirty panX panY zoom changes } = self.sheets.RemoveAt(row)
+            self.load(source)
+            self.changes = changes
+            self.Dirty = dirty
+            self.PanX = panX
+            self.PanY = panY
+            self.Zoom = zoom
+        }
+        self.Selected = 0
+        self.Search = false
+        self.cell = cell {}
+        self.grip = Grip.None
+    }
+
+    fn Scope(self) String { text.Copy(self.scope) }
+
+    /// Reports whether letters belong to a text field now.
+    fn Typing(self) bool { self.Search || self.Field >= 0 || self.cell.part > 0 || self.Stage.Typing() }
+
+    fn arrange(&self) void { self.board = layOut(self.document, self.catalog, self.scope) }
+
+    /// Brings a node to the middle and selects it.
+    fn Reveal(&self, node i32, wide f64, high f64) void {
+        const row = self.document.IndexOf(node)
+        if row < 0 { return }
+        const found = collections.At(self.document.Nodes, row)
+        const scope = text.Copy(found.Scope)
+        self.Enter(scope)
+        self.Selected = node
+        const zoom = self.Zoom
+        self.PanX = wide * 0.5 / zoom - found.X - 90.0
+        self.PanY = high * 0.5 / zoom - found.Y - 60.0
+    }
+
+    /// Shows the events, or the inside of a function.
+    fn Enter(&self, scope String) void {
+        self.scope = scope + ""
+        self.Selected = 0
+        self.Pull = -1
+        self.Field = -1
+        self.Search = false
+        self.grip = Grip.None
+        self.arrange()
+    }
+
+    /// Finds the first problem and marks its node.
+    fn check(&self) void {
+        self.Notice = ""
+        self.Broken = 0
+        if self.Paint != "" {
+            self.Stale = true
+            match Bake(self.document) {
+                Ok(look): {}
+                Err(problem): {
+                    self.Broken = problem.Node
+                    self.Notice = problem.Text()
+                }
+            }
+            return
+        }
+        const made = graph.Compile(self.document, self.catalog)
+        if made.Problems.Len() > 0 {
+            const first = collections.At(made.Problems, 0)
+            self.Broken = first.Node
+            self.Notice = first.Text()
+        }
+    }
+
+    /// Keeps the state from before a change, so that it can come back.
+    fn remember(&self, state String) void {
+        self.changes.keep(state)
+        self.Dirty = true
+        self.arrange()
+        self.check()
+    }
+
+    fn load(&self, state String) void {
+        const found = graph.Decode(state) else { return }
+        self.document = found
+        self.Dirty = true
+        self.Field = -1
+        self.Pull = -1
+        self.arrange()
+        self.check()
+    }
+
+    fn Undo(&self) bool {
+        const now = self.document.Encode()
+        const last = self.changes.back(now) else { return false }
+        self.load(last)
+        true
+    }
+
+    fn Redo(&self) bool {
+        const now = self.document.Encode()
+        const next = self.changes.again(now) else { return false }
+        self.load(next)
+        true
+    }
+
+    /// Takes the graph from a text and forgets the history.
+    fn Replace(&self, source String) void {
+        self.load(source)
+        self.changes.clear()
+        self.Dirty = false
+    }
+
+    /// Adds a node at a place in graph units and selects it.
+    fn Add(&self, kind String, x f64, y f64) i32 {
+        const state = self.document.Encode()
+        const scope = text.Copy(self.scope)
+        const id = self.document.AddNode(kind, scope, math.Floor(x + 0.5), math.Floor(y + 0.5))
+        self.Selected = id
+        self.remember(state)
+        id
+    }
+
+    fn Remove(&self, node i32) bool {
+        const state = self.document.Encode()
+        if !self.document.RemoveNode(node) { return false }
+        if self.Selected == node { self.Selected = 0 }
+        self.remember(state)
+        true
+    }
+
+    /// Connects an output to an input. A refusal stays in Notice.
+    fn Connect(&self, from i32, out String, to i32, into String) bool {
+        const state = self.document.Encode()
+        self.document.Connect(self.catalog, from, out, to, into) else reason {
+            self.Notice = reason + ""
+            return false
+        }
+        self.remember(state)
+        true
+    }
+
+    fn SetValue(&self, node i32, pin String, value String) void {
+        const state = self.document.Encode()
+        self.document.SetConstant(node, pin, value)
+        self.remember(state)
+    }
+
+    /// Names of the nodes that the search offers for its text.
+    fn Offers(self) collections.Vec<String> {
+        var all = collections.NewVec<String>()
+        var i = 0
+        while i < self.document.Variables.Len() {
+            const variable = collections.At(self.document.Variables, i)
+            const name = text.Copy(variable.Name)
+            offer(&all, "get:" + name, self.Filter)
+            offer(&all, "set:" + name, self.Filter)
+            i += 1
+        }
+        i = 0
+        while i < self.document.Functions.Len() {
+            offer(&all, "call:" + collections.At(self.document.Functions, i).Name, self.Filter)
+            i += 1
+        }
+        i = 0
+        while i < self.catalog.Len() {
+            offer(&all, self.catalog.At(i).Name, self.Filter)
+            i += 1
+        }
+        all
+    }
+
+    fn port(self, index i32) port { collections.At(self.board.ports, index) }
+
+    /// Applies one frame of mouse and keyboard to the board.
+    fn Handle(&self, hand Hand) void {
+        self.Wish = Wish.None
+        self.X = hand.X / self.Zoom - self.PanX
+        self.Y = hand.Y / self.Zoom - self.PanY
+        if hand.Save { self.Wish = Wish.Save }
+        if hand.Play { self.Wish = Wish.Play }
+        if hand.Step { self.Wish = Wish.Step }
+        if self.Search {
+            self.search(hand)
+            return
+        }
+        if self.Field >= 0 {
+            self.write(hand)
+            return
+        }
+        if self.cell.part > 0 {
+            self.fill(hand)
+            return
+        }
+        if hand.Break && self.Selected != 0 { self.Wish = Wish.Break }
+        if hand.Undo { discard self.Undo() }
+        if hand.Redo { discard self.Redo() }
+        if hand.Delete && self.Selected != 0 {
+            const gone = self.Selected
+            discard self.Remove(gone)
+        }
+        if hand.Escape { self.Open = false }
+        if hand.Wheel != 0.0 { self.magnify(hand) }
+        if hand.Middle {
+            self.shift(hand)
+        }
+        if hand.Menu {
+            self.Search = true
+            self.Filter = ""
+            self.placeX = self.X
+            self.placeY = self.Y
+            return
+        }
+        if hand.Press {
+            const at = sideCell(self.document.Variables.Len(), self.document.Functions.Len(), hand.X, hand.Y)
+            if at.part > 0 && self.Paint == "" {
+                self.press(at)
+                return
+            }
+            self.grab()
+        }
+        if hand.Down && !hand.Press { self.pull(hand) }
+        if hand.Release { self.settle() }
+    }
+
+    fn shift(&self, hand Hand) void {
+        const zoom = self.Zoom
+        self.PanX += hand.MoveX / zoom
+        self.PanY += hand.MoveY / zoom
+    }
+
+    /// Answers a click in the side panel: headings add, crosses remove, the type of a variable goes to the next one.
+    fn press(&self, at cell) void {
+        const state = self.document.Encode()
+        if at.row < 0 {
+            if at.column != 3 { return }
+            if at.part == 1 { discard self.document.AddVariable() } else {
+                const name = self.document.AddFunction(self.catalog)
+                self.Enter(name)
+            }
+            self.remember(state)
+            return
+        }
+        if at.part == 1 {
+            const variable = collections.At(self.document.Variables, at.row)
+            if at.column == 0 { self.Entry = text.Copy(variable.Name) }
+            if at.column == 2 { self.Entry = text.Copy(variable.Value) }
+            if at.column == 1 {
+                discard self.document.SetVariableKind(self.catalog, variable.Name, graph.NextKind(variable.Kind))
+                self.remember(state)
+                return
+            }
+            if at.column == 3 {
+                self.document.RemoveVariable(variable.Name) else reason {
+                    self.Notice = reason + ""
+                    return
+                }
+                self.remember(state)
+                return
+            }
+            self.cell = at
+            return
+        }
+        const function = collections.At(self.document.Functions, at.row)
+        if at.column == 3 {
+            self.document.RemoveFunction(function.Name) else reason {
+                self.Notice = reason + ""
+                return
+            }
+            if self.scope == function.Name { self.Enter("") }
+            self.remember(state)
+            return
+        }
+        if at.column == 0 { self.Entry = text.Copy(function.Name) } else { self.Entry = text.Copy(function.Pins) }
+        self.cell = at
+    }
+
+    /// Types into the side panel.
+    fn fill(&self, hand Hand) void {
+        if hand.Escape {
+            self.cell = cell {}
+            return
+        }
+        if hand.Back { self.Entry = shorter(self.Entry) }
+        if hand.Text != "" { self.Entry = self.Entry + hand.Text }
+        if !hand.Enter && !hand.Press { return }
+        const at = self.cell
+        const value = text.Copy(self.Entry)
+        const state = self.document.Encode()
+        self.cell = cell {}
+        const reason = self.apply(at, value)
+        if reason != "" {
+            self.Notice = reason + ""
+            return
+        }
+        const now = self.document.Encode()
+        if now != state { self.remember(state) }
+    }
+
+    /// Writes a text of the side panel into the graph and returns what is wrong with it.
+    fn apply(&self, at cell, value String) String {
+        if at.part == 1 {
+            const variable = collections.At(self.document.Variables, at.row)
+            if at.column == 2 {
+                discard self.document.SetVariable(variable.Name, value)
+                return ""
+            }
+            self.document.RenameVariable(variable.Name, value) else reason { return reason }
+            return ""
+        }
+        const function = collections.At(self.document.Functions, at.row)
+        if at.column > 0 {
+            self.document.SetPins(self.catalog, function.Name, value) else reason { return reason }
+            return ""
+        }
+        const inside = self.scope == function.Name
+        self.document.RenameFunction(function.Name, value) else reason { return reason }
+        if inside { self.scope = value + "" }
+        ""
+    }
+
+    fn magnify(&self, hand Hand) void {
+        const old = self.Zoom
+        const fresh = math.Clamp(old * (1.0 + math.Clamp(hand.Wheel, -3.0, 3.0) * 0.1), 0.3, 1.8)
+        self.Zoom = fresh
+        self.PanX += hand.X / fresh - hand.X / old
+        self.PanY += hand.Y / fresh - hand.Y / old
+    }
+
+    fn grab(&self) void {
+        self.before = self.document.Encode()
+        const value = self.board.valueAt(self.X, self.Y)
+        const near = self.board.portAt(self.X, self.Y)
+        if near >= 0 {
+            self.begin(near)
+            return
+        }
+        if value >= 0 {
+            self.Field = value
+            const pin = self.port(value)
+            self.Entry = text.Copy(pin.value)
+            return
+        }
+        const node = self.board.nodeAt(self.X, self.Y)
+        self.Selected = node
+        self.grip = Grip.Move if node != 0 else Grip.Pan
+    }
+
+    /// Starts a wire at a pin. A wire that arrives at an input comes loose and follows the mouse.
+    fn begin(&self, near i32) void {
+        const pin = self.port(near)
+        self.grip = Grip.Wire
+        self.Pull = near
+        if pin.output || !pin.linked { return }
+        var from = -1
+        self.board.cables.Each(fn(i i32, item cable) void capture(&from, near) {
+            discard i
+            if item.to == near { from = item.from }
+        })
+        if from < 0 { return }
+        const source = self.port(from)
+        const state = text.Copy(self.before)
+        discard self.document.Disconnect(pin.node, pin.name)
+        self.remember(state)
+        self.Pull = self.board.portOf(source.node, source.name, true)
+    }
+
+    fn pull(&self, hand Hand) void {
+        match self.grip {
+            Pan: {
+                self.shift(hand)
+            }
+            Move: {
+                const at = self.document.IndexOf(self.Selected)
+                if at < 0 { return }
+                const node = collections.At(self.document.Nodes, at)
+                const x = node.X + hand.MoveX / self.Zoom
+                const y = node.Y + hand.MoveY / self.Zoom
+                const id = self.Selected
+                discard self.document.MoveNode(id, x, y)
+                self.arrange()
+            }
+            _: {}
+        }
+    }
+
+    /// Puts the moved node on whole coordinates.
+    fn snap(&self) void {
+        const at = self.document.IndexOf(self.Selected)
+        if at < 0 { return }
+        const node = collections.At(self.document.Nodes, at)
+        discard self.document.MoveNode(node.Id, math.Floor(node.X + 0.5), math.Floor(node.Y + 0.5))
+        self.arrange()
+    }
+
+    fn settle(&self) void {
+        match self.grip {
+            Move: {
+                self.snap()
+                const now = self.document.Encode()
+                const state = text.Copy(self.before)
+                if now != state { self.remember(state) }
+            }
+            Wire: {
+                const near = self.board.portAt(self.X, self.Y)
+                if near >= 0 && self.Pull >= 0 && near != self.Pull {
+                    var out = self.port(self.Pull)
+                    var into = self.port(near)
+                    if !out.output {
+                        out = self.port(near)
+                        into = self.port(self.Pull)
+                    }
+                    if out.output && !into.output { discard self.Connect(out.node, out.name, into.node, into.name) } else {
+                        self.Notice = "a wire joins an output to an input"
+                    }
+                }
+                self.Pull = -1
+            }
+            _: {}
+        }
+        self.grip = Grip.None
+    }
+
+    fn search(&self, hand Hand) void {
+        if hand.Escape {
+            self.Search = false
+            return
+        }
+        if hand.Back { self.Filter = shorter(self.Filter) }
+        if hand.Text != "" { self.Filter = self.Filter + hand.Text }
+        const offers = self.Offers()
+        var pick = -1
+        if hand.Enter { pick = 0 }
+        if hand.Press {
+            const row = math.Whole(math.Floor((self.Y - self.placeY - 40.0) / 26.0))
+            if self.X >= self.placeX && self.X <= self.placeX + 260.0 && row >= 0 && row < 14 { pick = row }
+        }
+        if pick < 0 && !hand.Press && !hand.Enter { return }
+        self.Search = false
+        if pick < 0 || pick >= offers.Len() { return }
+        const x = self.placeX
+        const y = self.placeY
+        discard self.Add(collections.TextAt(offers, pick), x, y)
+    }
+
+    fn write(&self, hand Hand) void {
+        if hand.Escape {
+            self.Field = -1
+            return
+        }
+        if hand.Back { self.Entry = shorter(self.Entry) }
+        if hand.Text != "" { self.Entry = self.Entry + hand.Text }
+        if !hand.Enter && !hand.Press { return }
+        const pin = self.port(self.Field)
+        const value = text.Copy(self.Entry)
+        self.Field = -1
+        if value != pin.value { self.SetValue(pin.node, pin.name, value) }
+    }
+}
+
+fn sideRow() f64 { 30.0 }
+
+fn sideTop() f64 { 62.0 }
+
+/// Finds the cell of the side panel under a point. Columns are the name, the type, the value and the button.
+fn sideCell(variables i32, functions i32, x f64, y f64) cell {
+    if x < 0.0 || x >= listWide() || y < sideTop() { return cell {} }
+    const line = math.Whole(math.Floor((y - sideTop()) / sideRow()))
+    var at = cell { part = 1 row = line - 1 }
+    if line > variables { at = cell { part = 2 row = line - variables - 2 } }
+    if at.part == 2 && at.row >= functions { return cell {} }
+    if x >= 288.0 { at.column = 3 } else {
+        if x >= 206.0 { at.column = 2 }
+        if x >= 138.0 && x < 206.0 { at.column = 1 }
+    }
+    at
+}
+
+fn offer(&all collections.Vec<String>, name String, filter String) void {
+    if filter == "" {
+        all.Push(name + "")
+        return
+    }
+    match text.Find(name, filter) {
+        Some(at): { all.Push(name + "") }
+        None: {}
+    }
+}
+
+/// Removes the last character.
+fn shorter(value String) String {
+    var size = text.ByteLen(value)
+    while size > 0 {
+        size -= 1
+        const ch = text.ByteAt(value, size) else { 0 }
+        if (ch & 0xc0) != 0x80 { break }
+    }
+    part(value, 0, size)
+}
+
+/// Makes an editor for a graph.
+fn NewEditor(source String) Editor {
+    var made = Editor {
+        document = graph.NewDocument()
+        catalog = Nodes()
+        board = emptyBoard()
+        changes = newHistory()
+        Paints = collections.NewVec<String>()
+        sheets = collections.NewVec<sheet>()
+        functions = collections.NewVec<String>()
+        Stage = newPlacer()
+    }
+    made.Replace(source)
+    made
+}

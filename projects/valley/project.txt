@@ -1,0 +1,8 @@
+strata.project/1
+title Strata Valley
+graph race.graph
+start -300 1.9
+scene scene.txt
+shots shots.txt
+materials materials
+models models

@@ -1,0 +1,43 @@
+package strata.play
+
+import strata.graph
+
+/// The node types that a graph can use to run a game.
+fn Nodes() graph.Catalog {
+    var all = graph.NewCatalog()
+    all.AddEvent("event.gate", "gate:object number:number car:object lane:number")
+    all.AddEvent("event.hit", "car:object strength:number")
+    all.AddEvent("event.key.r", "")
+    all.AddEvent("event.key.enter", "")
+    all.AddEvent("event.camera.done", "")
+    all.AddAction("gate.place", 1, "z:number color:vector > gate:object number:number")
+    all.AddAction("entity.tint", 2, "entity:object color:vector")
+    all.AddAction("entity.remove", 3, "entity:object")
+    all.AddAction("car.add", 4, "z:number lane:number paint:vector > car:object")
+    all.AddAction("car.headlamps", 5, "car:object on:flag")
+    all.AddAction("car.pilot", 6, "car:object lane:number top:number courage:number")
+    all.AddAction("car.release", 7, "car:object")
+    all.AddAction("car.reset", 8, "car:object z:number lane:number")
+    all.AddAction("car.paint", 9, "car:object paint:vector")
+    all.AddAction("clock.start", 10, "")
+    all.AddAction("clock.stop", 11, "")
+    all.AddAction("clock.add", 12, "seconds:number")
+    all.AddAction("screen.message", 13, "text:text seconds:number")
+    all.AddAction("screen.count", 14, "text:text value:number total:number")
+    all.AddAction("sound.chime", 15, "pitch:number level:number")
+    all.AddAction("sky.set", 16, "height:number turn:number light:number exposure:number")
+    all.AddAction("weather.set", 17, "rain:number wet:number")
+    all.AddAction("lamp.street", 18, "z:number lane:number > lamp:object")
+    all.AddAction("game.restart", 19, "")
+    all.AddAction("entity.move", 20, "entity:object by:vector")
+    all.AddAction("camera.play", 21, "shot:text")
+    all.AddAction("camera.stop", 22, "")
+    all.AddAction("screen.place", 27, "place:number total:number")
+    all.AddValue("player", 30, "> car:object")
+    all.AddValue("car.state", 31, "car:object > speed:number z:number lane:number")
+    all.AddValue("clock.time", 32, "> seconds:number running:flag")
+    all.AddValue("object.named", 33, "name:text > object:object")
+    all.AddValue("object.place", 34, "object:object > x:number height:number z:number turn:number")
+    all.AddValue("car.rank", 35, "car:object > place:number total:number")
+    all
+}

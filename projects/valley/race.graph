@@ -1,0 +1,107 @@
+strata.graph/1
+variable racing flag false
+variable passed number 0
+variable gates number 6
+function count_gate gate:object
+node 1 event.start - 0 0
+node 2 sky.set - 220 0
+value 2 height 0.07
+value 2 turn 0.5
+value 2 light 9
+node 3 screen.message - 440 0
+value 3 text Drive through the gate
+value 3 seconds 5
+node 4 get:gates - 440 160
+node 5 loop.count - 660 0
+node 6 number.multiply - 660 200
+value 6 b 160
+node 7 number.add - 880 200
+value 7 a -200
+node 8 gate.place - 1100 0
+value 8 color 0.06 0.45 1.0
+node 9 camera.play - 1100 160
+value 9 shot intro
+node 20 event.gate - 0 500
+node 21 player - 0 720
+node 22 object.equal - 220 720
+node 23 branch - 440 500
+node 24 get:racing - 440 720
+node 25 branch - 660 500
+node 26 number.equal - 660 720
+value 26 b 1
+node 27 branch - 880 720
+node 30 set:racing - 1100 720
+value 30 value true
+node 31 car.headlamps - 1320 720
+value 31 on true
+node 32 clock.start - 1540 720
+node 33 screen.message - 1760 720
+value 33 text GO
+value 33 seconds 1.5
+node 40 call:count_gate - 1980 720
+node 41 call:count_gate - 880 500
+node 50 function.enter count_gate 0 0
+node 51 get:passed count_gate 0 200
+node 52 number.add count_gate 220 200
+value 52 b 1
+node 53 set:passed count_gate 440 0
+node 54 entity.tint count_gate 660 0
+value 54 color 0.10 1.0 0.45
+node 55 sound.chime count_gate 880 0
+value 55 pitch 660
+value 55 level 0.3
+node 56 get:passed count_gate 880 200
+node 57 get:gates count_gate 880 320
+node 58 screen.count count_gate 1100 0
+value 58 text Gate
+node 59 number.less count_gate 1100 200
+node 60 branch count_gate 1320 0
+node 61 clock.stop count_gate 1540 160
+node 62 screen.message count_gate 1760 160
+value 62 text Finish
+value 62 seconds 6
+node 70 event.key.r - 0 1000
+node 71 game.restart - 220 1000
+link 1 next 2 run
+link 2 next 3 run
+link 3 next 5 run
+link 4 value 5 count
+link 5 body 8 run
+link 5 done 9 run
+link 5 index 6 a
+link 6 result 7 b
+link 7 result 8 z
+link 20 next 23 run
+link 20 car 22 a
+link 21 car 22 b
+link 22 result 23 test
+link 23 yes 25 run
+link 24 value 25 test
+link 25 no 27 run
+link 20 number 26 a
+link 26 result 27 test
+link 27 yes 30 run
+link 30 next 31 run
+link 21 car 31 car
+link 31 next 32 run
+link 32 next 33 run
+link 33 next 40 run
+link 20 gate 40 gate
+link 25 yes 41 run
+link 20 gate 41 gate
+link 50 next 53 run
+link 51 value 52 a
+link 52 result 53 value
+link 53 next 54 run
+link 50 gate 54 entity
+link 54 next 55 run
+link 55 next 58 run
+link 56 value 58 value
+link 57 value 58 total
+link 58 next 60 run
+link 56 value 59 a
+link 57 value 59 b
+link 59 result 60 test
+link 60 no 61 run
+link 61 next 62 run
+link 70 next 71 run

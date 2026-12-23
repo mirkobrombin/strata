@@ -1,0 +1,14 @@
+newmtl concrete
+Kd 0.42 0.41 0.39
+Pr 0.9
+
+newmtl red
+Kd 0.55 0.03 0.02
+Pr 0.35
+
+newmtl white
+Kd 0.72 0.72 0.7
+Pr 0.35
+
+newmtl light
+Ke 1 0.35 0.04

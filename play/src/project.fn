@@ -1,0 +1,100 @@
+package strata.play
+
+import sinty.collections
+import std.fs
+import std.parse
+import std.text
+import strata.graph
+
+/// A game folder: project.txt names the title, the graph and the start of the player.
+struct Project {
+    Title String = "Strata"
+    Graph String = ""
+    /// File of the scene, or an empty text.
+    Scene String = ""
+    /// File of the camera shots, or an empty text.
+    Shots String = ""
+    /// Folder of the materials, or an empty text.
+    Materials String = ""
+    /// Folder of the models, or an empty text.
+    Models String = ""
+    Z f64 = -300.0
+    Lane f64 = 1.9
+    /// The game begins with its menu.
+    Menu bool = false
+}
+
+/// Reads the folder of a game. Each line of project.txt has a name and a value.
+fn OpenProject(folder String) Result<Project, String> {
+    const source = fs.ReadTextSync(folder + "/project.txt", 65536) else { return .Err("cannot read " + folder + "/project.txt") }
+    var made = Project {}
+    var rest = source + "\n"
+    var first = true
+    while rest != "" {
+        const end = text.Find(rest, "\n") else { break }
+        const line = part(rest, 0, end)
+        rest = part(rest, end + 1, text.ByteLen(rest))
+        if first {
+            if line != "strata.project/1" { return .Err("project.txt must begin with strata.project/1") }
+            first = false
+            continue
+        }
+        if line == "" { continue }
+        const gap = text.Find(line, " ") else { return .Err("project.txt has no value for " + line) }
+        const name = part(line, 0, gap)
+        const value = part(line, gap + 1, text.ByteLen(line))
+        if name == "title" { made.Title = value + "" }
+        if name == "graph" { made.Graph = folder + "/" + value }
+        if name == "scene" { made.Scene = folder + "/" + value }
+        if name == "models" { made.Models = folder + "/" + value }
+        if name == "materials" { made.Materials = folder + "/" + value }
+        if name == "shots" { made.Shots = folder + "/" + value }
+        if name == "menu" {
+            if value != "first" { return .Err("menu knows only the value first") }
+            made.Menu = true
+        }
+        if name == "start" {
+            const between = text.Find(value, " ") else { return .Err("start needs a distance and a lane") }
+            const z = parse.F64(part(value, 0, between)) else { return .Err("start needs numbers") }
+            const lane = parse.F64(part(value, between + 1, text.ByteLen(value))) else { return .Err("start needs numbers") }
+            made.Z = z
+            made.Lane = lane
+        }
+        if name != "title" && name != "graph" && name != "scene" && name != "shots" && name != "materials" && name != "models" && name != "start" && name != "menu" { return .Err("project.txt has an unknown name: " + name) }
+    }
+    if made.Graph == "" { return .Err("project.txt names no graph") }
+    .Ok(made)
+}
+
+/// Reads the materials of a folder in the order of their names.
+fn readPaints(folder String) Result<collections.Vec<Paint>, String> {
+    var all = collections.NewVec<Paint>()
+    if folder == "" { return .Ok(all) }
+    const opened = fs.OpenDir(folder) else { return .Err("cannot read " + folder) }
+    var list = opened
+    while true {
+        const next = list.Next() else { return .Err("cannot read " + folder) }
+        const file = next else { break }
+        if !text.EndsWith(file, ".material") { continue }
+        const source = fs.ReadTextSync(folder + "/" + file, 1048576) else { return .Err("cannot read " + file) }
+        const name = part(file, 0, text.ByteLen(file) - 9)
+        if !graph.ValidName(name) { return .Err("a material needs a lowercase name: " + file) }
+        all.Push(Paint { Name = name Source = source + "" Kept = source })
+    }
+    discard list.Close()
+    all.Sort(fn(a Paint, b Paint) i32 { text.Compare(a.Name, b.Name) })
+    .Ok(all)
+}
+
+fn part(source String, from u64, to u64) String {
+    const found = text.Slice(source, from, to) else { return "" }
+    text.Copy(found)
+}
+
+/// Compiles a graph for the valley or explains the first problem with its node.
+fn Prepare(source String) Result<graph.Machine, String> {
+    const document = graph.Decode(source) else problem { return .Err(problem.Text()) }
+    const graph.Build { Program Problems } = graph.Compile(document, Nodes())
+    if Problems.Len() > 0 { return .Err(collections.At(Problems, 0).Text()) }
+    .Ok(graph.NewMachine($Program))
+}

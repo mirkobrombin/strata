@@ -1,0 +1,60 @@
+package strata.play
+
+import sinty.collections
+import std.fs
+import std.text
+import strata.graph
+import strata.math
+import strata.render
+
+/// A model of a project: the name of its file and its size in meters.
+struct Shape implements collections.Cloner<Shape> {
+    Name String
+    Size math.Vec3
+
+    fn Clone(self) Shape { Shape { Name = text.Copy(self.Name) Size = self.Size } }
+}
+
+/// Shapes of a project and the triangles that the renderer has not taken yet.
+struct forms {
+    shapes collections.Vec<Shape>
+    models collections.Vec<render.Model>
+}
+
+fn noForms() forms { forms { shapes = collections.NewVec<Shape>() models = collections.NewVec<render.Model>() } }
+
+/// Reads the models of a folder in the order of their names.
+fn readForms(folder String) Result<forms, String> {
+    var made = noForms()
+    if folder == "" { return .Ok(made) }
+    const opened = fs.OpenDir(folder) else { return .Err("cannot read " + folder) }
+    var list = opened
+    var files = collections.NewVec<String>()
+    while true {
+        const next = list.Next() else { return .Err("cannot read " + folder) }
+        const file = next else { break }
+        if text.EndsWith(file, ".glb") || text.EndsWith(file, ".obj") { files.Push(file + "") }
+    }
+    discard list.Close()
+    files.Sort(fn(a String, b String) i32 { text.Compare(a, b) })
+    if files.Len() > render.ModelLimit() { return .Err("a project has at most 64 models") }
+    var i = 0
+    while i < files.Len() {
+        const file = collections.TextAt(files, i)
+        i += 1
+        const name = part(file, 0, text.ByteLen(file) - 4)
+        if !graph.ValidName(name) { return .Err("a model needs a lowercase name: " + file) }
+        if shapeRow(made.shapes, name) >= 0 { return .Err("two models have the name " + name) }
+        const model = render.ReadModel(folder + "/" + file) else reason { return .Err(file + ": " + reason) }
+        made.shapes.Push(Shape { Name = name Size = model.Size })
+        made.models.Push($model)
+    }
+    .Ok(made)
+}
+
+/// Number of a model, or -1.
+fn shapeRow(shapes collections.Vec<Shape>, name String) i32 {
+    var found = -1
+    shapes.Each(fn(i i32, item Shape) void capture(&found, name) { if text.Equal(item.Name, name) { found = i } })
+    found
+}

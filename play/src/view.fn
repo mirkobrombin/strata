@@ -1,0 +1,532 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.text
+import strata.game
+import strata.graph
+import strata.math
+import strata.render
+import strata.runtime
+import strata.screen
+
+fn tone(kind String) screen.Color {
+    if kind == "flow" { return screen.Gray(0.92) }
+    if kind == "number" { return screen.Color { R = 0.36 G = 0.80 B = 0.45 } }
+    if kind == "flag" { return screen.Color { R = 0.92 G = 0.28 B = 0.24 } }
+    if kind == "object" { return screen.Color { R = 0.25 G = 0.58 B = 0.98 } }
+    if kind == "text" { return screen.Color { R = 0.94 G = 0.36 B = 0.78 } }
+    screen.Color { R = 0.98 G = 0.76 B = 0.22 }
+}
+
+/// Color of a node's head, by what the node does.
+fn family(title String) screen.Color {
+    if text.StartsWith(title, "event.") { return screen.Color { R = 0.62 G = 0.13 B = 0.08 } }
+    if text.StartsWith(title, "function.") || text.StartsWith(title, "call:") { return screen.Color { R = 0.36 G = 0.20 B = 0.58 } }
+    if text.StartsWith(title, "get:") || text.StartsWith(title, "set:") { return screen.Color { R = 0.12 G = 0.40 B = 0.24 } }
+    if title == "branch" || title == "sequence" || title == "wait" || text.StartsWith(title, "loop.") { return screen.Gray(0.32) }
+    if text.StartsWith(title, "number.") || text.StartsWith(title, "flag.") || text.StartsWith(title, "object.") || text.StartsWith(title, "vector.") || text.StartsWith(title, "text.") { return screen.Color { R = 0.16 G = 0.34 B = 0.30 } }
+    screen.Color { R = 0.10 G = 0.28 B = 0.52 }
+}
+
+/// Reads the mouse and the keys for the editor.
+fn Reach(app game.App) Hand {
+
+    const scale = app.PointerScale()
+    const across = scale[0]
+    const down = scale[1]
+    const held = app.Device.Input.Control()
+    const right = app.Device.Input.Down(3)
+    Hand {
+        Copy = held && app.Device.Input.Key(7)
+        Turn = right
+        Ahead = way(app, right, game.Key.W, game.Key.S)
+        Side = way(app, right, game.Key.D, game.Key.A)
+        Rise = way(app, right, game.Key.E, game.Key.Q)
+        Fast = app.Device.Held(225)
+        Seconds = app.Seconds
+        X = app.Device.Input.X * across
+        Y = app.Device.Input.Y * down
+        MoveX = app.Device.Input.MoveX * across
+        MoveY = app.Device.Input.MoveY * down
+        Wheel = app.Device.Input.Wheel
+        Down = app.Device.Input.Down(1)
+        Press = app.Device.Input.Pressed(1)
+        Release = app.Device.Input.Released(1)
+        Middle = app.Device.Input.Down(2)
+        Menu = app.Device.Input.Pressed(3)
+        Text = text.Copy(app.Device.Input.Text)
+        Enter = app.Device.Input.Key(40)
+        Escape = app.Device.Input.Key(41)
+        Back = app.Device.Input.Key(42)
+        Delete = app.Device.Input.Key(76)
+        Undo = held && app.Device.Input.Key(29) && !app.Device.Input.Shift()
+        Redo = held && (app.Device.Input.Key(28) || (app.Device.Input.Key(29) && app.Device.Input.Shift()))
+        Save = held && app.Device.Input.Key(22)
+        Play = app.Device.Input.Key(62)
+        Break = app.Device.Input.Key(66)
+        Step = app.Device.Input.Key(67)
+    }
+}
+
+fn way(app game.App, on bool, more game.Key, less game.Key) f64 {
+    var result = 0.0
+    if on && app.Held(more) { result += 1.0 }
+    if on && app.Held(less) { result -= 1.0 }
+    result
+}
+
+/// Cuts a text so that it fits a width.
+fn fit(app game.App, value String, size f64, wide f64) String {
+    var shown = value + ""
+    while shown != "" && app.Canvas.Measure(size, screen.Weight.Regular, shown) > wide { shown = shorter(shown) }
+    shown
+}
+
+fn draw(&app game.App, editor Editor, session Session) void {
+    const wide = app.Canvas.Width()
+    const high = app.Canvas.Height()
+    if editor.Building {
+        stage(&app, editor.Stage)
+        bar(&app, editor, session)
+        return
+    }
+    app.Canvas.Fill(app.Device, screen.Area(0.0, 0.0, wide, high), screen.Color { R = 0.01 G = 0.012 B = 0.018 A = 0.50 }, 0.0)
+    const zoom = editor.Zoom
+    const px = editor.PanX
+    const py = editor.PanY
+    var i = 0
+    while i < editor.board.cables.Len() {
+        const wire = collections.At(editor.board.cables, i)
+        const a = editor.port(wire.from)
+        const b = editor.port(wire.to)
+        const ax = (a.x + px) * zoom
+        const ay = (a.y + py) * zoom
+        const bx = (b.x + px) * zoom
+        const by = (b.y + py) * zoom
+        app.Canvas.Wire(app.Device, ax, ay, bx, by, 2.6 * zoom, tone(a.kind).Fade(0.85))
+        const long = math.Magnitude(bx - ax) + math.Magnitude(by - ay) > 70.0 * zoom
+        if editor.Paint == "" && a.kind != "flow" && zoom > 0.55 && long { live(&app, session, a, (ax + bx) * 0.5, (ay + by) * 0.5, zoom) }
+        i += 1
+    }
+    i = 0
+    while i < editor.board.cards.Len() {
+        node(&app, editor, session, collections.At(editor.board.cards, i))
+        i += 1
+    }
+    i = 0
+    while i < editor.board.ports.Len() {
+        pin(&app, editor, i, zoom)
+        i += 1
+    }
+    if editor.Pull >= 0 {
+        const from = editor.port(editor.Pull)
+        const ax = (from.x + px) * zoom
+        const ay = (from.y + py) * zoom
+        const bx = (editor.X + px) * zoom
+        const by = (editor.Y + py) * zoom
+        if from.output { app.Canvas.Wire(app.Device, ax, ay, bx, by, 2.6 * zoom, tone(from.kind)) } else { app.Canvas.Wire(app.Device, bx, by, ax, ay, 2.6 * zoom, tone(from.kind)) }
+    }
+    if editor.Paint == "" { side(&app, editor) }
+    bar(&app, editor, session)
+    if editor.Search { offers(&app, editor) }
+}
+
+/// Shows the last value that went through a wire.
+fn live(&app game.App, session Session, from port, x f64, y f64, zoom f64) void {
+    const value = session.Machine.Watch(from.node, from.name, true) else { return }
+    if value == "" { return }
+    const shown = fit(app, value, 13.0 * zoom, 90.0 * zoom)
+    const half = app.Canvas.Measure(13.0 * zoom, screen.Weight.Regular, shown) * 0.5 + 7.0 * zoom
+    app.Canvas.Fill(app.Device, screen.Area(x - half, y - 9.0 * zoom, half * 2.0, 18.0 * zoom), screen.Color { R = 0.03 G = 0.035 B = 0.045 A = 0.92 }, 9.0 * zoom)
+    app.Canvas.Center(app.Device, x, y + 4.6 * zoom, 13.0 * zoom, screen.Weight.Regular, tone(from.kind), shown)
+}
+
+fn node(&app game.App, editor Editor, session Session, item card) void {
+    const zoom = editor.Zoom
+    const x = (item.x + editor.PanX) * zoom
+    const y = (item.y + editor.PanY) * zoom
+    const wide = cardWide() * zoom
+    if x > app.Canvas.Width() || y > app.Canvas.Height() || x + wide < 0.0 || y + item.high * zoom < 0.0 { return }
+    var edge = screen.Gray(0.0).Fade(0.6)
+    var border = 1.0
+    if item.node == editor.Selected {
+        edge = game.Accent()
+        border = 2.4
+    }
+    const warm = session.Warmth(item.node) if editor.Paint == "" else 0.0
+    if warm > 0.0 { app.Canvas.Box(app.Device, screen.Area(x, y, wide, item.high * zoom), screen.Box { Fill = game.Accent().Fade(warm * 0.55) Radius = 9.0 * zoom Blur = 12.0 * zoom }) }
+    if item.node == editor.Broken || !item.known {
+        edge = screen.Color { R = 1.0 G = 0.12 B = 0.08 }
+        border = 3.0
+    }
+    if editor.Paint == "" && session.Machine.PausedAt() == item.node {
+        edge = screen.Color { R = 1.0 G = 0.82 B = 0.15 }
+        border = 3.4
+    }
+    app.Canvas.Box(app.Device, screen.Area(x, y, wide, item.high * zoom), screen.Box { Fill = screen.Color { R = 0.055 G = 0.06 B = 0.075 A = 0.93 } Radius = 9.0 * zoom Border = border Edge = edge })
+    app.Canvas.Fill(app.Device, screen.Area(x + 3.0 * zoom, y + 3.0 * zoom, wide - 6.0 * zoom, 23.0 * zoom), family(item.title), 6.0 * zoom)
+    var from = x + 12.0 * zoom
+    if editor.Paint == "" && session.Stops(item.node) {
+        app.Canvas.Ring(app.Device, from + 4.0 * zoom, y + 14.5 * zoom, 3.0 * zoom, 6.0 * zoom, 0.0, 1.0, screen.Color { R = 1.0 G = 0.16 B = 0.10 })
+        from += 16.0 * zoom
+    }
+    discard app.Canvas.Text(app.Device, from, y + 19.6 * zoom, 14.5 * zoom, screen.Weight.Bold, game.White(), item.title)
+}
+
+fn pin(&app game.App, editor Editor, index i32, zoom f64) void {
+    const item = editor.port(index)
+    const x = (item.x + editor.PanX) * zoom
+    const y = (item.y + editor.PanY) * zoom
+    if x < -240.0 || y < -20.0 || x > app.Canvas.Width() + 240.0 || y > app.Canvas.Height() + 20.0 { return }
+    const color = tone(item.kind)
+    if item.linked {
+        app.Canvas.Fill(app.Device, screen.Area(x - 5.0 * zoom, y - 5.0 * zoom, 10.0 * zoom, 10.0 * zoom), color, 5.0 * zoom)
+    } else {
+        app.Canvas.Box(app.Device, screen.Area(x - 5.0 * zoom, y - 5.0 * zoom, 10.0 * zoom, 10.0 * zoom), screen.Box { Fill = screen.Gray(0.05) Radius = 5.0 * zoom Border = 2.0 * zoom Edge = color })
+    }
+    if zoom < 0.45 { return }
+    const size = 13.0 * zoom
+    if item.output {
+        app.Canvas.Right(app.Device, x - 11.0 * zoom, y + 4.6 * zoom, size, screen.Weight.Regular, game.White().Fade(0.8), item.name)
+        return
+    }
+    discard app.Canvas.Text(app.Device, x + 11.0 * zoom, y + 4.6 * zoom, size, screen.Weight.Regular, game.White().Fade(0.8), item.name)
+    if item.linked || item.kind == "flow" { return }
+    const field = screen.Area(x + 76.0 * zoom, y - 9.0 * zoom, item.room * zoom, 18.0 * zoom)
+    const room = (item.room - 12.0) * zoom
+    var shown = fit(app, item.value, size, room)
+    var edge = game.White().Fade(0.16)
+    if editor.Field == index {
+        shown = editor.Entry + "|"
+        while app.Canvas.Measure(size, screen.Weight.Regular, shown) > room { shown = part(shown, 1, text.ByteLen(shown)) }
+        edge = game.Accent()
+    }
+    app.Canvas.Box(app.Device, field, screen.Box { Fill = screen.Gray(0.0).Fade(0.75) Radius = 4.0 * zoom Border = 1.0 Edge = edge })
+    discard app.Canvas.Text(app.Device, field.X + 6.0 * zoom, y + 4.6 * zoom, size, screen.Weight.Regular, color, shown)
+}
+
+/// Draws the variables and the functions of the graph.
+fn side(&app game.App, editor Editor) void {
+    const variables = editor.document.Variables.Len()
+    const functions = editor.document.Functions.Len()
+    app.Canvas.Fill(app.Device, screen.Area(0.0, barHigh(), listWide(), 14.0 + sideRow() * f64.From(variables + functions + 2)), sheetColor(), 0.0)
+    heading(&app, 0, "variables")
+    var i = 0
+    while i < variables {
+        const item = collections.At(editor.document.Variables, i)
+        const y = sideTop() + sideRow() * f64.From(i + 1)
+        const kind = graph.KindName(item.Kind)
+        const value = editor.cell.part == 1 && editor.cell.row == i
+        slot(&app, editor, 14.0, y, 120.0, item.Name, value && editor.cell.column == 0, game.White())
+        discard app.Canvas.Text(app.Device, 144.0, y + 20.0, 15.0, screen.Weight.Regular, tone(kind), kind)
+        slot(&app, editor, 206.0, y, 78.0, item.Value, value && editor.cell.column == 2, tone(kind))
+        discard app.Canvas.Text(app.Device, 296.0, y + 20.0, 17.0, screen.Weight.Regular, game.White().Fade(0.5), "x")
+        i += 1
+    }
+    heading(&app, variables + 1, "functions")
+    i = 0
+    while i < functions {
+        const item = collections.At(editor.document.Functions, i)
+        const y = sideTop() + sideRow() * f64.From(i + variables + 2)
+        const typed = editor.cell.part == 2 && editor.cell.row == i
+        slot(&app, editor, 14.0, y, 120.0, item.Name, typed && editor.cell.column == 0, game.White())
+        slot(&app, editor, 138.0, y, 146.0, item.Pins, typed && editor.cell.column > 0, game.White().Fade(0.7))
+        discard app.Canvas.Text(app.Device, 296.0, y + 20.0, 17.0, screen.Weight.Regular, game.White().Fade(0.5), "x")
+        i += 1
+    }
+}
+
+fn heading(&app game.App, row i32, name String) void {
+    const y = sideTop() + sideRow() * f64.From(row)
+    discard app.Canvas.Text(app.Device, 16.0, y + 20.0, 15.0, screen.Weight.Bold, game.White().Fade(0.55), name)
+    discard app.Canvas.Text(app.Device, 294.0, y + 21.0, 21.0, screen.Weight.Bold, game.Accent(), "+")
+}
+
+/// Draws a small field of the side panel. While it is typed it shows the end of the text.
+fn slot(&app game.App, editor Editor, x f64, y f64, wide f64, value String, typed bool, color screen.Color) void {
+    var shown = fit(app, value, 15.0, wide - 14.0)
+    var edge = game.White().Fade(0.14)
+    if typed {
+        shown = editor.Entry + "|"
+        while app.Canvas.Measure(15.0, screen.Weight.Regular, shown) > wide - 14.0 { shown = part(shown, 1, text.ByteLen(shown)) }
+        edge = game.Accent()
+    }
+    app.Canvas.Box(app.Device, screen.Area(x, y + 3.0, wide, 25.0), screen.Box { Fill = screen.Gray(0.0).Fade(0.5) Radius = 5.0 Border = 1.0 Edge = edge })
+    discard app.Canvas.Text(app.Device, x + 7.0, y + 20.0, 15.0, screen.Weight.Regular, color, shown)
+}
+
+/// Width of a name in the bar, with its margins.
+fn tab(app game.App, name String) f64 { app.Canvas.Measure(19.0, screen.Weight.Bold, name) + 28.0 }
+
+fn barHigh() f64 { 54.0 }
+
+/// Finds the tab at a place of the bar: -2 the scene, -1 the events, then the functions, the materials and the button for
+/// a new material, or -3 for none.
+fn tabAt(app game.App, editor Editor, across f64) i32 {
+    var i = -2
+    var x = 24.0
+    while i < tabCount(editor) {
+        const size = tab(app, tabName(editor, i))
+        if across >= x && across < x + size { return i }
+        x += size + 8.0
+        i += 1
+    }
+    - 3
+}
+
+fn tabName(editor Editor, index i32) String {
+    if index == -2 { return "scene" }
+    if index == -1 { return "events" }
+    const functions = editor.Functions()
+    if index < functions.Len() { return collections.TextAt(functions, index) }
+    if index < functions.Len() + editor.Paints.Len() { return collections.TextAt(editor.Paints, index - functions.Len()) }
+    "+ material"
+}
+
+fn tabCount(editor Editor) i32 { editor.Functions().Len() + editor.Paints.Len() + 1 }
+
+/// Draws the functions, the state of the game and the first problem.
+fn bar(&app game.App, editor Editor, session Session) void {
+    const wide = app.Canvas.Width()
+    app.Canvas.Fill(app.Device, screen.Area(0.0, 0.0, wide, barHigh()), screen.Color { R = 0.03 G = 0.034 B = 0.045 A = 0.95 }, 0.0)
+    var i = -2
+    var x = 24.0
+    const functions = editor.Functions().Len()
+    while i < tabCount(editor) {
+        const name = tabName(editor, i)
+        const size = tab(app, name)
+        var shown = !editor.Building && editor.Paint == name
+        if i < functions { shown = !editor.Building && editor.Paint == "" && editor.scope == name }
+        if i == -1 { shown = !editor.Building && editor.Paint == "" && editor.scope == "" }
+        if i == -2 { shown = editor.Building }
+        if shown { app.Canvas.Fill(app.Device, screen.Area(x, 10.0, size, 34.0), game.Accent().Fade(0.9), 8.0) }
+        var color = game.White()
+        if i >= functions && !shown { color = tone("vector") }
+        discard app.Canvas.Text(app.Device, x + 14.0, 33.5, 19.0, screen.Weight.Bold, color, name)
+        x += size + 8.0
+        i += 1
+    }
+    var state = "Running"
+    if session.Machine.PausedAt() != 0 { state = "Stopped at node " + game.Whole(f64.From(session.Machine.PausedAt())) }
+    var help = "F5 play   F9 breakpoint   F10 step   Ctrl S save   Ctrl Z undo   right click adds   Tab closes"
+    var dirty = editor.Dirty
+    if editor.Paint != "" {
+        state = "Material"
+        help = "F5 play   Ctrl S save   Ctrl Z undo   right click adds   Tab closes"
+    }
+    var words = editor.Notice + ""
+    if editor.Building {
+        state = "Editing"
+        help = "F5 play   Ctrl S save   Ctrl Z undo   Ctrl D copy   hold right and W A S D Q E to fly   Tab closes"
+        dirty = editor.Stage.Dirty
+        words = editor.Stage.Notice + ""
+    }
+    if dirty { state = state + "   changed" }
+    app.Canvas.Right(app.Device, wide - 24.0, 33.5, 19.0, screen.Weight.Bold, game.Accent(), state)
+    app.Canvas.Right(app.Device, wide - 330.0, 33.0, 16.0, screen.Weight.Regular, game.White().Fade(0.62), help)
+    if words == "" && editor.Paint == "" { words = session.Problem + "" }
+    if words == "" { return }
+    const low = app.Canvas.Height() - 62.0
+    app.Canvas.Fill(app.Device, screen.Area(24.0, low, app.Canvas.Measure(20.0, screen.Weight.Regular, words) + 40.0, 40.0), screen.Color { R = 0.45 G = 0.03 B = 0.015 A = 0.92 }, 9.0)
+    discard app.Canvas.Text(app.Device, 44.0, low + 27.0, 20.0, screen.Weight.Regular, game.White(), words)
+}
+
+/// Draws the search for a new node.
+fn offers(&app game.App, editor Editor) void {
+    const zoom = editor.Zoom
+    const x = (editor.placeX + editor.PanX) * zoom
+    const y = (editor.placeY + editor.PanY) * zoom
+    const all = editor.Offers()
+    const rows = 14 if all.Len() > 14 else all.Len()
+    app.Canvas.Box(app.Device, screen.Area(x, y, 260.0 * zoom, (46.0 + 26.0 * f64.From(rows)) * zoom), screen.Box { Fill = screen.Color { R = 0.04 G = 0.045 B = 0.06 A = 0.98 } Radius = 10.0 * zoom Border = 1.5 Edge = game.Accent() })
+    discard app.Canvas.Text(app.Device, x + 14.0 * zoom, y + 27.0 * zoom, 17.0 * zoom, screen.Weight.Bold, game.White(), editor.Filter + "|")
+    var i = 0
+    while i < rows {
+        const color = game.White() if i == 0 else game.White().Fade(0.72)
+        discard app.Canvas.Text(app.Device, x + 14.0 * zoom, y + (58.0 + 26.0 * f64.From(i)) * zoom, 15.0 * zoom, screen.Weight.Regular, color, collections.TextAt(all, i))
+        i += 1
+    }
+}
+
+fn sheetColor() screen.Color { screen.Color { R = 0.035 G = 0.04 B = 0.052 A = 0.90 } }
+
+/// Draws the outline of the selected object, the list and the properties.
+fn stage(&app game.App, placer Placer) void {
+    const wide = app.Canvas.Width()
+    const high = app.Canvas.Height()
+    if placer.Selected >= 0 {
+        const thing = placer.thing()
+        outline(&app, placer.View(), game.Extent { Center = thing.Center(placer.land()) Half = thing.Half() Yaw = thing.Yaw() })
+    }
+    app.Canvas.Fill(app.Device, screen.Area(0.0, barHigh(), listWide(), high - barHigh()), sheetColor(), 0.0)
+    var i = 0
+    while i < 5 {
+        var name = "box"
+        if i == 1 { name = "round" }
+        if i == 2 { name = "lamp" }
+        if i == 3 { name = "model" }
+        if i == 4 { name = "hill" }
+        const x = 16.0 + 59.0 * f64.From(i)
+        app.Canvas.Box(app.Device, screen.Area(x, 66.0, 54.0, 32.0), screen.Box { Fill = game.White().Fade(0.06) Radius = 7.0 Border = 1.0 Edge = game.White().Fade(0.2) })
+        app.Canvas.Center(app.Device, x + 27.0, 87.0, 14.0, screen.Weight.Bold, game.White(), name)
+        i += 1
+    }
+    const rows = math.Whole((high - listTop()) / listRow())
+    i = 0
+    while i < rows && i + placer.scroll < placer.Scene.Things.Len() {
+        const row = i + placer.scroll
+        const thing = collections.At(placer.Scene.Things, row)
+        const y = listTop() + listRow() * f64.From(i)
+        if row == placer.Selected { app.Canvas.Fill(app.Device, screen.Area(8.0, y, listWide() - 16.0, listRow() - 2.0), game.Accent().Fade(0.8), 6.0) }
+        app.Canvas.Fill(app.Device, screen.Area(20.0, y + 8.0, 12.0, 12.0), screen.Color { R = thing.Value(7) G = thing.Value(8) B = thing.Value(9) }, 3.0)
+        discard app.Canvas.Text(app.Device, 44.0, y + 20.0, 17.0, screen.Weight.Regular, game.White(), fit(app, thing.Name, 17.0, 180.0))
+        app.Canvas.Right(app.Device, listWide() - 18.0, y + 20.0, 14.0, screen.Weight.Regular, game.White().Fade(0.45), thing.Kind)
+        i += 1
+    }
+    while i < rows && i + placer.scroll < placer.Scene.Things.Len() + placer.Beings.Len() {
+        const being = collections.At(placer.Beings, i + placer.scroll - placer.Scene.Things.Len())
+        const y = listTop() + listRow() * f64.From(i)
+        if being.Entity == placer.Chosen { app.Canvas.Fill(app.Device, screen.Area(8.0, y, listWide() - 16.0, listRow() - 2.0), game.Accent().Fade(0.8), 6.0) }
+        app.Canvas.Ring(app.Device, 26.0, y + 14.0, 6.0, 1.6, 0.0, 1.0, screen.Color { R = 0.25 G = 0.58 B = 0.98 })
+        discard app.Canvas.Text(app.Device, 44.0, y + 20.0, 17.0, screen.Weight.Regular, game.White(), fit(app, being.Name, 17.0, 170.0))
+        app.Canvas.Right(app.Device, listWide() - 18.0, y + 20.0, 14.0, screen.Weight.Regular, game.White().Fade(0.45), "game" if being.Node == 0 else "graph")
+        i += 1
+    }
+    strip(&app, placer)
+    const found = placer.being()
+    if found >= 0 {
+        const being = collections.At(placer.Beings, found)
+        const box = placer.box(found)
+        outline(&app, placer.View(), box)
+        app.Canvas.Fill(app.Device, screen.Area(wide - sheetWide(), barHigh(), sheetWide(), 26.0 + sheetRow() * 7.0), sheetColor(), 0.0)
+        line(&app, placer, 0, "name", being.Name, false)
+        line(&app, placer, 1, "kind", being.Kind, false)
+        line(&app, placer, 2, "made by", "the project" if being.Node == 0 else "node " + format.I32(being.Node) + ", click to see", false)
+        line(&app, placer, 3, "x", Number(box.Center.X), false)
+        line(&app, placer, 4, "z", Number(box.Center.Z), false)
+        line(&app, placer, 5, "height", Number(box.Center.Y - placer.land().height(box.Center.X, box.Center.Z)), false)
+        line(&app, placer, 6, "turn", Number(box.Yaw * 57.29577951308232), false)
+    }
+    if placer.Selected < 0 { return }
+    const thing = placer.thing()
+    const left = wide - sheetWide()
+    var count = 1
+    while nth(thing.Kind, count - 1) >= 0 { count += 1 }
+    app.Canvas.Fill(app.Device, screen.Area(left, barHigh(), sheetWide(), 26.0 + sheetRow() * f64.From(count + words(thing.Kind))), sheetColor(), 0.0)
+    line(&app, placer, 0, "name", thing.Name, placer.Field == -2)
+    const skin = words(thing.Kind)
+    if skin == 2 { line(&app, placer, 2, "model", thing.Shape, placer.Field == -5) }
+    if skin > 0 { line(&app, placer, 1, "material", thing.Material, placer.Field == -4) }
+    count += skin
+    i = 1 + skin
+    while i < count {
+        const index = nth(thing.Kind, i - 1 - skin)
+        var shown = Number(thing.Value(index))
+        if index == 12 || index == 13 { shown = "yes" if thing.Value(index) >= 0.5 else "no" }
+        line(&app, placer, i, property(index).Name, shown, placer.Field == index)
+        i += 1
+    }
+}
+
+/// Draws the shots, their buttons and the timeline.
+fn strip(&app game.App, placer Placer) void {
+    const wide = app.Canvas.Width()
+    const top = app.Canvas.Height() - stripHigh()
+    app.Canvas.Fill(app.Device, screen.Area(listWide(), top, wide - listWide(), stripHigh()), sheetColor(), 0.0)
+    var i = 0
+    while i < placer.Shots.Len() {
+        const shot = collections.At(placer.Shots, i)
+        const x = listWide() + 14.0 + 130.0 * f64.From(i)
+        var fill = game.White().Fade(0.06)
+        if i == placer.Shot { fill = game.Accent().Fade(0.8) }
+        app.Canvas.Fill(app.Device, screen.Area(x, top + 8.0, 122.0, 28.0), fill, 6.0)
+        var name = shot.Name + ""
+        if i == placer.Shot && placer.Field == -3 { name = placer.Entry + "|" }
+        discard app.Canvas.Text(app.Device, x + 10.0, top + 27.0, 15.0, screen.Weight.Regular, game.White(), fit(app, name, 15.0, 104.0))
+        i += 1
+    }
+    i = 0
+    while i < 4 {
+        var name = "remove"
+        if i == 1 { name = "play" }
+        if i == 2 { name = "+ mark" }
+        if i == 3 { name = "+ shot" }
+        const x = wide - 14.0 - 84.0 * f64.From(i + 1)
+        app.Canvas.Box(app.Device, screen.Area(x + 3.0, top + 8.0, 78.0, 28.0), screen.Box { Fill = game.White().Fade(0.06) Radius = 6.0 Border = 1.0 Edge = game.White().Fade(0.2) })
+        app.Canvas.Center(app.Device, x + 42.0, top + 27.0, 14.5, screen.Weight.Bold, game.White(), name)
+        i += 1
+    }
+    if placer.Shot < 0 { return }
+    const shot = placer.shot()
+    const length = placer.span if placer.hold == 2 else shot.Length()
+    const y = top + 64.0
+    app.Canvas.Line(app.Device, timeAt(0.0, length, wide), y, timeAt(reach(length), length, wide), y, 2.0, game.White().Fade(0.25))
+    var second = 0
+    while f64.From(second) <= reach(length) {
+        const x = timeAt(f64.From(second), length, wide)
+        app.Canvas.Line(app.Device, x, y - 5.0, x, y + 5.0, 1.5, game.White().Fade(0.35))
+        app.Canvas.Center(app.Device, x, y + 21.0, 12.0, screen.Weight.Regular, game.White().Fade(0.5), format.I32(second))
+        second += 1 if reach(length) < 40.0 else 5
+    }
+    i = 0
+    while i < shot.Marks.Len() {
+        const x = timeAt(collections.At(shot.Marks, i).Time, length, wide)
+        const color = game.Accent() if i == placer.Mark else game.White()
+        app.Canvas.Fill(app.Device, screen.Area(x - 7.0, y - 7.0, 14.0, 14.0), color, 7.0)
+        i += 1
+    }
+    const head = timeAt(math.Least(placer.Time, reach(length)), length, wide)
+    app.Canvas.Line(app.Device, head, y - 20.0, head, y + 12.0, 2.5, game.Accent())
+}
+
+/// Draws one row of the properties.
+fn line(&app game.App, placer Placer, row i32, name String, value String, typed bool) void {
+    const left = app.Canvas.Width() - sheetWide()
+    const y = sheetTop() + sheetRow() * f64.From(row)
+    discard app.Canvas.Text(app.Device, left + 20.0, y + 22.0, 17.0, screen.Weight.Regular, game.White().Fade(0.7), name)
+    var shown = value + ""
+    var edge = game.White().Fade(0.16)
+    if typed {
+        shown = placer.Entry + "|"
+        edge = game.Accent()
+    }
+    app.Canvas.Box(app.Device, screen.Area(left + 120.0, y + 3.0, sheetWide() - 140.0, 27.0), screen.Box { Fill = screen.Gray(0.0).Fade(0.6) Radius = 6.0 Border = 1.0 Edge = edge })
+    discard app.Canvas.Text(app.Device, left + 132.0, y + 22.0, 17.0, screen.Weight.Regular, game.White(), fit(app, shown, 17.0, sheetWide() - 164.0))
+}
+
+/// Draws the edges of the box around an object.
+fn outline(&app game.App, seen render.Camera, box game.Extent) void {
+    const center = box.Center
+    const half = box.Half
+    const yaw = box.Yaw
+    const wide = app.Canvas.Width()
+    const high = app.Canvas.Height()
+    var a = 0
+    while a < 8 {
+        for bit in [1, 2, 4] {
+            if (a & bit) != 0 { continue }
+            const one = project(seen, math.Offset(center, yaw, corner(half, a)), wide, high)
+            const two = project(seen, math.Offset(center, yaw, corner(half, a | bit)), wide, high)
+            if one.Z > 0.05 && two.Z > 0.05 { app.Canvas.Line(app.Device, one.X, one.Y, two.X, two.Y, 2.4, game.Accent()) }
+        }
+        a += 1
+    }
+}
+
+fn corner(half math.Vec3, bits i32) math.Vec3 {
+    const x = half.X if (bits & 1) != 0 else -half.X
+    const y = half.Y if (bits & 2) != 0 else -half.Y
+    const z = half.Z if (bits & 4) != 0 else -half.Z
+    math.Vector(x, y, z)
+}
+
+/// Finds a point of the world on the canvas. Z is the distance ahead of the camera.
+fn project(seen render.Camera, at math.Vec3, wide f64, high f64) math.Vec3 {
+    const to = math.Subtract(at, seen.Eye)
+    const far = math.Dot(to, seen.Frame.Ahead)
+    if far < 0.05 { return math.Vector(0.0, 0.0, 0.0) }
+    const x = math.Dot(to, seen.Frame.Side) * seen.Lens / far * high / wide
+    const y = math.Dot(to, seen.Frame.Up) * seen.Lens / far
+    math.Vector((x + 1.0) * 0.5 * wide, (1.0 - y) * 0.5 * high, far)
+}

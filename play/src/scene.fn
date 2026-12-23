@@ -1,0 +1,255 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.parse
+import std.text
+import strata.game
+import strata.math
+import strata.render
+import strata.runtime
+
+/// One number of an object: its limits, its value in a new object and how much a pixel of the mouse changes it.
+struct Property {
+    Name String
+    Start f64
+    Low f64
+    High f64
+    Pace f64
+}
+
+fn PropertyCount() i32 { 17 }
+
+fn property(index i32) Property {
+    if index == 0 { return Property { Name = "x" Start = 0.0 Low = -100000.0 High = 100000.0 Pace = 0.05 } }
+    if index == 1 { return Property { Name = "height" Start = 0.0 Low = -50.0 High = 500.0 Pace = 0.02 } }
+    if index == 2 { return Property { Name = "z" Start = 0.0 Low = -100000.0 High = 100000.0 Pace = 0.05 } }
+    if index == 3 { return Property { Name = "turn" Start = 0.0 Low = -360.0 High = 360.0 Pace = 0.5 } }
+    if index == 4 { return Property { Name = "wide" Start = 1.0 Low = 0.02 High = 400.0 Pace = 0.02 } }
+    if index == 5 { return Property { Name = "high" Start = 1.0 Low = 0.02 High = 400.0 Pace = 0.02 } }
+    if index == 6 { return Property { Name = "deep" Start = 1.0 Low = 0.02 High = 400.0 Pace = 0.02 } }
+    if index == 7 { return Property { Name = "red" Start = 0.6 Low = 0.0 High = 1.0 Pace = 0.004 } }
+    if index == 8 { return Property { Name = "green" Start = 0.6 Low = 0.0 High = 1.0 Pace = 0.004 } }
+    if index == 9 { return Property { Name = "blue" Start = 0.6 Low = 0.0 High = 1.0 Pace = 0.004 } }
+    if index == 10 { return Property { Name = "rough" Start = 0.6 Low = 0.04 High = 1.0 Pace = 0.004 } }
+    if index == 11 { return Property { Name = "metal" Start = 0.0 Low = 0.0 High = 1.0 Pace = 0.004 } }
+    if index == 12 { return Property { Name = "glow" Start = 0.0 Low = 0.0 High = 1.0 Pace = 0.02 } }
+    if index == 13 { return Property { Name = "solid" Start = 1.0 Low = 0.0 High = 1.0 Pace = 0.02 } }
+    if index == 14 { return Property { Name = "strength" Start = 60.0 Low = 0.0 High = 5000.0 Pace = 1.0 } }
+    if index == 16 { return Property { Name = "edge" Start = 0.6 Low = 0.05 High = 1.0 Pace = 0.004 } }
+    Property { Name = "range" Start = 20.0 Low = 1.0 High = 200.0 Pace = 0.1 }
+}
+
+/// Reports whether a kind of object uses a property.
+fn uses(kind String, index i32) bool {
+    if kind == "lamp" { return index < 3 || (index > 6 && index < 10) || index > 13 }
+    if kind == "hill" { return index < 5 || index == 6 || index == 16 }
+    index < 14
+}
+
+fn knownKind(kind String) bool { kind == "box" || kind == "cylinder" || kind == "lamp" || kind == "model" || kind == "hill" }
+
+/// Rows with a text between the name and the numbers of an object: the material and the model.
+fn words(kind String) i32 {
+    if kind == "lamp" || kind == "hill" { return 0 }
+    2 if kind == "model" else 1
+}
+
+/// An object of a scene. Values follow the order of property.
+struct Thing implements collections.Cloner<Thing> {
+    Kind String
+    Name String
+    /// Name of a material, or an empty text for the plain color.
+    Material String = ""
+    /// Name of the model of a model object.
+    Shape String = ""
+    Values [17]f64
+
+    fn Clone(self) Thing { Thing { Kind = text.Copy(self.Kind) Name = text.Copy(self.Name) Material = text.Copy(self.Material) Shape = text.Copy(self.Shape) Values = self.Values } }
+
+    fn Value(self, index i32) f64 {
+        const at = usize.From(index) else { return 0.0 }
+        self.Values[at]
+    }
+
+    fn Set(&self, index i32, value f64) void {
+        const at = usize.From(index) else { return }
+        const about = property(index)
+        self.Values[at] = math.Clamp(value, about.Low, about.High)
+    }
+
+    /// Takes a model with its own size, colors and finish.
+    fn wear(&self, shape Shape) void {
+        self.Shape = shape.Name + ""
+        self.Set(4, tidy(shape.Size.X))
+        self.Set(5, tidy(shape.Size.Y))
+        self.Set(6, tidy(shape.Size.Z))
+        for index in [7, 8, 9, 10, 11] { self.Set(index, 1.0) }
+    }
+
+    /// Center of the object on a ground with hills. Its height counts from the ground to its lower face.
+    fn Center(self, land land) math.Vec3 {
+        const x = self.Values[0]
+        const z = self.Values[2]
+        if self.Kind == "hill" { return math.Vector(x, runtime.ValleyHeight(x, z) + self.Values[1] * 0.5, z) }
+        const half = 0.0 if self.Kind == "lamp" else self.Values[5] * 0.5
+        math.Vector(x, land.height(x, z) + self.Values[1] + half, z)
+    }
+
+    fn Yaw(self) f64 { self.Values[3] * 0.017453292519943295 }
+
+    /// Half of the size along the axes of the object.
+    fn Half(self) math.Vec3 {
+        if self.Kind == "lamp" { return math.Vector(0.15, 0.15, 0.15) }
+        if self.Kind == "hill" { return math.Vector(self.Values[4] * 0.5, math.Magnitude(self.Values[1]) * 0.5, self.Values[6] * 0.5) }
+        const deep = self.Values[4] if self.Kind == "cylinder" else self.Values[6]
+        math.Vector(self.Values[4] * 0.5, self.Values[5] * 0.5, deep * 0.5)
+    }
+}
+
+/// Objects that a project puts into its world.
+struct Scene {
+    Things collections.Vec<Thing>
+
+    fn kind(self, row i32) String {
+        const thing = collections.At(self.Things, row)
+        text.Copy(thing.Kind)
+    }
+
+    /// The hills of the scene, at most as many as the ground takes.
+    fn Hills(self) collections.Vec<runtime.Hill> {
+        var all = collections.NewVec<runtime.Hill>()
+        self.Things.Each(fn(i i32, thing Thing) void capture(&all) {
+            discard i
+            if thing.Kind != "hill" || all.Len() >= runtime.HillLimit() { return }
+            const v = thing.Values
+            all.Push(runtime.Hill { X = v[0]Z = v[2]Wide = v[4] * 0.5 Deep = v[6] * 0.5 Yaw = thing.Yaw() Rise = v[1]Edge = v[16] })
+        })
+        all
+    }
+
+    fn Copy(self) Scene { Scene { Things = collections.CloneVec(self.Things) } }
+
+    fn Encode(self) String {
+        var result = "strata.scene/1\n"
+        var i = 0
+        while i < self.Things.Len() {
+            const thing = collections.At(self.Things, i)
+            i += 1
+            result = result + "object " + thing.Kind + " " + thing.Name + "\n"
+            if thing.Material != "" { result = result + "material " + thing.Material + "\n" }
+            if thing.Shape != "" { result = result + "model " + thing.Shape + "\n" }
+            var j = 0
+            while j < PropertyCount() {
+                const about = property(j)
+                const value = thing.Value(j)
+                if uses(thing.Kind, j) && value != about.Start { result = result + about.Name + " " + Number(value) + "\n" }
+                j += 1
+            }
+        }
+        result
+    }
+}
+
+/// Writes a number with up to three decimals.
+fn Number(value f64) String {
+    const all = math.Whole(math.Floor(math.Magnitude(value) * 1000.0 + 0.5))
+    const rest = all % 1000
+    var result = format.I32(all / 1000)
+    if rest > 0 {
+        result = result + "."
+        if rest < 100 { result = result + "0" }
+        if rest < 10 { result = result + "0" }
+        var tail = rest
+        while tail % 10 == 0 { tail = tail / 10 }
+        result = result + format.I32(tail)
+    }
+    if value < 0.0 && all > 0 { result = "-" + result }
+    result
+}
+
+fn newThing(kind String, name String) Thing {
+    var made = Thing { Kind = kind + "" Name = name + "" Values = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    var i = 0
+    while i < PropertyCount() {
+        made.Set(i, property(i).Start)
+        i += 1
+    }
+    made
+}
+
+/// Reads a scene or names the first line that is wrong.
+fn DecodeScene(source String) Result<Scene, String> {
+    var made = Scene { Things = collections.NewVec<Thing>() }
+    var rest = source + "\n"
+    var number = 0
+    while rest != "" {
+        const end = text.Find(rest, "\n") else { break }
+        const line = part(rest, 0, end)
+        rest = part(rest, end + 1, text.ByteLen(rest))
+        number += 1
+        const where = "scene line " + format.I32(number) + ": "
+        if number == 1 {
+            if line != "strata.scene/1" { return .Err("a scene must begin with strata.scene/1") }
+            continue
+        }
+        if line == "" { continue }
+        const gap = text.Find(line, " ") else { return .Err(where + "no value") }
+        const name = part(line, 0, gap)
+        const value = part(line, gap + 1, text.ByteLen(line))
+        if name == "object" {
+            const between = text.Find(value, " ") else { return .Err(where + "an object needs a kind and a name") }
+            const kind = part(value, 0, between)
+            if !knownKind(kind) { return .Err(where + "unknown kind " + kind) }
+            made.Things.Push(newThing(kind, part(value, between + 1, text.ByteLen(value))))
+            continue
+        }
+        if made.Things.Len() == 0 { return .Err(where + "a value before the first object") }
+        if name == "material" {
+            made.Things.Edit(made.Things.Len() - 1, fn(&thing Thing) void capture(value) { thing.Material = value + "" })
+            continue
+        }
+        if name == "model" && made.kind(made.Things.Len() - 1) == "model" {
+            made.Things.Edit(made.Things.Len() - 1, fn(&thing Thing) void capture(value) { thing.Shape = value + "" })
+            continue
+        }
+        const amount = parse.F64(value) else { return .Err(where + name + " needs a number") }
+        const last = made.Things.Len() - 1
+        const kind = made.kind(last)
+        var index = 0
+        while index < PropertyCount() && (property(index).Name != name || !uses(kind, index)) { index += 1 }
+        if index == PropertyCount() { return .Err(where + "a " + kind + " has no " + name) }
+        made.Things.Edit(last, fn(&thing Thing) void capture(index, amount) { thing.Set(index, amount) })
+    }
+    .Ok(made)
+}
+
+/// Look of a solid with a material, or 0 when no material has the name.
+fn patternOf(paints collections.Vec<String>, name String) i32 {
+    var pattern = 0
+    paints.Each(fn(i i32, item String) void capture(&pattern, name) { if text.Equal(item, name) { pattern = 100 + i } })
+    pattern
+}
+
+/// Creates the entity of an object and returns it. Shape is the number of its model, or -1. An object whose model is missing
+/// shows its box.
+fn build(&world game.World, thing Thing, pattern i32, shape i32) i32 {
+    const center = thing.Center(land { hills = collections.CloneVec(world.Hills) })
+    const entity = world.Spawn(game.Place { Position = center Yaw = thing.Yaw() })
+    world.Name(entity, thing.Name)
+    if thing.Kind == "hill" { return entity }
+    const color = math.Vector(thing.Values[7], thing.Values[8], thing.Values[9])
+    const origin = math.Vector(0.0, 0.0, 0.0)
+    if thing.Kind == "lamp" {
+        world.Shine(entity, render.Lamp { Position = origin Color = math.Scale(color, thing.Values[14]) Range = thing.Values[15]Size = 0.15 })
+        world.Attach(entity, render.Solid { Position = origin Size = math.Vector(0.11, 0.11, 0.11) Round = true Color = color Glows = true })
+        return entity
+    }
+    const half = thing.Half()
+    world.Attach(entity, render.Solid { Position = origin Size = half Round = thing.Kind == "cylinder" Color = color Rough = thing.Values[10]Metal = thing.Values[11]Glows = thing.Values[12] >= 0.5 Pattern = pattern Model = shape })
+    const low = thing.Values[1] < 1.2 && thing.Values[1] + thing.Values[5] > 0.25
+    if thing.Values[13] >= 0.5 && low {
+        world.Fence(entity, runtime.Wall { X = center.X Z = center.Z Wide = half.X Deep = half.Z Yaw = thing.Yaw() })
+    }
+    entity
+}

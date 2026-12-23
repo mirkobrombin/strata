@@ -1,0 +1,167 @@
+package strata.play
+
+import strata.game
+import strata.math
+import strata.render
+import strata.runtime
+import strata.screen
+
+fn Accent() screen.Color { screen.Color { R = 0.96 G = 0.38 B = 0.06 } }
+
+/// What the player asked the menu for.
+enum Order {
+    None
+    Drive
+    Again
+    Paint
+    Screen
+    Leave
+}
+
+/// The menu beside the car. It stops the game while it is open.
+struct Menu {
+    Open bool = false
+    /// The game has not been driven yet.
+    First bool = false
+    Garage bool = false
+    Row i32 = 0
+    /// Number of the chosen paint, or -1 for the paint of the graph.
+    Coat i32 = -1
+    /// Seconds since it opened.
+    age f64 = 0.0
+
+    fn Show(&self) void {
+        self.Open = true
+        self.Garage = false
+        self.Row = 0
+        self.age = 0.0
+    }
+
+    fn Rows(self) i32 { coatCount() + 1 if self.Garage else 5 }
+
+    /// Moves the choice and starts again at the other end.
+    fn Move(&self, by i32) void {
+        const rows = self.Rows()
+        self.Row = (self.Row + by + rows) % rows
+    }
+
+    /// Goes back one page or closes the menu.
+    fn Back(&self) Order {
+        if self.Garage {
+            self.Garage = false
+            self.Row = 1
+            return Order.None
+        }
+        self.leave()
+        Order.Drive
+    }
+
+    fn leave(&self) void {
+        self.Open = false
+        self.First = false
+    }
+
+    /// Carries out the chosen row.
+    fn Choose(&self) Order {
+        if self.Garage {
+            if self.Row == coatCount() { return self.Back() }
+            self.Coat = self.Row
+            return Order.Paint
+        }
+        if self.Row == 1 {
+            self.Garage = true
+            self.Row = self.Coat if self.Coat > 0 else 0
+            return Order.None
+        }
+        if self.Row == 2 { return Order.Screen }
+        if self.Row == 4 { return Order.Leave }
+        const again = self.Row == 3
+        self.leave()
+        Order.Again if again else Order.Drive
+    }
+}
+
+fn coatCount() i32 { 8 }
+
+/// Paints of the garage and their names.
+fn coat(row i32) math.Vec3 {
+    const list = [math.Vector(0.42, 0.012, 0.010), math.Vector(0.80, 0.20, 0.015), math.Vector(0.82, 0.55, 0.03), math.Vector(0.03, 0.22, 0.10),
+        math.Vector(0.015, 0.10, 0.42), math.Vector(0.22, 0.03, 0.30), math.Vector(0.62, 0.63, 0.65), math.Vector(0.012, 0.013, 0.016)]
+    const at = usize.From(row) else { return list[0] }
+    list[at]
+}
+
+fn coatName(row i32) String {
+    const list = ["Signal red", "Voxel orange", "Sunset yellow", "Mangrove", "Bay blue", "Neon violet", "Pearl", "Midnight"]
+    const at = usize.From(row) else { return "" }
+    list[at] + ""
+}
+
+/// Looks at the car from the front, so that it stands to the right of the menu.
+fn portrait(world game.World, ride runtime.Ride, seconds f64) render.Camera {
+    const turn = ride.Yaw + 0.62 + 0.20 * math.Sine(seconds * 0.22)
+    const out = math.Vector(math.Sine(turn), 0.0, math.Cosine(turn))
+    const x = ride.X + out.X * 5.6
+    const z = ride.Z + out.Z * 5.6
+    const eye = math.Vector(x, math.Most(ride.Y + 0.75, world.Ground(x, z) + 0.45), z)
+    const left = math.Vector(-out.Z, 0.0, out.X)
+    game.LookAt(eye, math.Vector(ride.X + left.X * 1.35, ride.Y + 0.40, ride.Z + left.Z * 1.35), 1.7)
+}
+
+/// Height of the first row and the distance between rows on the panel.
+fn lineTop() f64 { 400.0 }
+
+fn lineHigh() f64 { 70.0 }
+
+fn lean(&app game.App, age f64) void {
+    const settled = math.Ease(6.0, age)
+    app.Canvas.Tilt(120.0, 540.0, 0.44 + 0.70 * (1.0 - settled), 1500.0)
+}
+
+/// The row of the panel under the pointer, or -1. The panel must lean already.
+fn rowAt(app game.App, menu Menu, x f64, y f64) i32 {
+    const at = app.Canvas.Under(x, y)
+    if at[0] < 110.0 || at[0] > 760.0 || at[1] < lineTop() { return -1 }
+    const row = math.Whole(math.Floor((at[1] - lineTop()) / lineHigh()))
+    row if row < menu.Rows() else -1
+}
+
+fn rowName(menu Menu, row i32, full bool) String {
+    if menu.Garage { return "Back" if row == coatCount() else coatName(row) }
+    if row == 0 { return "Drive" if menu.First else "Continue" }
+    if row == 1 { return "Garage" }
+    if row == 2 { return "Window" if full else "Full screen" }
+    if row == 3 { return "Start again" }
+    "Leave"
+}
+
+/// Draws the leaning panel.
+fn paintMenu(&app game.App, menu Menu, title String) void {
+    const shade = screen.Color { R = 0.012 G = 0.015 B = 0.024 A = 0.80 }
+    const share = math.Ease(7.0, menu.age)
+    lean(&app, menu.age)
+    app.Canvas.Quad(app.Device, [-300.0, -400.0, 830.0, -400.0, 700.0, 1480.0, -300.0, 1480.0], 0.0, shade.Fade(share))
+    app.Canvas.Quad(app.Device, [830.0, -400.0, 842.0, -400.0, 712.0, 1480.0, 700.0, 1480.0], 0.0, Accent().Fade(share))
+    app.Canvas.Mark(app.Device, 172.0, 236.0, 150.0)
+    discard app.Canvas.Text(app.Device, 250.0, 242.0, 64.0, screen.Weight.Bold, game.White().Fade(share), "Garage" if menu.Garage else title + "")
+    discard app.Canvas.Text(app.Device, 253.0, 286.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6 * share), "Strata GT")
+    var row = 0
+    while row < menu.Rows() {
+        const y = lineTop() + lineHigh() * f64.From(row)
+        const chosen = row == menu.Row
+        var ink = game.White().Fade(0.72 * share)
+        if chosen {
+            app.Canvas.Quad(app.Device, [110.0, y, 700.0, y, 680.0, y + lineHigh() - 8.0, 110.0, y + lineHigh() - 8.0], 0.0, Accent().Fade(share))
+            ink = screen.Color { R = 0.03 G = 0.03 B = 0.04 A = share }
+        }
+        discard app.Canvas.Text(app.Device, 138.0, y + 45.0, 38.0, screen.Weight.Bold, ink, rowName(menu, row, app.Full()))
+        if menu.Garage && row < coatCount() {
+            const paint = coat(row)
+            const color = screen.Color { R = math.Root(paint.X) G = math.Root(paint.Y) B = math.Root(paint.Z) }
+            app.Canvas.Box(app.Device, screen.Area(600.0, y + 13.0, 36.0, 36.0), screen.Box { Fill = color Radius = 18.0 Border = 2.5 Edge = game.White().Fade(0.9) })
+        }
+        row += 1
+    }
+    discard app.Canvas.Text(app.Device, 138.0, 1062.0, 24.0, screen.Weight.Regular, game.White().Fade(0.55 * share), "W S  choose     Enter  take     Esc  back")
+    app.Canvas.Flat()
+}

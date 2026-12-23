@@ -1,0 +1,309 @@
+strata.graph/1
+variable passed number 0
+variable running flag false
+variable rival1 object
+variable rival2 object
+variable rival3 object
+variable rival4 object
+function pace rival:object lane:number rank:number
+function lit car:object
+node 1 event.start - 0 0
+node 2 sky.set - 220 0
+value 2 height 0.5
+value 2 turn 2.6
+value 2 light 0.17
+value 2 exposure 3.4
+node 3 weather.set - 440 0
+value 3 rain 0
+value 3 wet 0.7
+node 4 loop.count - 660 0
+value 4 count 30
+node 5 number.multiply - 660 220
+value 5 b 46
+node 6 number.add - 880 220
+value 6 a -590
+node 7 number.remainder - 880 380
+value 7 b 2
+node 8 number.mix - 1100 380
+value 8 a 6.4
+value 8 b -6.4
+node 9 lamp.street - 1100 120
+node 10 loop.count - 1320 0
+value 10 count 8
+node 11 number.multiply - 1320 220
+value 11 b 160
+node 12 number.add - 1540 220
+value 12 a -400
+node 13 gate.place - 1540 60
+value 13 color 0.06 0.45 1.0
+node 14 car.add - 1760 0
+value 14 z -526
+value 14 lane 1.9
+value 14 paint 0.02 0.10 0.42
+node 15 set:rival1 - 1980 0
+node 16 car.add - 2200 0
+value 16 z -532.5
+value 16 lane -1.9
+value 16 paint 0.55 0.55 0.57
+node 17 set:rival2 - 2420 0
+node 18 car.add - 2640 0
+value 18 z -539
+value 18 lane 1.9
+value 18 paint 0.015 0.016 0.018
+node 19 set:rival3 - 2860 0
+node 20 car.add - 3080 0
+value 20 z -545.5
+value 20 lane -1.9
+value 20 paint 0.62 0.22 0.01
+node 21 set:rival4 - 3300 0
+node 22 call:lit - 3520 0
+node 23 call:lit - 3740 0
+node 24 call:lit - 3960 0
+node 25 call:lit - 4180 0
+node 26 player - 4400 160
+node 27 car.headlamps - 4400 0
+value 27 on true
+node 28 car.pilot - 4620 0
+value 28 lane 1.9
+value 28 top 0
+value 28 courage 0.5
+node 30 wait - 0 600
+value 30 seconds 1
+node 31 screen.message - 220 600
+value 31 text 3
+value 31 seconds 0.9
+node 32 sound.chime - 440 600
+value 32 pitch 440
+value 32 level 0.3
+node 33 wait - 660 600
+value 33 seconds 1
+node 34 screen.message - 880 600
+value 34 text 2
+value 34 seconds 0.9
+node 35 sound.chime - 1100 600
+value 35 pitch 440
+value 35 level 0.3
+node 36 wait - 1320 600
+value 36 seconds 1
+node 37 screen.message - 1540 600
+value 37 text 1
+value 37 seconds 0.9
+node 38 sound.chime - 1760 600
+value 38 pitch 440
+value 38 level 0.3
+node 39 wait - 1980 600
+value 39 seconds 1
+node 40 screen.message - 2200 600
+value 40 text GO
+value 40 seconds 1.2
+node 41 sound.chime - 2420 600
+value 41 pitch 880
+value 41 level 0.4
+node 42 car.release - 2640 600
+node 43 set:running - 2860 600
+value 43 value true
+node 44 clock.start - 3080 600
+node 45 player - 2640 760
+node 50 event.tick - 0 1000
+node 51 get:running - 0 1160
+node 52 branch - 220 1000
+node 53 get:rival1 - 440 1160
+node 54 call:pace - 440 1000
+value 54 lane 1.9
+value 54 rank 0
+node 55 get:rival2 - 660 1160
+node 56 call:pace - 660 1000
+value 56 lane -1.9
+value 56 rank 1
+node 57 get:rival3 - 880 1160
+node 58 call:pace - 880 1000
+value 58 lane 1.9
+value 58 rank 2
+node 59 get:rival4 - 1100 1160
+node 60 call:pace - 1100 1000
+value 60 lane -1.9
+value 60 rank 3
+node 61 player - 1320 1160
+node 62 car.rank - 1540 1160
+node 63 screen.place - 1540 1000
+node 70 event.gate - 0 1500
+node 71 player - 0 1700
+node 72 object.equal - 220 1700
+node 73 branch - 440 1500
+node 74 get:passed - 660 1700
+node 75 number.add - 880 1700
+value 75 b 1
+node 76 number.equal - 1100 1700
+node 77 branch - 1100 1500
+node 78 set:passed - 1320 1500
+node 79 entity.tint - 1540 1500
+value 79 color 0.10 1.0 0.45
+node 80 screen.count - 1760 1500
+value 80 text Gate
+value 80 total 8
+node 81 get:passed - 1760 1700
+node 82 number.absolute - 1980 1700
+node 83 number.greater - 2200 1700
+value 83 b 6
+node 84 branch - 2200 1500
+node 85 clock.add - 2420 1700
+value 85 seconds 3
+node 86 screen.message - 2640 1700
+value 86 text Missed: 3 seconds
+value 86 seconds 1.5
+node 87 sound.chime - 2420 1500
+value 87 pitch 660
+value 87 level 0.3
+node 88 get:passed - 2640 1300
+node 89 number.equal - 2860 1300
+value 89 b 8
+node 90 branch - 2860 1500
+node 91 clock.stop - 3080 1500
+node 92 set:running - 3300 1500
+value 92 value false
+node 93 screen.message - 3520 1500
+value 93 text Finish
+value 93 seconds 8
+node 94 car.pilot - 3740 1500
+value 94 lane 0
+value 94 top 14
+value 94 courage 0.4
+node 95 player - 3740 1700
+node 100 event.key.r - 0 2000
+node 101 game.restart - 220 2000
+node 110 function.enter pace 0 0
+node 111 car.state pace 0 200
+node 112 player pace 0 400
+node 113 car.state pace 220 400
+node 114 number.subtract pace 440 300
+node 115 number.multiply pace 660 300
+value 115 b -0.10
+node 116 number.most pace 880 300
+value 116 b -13
+node 117 number.least pace 1100 300
+value 117 b 6
+node 118 number.subtract pace 1320 300
+value 118 a 47
+node 119 number.add pace 1540 300
+node 120 car.pilot pace 1760 0
+value 120 courage 0.68
+node 130 function.enter lit 0 0
+node 131 car.headlamps lit 220 0
+value 131 on true
+link 1 next 2 run
+link 2 next 3 run
+link 3 next 4 run
+link 4 body 9 run
+link 4 index 5 a
+link 5 result 6 b
+link 6 result 9 z
+link 4 index 7 a
+link 7 result 8 amount
+link 8 result 9 lane
+link 4 done 10 run
+link 10 body 13 run
+link 10 index 11 a
+link 11 result 12 b
+link 12 result 13 z
+link 10 done 14 run
+link 14 next 15 run
+link 14 car 15 value
+link 15 next 16 run
+link 16 next 17 run
+link 16 car 17 value
+link 17 next 18 run
+link 18 next 19 run
+link 18 car 19 value
+link 19 next 20 run
+link 20 next 21 run
+link 20 car 21 value
+link 21 next 22 run
+link 14 car 22 car
+link 22 next 23 run
+link 16 car 23 car
+link 23 next 24 run
+link 18 car 24 car
+link 24 next 25 run
+link 20 car 25 car
+link 25 next 27 run
+link 26 car 27 car
+link 27 next 28 run
+link 26 car 28 car
+link 28 next 30 run
+link 30 next 31 run
+link 31 next 32 run
+link 32 next 33 run
+link 33 next 34 run
+link 34 next 35 run
+link 35 next 36 run
+link 36 next 37 run
+link 37 next 38 run
+link 38 next 39 run
+link 39 next 40 run
+link 40 next 41 run
+link 41 next 42 run
+link 45 car 42 car
+link 42 next 43 run
+link 43 next 44 run
+link 50 next 52 run
+link 51 value 52 test
+link 52 yes 54 run
+link 53 value 54 rival
+link 54 next 56 run
+link 55 value 56 rival
+link 56 next 58 run
+link 57 value 58 rival
+link 58 next 60 run
+link 59 value 60 rival
+link 60 next 63 run
+link 61 car 62 car
+link 62 place 63 place
+link 62 total 63 total
+link 70 next 73 run
+link 70 car 72 a
+link 71 car 72 b
+link 72 result 73 test
+link 73 yes 77 run
+link 74 value 75 a
+link 70 number 76 a
+link 75 result 76 b
+link 76 result 77 test
+link 77 yes 78 run
+link 75 result 78 value
+link 78 next 79 run
+link 70 gate 79 entity
+link 79 next 80 run
+link 81 value 80 value
+link 80 next 84 run
+link 70 lane 82 a
+link 82 result 83 a
+link 83 result 84 test
+link 84 yes 85 run
+link 85 next 86 run
+link 84 no 87 run
+link 86 next 90 run
+link 87 next 90 run
+link 88 value 89 a
+link 89 result 90 test
+link 90 yes 91 run
+link 91 next 92 run
+link 92 next 93 run
+link 93 next 94 run
+link 95 car 94 car
+link 100 next 101 run
+link 110 next 120 run
+link 110 rival 111 car
+link 110 rival 120 car
+link 110 lane 120 lane
+link 112 car 113 car
+link 111 z 114 a
+link 113 z 114 b
+link 114 result 115 a
+link 115 result 116 a
+link 116 result 117 a
+link 110 rank 118 b
+link 117 result 119 b
+link 118 result 119 a
+link 119 result 120 top
+link 130 next 131 run
+link 130 car 131 car

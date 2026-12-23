@@ -1,0 +1,403 @@
+package strata.play
+
+import sinty.collections
+import std.fs
+import std.text
+import strata.game
+import strata.graph
+import strata.math
+import strata.render
+import strata.runtime
+
+fn opened(source String) Session {
+    const machine = Prepare(source) else problem { panic(problem) }
+    var made = Session { Director = NewDirector(Project {}) Machine = machine Project = Project {} source = source + "" saved = source + "" Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = Scene { Things = collections.NewVec<Thing>() } sceneFile = "" Shots = collections.NewVec<Shot>() shotsFile = "" Paints = collections.NewVec<Paint>() Shapes = collections.NewVec<Shape>() models = collections.NewVec<render.Model>() }
+    const filmed = fs.ReadTextSync("../projects/valley/shots.txt", 65536) else { panic("the shots are missing") }
+    const shots = DecodeShots(filmed) else reason { panic(reason) }
+    made.Director.Shots = shots
+    made.fire("event.start", graph.NoValues())
+    made
+}
+
+fn valley() String {
+    const project = OpenProject("../projects/valley") else reason { panic(reason) }
+    const source = fs.ReadTextSync(project.Graph, 65536) else { panic("the graph is missing") }
+    source
+}
+
+fn swap(source String, old String, fresh String) String {
+    const at = text.Find(source, old) else { panic("nothing to replace") }
+    part(source, 0, at) + fresh + part(source, at + text.ByteLen(old), text.ByteLen(source))
+}
+
+/// Drives the player along the road until the clock of the simulation reaches the limit.
+fn drive(&session Session, seconds i32) void {
+    var i = 0
+    while i < seconds * 60 {
+        const controls = session.Director.World.Guide(session.Director.Player, 0.0, 44.0, 0.7)
+        session.Step(controls, 2, 1.0 / 60.0)
+        i += 1
+    }
+}
+
+test "the graph of the valley runs a race from the first gate to the last" {
+    var session = opened(valley())
+    expect(session.Problem == "" && !session.Director.Timing && session.Director.Time == 0.0)
+    expect(session.Director.gates.Len() == 6)
+    expect(!session.Director.World.Lit(session.Director.Player))
+    drive(&session, 7)
+    expect(session.Director.Timing && session.Director.Time > 0.0)
+    expect(session.Director.World.Lit(session.Director.Player))
+    drive(&session, 40)
+    expect(session.Problem == "")
+    expect(!session.Director.Timing && session.Director.Count == 6.0 && session.Director.Message == "Finish")
+    expect(session.Director.Time > 15.0 && session.Director.Time < 35.0)
+}
+
+test "a changed graph changes the game" {
+    const source = valley()
+    const changed = swap(source, "variable gates number 6", "variable gates number 2")
+    var session = opened(changed)
+    expect(session.Director.gates.Len() == 2)
+    drive(&session, 20)
+    expect(session.Director.Message == "Finish" && session.Director.Count == 2.0)
+}
+
+test "a node that names a missing object reports itself" {
+    var session = opened("strata.graph/1\nnode 1 event.start - 0 0\nnode 2 car.headlamps - 0 0\nlink 1 next 2 run\n")
+    session.Step(runtime.Inputs {}, 2, 1.0 / 60.0)
+    expect(session.Problem == "node 2: this object is not a car")
+}
+
+fn point(editor Editor, node i32, name String, output bool) port { editor.port(editor.board.portOf(node, name, output)) }
+
+/// Moves the mouse between two places in graph units with the left button held.
+fn stroke(&editor Editor, ax f64, ay f64, bx f64, by f64) void {
+    const x = editor.PanX
+    const y = editor.PanY
+    editor.Handle(Hand { X = ax + x Y = ay + y Down = true Press = true })
+    editor.Handle(Hand { X = bx + x Y = by + y MoveX = bx - ax MoveY = by - ay Down = true })
+    editor.Handle(Hand { X = bx + x Y = by + y Release = true })
+}
+
+test "the mouse moves a node and undo brings it back" {
+    const source = valley()
+    var editor = NewEditor(source)
+    const before = editor.Source()
+    stroke(&editor, 40.0, 10.0, 140.0, 60.0)
+    const moved = point(editor, 1, "next", true)
+    expect(moved.x == 304.0 && editor.Selected == 1 && editor.Dirty)
+    expect(editor.Undo() && editor.Source() == before)
+    expect(editor.Redo() && point(editor, 1, "next", true).x == 304.0)
+}
+
+test "the mouse pulls a wire off and puts it back" {
+    var editor = NewEditor(valley())
+    const out = point(editor, 2, "next", true)
+    const into = point(editor, 3, "run", false)
+    stroke(&editor, into.x, into.y, into.x - 60.0, into.y + 90.0)
+    expect(!point(editor, 3, "run", false).linked)
+    stroke(&editor, out.x, out.y, into.x, into.y)
+    expect(point(editor, 3, "run", false).linked && editor.Notice == "")
+    const number = point(editor, 4, "value", true)
+    stroke(&editor, number.x, number.y, into.x, into.y)
+    expect(editor.Notice == "a number cannot feed a flow")
+}
+
+test "values and new nodes come from the keyboard" {
+    var editor = NewEditor(valley())
+    const pin = point(editor, 3, "seconds", false)
+    const x = editor.PanX
+    const y = editor.PanY
+    editor.Handle(Hand { X = pin.x + 120.0 + x Y = pin.y + y Down = true Press = true })
+    expect(editor.Typing() && editor.Entry == "5")
+    editor.Handle(Hand { Back = true Text = "12" })
+    editor.Handle(Hand { Enter = true })
+    expect(point(editor, 3, "seconds", false).value == "12")
+    editor.Handle(Hand { X = 900.0 + x Y = 40.0 + y Menu = true })
+    editor.Handle(Hand { Text = "chime" })
+    editor.Handle(Hand { Enter = true })
+    const added = point(editor, editor.Selected, "pitch", false)
+    expect(added.x == 900.0)
+    editor.Handle(Hand { Delete = true })
+    expect(editor.Undo())
+}
+
+test "a breakpoint stops the graph and a step goes one node further" {
+    var session = opened(valley())
+    session.ToggleBreak(3)
+    session.Restart()
+    expect(session.Machine.PausedAt() == 3 && session.Director.Message == "")
+    session.Continue(true)
+    expect(session.Machine.PausedAt() == 5 && session.Director.Message == "Drive through the gate")
+    session.Continue(false)
+    expect(session.Machine.PausedAt() == 0 && session.Director.gates.Len() == 6)
+    session.cool(0.0)
+    expect(session.Warmth(3) == 1.0 && session.Warmth(23) == 0.0)
+}
+
+fn barrier() String { "strata.scene/1\nobject box Barrier\nx 0\nz 0\nturn 20\nwide 9\nhigh 1.2\ndeep 0.6\n" }
+
+test "numbers keep three decimals" {
+    expect(Number(0.6) == "0.6" && Number(-12.05) == "-12.05" && Number(3.0) == "3" && Number(-0.0001) == "0" && Number(7.007) == "7.007")
+}
+
+test "a scene keeps its text and names a wrong line" {
+    const scene = DecodeScene(barrier()) else reason { panic(reason) }
+    expect(scene.Encode() == "strata.scene/1\nobject box Barrier\nturn 20\nwide 9\nhigh 1.2\ndeep 0.6\n")
+    const broken = DecodeScene("strata.scene/1\nobject lamp A\nwide 3\n")
+    match broken {
+        Ok(value): { panic("a lamp has no width") }
+        Err(reason): { expect(reason == "scene line 3: a lamp has no wide") }
+    }
+}
+
+test "an object across the road stops the car and answers to its name" {
+    var session = opened(valley())
+    const read = DecodeScene(barrier()) else reason { panic(reason) }
+    var scene = read
+    const at = game.OnRoad(-150.0, 0.0)
+    scene.Things.Edit(0, fn(&thing Thing) void capture(at) {
+        thing.Set(0, at.Position.X)
+        thing.Set(2, at.Position.Z)
+        thing.Set(4, 30.0)
+    })
+    session.Director.Arrange(scene)
+    expect(session.Director.World.Find("Barrier") != 0)
+    drive(&session, 12)
+    expect(session.Director.World.Ride(session.Director.Player).Z < -140.0)
+    session.Director.Arrange(Scene { Things = collections.NewVec<Thing>() })
+    expect(session.Director.World.Find("Barrier") == 0)
+    drive(&session, 8)
+    expect(session.Director.World.Ride(session.Director.Player).Z > -100.0)
+}
+
+test "the mouse picks an object, drags it on the ground and types a value" {
+    var placer = newPlacer()
+    placer.Eye = math.Vector(0.0, runtime.ValleyHeight(0.0, -20.0) + 6.0, -20.0)
+    placer.Tilt = -0.3
+    placer.Add("box", 0.0, 0.0)
+    placer.choose(-1)
+    const box = collections.At(placer.Scene.Things, 0)
+    const at = project(placer.View(), box.Center(placer.land()), 1920.0, 1080.0)
+    placer.Handle(Hand { X = at.X Y = at.Y Down = true Press = true }, 1920.0, 1080.0)
+    expect(placer.Selected == 0)
+    placer.Handle(Hand { X = at.X + 100.0 Y = at.Y MoveX = 100.0 Down = true }, 1920.0, 1080.0)
+    placer.Handle(Hand { X = at.X + 100.0 Y = at.Y Release = true }, 1920.0, 1080.0)
+    const moved = collections.At(placer.Scene.Things, 0)
+    expect(moved.Value(0) < -1.0 && math.Magnitude(moved.Value(2)) < 1.0)
+    const row = sheetTop() + sheetRow() * 6.5
+    placer.Handle(Hand { X = 1800.0 Y = row Down = true Press = true }, 1920.0, 1080.0)
+    placer.Handle(Hand { X = 1800.0 Y = row Release = true }, 1920.0, 1080.0)
+    expect(placer.Typing() && placer.Entry == "1")
+    placer.Handle(Hand { Back = true Text = "4.5" }, 1920.0, 1080.0)
+    placer.Handle(Hand { Enter = true }, 1920.0, 1080.0)
+    expect(placer.thing().Value(4) == 4.5)
+    expect(placer.Undo() && placer.thing().Value(4) == 1.0)
+    expect(placer.Undo() && placer.thing().Value(0) == 0.0)
+    expect(placer.Undo() && placer.Scene.Things.Len() == 0)
+}
+
+fn click(&editor Editor, x f64, y f64) void {
+    editor.Handle(Hand { X = x Y = y Down = true Press = true })
+    editor.Handle(Hand { X = x Y = y Release = true })
+}
+
+test "the side panel makes, renames and types a variable" {
+    var editor = NewEditor(valley())
+    const count = editor.document.Variables.Len()
+    const line = sideTop() + sideRow() * (f64.From(count) + 1.5)
+    click(&editor, 296.0, sideTop() + 10.0)
+    expect(editor.document.Variables.Len() == count + 1)
+    click(&editor, 40.0, line)
+    expect(editor.Typing() && editor.Entry == "value")
+    editor.Handle(Hand { Text = "_x" })
+    editor.Handle(Hand { Enter = true })
+    click(&editor, 160.0, line)
+    const made = collections.At(editor.document.Variables, count)
+    expect(made.Name == "value_x" && graph.KindName(made.Kind) == "flag" && made.Value == "false")
+    click(&editor, 296.0, sideTop() + sideRow() * 1.5)
+    expect(text.StartsWith(editor.Notice, "node ") && editor.document.Variables.Len() == count + 1)
+    click(&editor, 296.0, line)
+    expect(editor.document.Variables.Len() == count)
+}
+
+test "a shot passes its marks smoothly and turns the short way" {
+    const source = "strata.shots/1\nshot intro\nmark 0 0 2 0 3 0 1.5\nmark 2 10 2 0 -3 0 1.5\nmark 4 20 4 0 -2.8 0.1 2\n"
+    const shots = DecodeShots(source) else reason { panic(reason) }
+    expect(EncodeShots(shots) == source)
+    const shot = collections.At(shots, 0)
+    const first = shot.At(2.0) else { panic("no camera") }
+    expect(first.Eye.X == 10.0 && shot.Length() == 4.0)
+    var time = 0.0
+    var before = 0.0
+    while time < 4.0 {
+        const now = shot.At(time) else { panic("no camera") }
+        expect(now.Eye.X >= before && now.Eye.X - before < 0.4)
+        expect(math.Magnitude(math.Wrap(now.Yaw - 3.2)) < 0.4)
+        before = now.Eye.X
+        time += 0.05
+    }
+    const wrong = DecodeShots("strata.shots/1\nshot a\nmark 0 1 2\n")
+    match wrong {
+        Ok(value): { panic("the mark is short") }
+        Err(reason): { expect(reason == "shots line 3: a mark has seven numbers") }
+    }
+}
+
+test "the timeline keeps, moves and removes marks" {
+    var placer = newPlacer()
+    const wide = 1920.0
+    const high = 1080.0
+    const top = high - stripHigh()
+    stroke2(&placer, wide - 14.0 - 84.0 * 3.5, top + 20.0, 0.0)
+    expect(placer.Shots.Len() == 1 && placer.Shot == 0)
+    stroke2(&placer, wide - 14.0 - 84.0 * 2.5, top + 20.0, 0.0)
+    stroke2(&placer, timeAt(4.0, 0.0, wide), top + 64.0, 0.0)
+    expect(math.Magnitude(placer.Time - 4.0) < 0.01)
+    placer.Eye = math.Vector(30.0, 40.0, 0.0)
+    stroke2(&placer, wide - 14.0 - 84.0 * 2.5, top + 20.0, 0.0)
+    expect(placer.shot().Marks.Len() == 2 && placer.shot().Length() == 4.0)
+    const from = timeAt(4.0, 4.0, wide)
+    stroke2(&placer, from, top + 64.0, timeAt(6.0, 4.0, wide) - from)
+    expect(math.Magnitude(placer.shot().Length() - 6.0) < 0.01)
+    placer.Handle(Hand { X = 900.0 Y = 500.0 Delete = true }, wide, high)
+    expect(placer.shot().Marks.Len() == 1)
+    expect(placer.Undo() && placer.Undo() && placer.shot().Length() == 4.0)
+}
+
+fn stroke2(&placer Placer, x f64, y f64, by f64) void {
+    placer.Handle(Hand { X = x Y = y Down = true Press = true }, 1920.0, 1080.0)
+    if by != 0.0 { placer.Handle(Hand { X = x + by Y = y MoveX = by Down = true }, 1920.0, 1080.0) }
+    placer.Handle(Hand { X = x + by Y = y Release = true }, 1920.0, 1080.0)
+}
+
+test "a graph plays a shot and hears when it ends" {
+    const ended = valley() + "node 90 event.camera.done - 0 1200\nnode 91 game.restart - 220 1200\nlink 90 next 91 run\nnode 92 event.key.enter - 0 1300\nnode 93 camera.play - 220 1300\nvalue 93 shot fly\nlink 92 next 93 run\n"
+    var session = opened(ended)
+    session.fire("event.key.enter", graph.NoValues())
+    expect(session.Machine.Faults.Len() == 1 && collections.At(session.Machine.Faults, 0).Message == "no shot is named fly")
+    session = opened(ended)
+    const shots = DecodeShots("strata.shots/1\nshot fly\nmark 0 0 2 0 0 0 1.5\nmark 1 10 2 0 0 0 1.5\n") else reason { panic(reason) }
+    session.Director.Shots = shots
+    session.fire("event.key.enter", graph.NoValues())
+    drive(&session, 0)
+    session.Step(runtime.Inputs {}, 2, 0.5)
+    expect(session.Director.Film == 0 && !session.Director.Restart)
+    session.Step(runtime.Inputs {}, 2, 0.6)
+    expect(session.Director.Film == -1 && session.Director.Restart)
+}
+
+test "a material becomes steps and names a wrong node" {
+    const source = "strata.graph/1\nnode 1 surface - 600 0\nvalue 1 rough 0.3\nnode 2 place.face - 0 0\nnode 3 noise - 200 0\nvalue 3 scale 0.5\nnode 4 vector.split - 400 0\nnode 5 color.mix - 500 0\nvalue 5 a 1 0 0\nvalue 5 b 0 0 1\nlink 2 place 3 place\nlink 3 color 4 a\nlink 4 y 5 amount\nlink 5 result 1 color\n"
+    const document = graph.Decode(source) else problem { panic(problem.Text()) }
+    const look = Bake(document) else problem { panic(problem.Text()) }
+    const head = look.Row(0)
+    expect(head[0] == 10.0 && look.Rows() == 11)
+    const mix = look.Row(whole(head[1]))
+    expect(mix[0] == 22.0 && look.Row(whole(mix[3]))[0] == 42.0)
+    const looped = graph.Decode("strata.graph/1\nnode 1 surface - 0 0\nnode 2 number.sine - 0 0\nnode 3 number.sine - 0 0\nlink 2 result 3 a\nlink 3 result 2 a\nlink 2 result 1 rough\n") else problem { panic(problem.Text()) }
+    match Bake(looped) {
+        Ok(value): { panic("the wires form a loop") }
+        Err(problem): { expect(problem.Node == 2 && problem.Message == "the wires form a loop") }
+    }
+}
+
+test "a model object keeps its model and takes the size of the file" {
+    var placer = newPlacer()
+    placer.Shapes.Push(Shape { Name = "crate" Size = math.Vector(2.0, 1.5, 3.0) })
+    placer.Add("model", 0.0, 0.0)
+    expect(placer.thing().Shape == "crate" && placer.thing().Value(6) == 3.0)
+    const scene = DecodeScene(placer.Scene.Encode()) else reason { panic(reason) }
+    const thing = collections.At(scene.Things, 0)
+    expect(thing.Kind == "model" && thing.Shape == "crate" && thing.Name == "crate 1" && thing.Value(5) == 1.5)
+}
+
+test "a hill lifts the ground, the car on it and the objects of the scene" {
+    var session = opened(valley())
+    const at = game.OnRoad(-300.0, 1.9)
+    const flat = session.Director.World.Ride(session.Director.Player).Y
+    var hill = newThing("hill", "ramp")
+    hill.Set(0, at.Position.X)
+    hill.Set(1, 5.0)
+    hill.Set(2, at.Position.Z)
+    hill.Set(4, 40.0)
+    hill.Set(6, 40.0)
+    var box = newThing("box", "crate")
+    box.Set(0, at.Position.X + 3.0)
+    box.Set(2, at.Position.Z)
+    var things = collections.NewVec<Thing>()
+    things.Push($box)
+    things.Push($hill)
+    const scene = Scene { Things = things }
+    session.Director.Arrange(scene)
+    const ride = session.Director.World.Ride(session.Director.Player)
+    expect(math.Magnitude(ride.Y - flat - 5.0) < 0.01)
+    const crate = session.Director.World.Place(session.Director.World.Find("crate"))
+    expect(math.Magnitude(crate.Position.Y - runtime.ValleyHeight(crate.Position.X, crate.Position.Z) - 5.5) < 0.01)
+    const read = DecodeScene(scene.Encode()) else reason { panic(reason) }
+    expect(runtime.Lift(read.Hills(), at.Position.X, at.Position.Z) == 5.0 && runtime.Lift(read.Hills(), at.Position.X + 30.0, at.Position.Z) == 0.0)
+}
+
+test "the night project counts down, races four cars and ranks the player" {
+    const project = OpenProject("../projects/night") else reason { panic(reason) }
+    const source = fs.ReadTextSync(project.Graph, 65536) else { panic("the graph is missing") }
+    var session = opened(source)
+    session.Project = project
+    session.Restart()
+    expect(session.Problem == "" && session.Director.traces.Len() == 5 && session.Director.gates.Len() == 8)
+    const beings = session.Director.Beings()
+    expect(beings.Len() == 1 + 30 + 8 + 4)
+    expect(collections.At(beings, 31).Name == "gate 1" && collections.At(beings, 31).Node == 13)
+    var i = 0
+    while i < 180 {
+        session.Step(runtime.Inputs { Throttle = 1.0 }, 2, 1.0 / 60.0)
+        i += 1
+    }
+    expect(!session.Director.Timing && math.Magnitude(session.Director.World.Ride(session.Director.Player).Speed) < 0.5)
+    drive(&session, 60)
+    expect(session.Problem == "" && session.Director.Message == "Finish" && !session.Director.Timing)
+    expect(session.Director.Rank >= 1.0 && session.Director.Field == 5.0 && session.Director.Count == 8.0)
+}
+
+test "the map puts the right side to the right and the way ahead up" {
+    const here = math.Vector(100.0, 0.0, 50.0)
+    const north = Bearing(here, 3.141592653589793, math.Vector(110.0, 0.0, 30.0))
+    expect(math.Magnitude(north[0] - 10.0) < 0.001 && math.Magnitude(north[1] - 20.0) < 0.001)
+    const back = Bearing(here, 0.0, math.Vector(110.0, 0.0, 30.0))
+    expect(math.Magnitude(back[0] + 10.0) < 0.001 && math.Magnitude(back[1] + 20.0) < 0.001)
+}
+
+test "the menu changes the paint, goes back and starts the drive" {
+    var menu = Menu {}
+    menu.Show()
+    menu.First = true
+    menu.Move(1)
+    discard menu.Choose()
+    expect(menu.Garage && menu.Row == 0)
+    menu.Move(-1)
+    expect(menu.Row == coatCount())
+    menu.Move(-1)
+    const painted = match menu.Choose() {
+        Paint: true
+        _: false
+    }
+    expect(painted && menu.Coat == coatCount() - 1 && menu.Open)
+    discard menu.Back()
+    expect(!menu.Garage && menu.Row == 1 && menu.Open)
+    menu.Move(-1)
+    const driven = match menu.Choose() {
+        Drive: true
+        _: false
+    }
+    expect(driven && !menu.Open && !menu.First)
+}
+
+test "an open menu holds the world still" {
+    var session = opened(valley())
+    const player = session.Director.Player
+    const before = session.Director.World.Ride(player)
+    session.Menu.Show()
+    session.Step(runtime.Inputs { Throttle = 1.0 }, 60, 0.5)
+    expect(session.Director.World.Ride(player).Z == before.Z)
+}

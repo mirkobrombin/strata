@@ -1,0 +1,215 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.parse
+import std.text
+import strata.graph
+import strata.render
+
+/// The node types of a material. Codes are the operations of material.glsl.
+fn Surfaces() graph.Catalog {
+    var all = graph.EmptyCatalog()
+    all.AddValue("surface", 70, "color:vector rough:number metal:number glow:number")
+    all.AddValue("place.face", 7, "> place:vector")
+    all.AddValue("place.object", 1, "> place:vector")
+    all.AddValue("place.world", 2, "> place:vector")
+    all.AddValue("face.direction", 3, "> direction:vector")
+    all.AddValue("time.now", 4, "> seconds:number")
+    all.AddValue("object.color", 5, "> color:vector")
+    all.AddValue("noise", 60, "place:vector scale:number > color:vector")
+    all.AddValue("number.value", 0, "value:number > result:number")
+    all.AddValue("number.add", 10, "a:number b:number > result:number")
+    all.AddValue("number.subtract", 11, "a:number b:number > result:number")
+    all.AddValue("number.multiply", 12, "a:number b:number > result:number")
+    all.AddValue("number.divide", 13, "a:number b:number > result:number")
+    all.AddValue("number.remainder", 14, "a:number b:number > result:number")
+    all.AddValue("number.least", 15, "a:number b:number > result:number")
+    all.AddValue("number.most", 16, "a:number b:number > result:number")
+    all.AddValue("number.absolute", 17, "a:number > result:number")
+    all.AddValue("number.floor", 18, "a:number > result:number")
+    all.AddValue("number.sine", 19, "a:number > result:number")
+    all.AddValue("number.root", 21, "a:number > result:number")
+    all.AddValue("number.mix", 22, "a:number b:number amount:number > result:number")
+    all.AddValue("number.fraction", 23, "a:number > result:number")
+    all.AddValue("number.edge", 24, "low:number high:number a:number > result:number")
+    all.AddValue("color.value", 0, "value:vector > result:vector")
+    all.AddValue("color.mix", 22, "a:vector b:vector amount:number > result:vector")
+    all.AddValue("vector.make", 40, "x:number y:number z:number > result:vector")
+    all.AddValue("vector.split", 41, "a:vector > x:number y:number z:number")
+    all.AddValue("vector.add", 10, "a:vector b:vector > result:vector")
+    all.AddValue("vector.subtract", 11, "a:vector b:vector > result:vector")
+    all.AddValue("vector.multiply", 12, "a:vector b:vector > result:vector")
+    all.AddValue("vector.scale", 12, "a:vector amount:number > result:vector")
+    all.AddValue("vector.length", 44, "a:vector > result:number")
+    all.AddValue("vector.dot", 46, "a:vector b:vector > result:number")
+    all
+}
+
+/// The steps of a compiled material, eight numbers each.
+struct Look {
+    Steps collections.Vec<f64>
+
+    fn Rows(self) i32 { self.Steps.Len() / 8 }
+
+    fn Row(self, row i32) [8]f64 {
+        var values [8]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        var i usize = 0
+        while i < 8 {
+            const at = i32.From(i) else { 0 }
+            values[i] = collections.RealAt(self.Steps, row * 8 + at)
+            i += 1
+        }
+        values
+    }
+}
+
+/// A result that was computed already.
+struct baked {
+    node i32
+    part i32
+    step i32
+}
+
+struct baker {
+    steps collections.Vec<f64>
+    done collections.Vec<baked>
+    /// Nodes whose inputs are being computed.
+    open collections.Vec<i32>
+    problems collections.Vec<graph.Problem>
+
+    fn fail(&self, node i32, pin String, message String) i32 {
+        self.problems.Push(graph.Problem { Node = node Pin = pin + "" Message = message + "" })
+        0
+    }
+
+    fn step(&self, node i32, values [8]f64) i32 {
+        const row = self.steps.Len() / 8
+        if row >= render.StepLimit() { return self.fail(node, "", "a material has at most 63 steps") }
+        for value in values { self.steps.Push(value) }
+        row
+    }
+
+    fn known(self, node i32, part i32) i32 {
+        var found = -1
+        self.done.Each(fn(i i32, item baked) void capture(&found, node, part) {
+            discard i
+            if item.node == node && item.part == part { found = item.step }
+        })
+        found
+    }
+
+    /// Computes what arrives at an input and returns its step.
+    fn input(&self, document graph.Document, catalog graph.Catalog, node i32, pin String, vector bool) i32 {
+        match document.Source(node, pin) {
+            Some(link): { return self.output(document, catalog, link.From, link.Out) }
+            None: {}
+        }
+        const typed = document.Constant(node, pin) else { "" }
+        var v [8]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        if typed == "" { return self.step(node, v) }
+        var rest = typed + " "
+        var i usize = 0
+        const wanted usize = 3 if vector else 1
+        while i < wanted {
+            const gap = text.Find(rest, " ") else { return self.fail(node, pin, "expected three numbers") }
+            const value = parse.F64(part(rest, 0, gap)) else { return self.fail(node, pin, "expected three numbers" if vector else "expected a number") }
+            v[4 + i] = value
+            rest = part(rest, gap + 1, text.ByteLen(rest))
+            i += 1
+        }
+        if !vector {
+            v[5] = v[4]
+            v[6] = v[4]
+        }
+        self.step(node, v)
+    }
+
+    fn output(&self, document graph.Document, catalog graph.Catalog, id i32, pin String) i32 {
+        const at = document.IndexOf(id)
+        if at < 0 { return self.fail(id, "", "the node does not exist") }
+        const node = collections.At(document.Nodes, at)
+        const kind = catalog.Find(node.Kind) else { return self.fail(id, "", "unknown node type " + node.Kind) }
+        var part = 0
+        if kind.Code == 41 {
+            if pin == "y" { part = 1 }
+            if pin == "z" { part = 2 }
+        }
+        const old = self.known(id, part)
+        if old >= 0 { return old }
+        var i = 0
+        while i < self.open.Len() {
+            if collections.IntAt(self.open, i) == id { return self.fail(id, "", "the wires form a loop") }
+            i += 1
+        }
+        self.open.Push(id)
+        var v [8]f64 = [f64.From(kind.Code + part), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        var slot usize = 1
+        i = 0
+        while i < kind.Pins.Len() {
+            const about = collections.At(kind.Pins, i)
+            i += 1
+            if about.Output { continue }
+            v[slot] = f64.From(self.input(document, catalog, id, about.Name, graph.KindName(about.Kind) == "vector"))
+            slot += 1
+        }
+        discard self.open.Pop()
+        if kind.Code == 0 {
+            const same = i32.From(v[1]) else { 0 }
+            return same
+        }
+        const row = self.step(id, v)
+        self.done.Push(baked { node = id part = part step = row })
+        row
+    }
+}
+
+/// Turns a material graph into steps, or names the node that is wrong.
+fn Bake(document graph.Document) Result<Look, graph.Problem> {
+    const catalog = Surfaces()
+    var made = baker { steps = collections.NewVec<f64>() done = collections.NewVec<baked>() open = collections.NewVec<i32>() problems = collections.NewVec<graph.Problem>() }
+    var last = 0
+    var i = 0
+    while i < document.Nodes.Len() {
+        const node = collections.At(document.Nodes, i)
+        i += 1
+        if node.Kind != "surface" { continue }
+        if last != 0 { return .Err(graph.Problem { Node = node.Id Pin = "" Message = "a material has one surface" }) }
+        last = node.Id
+    }
+    if last == 0 { return .Err(graph.Problem { Node = 0 Pin = "" Message = "the material has no surface" }) }
+    for value in [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] { made.steps.Push(value) }
+    const color = made.input(document, catalog, last, "color", true)
+    const rough = made.input(document, catalog, last, "rough", false)
+    const metal = made.input(document, catalog, last, "metal", false)
+    const glow = made.input(document, catalog, last, "glow", false)
+    if made.problems.Len() > 0 { return .Err(collections.At(made.problems, 0)) }
+    const count = made.steps.Len() / 8 - 1
+    const head = [count, color, rough, metal, glow]
+    i = 0
+    for value in head {
+        made.steps.Put(i, f64.From(value))
+        i += 1
+    }
+    const steps = replace made.steps with collections.NewVec<f64>()
+    .Ok(Look { Steps = steps })
+}
+
+/// The graph of a new material.
+fn blankMaterial() String { "strata.graph/1\nnode 1 surface - 700 160\nvalue 1 color 0.6 0.6 0.6\nvalue 1 rough 0.5\n" }
+
+/// A material of a project: its name and its graph as text.
+struct Paint implements collections.Cloner<Paint> {
+    Name String
+    Source String
+    /// The text in the file, or an empty text for a new material.
+    Kept String = ""
+
+    fn Clone(self) Paint { Paint { Name = text.Copy(self.Name) Source = text.Copy(self.Source) Kept = text.Copy(self.Kept) } }
+}
+
+fn paintRow(paints collections.Vec<Paint>, name String) i32 {
+    var found = -1
+    paints.Each(fn(i i32, item Paint) void capture(&found, name) { if text.Equal(item.Name, name) { found = i } })
+    found
+}

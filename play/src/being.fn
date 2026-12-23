@@ -1,0 +1,24 @@
+package strata.play
+
+import sinty.collections
+import strata.game
+import strata.runtime
+
+
+/// The ground on which the editor works.
+struct land {
+    hills collections.Vec<runtime.Hill>
+
+    fn height(self, x f64, z f64) f64 { game.Ground(self.hills, x, z) }
+}
+
+/// An entity that a graph made, or the player, as the editor lists it.
+struct Being implements collections.Cloner<Being> {
+    Entity i32
+    Name String
+    Kind String
+    /// Node that made the entity, or 0.
+    Node i32
+
+    fn Clone(self) Being { Being { Entity = self.Entity Name = self.Name + "" Kind = self.Kind + "" Node = self.Node } }
+}

@@ -1,0 +1,365 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import strata.game
+import strata.graph
+import strata.math
+import strata.render
+import strata.runtime
+
+/// An arch over the road that reports the cars that pass it.
+struct gate {
+    entity i32
+    z f64
+    number i32
+}
+
+/// Where a car was before the last step.
+struct trace {
+    car i32
+    z f64
+}
+
+/// An entity and the node that made it.
+struct maker {
+    entity i32
+    node i32
+    kind String
+}
+
+struct chime {
+    pitch f64
+    level f64
+}
+
+/// The world of a running graph. It answers the nodes and collects what the screen and the speakers need.
+struct Director implements graph.Host {
+    World game.World
+    Player i32
+    /// Whether the player has no pilot and follows the controls.
+    Driven bool = true
+    Time f64 = 0.0
+    Timing bool = false
+    Message String = ""
+    /// Seconds for which the message stays.
+    Shown f64 = 0.0
+    Label String = ""
+    Count f64 = 0.0
+    Total f64 = 0.0
+    Restart bool = false
+    /// Place in a race and number of cars, or zero for none.
+    Rank f64 = 0.0
+    Field f64 = 0.0
+    makers collections.Vec<maker>
+    gates collections.Vec<gate>
+    traces collections.Vec<trace>
+    chimes collections.Vec<chime>
+    /// Entities that come from the scene, in its order.
+    built collections.Vec<i32>
+    /// Camera moves of the project, the one that runs now or -1, and its time.
+    Shots collections.Vec<Shot>
+    /// Names of the materials in the order of their numbers.
+    Paints collections.Vec<String>
+    /// Models of the project in the order of their numbers.
+    Shapes collections.Vec<Shape>
+    Film i32 = -1
+    FilmTime f64 = 0.0
+
+    fn Answer(&self, request graph.Request) graph.Reply {
+        const v = request.Values
+        const it = whole(v[0])
+        var reply = graph.Accept()
+        if request.Code == 1 {
+            if v[0] < -90000.0 || v[0] > 90000.0 { return graph.Refuse("the gate is outside the valley") }
+            if self.gates.Len() >= 40 { return graph.Refuse("there are 40 gates already") }
+            const entity = game.AddArch(&self.World, v[0], color(v, 1))
+            const number = self.gates.Len() + 1
+            self.gates.Push(gate { entity = entity z = v[0]number = number })
+            self.sign(entity, "gate", number, request.Node)
+            reply.Values[0] = f64.From(entity)
+            reply.Values[1] = f64.From(number)
+        }
+        if request.Code == 2 {
+            if !self.World.Exists(it) { return graph.Refuse("there is no such object") }
+            self.World.Tint(it, color(v, 1))
+        }
+        if request.Code == 3 {
+            if !self.World.Exists(it) { return graph.Refuse("there is no such object") }
+            if it == self.Player { return graph.Refuse("the player cannot be removed") }
+            self.forget(it)
+            self.World.Remove(it)
+        }
+        if request.Code == 4 {
+            if self.traces.Len() >= 8 { return graph.Refuse("there are eight cars already") }
+            const car = self.add(v[0], v[1])
+            const number = self.traces.Len()
+            self.World.Paint(car, color(v, 2))
+            self.sign(car, "car", number, request.Node)
+            reply.Values[0] = f64.From(car)
+        }
+        if request.Code == 5 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            self.World.Headlamps(it, v[1] != 0.0)
+        }
+        if request.Code == 6 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            self.World.Pilot(it, game.Pilot { Lane = v[1]Top = math.Clamp(v[2], 0.0, 90.0) Courage = math.Clamp(v[3], 0.1, 0.85) })
+            if it == self.Player { self.Driven = false }
+        }
+        if request.Code == 7 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            self.World.Drive(it, runtime.Inputs {})
+            if it == self.Player { self.Driven = true }
+        }
+        if request.Code == 8 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            self.World.Reset(it, v[1], v[2])
+            self.mark(it)
+        }
+        if request.Code == 9 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            self.World.Paint(it, color(v, 1))
+        }
+        if request.Code == 10 {
+            self.Time = 0.0
+            self.Timing = true
+        }
+        if request.Code == 11 { self.Timing = false }
+        if request.Code == 12 { self.Time += v[0] }
+        if request.Code == 13 {
+            self.Message = request.Text + ""
+            self.Shown = v[1]
+        }
+        if request.Code == 14 {
+            self.Label = request.Text + ""
+            self.Count = v[1]
+            self.Total = v[2]
+        }
+        if request.Code == 15 { self.chimes.Push(chime { pitch = math.Clamp(v[0], 40.0, 6000.0) level = math.Clamp(v[1], 0.0, 1.0) }) }
+        if request.Code == 16 {
+            self.World.Sky.Height = v[0]
+            self.World.Sky.Turn = v[1]
+            self.World.Sky.Light = math.Most(0.0, v[2])
+            self.World.Sky.Exposure = math.Most(0.0, v[3])
+        }
+        if request.Code == 17 {
+            self.World.Sky.Rain = math.Clamp(v[0], 0.0, 1.0)
+            self.World.Sky.Wet = math.Clamp(v[1], 0.0, 1.0)
+        }
+        if request.Code == 18 {
+            const lamp = game.AddStreetLamp(&self.World, v[0], v[1])
+            const number = self.makers.Len() + 1
+            self.sign(lamp, "lamp", number, request.Node)
+            reply.Values[0] = f64.From(lamp)
+        }
+        if request.Code == 19 { self.Restart = true }
+        if request.Code == 20 {
+            if !self.World.Exists(it) { return graph.Refuse("there is no such object") }
+            if self.World.IsCar(it) { return graph.Refuse("a car moves only by driving") }
+            self.World.Shift(it, color(v, 1))
+        }
+        if request.Code == 21 {
+            const row = shotRow(self.Shots, request.Text)
+            if row < 0 { return graph.Refuse("no shot is named " + request.Text) }
+            self.Film = row
+            self.FilmTime = 0.0
+        }
+        if request.Code == 22 { self.Film = -1 }
+        if request.Code == 27 {
+            self.Rank = v[0]
+            self.Field = v[1]
+        }
+        if request.Code == 34 {
+            if !self.World.Exists(it) { return graph.Refuse("there is no such object") }
+            const at = self.World.Place(it)
+            reply.Values[0] = at.Position.X
+            reply.Values[1] = at.Position.Y
+            reply.Values[2] = at.Position.Z
+            reply.Values[3] = at.Yaw * 57.29577951308232
+        }
+        if request.Code == 35 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            const z = self.World.Ride(it).Z
+            var place = 1.0
+            var i = 0
+            while i < self.traces.Len() {
+                const other = self.traceAt(i).car
+                if other != it && self.World.Ride(other).Z > z { place += 1.0 }
+                i += 1
+            }
+            reply.Values[0] = place
+            reply.Values[1] = f64.From(self.traces.Len())
+        }
+        if request.Code == 30 { reply.Values[0] = f64.From(self.Player) }
+        if request.Code == 31 {
+            if !self.has(it) { return graph.Refuse("this object is not a car") }
+            const ride = self.World.Ride(it)
+            reply.Values[0] = ride.Speed
+            reply.Values[1] = ride.Z
+            reply.Values[2] = self.World.Lane(it)
+        }
+        if request.Code == 32 {
+            reply.Values[0] = self.Time
+            reply.Values[1] = 1.0 if self.Timing else 0.0
+        }
+        if request.Code == 33 {
+            const found = self.World.Find(request.Text)
+            if found == 0 { return graph.Refuse("no object is named " + request.Text) }
+            reply.Values[0] = f64.From(found)
+        }
+        if request.Code < 1 || request.Code > 35 { return graph.Refuse("this node has no action") }
+        reply
+    }
+
+    /// Puts the objects of a scene in the world in place of the ones from before.
+    fn Arrange(&self, scene Scene) void {
+        while self.built.Len() > 0 {
+            const old = self.built.RemoveAt(self.built.Len() - 1)
+            self.World.Remove(old)
+        }
+        self.World.Sculpt(scene.Hills())
+        var i = 0
+        while i < scene.Things.Len() {
+            const thing = collections.At(scene.Things, i)
+            const pattern = patternOf(self.Paints, thing.Material)
+            const shape = shapeRow(self.Shapes, thing.Shape)
+            const entity = build(&self.World, thing, pattern, shape)
+            self.built.Push(entity)
+            i += 1
+        }
+    }
+
+    /// Moves the running shot on. Returns true when it ends.
+    fn roll(&self, seconds f64) bool {
+        if self.Film < 0 { return false }
+        self.FilmTime += seconds
+        if self.FilmTime < collections.At(self.Shots, self.Film).Length() { return false }
+        self.Film = -1
+        true
+    }
+
+    fn add(&self, z f64, lane f64) i32 {
+        const car = self.World.AddCar(game.StrataGT(), z, lane)
+        self.traces.Push(trace { car = car z = z })
+        car
+    }
+
+    /// Names an entity that a node made and remembers the node.
+    fn sign(&self, entity i32, kind String, number i32, node i32) void {
+        self.World.Name(entity, kind + " " + format.I32(number))
+        self.makers.Push(maker { entity = entity node = node kind = kind + "" })
+    }
+
+    /// Lists the player and the entities that the graph made.
+    fn Beings(self) collections.Vec<Being> {
+        var all = collections.NewVec<Being>()
+        all.Push(Being { Entity = self.Player Name = "player" Kind = "car" Node = 0 })
+        var i = 0
+        while i < self.makers.Len() {
+            self.makers.Visit(i, fn(item maker) void capture(&all, self) {
+                if self.World.Exists(item.entity) { all.Push(Being { Entity = item.entity Name = self.World.Called(item.entity) Kind = item.kind + "" Node = item.node }) }
+            })
+            i += 1
+        }
+        all
+    }
+
+    fn has(self, car i32) bool {
+        var found = false
+        self.traces.Each(fn(i i32, item trace) void capture(&found, car) {
+            discard i
+            if item.car == car { found = true }
+        })
+        found
+    }
+
+    /// Takes the present place of a car as the start of its next step.
+    fn mark(&self, car i32) void {
+        const z = self.World.Ride(car).Z
+        var i = 0
+        while i < self.traces.Len() {
+            self.traces.Edit(i, fn(&item trace) void capture(car, z) {
+                if item.car == car { item.z = z }
+            })
+            i += 1
+        }
+    }
+
+    fn forget(&self, entity i32) void {
+        var i = self.traces.Len()
+        while i > 0 {
+            i -= 1
+            if self.traceAt(i).car == entity { discard self.traces.RemoveAt(i) }
+        }
+        i = self.gates.Len()
+        while i > 0 {
+            i -= 1
+            if self.gateAt(i).entity == entity { discard self.gates.RemoveAt(i) }
+        }
+    }
+
+    fn traceAt(self, row i32) trace {
+        var found = trace { car = 0 z = 0.0 }
+        self.traces.Visit(row, fn(item trace) void capture(&found) { found = item })
+        found
+    }
+
+    fn gateAt(self, row i32) gate {
+        var found = gate { entity = 0 z = 0.0 number = 0 }
+        self.gates.Visit(row, fn(item gate) void capture(&found) { found = item })
+        found
+    }
+
+    /// Lists the gates that cars passed since the last call, in the order of their places.
+    fn crossings(&self) collections.Vec<crossing> {
+        var all = collections.NewVec<crossing>()
+        var i = 0
+        while i < self.traces.Len() {
+            const before = self.traceAt(i)
+            const now = self.World.Ride(before.car).Z
+            const lane = self.World.Lane(before.car)
+            self.gates.Each(fn(row i32, item gate) void capture(&all, before, now, lane) {
+                discard row
+                if before.z < item.z && now >= item.z {
+                    all.Push(crossing { gate = item.entity number = item.number car = before.car lane = lane })
+                }
+            })
+            self.mark(before.car)
+            i += 1
+        }
+        all
+    }
+}
+
+struct crossing {
+    gate i32
+    number i32
+    car i32
+    lane f64
+}
+
+fn whole(value f64) i32 {
+    const number = i32.From(value) else { return 0 }
+    number
+}
+
+fn color(values [12]f64, first usize) math.Vec3 { math.Vector(values[first], values[first + 1], values[first + 2]) }
+
+/// Makes the world in which a graph starts, with the car of the player where the project wants it.
+fn NewDirector(project Project) Director {
+    var made = Director {
+        World = game.NewWorld()
+        Player = 0
+        gates = collections.NewVec<gate>()
+        traces = collections.NewVec<trace>()
+        chimes = collections.NewVec<chime>()
+        built = collections.NewVec<i32>()
+        Shots = collections.NewVec<Shot>()
+        Paints = collections.NewVec<String>()
+        Shapes = collections.NewVec<Shape>()
+        makers = collections.NewVec<maker>()
+    }
+    made.Player = made.add(project.Z, project.Lane)
+    made
+}

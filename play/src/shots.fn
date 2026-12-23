@@ -1,0 +1,168 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.parse
+import std.text
+import strata.math
+import strata.render
+
+/// Place, direction and lens of the camera at a time of a shot.
+struct Mark implements collections.Cloner<Mark> {
+    Time f64
+    Eye math.Vec3
+    Yaw f64
+    Tilt f64
+    Lens f64 = 1.5
+
+    fn Clone(self) Mark { Mark { Time = self.Time Eye = self.Eye Yaw = self.Yaw Tilt = self.Tilt Lens = self.Lens } }
+
+    fn View(self) render.Camera {
+        const flat = math.Cosine(self.Tilt)
+        const ahead = math.Vector(math.Sine(self.Yaw) * flat, math.Sine(self.Tilt), math.Cosine(self.Yaw) * flat)
+        render.Camera { Eye = self.Eye Frame = math.LookAlong(ahead) Lens = self.Lens Sun = math.Vector(0.0, 1.0, 0.0) }
+    }
+}
+
+/// A camera move with its marks in the order of time.
+struct Shot implements collections.Cloner<Shot> {
+    Name String
+    Marks collections.Vec<Mark>
+
+    fn Clone(self) Shot { Shot { Name = text.Copy(self.Name) Marks = collections.CloneVec(self.Marks) } }
+
+    fn Length(self) f64 {
+        if self.Marks.Len() == 0 { return 0.0 }
+        collections.At(self.Marks, self.Marks.Len() - 1).Time
+    }
+
+    /// Adds a mark, or replaces the one at the same time. Returns its number.
+    fn Put(&self, mark Mark) i32 {
+        var i = 0
+        while i < self.Marks.Len() {
+            const time = collections.At(self.Marks, i).Time
+            if math.Magnitude(time - mark.Time) < 0.01 {
+                self.Marks.Put(i, $mark)
+                return i
+            }
+            if time > mark.Time {
+                self.Marks.Insert(i, $mark)
+                return i
+            }
+            i += 1
+        }
+        self.Marks.Push($mark)
+        self.Marks.Len() - 1
+    }
+
+    /// The camera at a time, on a smooth path through the marks. The first and the last mark hold outside.
+    fn At(self, time f64) Option<Mark> {
+        const count = self.Marks.Len()
+        if count == 0 { return .None }
+        var next = 0
+        while next < count && collections.At(self.Marks, next).Time <= time { next += 1 }
+        if next == 0 { return .Some(collections.At(self.Marks, 0)) }
+        if next == count { return .Some(collections.At(self.Marks, count - 1)) }
+        const b = collections.At(self.Marks, next - 1)
+        const c = collections.At(self.Marks, next)
+        const a = collections.At(self.Marks, next - 2) if next > 1 else collections.At(self.Marks, next - 1)
+        const d = collections.At(self.Marks, next + 1) if next + 1 < count else collections.At(self.Marks, next)
+        const way = bend(a.Time, b.Time, c.Time, d.Time, time)
+        const eye = math.Vector(way.pass(a.Eye.X, b.Eye.X, c.Eye.X, d.Eye.X), way.pass(a.Eye.Y, b.Eye.Y, c.Eye.Y, d.Eye.Y), way.pass(a.Eye.Z, b.Eye.Z, c.Eye.Z, d.Eye.Z))
+        const before = b.Yaw + math.Wrap(a.Yaw - b.Yaw)
+        const after = b.Yaw + math.Wrap(c.Yaw - b.Yaw)
+        const last = after + math.Wrap(d.Yaw - c.Yaw)
+        .Some(Mark {
+            Time = time
+            Eye = eye
+            Yaw = way.pass(before, b.Yaw, after, last)
+            Tilt = way.pass(a.Tilt, b.Tilt, c.Tilt, d.Tilt)
+            Lens = way.pass(a.Lens, b.Lens, c.Lens, d.Lens)
+        })
+    }
+}
+
+/// Where a time lies between two marks, with the times around them.
+struct curve {
+    span f64
+    left f64
+    right f64
+    t f64
+
+    /// Joins the two middle values with the speed that their neighbors ask for.
+    fn pass(self, a f64, b f64, c f64, d f64) f64 {
+        const t = self.t
+        const m = (c - a) / self.left * self.span
+        const n = (d - b) / self.right * self.span
+        const s = t * t
+        const q = s * t
+        (2.0 * q - 3.0 * s + 1.0) * b + (q - 2.0 * s + t) * m + (3.0 * s - 2.0 * q) * c + (q - s) * n
+    }
+}
+
+fn bend(a f64, b f64, c f64, d f64, time f64) curve { curve { span = c - b left = c - a right = d - b t = (time - b) / (c - b) } }
+
+fn shotRow(shots collections.Vec<Shot>, name String) i32 {
+    var found = -1
+    shots.Each(fn(i i32, item Shot) void capture(&found, name) { if text.Equal(item.Name, name) { found = i } })
+    found
+}
+
+/// Writes camera moves as text.
+fn EncodeShots(shots collections.Vec<Shot>) String {
+    var result = "strata.shots/1\n"
+    var i = 0
+    while i < shots.Len() {
+        const shot = collections.At(shots, i)
+        i += 1
+        result = result + "shot " + shot.Name + "\n"
+        var j = 0
+        while j < shot.Marks.Len() {
+            const m = collections.At(shot.Marks, j)
+            j += 1
+            result = result + "mark " + Number(m.Time) + " " + Number(m.Eye.X) + " " + Number(m.Eye.Y) + " " + Number(m.Eye.Z) + " " +
+                Number(m.Yaw) + " " + Number(m.Tilt) + " " + Number(m.Lens) + "\n"
+        }
+    }
+    result
+}
+
+/// Reads camera moves or names the first line that is wrong.
+fn DecodeShots(source String) Result<collections.Vec<Shot>, String> {
+    var made = collections.NewVec<Shot>()
+    var rest = source + "\n"
+    var number = 0
+    while rest != "" {
+        const end = text.Find(rest, "\n") else { break }
+        const line = part(rest, 0, end)
+        rest = part(rest, end + 1, text.ByteLen(rest))
+        number += 1
+        const where = "shots line " + format.I32(number) + ": "
+        if number == 1 {
+            if line != "strata.shots/1" { return .Err("shots must begin with strata.shots/1") }
+            continue
+        }
+        if line == "" { continue }
+        if text.StartsWith(line, "shot ") {
+            const name = part(line, 5, text.ByteLen(line))
+            if name == "" || shotRow(made, name) >= 0 { return .Err(where + "a shot needs a name of its own") }
+            made.Push(Shot { Name = name Marks = collections.NewVec<Mark>() })
+            continue
+        }
+        if !text.StartsWith(line, "mark ") || made.Len() == 0 { return .Err(where + "expected a shot or its mark") }
+        var v [7]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        var words = part(line, 5, text.ByteLen(line)) + " "
+        var i usize = 0
+        while i < 7 {
+            const gap = text.Find(words, " ") else { return .Err(where + "a mark has seven numbers") }
+            const value = parse.F64(part(words, 0, gap)) else { return .Err(where + "a mark has seven numbers") }
+            v[i] = value
+            words = part(words, gap + 1, text.ByteLen(words))
+            i += 1
+        }
+        if v[0] < 0.0 || v[0] > 3600.0 || v[6] < 0.2 || v[6] > 12.0 { return .Err(where + "the time or the lens is out of range") }
+        const mark = Mark { Time = v[0]Eye = math.Vector(v[1], v[2], v[3]) Yaw = v[4]Tilt = v[5]Lens = v[6] }
+        made.Edit(made.Len() - 1, fn(&shot Shot) void capture(mark) { discard shot.Put(mark.Clone()) })
+    }
+    .Ok(made)
+}

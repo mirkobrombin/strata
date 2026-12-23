@@ -1,0 +1,48 @@
+package strata.player
+
+import std.format
+import strata.game
+import strata.play
+import strata.runtime
+
+/// Opens the folder of a project and runs its graph.
+fn main(args [String]) i32 {
+    if len(args) == 3 && args[0] == "--export" {
+        const files = play.Export(args[1], args[2]) else reason {
+            print(reason)
+            return 1
+        }
+        print("exported " + format.I32(files) + " files")
+        return 0
+    }
+    if len(args) > 1 {
+        print("Name the folder of a project, such as projects/valley, or --export, the project and a new folder")
+        return 2
+    }
+    const folder = args[0] + "" if len(args) == 1 else game.Folder("STRATA_PROJECT", "project")
+    const begun = play.Begin(folder) else reason {
+        print(reason)
+        return 1
+    }
+    var session = begun
+    const opened = game.Open(session.Project.Title) else reason {
+        print(reason)
+        return 1
+    }
+    var app = opened
+    var editor = play.NewEditor(session.Source())
+    while app.Next() {
+        session.Edit(&app, &editor)
+        if session.Leaving { break }
+        if !editor.Open { session.Keys(app) }
+        const steps = app.Steps
+        const seconds = app.Seconds
+        var controls = runtime.Inputs {}
+        if !editor.Open && !session.Menu.Open { controls = app.Wheel() }
+        if app.Filming() || !editor.Typing() && app.Held(game.Key.H) { controls = session.Director.World.Guide(session.Director.Player, 0.0, 44.0, 0.7) }
+        session.Step(controls, steps, seconds)
+        session.Show(&app, &editor)
+    }
+    app.Close()
+    0
+}

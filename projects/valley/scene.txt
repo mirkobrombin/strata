@@ -1,0 +1,43 @@
+strata.scene/1
+object box brick wall
+material brick
+x 9.03
+z -291.17
+turn 72.0
+wide 6
+high 1.6
+deep 0.5
+object box light strip
+material pulse
+x 26.5
+z -288
+turn -16
+wide 9
+high 0.35
+deep 0.2
+object model barrier 1
+model barrier
+x 7.27
+z -282.73
+turn 73.8
+wide 3
+high 0.92
+deep 0.6
+red 1
+green 1
+blue 1
+rough 1
+metal 1
+object model barrier 2
+model barrier
+x 6.29
+z -279.25
+turn 74.6
+wide 3
+high 0.92
+deep 0.6
+red 1
+green 1
+blue 1
+rough 1
+metal 1

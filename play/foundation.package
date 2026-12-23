@@ -1,0 +1,13 @@
+format foundation.package/v1
+name strata.play
+version 0.2.0
+language 1
+source src
+test_source tests
+dependency strata.game 0.2.0 path ../game
+dependency strata.graph 0.2.0 path ../graph
+dependency strata.math 0.2.0 path ../math
+dependency strata.render 0.2.0 path ../render
+dependency strata.runtime 0.2.0 path ../runtime
+dependency strata.screen 0.2.0 path ../screen
+dependency sinty.collections ^0.1.2 registry foundation

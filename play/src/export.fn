@@ -1,0 +1,75 @@
+package strata.play
+
+import std.fs
+import std.process
+import std.text
+import strata.game
+
+/// Copies the files of a folder. Folders inside it are left out.
+fn gather(source String, target String) Result<i32, String> {
+    fs.CreateDirectory(target) else { return .Err("cannot create " + target) }
+    const opened = fs.OpenDir(source) else { return .Err("cannot read " + source) }
+    var folder = opened
+    var count = 0
+    while true {
+        const next = folder.Next() else { return .Err("cannot read " + source) }
+        const name = next else { break }
+        const from = source + "/" + name
+        const nested = fs.IsDirectory(from) else { return .Err("cannot read " + from) }
+        if nested { continue }
+        fs.CopyFile(from, target + "/" + name) else { return .Err("cannot copy " + from) }
+        count += 1
+    }
+    discard folder.Close()
+    .Ok(count)
+}
+
+/// Length of the folder part of a path, with its last separator.
+fn end(path String) u64 {
+    var at = text.ByteLen(path)
+    while at > 0 {
+        const byte = text.ByteAt(path, at - 1) else { return 0 }
+        if byte == 47 || byte == 92 { return at }
+        at -= 1
+    }
+    0
+}
+
+/// Copies a project with the player and everything it needs into a new folder. The game there starts with play.
+fn Export(folder String, target String) Result<i32, String> {
+    const project = OpenProject(folder) else reason { return .Err(reason) }
+    const source = fs.ReadTextSync(project.Graph, 4194304) else { return .Err("cannot read " + project.Graph) }
+    const machine = Prepare(source) else reason { return .Err(project.Graph + ": " + reason) }
+    if project.Scene != "" {
+        const scene = fs.ReadTextSync(project.Scene, 4194304) else { return .Err("cannot read " + project.Scene) }
+        const objects = DecodeScene(scene) else reason { return .Err(reason) }
+    }
+    const there = fs.Exists(target) else { return .Err("cannot read " + target) }
+    if there { return .Err(target + " exists already") }
+    const player = process.Executable() else { return .Err("cannot find the player") }
+    fs.CreateDirectory(target) else { return .Err("cannot create " + target) }
+    var program = target + "/play"
+    if text.EndsWith(player, ".exe") {
+        program = program + ".exe"
+        const library = part(player, 0, end(player)) + "SDL2.dll"
+        fs.CopyFile(library, target + "/SDL2.dll") else { return .Err("cannot copy " + library) }
+    }
+    fs.CopyFile(player, program) else { return .Err("cannot copy the player") }
+    if !text.EndsWith(program, ".exe") { fs.SetExecutable(program, true) else { return .Err("cannot mark the player as a program") } }
+    const files = gather(folder, target + "/project") else reason { return .Err(reason) }
+    var painted = 0
+    for inner in [project.Materials + "", project.Models + ""] {
+        if inner == "" { continue }
+        const name = part(inner, text.ByteLen(folder), text.ByteLen(inner))
+        const copied = gather(inner, target + "/project" + name) else reason { return .Err(reason) }
+        painted += copied
+    }
+    const shaders = gather(game.Folder("STRATA_SHADERS", "shaders"), target + "/shaders") else reason { return .Err(reason) }
+    const data = gather(game.Folder("STRATA_DATA", "data"), target + "/data") else reason { return .Err(reason) }
+    const fonts = game.Folder("STRATA_FONTS", "fonts")
+    fs.CreateDirectory(target + "/fonts") else { return .Err("cannot create the fonts") }
+    for name in ["Inter-Medium.ttf", "Inter-Bold.ttf"] {
+        fs.CopyFile(fonts + "/" + name, target + "/fonts/" + name) else { return .Err("cannot copy " + name) }
+    }
+    .Ok(files + painted + shaders + data + 3)
+}

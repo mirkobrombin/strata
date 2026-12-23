@@ -1,0 +1,5 @@
+strata.project/1
+title Strata Night Run
+graph race.graph
+start -552 1.9
+scene scene.txt

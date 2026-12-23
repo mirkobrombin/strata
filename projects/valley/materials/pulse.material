@@ -1,0 +1,28 @@
+strata.graph/1
+node 1 surface - 1500 100
+value 1 rough 0.3
+node 2 place.object - 360 100
+node 3 vector.split - 580 100
+node 4 time.now - 360 260
+node 5 number.multiply - 800 100
+value 5 b 2.2
+node 6 number.multiply - 580 260
+value 6 b 3
+node 7 number.subtract - 1020 100
+node 8 number.sine - 1240 100
+node 9 number.edge - 1240 220
+value 9 low 0.2
+value 9 high 0.6
+node 10 color.mix - 1240 360
+value 10 a 0.02 0.02 0.03
+value 10 b 1 0.28 0.03
+link 2 place 3 a
+link 3 x 5 a
+link 4 seconds 6 a
+link 5 result 7 a
+link 6 result 7 b
+link 7 result 8 a
+link 8 result 9 a
+link 9 result 10 amount
+link 10 result 1 color
+link 9 result 1 glow

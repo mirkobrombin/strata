@@ -1,0 +1,653 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.fs
+import std.text
+import strata.game
+import strata.graph
+import strata.math
+import strata.render
+import strata.runtime
+import strata.screen
+
+/// How long ago a node ran, for the editor.
+struct heat implements collections.Cloner<heat> {
+    node i32
+    left f64
+
+    fn Clone(self) heat { heat { node = self.node left = self.left } }
+}
+
+/// A running project. It reads the graph again when the file changes.
+struct Session {
+    Director Director
+    Machine graph.Machine
+    Project Project
+    /// The last problem of the graph, or an empty text.
+    Problem String = ""
+    chase game.Chase = game.Chase {}
+    source String
+    saved String
+    /// The scene of the project as it runs and as it is in the file.
+    Scene Scene
+    sceneFile String
+    freshScene bool = false
+    freshPaints bool = false
+    Shots collections.Vec<Shot>
+    Paints collections.Vec<Paint>
+    Shapes collections.Vec<Shape>
+    /// Models that the renderer has not taken yet.
+    models collections.Vec<render.Model>
+    /// The renderer has the materials as they are now.
+    inked bool = false
+    shotsFile String
+    /// The world waits while the scene is edited.
+    Still bool = false
+    Menu Menu = Menu {}
+    /// The player chose to leave the game.
+    Leaving bool = false
+    /// The menu was open when the frame began, so its keys are not for the game.
+    held bool = false
+    handX f64 = 0.0
+    handY f64 = 0.0
+    age f64 = 0.0
+    /// Nodes before which the graph stops.
+    Breaks collections.Vec<i32>
+    heats collections.Vec<heat>
+    /// The file changed since the editor last looked.
+    fresh bool = false
+    /// The scene changed since the last start.
+    moved bool = false
+
+    /// Starts the world and the graph from the beginning.
+    fn Restart(&self) void {
+        const machine = Prepare(self.source) else problem {
+            self.Problem = problem + ""
+            self.Director.Restart = false
+            return
+        }
+        self.Machine = machine
+        const director = NewDirector(self.Project)
+        self.Director = director
+        self.Director.Paints = self.paintNames()
+        self.Director.Shapes = collections.CloneVec(self.Shapes)
+        self.Director.Arrange(self.Scene)
+        self.Director.Shots = collections.CloneVec(self.Shots)
+        self.Problem = ""
+        self.chase = game.Chase {}
+        self.arm()
+        self.fire("event.start", graph.NoValues())
+        self.coat()
+    }
+
+    /// Moves through the menu with the keys and the pointer.
+    fn steer(&self, &app game.App) void {
+        const back = app.Pressed(game.Key.Escape)
+        if !self.Menu.Open {
+            if back { self.Menu.Show() }
+            return
+        }
+        self.Menu.age += app.Seconds
+        if app.Pressed(game.Key.W) || app.Pressed(game.Key.Up) { self.Menu.Move(-1) }
+        if app.Pressed(game.Key.S) || app.Pressed(game.Key.Down) { self.Menu.Move(1) }
+        const hand = Reach(app)
+        lean(&app, self.Menu.age)
+        const under = rowAt(app, self.Menu, hand.X, hand.Y)
+        app.Canvas.Flat()
+        const moved = hand.X != self.handX || hand.Y != self.handY
+        self.handX = hand.X
+        self.handY = hand.Y
+        if under >= 0 && (moved || hand.Press) { self.Menu.Row = under }
+        var order = Order.None
+        if back { order = self.Menu.Back() }
+        if app.Pressed(game.Key.Enter) || app.Pressed(game.Key.Space) || under >= 0 && hand.Press { order = self.Menu.Choose() }
+        match order {
+            Again: { self.Restart() }
+            Paint: { self.coat() }
+            Screen: {
+                const on = !app.Full()
+                app.Fill(on)
+            }
+            Leave: { self.Leaving = true }
+            _: {}
+        }
+    }
+
+    /// Gives the car of the player the paint of the garage.
+    fn coat(&self) void {
+        if self.Menu.Coat < 0 { return }
+        const player = self.Director.Player
+        const color = coat(self.Menu.Coat)
+        self.Director.World.Paint(player, color)
+    }
+
+    /// The graph as it is in the file.
+    fn Source(self) String { text.Copy(self.saved) }
+
+    /// Hands the breakpoints to the machine.
+    fn arm(&self) void {
+        var i = 0
+        while i < self.Breaks.Len() {
+            const node = collections.IntAt(self.Breaks, i)
+            self.Machine.SetBreakpoint(node, true)
+            i += 1
+        }
+    }
+
+    /// Adds or removes the breakpoint of a node.
+    fn ToggleBreak(&self, node i32) void {
+        var known = false
+        var i = self.Breaks.Len()
+        while i > 0 {
+            i -= 1
+            if collections.IntAt(self.Breaks, i) == node {
+                discard self.Breaks.RemoveAt(i)
+                known = true
+            }
+        }
+        if !known { self.Breaks.Push(node) }
+        self.Machine.SetBreakpoint(node, !known)
+    }
+
+    /// Runs one node after a breakpoint, or everything that is left.
+    fn Continue(&self, step bool) void {
+        if step { self.Machine.Step(&self.Director) } else { self.Machine.Resume(&self.Director) }
+    }
+
+    /// Starts again with another graph. A broken graph leaves the running one in place.
+    fn Play(&self, source String) void {
+        self.source = source + ""
+        self.Restart()
+    }
+
+    /// Writes a graph to the file of the project and starts it.
+    fn Store(&self, source String) bool {
+        const path = self.Project.Graph + ""
+        fs.WriteTextAtomic(path, source, 4194304) else { return false }
+        self.saved = source + ""
+        self.Play(source)
+        true
+    }
+
+    /// Reports whether the graph stops before a node.
+    fn Stops(self, node i32) bool {
+        var found = false
+        self.Breaks.Each(fn(i i32, item i32) void capture(&found, node) {
+            discard i
+            if item == node { found = true }
+        })
+        found
+    }
+
+    /// How recently a node ran, from one down to zero.
+    fn Warmth(self, node i32) f64 {
+        var found = 0.0
+        self.heats.Each(fn(i i32, item heat) void capture(&found, node) {
+            discard i
+            if item.node == node { found = item.left }
+        })
+        found
+    }
+
+    fn cool(&self, seconds f64) void {
+        var i = self.heats.Len()
+        while i > 0 {
+            i -= 1
+            const left = collections.At(self.heats, i).left - seconds * 2.0
+            if left <= 0.0 { discard self.heats.RemoveAt(i) } else {
+                self.heats.Edit(i, fn(&item heat) void capture(left) { item.left = left })
+            }
+        }
+        const visited = self.Machine.TakeVisited()
+        i = 0
+        while i < visited.Len() {
+            const node = collections.IntAt(visited, i)
+            i += 1
+            var known = false
+            var j = 0
+            while j < self.heats.Len() {
+                if collections.At(self.heats, j).node == node {
+                    self.heats.Edit(j, fn(&item heat) void { item.left = 1.0 })
+                    known = true
+                }
+                j += 1
+            }
+            if !known { self.heats.Push(heat { node = node left = 1.0 }) }
+        }
+    }
+
+    /// Runs one frame of the editor. Tab opens and closes it.
+    fn Edit(&self, &app game.App, &editor Editor) void {
+        if self.freshPaints {
+            self.freshPaints = false
+            editor.Paints = self.paintNames()
+            editor.Stage.Paints = self.paintNames()
+            editor.Stage.Shapes = collections.CloneVec(self.Shapes)
+        }
+        if self.fresh && editor.Paint == "" {
+            self.fresh = false
+            if editor.Dirty { editor.Notice = "the file changed on disk; Ctrl S replaces it" } else { editor.Replace(self.saved) }
+        }
+        if self.freshScene {
+            self.freshScene = false
+            if editor.Stage.Dirty { editor.Stage.Notice = "the file changed on disk; Ctrl S replaces it" } else { editor.Stage.Replace(self.sceneFile, self.shotsFile) }
+        }
+        const typing = editor.Typing()
+        self.held = self.Menu.Open
+        if !editor.Open && !app.Filming() { self.steer(&app) }
+        if app.Pressed(game.Key.Tab) && !typing && !self.Menu.Open { editor.Open = !editor.Open }
+        if editor.Open {
+            const hand = Reach(app)
+            editor.Wish = Wish.None
+            if hand.Press && hand.Y < barHigh() && !typing {
+                const at = tabAt(app, editor, hand.X)
+                if at > -3 { editor.Building = at == -2 }
+                const functions = editor.Functions().Len()
+                if at >= -1 && at < functions {
+                    editor.Show("", self.saved)
+                    const name = "" if at < 0 else tabName(editor, at)
+                    editor.Enter(name)
+                }
+                if at >= functions {
+                    if at == functions + self.Paints.Len() { self.mix(&editor) }
+                    const name = tabName(editor, at)
+                    const row = paintRow(self.Paints, name)
+                    if row >= 0 { editor.Show(name, collections.At(self.Paints, row).Source) }
+                }
+            } else {
+                if editor.Building { self.arrange(&editor, hand, app) } else { editor.Handle(hand) }
+            }
+            if editor.Stage.Visit != 0 {
+                const node = editor.Stage.Visit
+                editor.Stage.Visit = 0
+                editor.Building = false
+                editor.Show("", self.saved)
+                editor.Reveal(node, app.Canvas.Width(), app.Canvas.Height())
+            }
+            const node = editor.Selected
+            if editor.Paint != "" {
+                self.dye(&editor)
+                editor.Wish = Wish.None
+            }
+            match editor.Wish {
+                Play: { if self.Machine.PausedAt() != 0 { self.Continue(false) } else { self.Play(editor.Source()) } }
+                Save: { if self.Store(editor.Source()) { editor.Dirty = false } else { editor.Notice = "cannot write the file" } }
+                Step: { self.Continue(true) }
+                Break: { self.ToggleBreak(node) }
+                None: {}
+            }
+        }
+        const still = editor.Resting()
+        if self.Still && !still && self.moved {
+            self.moved = false
+            self.Restart()
+        }
+        self.Still = still
+        app.Device.KeepEscape = true
+        if editor.Typing() != typing { app.Device.Typing(!typing) }
+    }
+
+    fn paintNames(self) collections.Vec<String> {
+        var names = collections.NewVec<String>()
+        self.Paints.Each(fn(i i32, item Paint) void capture(&names) {
+            discard i
+            names.Push(text.Copy(item.Name))
+        })
+        names
+    }
+
+    /// Adds a material with a free name.
+    fn mix(&self, &editor Editor) void {
+        if self.Paints.Len() >= render.MaterialLimit() { return }
+        var number = 1
+        while paintRow(self.Paints, "material_" + format.I32(number)) >= 0 { number += 1 }
+        self.Paints.Push(Paint { Name = "material_" + format.I32(number) Source = blankMaterial() })
+        editor.Paints = self.paintNames()
+        editor.Stage.Paints = self.paintNames()
+        self.Director.Paints = self.paintNames()
+        self.inked = false
+    }
+
+    /// Shows the changes of a material in the world at once and answers its wishes.
+    fn dye(&self, &editor Editor) void {
+        const row = paintRow(self.Paints, editor.Paint)
+        if row < 0 { return }
+        if editor.Stale {
+            editor.Stale = false
+            const source = editor.Source()
+            self.Paints.Edit(row, fn(&item Paint) void capture(source) { item.Source = source + "" })
+            self.inked = false
+        }
+        match editor.Wish {
+            Play: { self.Restart() }
+            Save: {
+                const source = editor.Source()
+                const path = self.Project.Materials + "/" + editor.Paint + ".material"
+                var wrote = false
+                if self.Project.Materials != "" {
+                    const done = fs.WriteTextAtomic(path, source, 1048576)
+                    wrote = match done {
+                        Ok: true
+                        Err(reason): false
+                    }
+                }
+                if wrote {
+                    self.Paints.Edit(row, fn(&item Paint) void capture(source) { item.Kept = source + "" })
+                    editor.Dirty = false
+                } else { editor.Notice = "project.txt names no materials folder, or the file cannot be written" }
+            }
+            _: {}
+        }
+    }
+
+    /// Hands the models to the renderer and forgets their triangles.
+    fn mould(&self, &app game.App) void {
+        while self.models.Len() > 0 {
+            const last = self.models.Len() - 1
+            const model = self.models.RemoveAt(last)
+            if !app.Scene.Mould(app.Device, last, model) { self.Problem = "no room is left for the model " + collections.At(self.Shapes, last).Name }
+        }
+    }
+
+    /// Hands the materials to the renderer. A broken one keeps its last look.
+    fn ink(&self, &app game.App) void {
+        if self.inked { return }
+        self.inked = true
+        var i = 0
+        while i < self.Paints.Len() {
+            const paint = collections.At(self.Paints, i)
+            const document = graph.Decode(paint.Source) else problem {
+                self.Problem = paint.Name + ": " + problem.Text()
+                i += 1
+                continue
+            }
+            match Bake(document) {
+                Ok(look): {
+                    var row = look.Rows()
+                    while row > 0 {
+                        row -= 1
+                        app.Scene.Ink(app.Device, i, row, look.Row(row))
+                    }
+                }
+                Err(problem): { if paint.Source == paint.Kept { self.Problem = paint.Name + ": " + problem.Text() } }
+            }
+            i += 1
+        }
+    }
+
+    /// Reads the materials again if somebody saved one.
+    fn repaint(&self) bool {
+        if self.Project.Materials == "" { return false }
+        const found = readPaints(self.Project.Materials) else { return false }
+        var changed = false
+        var i = 0
+        while i < found.Len() {
+            const paint = collections.At(found, i)
+            i += 1
+            const row = paintRow(self.Paints, paint.Name)
+            if row >= 0 && collections.At(self.Paints, row).Kept == paint.Kept { continue }
+            changed = true
+            if row >= 0 { self.Paints.Put(row, $paint) } else { self.Paints.Push($paint) }
+        }
+        if changed {
+            self.inked = false
+            self.freshPaints = true
+        }
+        changed
+    }
+
+    /// Runs one frame of the scene editor and shows its changes in the world.
+    fn arrange(&self, &editor Editor, hand Hand, app game.App) void {
+        const free = !editor.Typing()
+        if free && hand.Escape {
+            editor.Open = false
+            return
+        }
+        editor.Stage.Handle(hand, app.Canvas.Width(), app.Canvas.Height())
+        if editor.Stage.Stale {
+            editor.Stage.surface()
+            editor.Stage.Stale = false
+            self.Scene = editor.Stage.Scene.Copy()
+            self.Shots = collections.CloneVec(editor.Stage.Shots)
+            self.Director.Arrange(self.Scene)
+            self.moved = true
+        }
+        if free && hand.Save { if self.StoreScene(self.Scene) && self.StoreShots(self.Shots) { editor.Stage.Dirty = false } else { editor.Stage.Notice = "project.txt names no scene or no shots, or a file cannot be written" } }
+        if free && hand.Play {
+            self.moved = true
+            editor.Open = false
+        }
+    }
+
+    fn fire(&self, event String, values [12]f64) void { self.Machine.Fire(&self.Director, event, values) }
+
+    /// Reads the scene again if somebody saved it.
+    fn reload(&self) bool {
+        if self.Project.Scene == "" { return false }
+        const found = fs.ReadTextSync(self.Project.Scene, 4194304) else { return false }
+        if found == self.sceneFile { return false }
+        self.sceneFile = text.Copy(found)
+        const scene = DecodeScene(found) else reason {
+            self.Problem = reason + ""
+            return false
+        }
+        self.Scene = scene
+        self.freshScene = true
+        self.Restart()
+        true
+    }
+
+    /// Reads the shots again if somebody saved them.
+    fn reshoot(&self) bool {
+        if self.Project.Shots == "" { return false }
+        const found = fs.ReadTextSync(self.Project.Shots, 4194304) else { return false }
+        if found == self.shotsFile { return false }
+        self.shotsFile = text.Copy(found)
+        const shots = DecodeShots(found) else reason {
+            self.Problem = reason + ""
+            return false
+        }
+        self.Shots = shots
+        self.freshScene = true
+        self.Restart()
+        true
+    }
+
+    /// Writes the shots to their file.
+    fn StoreShots(&self, shots collections.Vec<Shot>) bool {
+        const source = EncodeShots(shots)
+        if source == self.shotsFile || shots.Len() == 0 && self.shotsFile == "" { return true }
+        const path = self.Project.Shots + ""
+        if path == "" { return false }
+        fs.WriteTextAtomic(path, source, 4194304) else { return false }
+        self.shotsFile = source + ""
+        true
+    }
+
+    /// Writes the scene to its file. A project without one gets scene.txt.
+    fn StoreScene(&self, scene Scene) bool {
+        const source = scene.Encode()
+        const path = self.Project.Scene + ""
+        if path == "" { return false }
+        fs.WriteTextAtomic(path, source, 4194304) else { return false }
+        self.sceneFile = source + ""
+        true
+    }
+
+    /// Compiles the file again if somebody saved it. A broken graph leaves the running one in place.
+    fn Refresh(&self) bool {
+        const found = fs.ReadTextSync(self.Project.Graph, 4194304) else { return false }
+        if found == self.saved { return false }
+        self.saved = text.Copy(found)
+        self.fresh = true
+        self.source = found
+        self.Restart()
+        true
+    }
+
+    /// Advances the graph and the world. Steps count 120 to the second.
+    fn Step(&self, controls runtime.Inputs, steps i32, seconds f64) void {
+        if self.Menu.Open { return }
+        self.cool(seconds)
+        self.age += seconds
+        if self.age > 0.5 {
+            self.age = 0.0
+            if self.Refresh() || self.reload() || self.reshoot() || self.repaint() { return }
+        }
+        if self.Director.Restart {
+            self.Restart()
+            return
+        }
+        if self.Still || self.Machine.PausedAt() != 0 { return }
+        const player = self.Director.Player
+        const waiting = self.Director.Film >= 0 && controls.Throttle == 0.0
+        if self.Director.Driven { self.Director.World.Drive(player, runtime.Inputs { Handbrake = 1.0 Brake = 1.0 } if waiting else controls) }
+        self.Director.World.Step(steps)
+        if self.Director.Timing { self.Director.Time += seconds }
+        self.Director.Shown = math.Most(0.0, self.Director.Shown - seconds)
+        const passed = self.Director.crossings()
+        var i = 0
+        while i < passed.Len() {
+            var values = graph.NoValues()
+            passed.Visit(i, fn(item crossing) void capture(&values) {
+                values[0] = f64.From(item.gate)
+                values[1] = f64.From(item.number)
+                values[2] = f64.From(item.car)
+                values[3] = item.lane
+            })
+            self.fire("event.gate", values)
+            i += 1
+        }
+        const hit = self.Director.World.TakeHit(player)
+        if hit > 1.5 {
+            self.chase.Shake(hit / 12.0)
+            var values = graph.NoValues()
+            values[0] = f64.From(player)
+            values[1] = hit
+            self.fire("event.hit", values)
+        }
+        if self.Director.roll(seconds) { self.fire("event.camera.done", graph.NoValues()) }
+        self.Machine.Tick(&self.Director, seconds)
+        if self.Machine.Faults.Len() > 0 { self.Problem = collections.At(self.Machine.Faults, 0).Text() }
+    }
+
+    /// Draws one frame of the game with what the graph put on the screen.
+    fn Show(&self, &app game.App, &editor Editor) void {
+        self.ink(&app)
+        self.mould(&app)
+        const player = self.Director.Player
+        const ride = self.Director.World.Ride(player)
+        app.Sounds.Listen(self.Director.World, player)
+        while self.Director.chimes.Len() > 0 {
+            const next = self.Director.chimes.RemoveAt(0)
+            app.Sounds.Chime(next.pitch, next.level)
+        }
+        if editor.Open {
+            const beings = self.Director.Beings()
+            var boxes = collections.NewVec<game.Extent>()
+            var i = 0
+            while i < beings.Len() {
+                boxes.Push(self.Director.World.Extent(collections.At(beings, i).Entity))
+                i += 1
+            }
+            editor.Stage.Beings = beings
+            editor.Stage.Boxes = boxes
+        }
+        const wide = app.Canvas.Width()
+        const shade = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.46 }
+        const plain = !editor.Open && !self.Menu.Open
+        if plain && (self.Director.Timing || self.Director.Time > 0.0) {
+            app.Canvas.Fill(app.Device, screen.Area(wide - 330.0, 48.0, 274.0, 118.0), shade, 18.0)
+            app.Canvas.Right(app.Device, wide - 80.0, 104.0, 50.0, screen.Weight.Bold, game.White(), game.Clock(self.Director.Time))
+            if self.Director.Label != "" {
+                const count = game.Whole(self.Director.Count) + " of " + game.Whole(self.Director.Total)
+                app.Canvas.Right(app.Device, wide - 80.0, 142.0, 22.0, screen.Weight.Regular, game.White().Fade(0.6), self.Director.Label + " " + count)
+            }
+        }
+        if plain && self.Director.Rank > 0.0 {
+            app.Canvas.Fill(app.Device, screen.Area(56.0, 48.0, 236.0, 118.0), shade, 18.0)
+            const taken = app.Canvas.Text(app.Device, 80.0, 132.0, 76.0, screen.Weight.Bold, game.White(), game.Ordinal(math.Whole(self.Director.Rank)))
+            discard app.Canvas.Text(app.Device, 92.0 + taken, 132.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6), "/ " + game.Whole(self.Director.Field))
+        }
+        if plain && self.Director.Shown > 0.0 {
+            const share = math.Least(1.0, self.Director.Shown * 2.0)
+            app.Canvas.Center(app.Device, wide * 0.5, app.Canvas.Height() * 0.30, 76.0, screen.Weight.Bold, game.White().Fade(share), self.Director.Message)
+        }
+        if plain && self.Problem != "" {
+            const low = app.Canvas.Height() - 96.0
+            app.Canvas.Fill(app.Device, screen.Area(48.0, low, wide - 480.0, 52.0), screen.Color { R = 0.35 G = 0.02 B = 0.01 A = 0.8 }, 12.0)
+            discard app.Canvas.Text(app.Device, 72.0, low + 35.0, 25.0, screen.Weight.Regular, game.White(), self.Problem)
+        }
+        if editor.Open { draw(&app, editor, self) }
+        if plain {
+            game.Gauge(&app, ride)
+            chart(&app, self.Director.World, player)
+        }
+        var seen = self.chase.Follow(self.Director.World, ride, app.Seconds)
+        const film = self.Director.Film
+        if film >= 0 {
+            match collections.At(self.Director.Shots, film).At(self.Director.FilmTime) {
+                Some(mark): { seen = mark.View() }
+                None: {}
+            }
+        }
+        if self.Menu.Open {
+            seen = portrait(self.Director.World, ride, self.Menu.age)
+            paintMenu(&app, self.Menu, self.Project.Title)
+        }
+        if editor.Resting() {
+            editor.Stage.Begin(seen)
+            seen = editor.Stage.View()
+        }
+        app.Show(self.Director.World, seen)
+    }
+
+    /// Tells the graph about the keys that went down in this frame.
+    fn Keys(&self, app game.App) void {
+        if self.held || self.Menu.Open { return }
+        if app.Pressed(game.Key.R) { self.fire("event.key.r", graph.NoValues()) }
+        if app.Pressed(game.Key.Enter) { self.fire("event.key.enter", graph.NoValues()) }
+    }
+}
+
+/// Starts a project. A problem in the graph is returned with its node.
+fn Begin(folder String) Result<Session, String> {
+    const project = OpenProject(folder) else reason { return .Err(reason) }
+    const source = fs.ReadTextSync(project.Graph, 4194304) else { return .Err("cannot read " + project.Graph) }
+    const machine = Prepare(source) else reason { return .Err(project.Graph + ": " + reason) }
+    var scene = Scene { Things = collections.NewVec<Thing>() }
+    var written = ""
+    if project.Scene != "" {
+        const found = fs.ReadTextSync(project.Scene, 4194304) else { return .Err("cannot read " + project.Scene) }
+        const read = DecodeScene(found) else reason { return .Err(reason) }
+        scene = read
+        written = found
+    }
+    var director = NewDirector(project)
+    const paints = readPaints(project.Materials) else reason { return .Err(reason) }
+    paints.Each(fn(i i32, item Paint) void capture(&director) {
+        discard i
+        director.Paints.Push(text.Copy(item.Name))
+    })
+    const read = readForms(project.Models) else reason { return .Err(reason) }
+    const forms { shapes models } = read
+    director.Shapes = collections.CloneVec(shapes)
+    director.Arrange(scene)
+    var shots = collections.NewVec<Shot>()
+    var filmed = ""
+    if project.Shots != "" {
+        const found = fs.ReadTextSync(project.Shots, 4194304) else { return .Err("cannot read " + project.Shots) }
+        const read = DecodeShots(found) else reason { return .Err(reason) }
+        shots = read
+        filmed = found
+    }
+    director.Shots = collections.CloneVec(shots)
+    var made = Session { Director = director Machine = machine Project = project source = text.Copy(source) saved = text.Copy(source) Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = scene sceneFile = written freshScene = true Shots = shots shotsFile = filmed Paints = paints freshPaints = true Shapes = shapes models = models }
+    made.fire("event.start", graph.NoValues())
+    if made.Project.Menu {
+        made.Menu.Show()
+        made.Menu.First = true
+    }
+    .Ok(made)
+}

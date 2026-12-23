@@ -1,0 +1,782 @@
+package strata.play
+
+import sinty.collections
+import std.format
+import std.parse
+import std.text
+import strata.game
+import strata.math
+import strata.render
+import strata.runtime
+
+/// A straight line of sight from the camera.
+struct ray {
+    from math.Vec3
+    along math.Vec3
+}
+
+/// Edits the objects of a scene with a free camera, a list and a panel of properties, with undo.
+struct Placer {
+    Scene Scene
+    /// Number of the selected object, or -1.
+    Selected i32 = -1
+    Notice String = ""
+    Dirty bool = false
+    /// The world shows an older state of the scene.
+    Stale bool = false
+    Eye math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Yaw f64 = 0.0
+    Tilt f64 = -0.12
+    placed bool = false
+    Lens f64 = 1.5
+    Shots collections.Vec<Shot>
+    /// Shot and mark in use, or -1, and the time of the playhead.
+    Shot i32 = -1
+    Mark i32 = -1
+    Time f64 = 0.0
+    Rolling bool = false
+    /// What the mouse holds on the timeline: 1 the playhead, 2 a mark.
+    hold i32 = 0
+    span f64 = 0.0
+    scroll i32 = 0
+    /// Property being typed, -2 for the name, -3 for the shot, -4 for the material, -5 for the model, or -1.
+    Field i32 = -1
+    Entry String = ""
+    /// Property under the pressed button, or -1, and the way of the mouse since then.
+    scrub i32 = -1
+    way f64 = 0.0
+    dragging bool = false
+    gapX f64 = 0.0
+    gapZ f64 = 0.0
+    before String = ""
+    changes history
+    /// Names of the materials that objects can use.
+    Paints collections.Vec<String>
+    Shapes collections.Vec<Shape>
+    /// Where the scene lies.
+    /// Entities that the graph made, below the objects of the scene, and the boxes around them.
+    Beings collections.Vec<Being>
+    Boxes collections.Vec<game.Extent>
+    /// Entity of the selected being, or 0.
+    Chosen i32 = 0
+    /// Node that the editor should show, or 0.
+    Visit i32 = 0
+
+    fn land(self) land { land { hills = self.Scene.Hills() } }
+
+    /// Row of the selected being, or -1.
+    fn being(self) i32 {
+        var found = -1
+        const chosen = self.Chosen
+        self.Beings.Each(fn(i i32, item Being) void capture(&found, chosen) { if chosen != 0 && item.Entity == chosen { found = i } })
+        found
+    }
+
+    fn box(self, row i32) game.Extent {
+        var found = game.Extent { Center = math.Vector(0.0, 0.0, 0.0) Half = math.Vector(0.2, 0.2, 0.2) Yaw = 0.0 }
+        self.Boxes.Visit(row, fn(item game.Extent) void capture(&found) { found = item })
+        found
+    }
+
+    /// Finds the nearest being on a line of sight, or -1.
+    fn meet(self, sight ray) i32 {
+        var found = -1
+        var best = 1000000.0
+        self.Boxes.Each(fn(i i32, item game.Extent) void capture(&found, &best, sight) {
+            const far = strike(sight, item.Center, item.Half, item.Yaw)
+            if far >= 0.0 && far < best {
+                best = far
+                found = i
+            }
+        })
+        found
+    }
+
+    /// Moves the camera so that a sphere fills a good part of the picture.
+    fn frame(&self, center math.Vec3, radius f64) void {
+        const lens = self.Lens
+        const ahead = self.View().Frame.Ahead
+        const far = 2.0 + radius * lens * 2.2
+        self.Eye = math.Add(center, math.Scale(ahead, -far))
+        self.surface()
+    }
+
+    fn Typing(self) bool { self.Field != -1 }
+
+    /// Starts the free camera where the game looks from.
+    fn Begin(&self, seen render.Camera) void {
+        if self.placed { return }
+        self.placed = true
+        self.Eye = seen.Eye
+        self.Yaw = math.Angle(seen.Frame.Ahead.X, seen.Frame.Ahead.Z)
+    }
+
+    /// The view of the free camera with the sky of the game.
+    fn View(self) render.Camera {
+        const flat = math.Cosine(self.Tilt)
+        const ahead = math.Vector(math.Sine(self.Yaw) * flat, math.Sine(self.Tilt), math.Cosine(self.Yaw) * flat)
+        render.Camera { Eye = self.Eye Frame = math.LookAlong(ahead) Lens = self.Lens Sun = math.Vector(0.0, 1.0, 0.0) }
+    }
+
+    /// Line of sight through a point of the canvas.
+    fn sight(self, x f64, y f64, wide f64, high f64) ray {
+        const seen = self.View()
+        const across = (x / wide * 2.0 - 1.0) * wide / high / seen.Lens
+        const up = (1.0 - y / high * 2.0) / seen.Lens
+        const along = math.Add(seen.Frame.Ahead, math.Add(math.Scale(seen.Frame.Side, across), math.Scale(seen.Frame.Up, up)))
+        ray { from = seen.Eye along = math.Unit(along) }
+    }
+
+    /// Finds the nearest object on a line of sight, or -1.
+    fn pick(self, sight ray) i32 {
+        var found = -1
+        var best = 1000000.0
+        var behind = -1
+        const land = self.land()
+        self.Scene.Things.Each(fn(i i32, thing Thing) void capture(&found, &best, &behind, sight, land) {
+            const far = strike(sight, thing.Center(land), thing.Half(), thing.Yaw())
+            if thing.Kind == "hill" {
+                if far >= 0.0 && behind < 0 { behind = i }
+                return
+            }
+            if far >= 0.0 && far < best {
+                best = far
+                found = i
+            }
+        })
+        if found < 0 { found = behind }
+        found
+    }
+
+    fn hasPaint(self, name String) bool {
+        var found = false
+        self.Paints.Each(fn(i i32, item String) void capture(&found, name) {
+            discard i
+            if text.Equal(item, name) { found = true }
+        })
+        found
+    }
+
+    fn choose(&self, index i32) void {
+        self.Selected = index
+        self.Chosen = 0
+        self.Field = -1
+        self.scrub = -1
+    }
+
+    fn thing(self) Thing { collections.At(self.Scene.Things, self.Selected) }
+
+    fn remember(&self, state String) void {
+        self.changes.keep(state)
+        self.Dirty = true
+        self.Stale = true
+        self.Notice = ""
+    }
+
+    /// The scene and the shots as one text.
+    fn state(self) String { self.Scene.Encode() + "#" + EncodeShots(self.Shots) }
+
+    fn load(&self, state String) void {
+        const middle = text.Find(state, "#strata.shots/1") else { return }
+        const shots = DecodeShots(part(state, middle + 1, text.ByteLen(state))) else reason {
+            self.Notice = reason + ""
+            return
+        }
+        self.scenery(part(state, 0, middle))
+        self.Shots = shots
+        if self.Shot >= self.Shots.Len() { self.Shot = self.Shots.Len() - 1 }
+        self.Mark = -1
+        self.Rolling = false
+    }
+
+    fn scenery(&self, state String) void {
+        const found = DecodeScene(state) else reason {
+            self.Notice = reason + ""
+            return
+        }
+        self.Scene = found
+        self.Stale = true
+        self.Field = -1
+        if self.Selected >= self.Scene.Things.Len() { self.Selected = -1 }
+    }
+
+    fn Undo(&self) bool {
+        const now = self.state()
+        const last = self.changes.back(now) else { return false }
+        self.load(last)
+        self.Dirty = true
+        true
+    }
+
+    fn Redo(&self) bool {
+        const now = self.state()
+        const next = self.changes.again(now) else { return false }
+        self.load(next)
+        self.Dirty = true
+        true
+    }
+
+    /// Takes a scene and shots from their texts and forgets the history.
+    fn Replace(&self, scene String, shots String) void {
+        const known = "strata.scene/1\n" if scene == "" else scene + ""
+        const moves = "strata.shots/1\n" if shots == "" else shots + ""
+        self.load(known + "#" + moves)
+        if self.Shot < 0 && self.Shots.Len() > 0 { self.Shot = 0 }
+        self.changes.clear()
+        self.Dirty = false
+    }
+
+    /// Finds a name that no object has yet.
+    fn fresh(self, base String) String {
+        var number = 1
+        while true {
+            const name = base + " " + format.I32(number)
+            var taken = false
+            self.Scene.Things.Each(fn(i i32, thing Thing) void capture(&taken, name) {
+                discard i
+                if text.Equal(thing.Name, name) { taken = true }
+            })
+            if !taken { return name }
+            number += 1
+        }
+        ""
+    }
+
+    /// Adds an object on the ground at a place and selects it.
+    fn Add(&self, kind String, x f64, z f64) void {
+        const state = self.state()
+        const name = self.fresh(kind)
+        var made = newThing(kind, name)
+        made.Set(0, tidy(x))
+        made.Set(2, tidy(z))
+        if kind == "lamp" { made.Set(1, 4.0) }
+        if kind == "hill" {
+            made.Set(1, 4.0)
+            made.Set(4, 30.0)
+            made.Set(6, 30.0)
+        }
+        if kind == "model" {
+            const shape = collections.At(self.Shapes, 0)
+            made.Name = self.fresh(shape.Name)
+            made.wear(shape)
+        }
+        self.Scene.Things.Push($made)
+        const last = self.Scene.Things.Len() - 1
+        self.choose(last)
+        self.remember(state)
+    }
+
+    /// Adds a copy of the selected object beside it.
+    fn Copy(&self) bool {
+        if self.Selected < 0 { return false }
+        const state = self.state()
+        var made = self.thing()
+        const base = made.Kind + ""
+        made.Name = self.fresh(base)
+        const x = made.Value(0) + made.Half().X * 2.0 + 0.5
+        made.Set(0, tidy(x))
+        self.Scene.Things.Push($made)
+        const last = self.Scene.Things.Len() - 1
+        self.choose(last)
+        self.remember(state)
+        true
+    }
+
+    fn Remove(&self) bool {
+        if self.Selected < 0 { return false }
+        const state = self.state()
+        discard self.Scene.Things.RemoveAt(self.Selected)
+        self.choose(-1)
+        self.remember(state)
+        true
+    }
+
+    fn put(&self, index i32, value f64) void {
+        const row = self.Selected
+        self.Scene.Things.Edit(row, fn(&thing Thing) void capture(index, value) { thing.Set(index, value) })
+        self.Stale = true
+    }
+
+    /// Applies one frame of mouse and keyboard. Lengths are canvas units.
+    fn Handle(&self, hand Hand, wide f64, high f64) void {
+        if self.Field != -1 {
+            self.write(hand)
+            return
+        }
+        if hand.Undo { discard self.Undo() }
+        if hand.Redo { discard self.Redo() }
+        if hand.Delete { if self.Mark >= 0 { self.cut() } else { discard self.Remove() } }
+        if hand.Copy { discard self.Copy() }
+        if hand.Turn { self.fly(hand) }
+        self.roll(hand.Seconds)
+        const low = hand.Y > high - stripHigh() && hand.X >= listWide()
+        const left = hand.X < listWide()
+        const right = hand.X > wide - sheetWide() && (self.Selected >= 0 || self.Chosen != 0)
+        if hand.Wheel != 0.0 && hand.Turn {
+            const lens = self.Lens
+            self.Lens = math.Clamp(lens * (1.0 + hand.Wheel * 0.05), 0.5, 8.0)
+        }
+        if hand.Wheel != 0.0 && !hand.Turn {
+            if left { self.scroll = self.scroll - math.Whole(hand.Wheel * 3.0) } else {
+                const seen = self.View()
+                self.Eye = math.Add(self.Eye, math.Scale(seen.Frame.Ahead, hand.Wheel * 2.0))
+            }
+            const most = self.Scene.Things.Len() + self.Beings.Len() - 1
+            if self.scroll > most { self.scroll = most }
+            if self.scroll < 0 { self.scroll = 0 }
+        }
+        if hand.Press {
+            self.before = self.state()
+            if low {
+                self.strip(hand, wide, high)
+                return
+            }
+            self.Mark = -1
+            if left { self.list(hand, wide, high) } else {
+                if right { self.sheet(hand) } else { self.touch(self.sight(hand.X, hand.Y, wide, high)) }
+            }
+            return
+        }
+        if hand.Down {
+            if self.hold > 0 { self.pull(hand, wide) }
+            if self.scrub >= 0 { self.slide(hand) }
+            if self.dragging { self.drag(self.sight(hand.X, hand.Y, wide, high)) }
+        }
+        if hand.Release { self.release() }
+    }
+
+    fn fly(&self, hand Hand) void {
+        self.Yaw = math.Wrap(self.Yaw - hand.MoveX * 0.0022)
+        self.Tilt = math.Clamp(self.Tilt - hand.MoveY * 0.0022, -1.5, 1.5)
+        const seen = self.View()
+        var pace = 14.0 * hand.Seconds
+        if hand.Fast { pace = pace * 5.0 }
+        var by = math.Add(math.Scale(seen.Frame.Ahead, hand.Ahead), math.Scale(seen.Frame.Side, hand.Side))
+        by.Y += hand.Rise
+        self.Eye = math.Add(self.Eye, math.Scale(by, pace))
+        self.surface()
+    }
+
+    /// Keeps the camera above the ground.
+    fn surface(&self) void {
+        const eye = self.Eye
+        const floor = self.land().height(eye.X, eye.Z) + 0.4
+        self.Eye.Y = math.Most(eye.Y, floor)
+    }
+
+    fn shot(self) Shot { collections.At(self.Shots, self.Shot) }
+
+    /// Shows the camera of the shot at a time.
+    fn show(&self, time f64) void {
+        self.Time = math.Most(0.0, time)
+        if self.Shot < 0 { return }
+        const now = self.shot().At(self.Time) else { return }
+        self.Eye = now.Eye
+        self.Yaw = now.Yaw
+        self.Tilt = now.Tilt
+        self.Lens = now.Lens
+    }
+
+    fn roll(&self, seconds f64) void {
+        if !self.Rolling { return }
+        const next = self.Time + seconds
+        if next >= self.shot().Length() { self.Rolling = false }
+        self.show(next)
+    }
+
+    /// Stores the free camera as a mark at the playhead.
+    fn keep(&self) void {
+        if self.Shot < 0 { return }
+        const mark = Mark { Time = tidy(self.Time) Eye = self.Eye Yaw = self.Yaw Tilt = self.Tilt Lens = self.Lens }
+        var row = -1
+        self.Shots.Edit(self.Shot, fn(&shot Shot) void capture(&row, mark) { row = shot.Put(mark.Clone()) })
+        self.Mark = row
+        const state = text.Copy(self.before)
+        self.remember(state)
+    }
+
+    /// Removes the selected mark.
+    fn cut(&self) void {
+        const state = self.state()
+        const row = self.Mark
+        self.Shots.Edit(self.Shot, fn(&shot Shot) void capture(row) { discard shot.Marks.RemoveAt(row) })
+        self.Mark = -1
+        self.remember(state)
+    }
+
+    /// Answers a click in the strip at the bottom: names and buttons above, the timeline below.
+    fn strip(&self, hand Hand, wide f64, high f64) void {
+        self.Rolling = false
+        if hand.Y > high - stripHigh() + 40.0 {
+            if self.Shot < 0 { return }
+            self.hold = 1
+            const shot = self.shot()
+            var i = 0
+            while i < shot.Marks.Len() {
+                const x = timeAt(collections.At(shot.Marks, i).Time, shot.Length(), wide)
+                if math.Magnitude(x - hand.X) < 9.0 {
+                    self.Mark = i
+                    self.Selected = -1
+                    self.hold = 2
+                    self.span = shot.Length()
+                    self.show(collections.At(shot.Marks, i).Time)
+                    return
+                }
+                i += 1
+            }
+            self.Mark = -1
+            self.pull(hand, wide)
+            return
+        }
+        const button = math.Whole(math.Floor((wide - 14.0 - hand.X) / 84.0))
+        if button == 0 && self.Shot >= 0 {
+            self.Shots.Edit(self.Shot, fn(&shot Shot) void { shot.Marks.Clear() })
+            discard self.Shots.RemoveAt(self.Shot)
+            self.Shot = self.Shots.Len() - 1
+            self.Mark = -1
+            const state = text.Copy(self.before)
+            self.remember(state)
+        }
+        if button == 1 && self.Shot >= 0 {
+            if self.Time >= self.shot().Length() { self.Time = 0.0 }
+            self.Rolling = true
+        }
+        if button == 2 { self.keep() }
+        if button == 3 {
+            var number = 1
+            while shotRow(self.Shots, "shot " + format.I32(number)) >= 0 { number += 1 }
+            self.Shots.Push(Shot { Name = "shot " + format.I32(number) Marks = collections.NewVec<Mark>() })
+            self.Shot = self.Shots.Len() - 1
+            self.Mark = -1
+            self.Time = 0.0
+            const state = text.Copy(self.before)
+            self.remember(state)
+        }
+        if button >= 0 && button < 4 { return }
+        const at = math.Whole(math.Floor((hand.X - listWide() - 14.0) / 130.0))
+        if at < 0 || at >= self.Shots.Len() { return }
+        if at == self.Shot {
+            self.Field = -3
+            self.Entry = self.shot().Name + ""
+            return
+        }
+        self.Shot = at
+        self.Mark = -1
+        self.show(0.0)
+    }
+
+    /// Follows the mouse with the playhead, or with the mark that it holds.
+    fn pull(&self, hand Hand, wide f64) void {
+        const length = self.span if self.hold == 2 else self.shot().Length()
+        const time = math.Clamp((hand.X - listWide() - 24.0) / (wide - listWide() - 48.0), 0.0, 1.0) * reach(length)
+        if self.hold == 2 {
+            if hand.MoveX == 0.0 { return }
+            const row = self.Mark
+            const shot = self.shot()
+            const low = collections.At(shot.Marks, row - 1).Time + 0.05 if row > 0 else 0.0
+            const top = collections.At(shot.Marks, row + 1).Time - 0.05 if row + 1 < shot.Marks.Len() else 3600.0
+            const kept = tidy(math.Clamp(time, low, top))
+            self.Shots.Edit(self.Shot, fn(&item Shot) void capture(row, kept) { item.Marks.Edit(row, fn(&mark Mark) void capture(kept) { mark.Time = kept }) })
+            self.Time = kept
+            return
+        }
+        self.show(time)
+    }
+
+    fn list(&self, hand Hand, wide f64, high f64) void {
+        if hand.Y < listTop() {
+            const kind = math.Whole(math.Floor((hand.X - 16.0) / 59.0))
+            const spot = ground(self.sight(wide * 0.5, high * 0.56, wide, high), self.land()) else {
+                self.Notice = "look at the ground to add an object"
+                return
+            }
+            if kind == 0 { self.Add("box", spot.X, spot.Z) }
+            if kind == 1 { self.Add("cylinder", spot.X, spot.Z) }
+            if kind == 2 { self.Add("lamp", spot.X, spot.Z) }
+            if kind == 4 { self.Add("hill", spot.X, spot.Z) }
+            if kind == 3 { if self.Shapes.Len() == 0 { self.Notice = "put .glb or .obj files in the models folder of the project" } else { self.Add("model", spot.X, spot.Z) } }
+            return
+        }
+        const row = math.Whole(math.Floor((hand.Y - listTop()) / listRow())) + self.scroll
+        const things = self.Scene.Things.Len()
+        if row < things {
+            if row != self.Selected {
+                self.choose(row)
+                return
+            }
+            const thing = self.thing()
+            const center = thing.Center(self.land())
+            self.frame(center, math.Length(thing.Half()))
+            return
+        }
+        if row >= things + self.Beings.Len() { return }
+        const entity = collections.At(self.Beings, row - things).Entity
+        if entity == self.Chosen {
+            const box = self.box(row - things)
+            self.frame(box.Center, math.Length(box.Half))
+            return
+        }
+        self.choose(-1)
+        self.Chosen = entity
+    }
+
+    fn sheet(&self, hand Hand) void {
+        const row = math.Whole(math.Floor((hand.Y - sheetTop()) / sheetRow()))
+        const being = self.being()
+        if being >= 0 {
+            if row == 2 { self.Visit = collections.At(self.Beings, being).Node }
+            return
+        }
+        if self.Selected < 0 { return }
+        if row == 0 {
+            self.Field = -2
+            self.Entry = self.thing().Name + ""
+            return
+        }
+        const skin = words(self.thing().Kind)
+        if skin == 2 && row == 2 {
+            self.Field = -5
+            self.Entry = self.thing().Shape + ""
+            return
+        }
+        if skin > 0 && row == 1 {
+            self.Field = -4
+            self.Entry = self.thing().Material + ""
+            return
+        }
+        const index = nth(self.thing().Kind, row - 1 - skin)
+        if row < 0 || index < 0 { return }
+        if index == 12 || index == 13 {
+            const state = text.Copy(self.before)
+            self.put(index, 0.0 if self.thing().Value(index) >= 0.5 else 1.0)
+            self.remember(state)
+            return
+        }
+        self.scrub = index
+        self.way = 0.0
+    }
+
+    fn slide(&self, hand Hand) void {
+        const old = self.way
+        self.way = old + hand.MoveX
+        if math.Magnitude(self.way) < 4.0 && math.Magnitude(old) < 4.0 { return }
+        const index = self.scrub
+        const value = self.thing().Value(index) + hand.MoveX * property(index).Pace
+        self.put(index, value)
+    }
+
+    /// Selects what a line of sight meets and takes hold of it.
+    fn touch(&self, sight ray) void {
+        const found = self.pick(sight)
+        self.choose(found)
+        const met = self.meet(sight)
+        if met >= 0 && (found < 0 || self.kind(found) == "hill" || self.distance(sight, found) > self.reach(sight, met)) {
+            const entity = collections.At(self.Beings, met).Entity
+            self.choose(-1)
+            self.Chosen = entity
+            return
+        }
+        if found < 0 { return }
+        const spot = ground(sight, self.land()) else { return }
+        const thing = self.thing()
+        self.gapX = thing.Value(0) - spot.X
+        self.gapZ = thing.Value(2) - spot.Z
+        self.dragging = true
+    }
+
+    fn kind(self, row i32) String { self.Scene.kind(row) }
+
+    fn distance(self, sight ray, row i32) f64 {
+        const thing = collections.At(self.Scene.Things, row)
+        strike(sight, thing.Center(self.land()), thing.Half(), thing.Yaw())
+    }
+
+    fn reach(self, sight ray, row i32) f64 {
+        const box = self.box(row)
+        strike(sight, box.Center, box.Half, box.Yaw)
+    }
+
+    fn drag(&self, sight ray) void {
+        const spot = ground(sight, self.land()) else { return }
+        const x = spot.X + self.gapX
+        const z = spot.Z + self.gapZ
+        self.put(0, x)
+        self.put(2, z)
+    }
+
+    fn release(&self) void {
+        if self.hold > 0 {
+            const held = self.hold
+            self.hold = 0
+            const now = self.state()
+            const state = text.Copy(self.before)
+            if held == 2 && now != state { self.remember(state) }
+            return
+        }
+        const typed = self.scrub
+        const still = math.Magnitude(self.way) < 4.0
+        self.scrub = -1
+        self.dragging = false
+        if self.Selected < 0 { return }
+        if typed >= 0 && still {
+            self.Field = typed
+            self.Entry = Number(self.thing().Value(typed))
+            return
+        }
+        var index = 0
+        while index < PropertyCount() {
+            const value = tidy(self.thing().Value(index))
+            self.put(index, value)
+            index += 1
+        }
+        const now = self.state()
+        const state = text.Copy(self.before)
+        if now != state { self.remember(state) }
+    }
+
+    fn write(&self, hand Hand) void {
+        if hand.Escape {
+            self.Field = -1
+            return
+        }
+        if hand.Back { self.Entry = shorter(self.Entry) }
+        if hand.Text != "" { self.Entry = self.Entry + hand.Text }
+        if !hand.Enter && !hand.Press { return }
+        const index = self.Field
+        const entry = text.Copy(self.Entry)
+        self.Field = -1
+        const state = self.state()
+        if index == -3 {
+            const row = self.Shot
+            if entry == "" || shotRow(self.Shots, entry) >= 0 {
+                self.Notice = "a shot needs a name of its own"
+                return
+            }
+            self.Shots.Edit(row, fn(&shot Shot) void capture(entry) { shot.Name = entry + "" })
+            self.remember(state)
+            return
+        }
+        if index == -5 {
+            const found = shapeRow(self.Shapes, entry)
+            if found < 0 {
+                self.Notice = "no model is named " + entry
+                return
+            }
+            const row = self.Selected
+            const shape = collections.At(self.Shapes, found)
+            self.Scene.Things.Edit(row, fn(&thing Thing) void capture(shape) { thing.wear(shape) })
+            const now = self.state()
+            if now != state { self.remember(state) }
+            return
+        }
+        if index == -4 {
+            const row = self.Selected
+            self.Scene.Things.Edit(row, fn(&thing Thing) void capture(entry) { thing.Material = entry + "" })
+            const now = self.state()
+            if now != state { self.remember(state) }
+            if entry != "" && !self.hasPaint(entry) { self.Notice = "no material is named " + entry }
+            return
+        }
+        if index == -2 {
+            if entry == "" { return }
+            const row = self.Selected
+            self.Scene.Things.Edit(row, fn(&thing Thing) void capture(entry) { thing.Name = entry + "" })
+        } else {
+            const value = parse.F64(entry) else {
+                self.Notice = property(index).Name + " needs a number"
+                return
+            }
+            self.put(index, value)
+        }
+        const now = self.state()
+        if now != state { self.remember(state) }
+    }
+}
+
+fn stripHigh() f64 { 92.0 }
+
+/// Seconds that the timeline shows for a shot.
+fn reach(length f64) f64 { math.Most(10.0, length + 2.0) }
+
+fn listWide() f64 { 320.0 }
+
+fn listTop() f64 { 112.0 }
+
+fn listRow() f64 { 30.0 }
+
+fn sheetWide() f64 { 330.0 }
+
+fn sheetTop() f64 { 70.0 }
+
+fn sheetRow() f64 { 34.0 }
+
+/// Place of a time on the timeline.
+fn timeAt(time f64, length f64, wide f64) f64 { listWide() + 24.0 + time / reach(length) * (wide - listWide() - 48.0) }
+
+/// Rounds to thousandths.
+fn tidy(value f64) f64 { math.Floor(value * 1000.0 + 0.5) / 1000.0 }
+
+/// Property in a row of the panel, or -1.
+fn nth(kind String, row i32) i32 {
+    var left = row
+    var index = 0
+    while index < PropertyCount() {
+        if uses(kind, index) {
+            if left == 0 { return index }
+            left -= 1
+        }
+        index += 1
+    }
+    - 1
+}
+
+/// Finds where a line of sight meets the ground.
+fn ground(sight ray, land land) Option<math.Vec3> {
+    var near = 0.0
+    var far = 0.0
+    while far < 900.0 {
+        near = far
+        far = near * 1.03 + 0.5
+        if above(sight, far, land) > 0.0 { continue }
+        var i = 0
+        while i < 24 {
+            const middle = (near + far) * 0.5
+            if above(sight, middle, land) > 0.0 { near = middle } else { far = middle }
+            i += 1
+        }
+        return .Some(math.Add(sight.from, math.Scale(sight.along, far)))
+    }
+    .None
+}
+
+fn above(sight ray, far f64, land land) f64 {
+    const at = math.Add(sight.from, math.Scale(sight.along, far))
+    at.Y - land.height(at.X, at.Z)
+}
+
+/// Distance at which a line of sight enters the box of an object, or -1.
+fn strike(sight ray, center math.Vec3, half math.Vec3, yaw f64) f64 {
+    const back = -yaw
+    const origin = math.Vector(0.0, 0.0, 0.0)
+    const from = math.Offset(origin, back, math.Subtract(sight.from, center))
+    const along = math.Offset(origin, back, sight.along)
+    var enter = 0.0
+    var leave = 1000000.0
+    const starts = [from.X, from.Y, from.Z]
+    const ways = [along.X, along.Y, along.Z]
+    const halves = [half.X, half.Y, half.Z]
+    var i usize = 0
+    while i < 3 {
+        if math.Magnitude(ways[i]) < 0.0000001 { if math.Magnitude(starts[i]) > halves[i] { return -1.0 } } else {
+            const a = (-halves[i] - starts[i]) / ways[i]
+            const b = (halves[i] - starts[i]) / ways[i]
+            enter = math.Most(enter, math.Least(a, b))
+            leave = math.Least(leave, math.Most(a, b))
+        }
+        i += 1
+    }
+    if enter > leave { return -1.0 }
+    enter
+}
+
+fn newPlacer() Placer { Placer { Beings = collections.NewVec<Being>() Boxes = collections.NewVec<game.Extent>() Scene = Scene { Things = collections.NewVec<Thing>() } changes = newHistory() Paints = collections.NewVec<String>() Shapes = collections.NewVec<Shape>() Shots = collections.NewVec<Shot>() } }
