@@ -27,17 +27,84 @@ jobs:
           sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
       - name: Check packages
         run: |
-          for package in math catalog gpu runtime graph screen render game demos/nightrun demos/valley demos/launch demos/headless; do
+          for package in math catalog gpu runtime graph screen render game play demos/nightrun demos/player demos/valley demos/launch demos/headless; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
           done
       - name: Test
         run: |
-          for package in math runtime graph screen game; do
-            foundationc test "$package" --backend c --native-link m
+          for package in math runtime graph screen render game play; do
+            (cd "$package" && foundationc test . --backend c --native-link m)
           done
       - name: Compile shaders
         run: tools/shaders build/shaders
-      - name: Build a game
-        run: foundationc build demos/nightrun --backend c --native-link m -o build/nightrun
+      - name: Build the demos
+        run: |
+          foundationc build demos/nightrun --backend c --native-link m -o build/nightrun
+          foundationc build demos/player --backend c --native-link m -o build/player
+      - name: Install Zig
+        run: |
+          curl -fsSLo build/zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz
+          echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  build/zig.tar.xz" | sha256sum -c
+          mkdir build/zig
+          tar -xf build/zig.tar.xz -C build/zig --strip-components 1
+          echo "$PWD/build/zig" >> "$GITHUB_PATH"
+      - name: Build the Windows player
+        run: |
+          curl -fsSLo build/sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip
+          curl -fsSLo build/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          sha256sum -c <<'SUMS'
+          6cf9706eefd0a4a06dc764007934d428afaf029fabdd408a9e646048c91e18fb  build/sdl.zip
+          9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  build/inter.zip
+          SUMS
+          mkdir -p build/play/fonts
+          tools/windows demos/player build/play/play.exe
+          unzip -q build/sdl.zip SDL2.dll -d build/play
+          unzip -qj build/inter.zip extras/ttf/Inter-Medium.ttf extras/ttf/Inter-Bold.ttf -d build/play/fonts
+          cp -r build/shaders build/play/shaders
+          cp -r projects/valley build/play/project
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: play-windows
+          path: build/play
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: play-windows
+          path: play
+      - name: Install a software Vulkan driver
+        shell: pwsh
+        run: |
+          function Fetch($url, $sum, $file) {
+              Invoke-WebRequest $url -OutFile $file
+              if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sum) { throw "$file has a wrong checksum" }
+          }
+          Fetch https://sdk.lunarg.com/sdk/download/1.4.341.0/windows/VulkanRT-X64-1.4.341.0-Components.zip 20571dcc8292b80a47d68bbbfa4094d87044041f50f4e2e1f326a01e3732b226 loader.zip
+          Fetch https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-mingw.7z 51c13c9c6fa0226d89141ccd6745a1352733fee6ecbcb99699599de64f49cbd7 mesa.7z
+          7z x loader.zip -oloader | Out-Null
+          7z x mesa.7z -omesa | Out-Null
+          Copy-Item (Get-ChildItem loader -Recurse -Filter vulkan-1.dll | Where-Object FullName -Match x64).FullName play
+          $driver = (Get-ChildItem mesa -Recurse -Filter lvp_icd.x86_64.json | Select-Object -First 1).FullName
+          New-Item -Force HKLM:\SOFTWARE\Khronos\Vulkan\Drivers | Out-Null
+          New-ItemProperty HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $driver -PropertyType DWord -Value 0 | Out-Null
+      - name: Download the materials
+        shell: bash
+        run: curl -fsSL https://github.com/mirkobrombin/strata/releases/download/v0.1.0/strata-assets.tar.gz | tar -xz -C play data
+      - name: Drive
+        shell: pwsh
+        run: tools/windows-run.ps1 -Folder play -Picture picture.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: windows-picture
+          path: |
+            picture.png
+            out.txt
+            err.txt
