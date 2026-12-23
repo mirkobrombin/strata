@@ -156,3 +156,49 @@ test "editing keeps one wire where only one fits" {
     expect(document.refusal(all, seven, "value", first, "run") == "a number cannot feed a flow")
     expect(document.RemoveNode(seven) && document.Links.Len() == 1)
 }
+
+test "variables and functions change with everything that uses them" {
+    const all = offered()
+    var document = NewDocument()
+    const name = document.AddVariable()
+    expect(name == "value" && document.AddVariable() == "value_2")
+    const reader = document.AddNode("get:value", "", 0.0, 0.0)
+    const adder = document.AddNode("test.add", "", 200.0, 0.0)
+    document.Connect(all, reader, "value", adder, "amount") else reason { panic(reason) }
+    document.RenameVariable("value", "speed") else reason { panic(reason) }
+    expect(collections.At(document.Nodes, 0).Kind == "get:speed" && document.Links.Len() == 1)
+    const taken = document.RenameVariable("speed", "value_2")
+    match taken {
+        Ok: { panic("the name is taken") }
+        Err(reason): { expect(reason == "there is a variable named value_2 already") }
+    }
+    match document.RemoveVariable("speed") {
+        Ok: { panic("the variable is in use") }
+        Err(reason): { expect(reason == "node 1 reads speed") }
+    }
+    expect(document.SetVariableKind(all, "speed", PinKind.Flag) && document.Links.Len() == 0)
+    document.RemoveVariable("value_2") else reason { panic(reason) }
+
+    const made = document.AddFunction(all)
+    document.SetPins(all, made, "a:number > b:number") else reason { panic(reason) }
+    document.RenameFunction(made, "twice") else reason { panic(reason) }
+    const caller = document.AddNode("call:twice", "", 0.0, 200.0)
+    const kind = document.Design(all, collections.At(document.Nodes, document.IndexOf(caller))) else { panic("the call has no design") }
+    expect(kind.Find("a", false) >= 0 && kind.Find("b", true) >= 0)
+    expect(Compile(document, all).Problems.Len() == 0)
+    match document.RemoveFunction("twice") {
+        Ok: { panic("the function is in use") }
+        Err(reason): { expect(reason == "node 5 calls twice") }
+    }
+    expect(document.RemoveNode(caller))
+    document.RemoveFunction("twice") else reason { panic(reason) }
+    expect(document.Nodes.Len() == 2 && document.Functions.Len() == 0)
+}
+
+test "random numbers stay between their limits and spread over them" {
+    var machine = ready("node 1 event.start - 0 0\nnode 2 loop.count - 1 0\nvalue 2 count 2000\nnode 3 number.random - 1 1\nvalue 3 low 2\nvalue 3 high 4\nnode 4 test.add - 2 0\nlink 1 next 2 run\nlink 2 body 4 run\nlink 3 result 4 amount\n")
+    var host = quiet()
+    machine.Fire(&host, "event.start", NoValues())
+    expect(machine.Faults.Len() == 0 && host.calls == 2000)
+    expect(host.total > 5900.0 && host.total < 6100.0)
+}

@@ -1,0 +1,222 @@
+package strata.graph
+
+import sinty.collections
+import std.format
+import std.text
+
+/// Value of a new variable.
+fn blankValue(kind PinKind) String {
+    match kind {
+        Flag: "false"
+        Text: ""
+        Vector: "0 0 0"
+        _: "0"
+    }
+}
+
+/// The type after this one, for a control that goes through all of them.
+fn NextKind(kind PinKind) PinKind {
+    match kind {
+        Number: .Flag
+        Flag: .Object
+        Object: .Text
+        Text: .Vector
+        _: .Number
+    }
+}
+
+fn numbered(base String, number i32) String {
+    if number == 1 { return base + "" }
+    base + "_" + format.I32(number)
+}
+
+methods Document {
+    /// Adds a number with a free name and returns the name.
+    fn AddVariable(&self) String {
+        var number = 1
+        while self.hasVariable(numbered("value", number)) { number += 1 }
+        const name = numbered("value", number)
+        self.Variables.Push(Variable { Name = text.Copy(name) Kind = .Number Value = "0" })
+        name
+    }
+
+    fn hasVariable(self, name String) bool {
+        match self.Variable(name) {
+            Some(found): true
+            None: false
+        }
+    }
+
+    fn hasFunction(self, name String) bool {
+        match self.Function(name) {
+            Some(found): true
+            None: false
+        }
+    }
+
+    fn variableRow(self, name String) i32 {
+        var i = 0
+        while i < self.Variables.Len() {
+            if collections.At(self.Variables, i).Name == name { return i }
+            i += 1
+        }
+        - 1
+    }
+
+    fn functionRow(self, name String) i32 {
+        var i = 0
+        while i < self.Functions.Len() {
+            if collections.At(self.Functions, i).Name == name { return i }
+            i += 1
+        }
+        - 1
+    }
+
+    /// Finds the first node of a type, or returns 0.
+    fn user(self, kind String) i32 {
+        var found = 0
+        self.Nodes.Each(fn(i i32, node Node) void capture(&found, kind) {
+            discard i
+            if found == 0 && text.Equal(node.Kind, kind) { found = node.Id }
+        })
+        found
+    }
+
+    fn retype(&self, old String, fresh String) void {
+        var i = 0
+        while i < self.Nodes.Len() {
+            self.Nodes.Edit(i, fn(&node Node) void capture(old, fresh) { if text.Equal(node.Kind, old) { node.Kind = text.Copy(fresh) } })
+            i += 1
+        }
+    }
+
+    /// Renames a variable together with the nodes that read and write it.
+    fn RenameVariable(&self, old String, fresh String) Result<void, String> {
+        if old == fresh { return .Ok() }
+        const row = self.variableRow(old)
+        if row < 0 { return .Err("no variable is named " + old) }
+        if !ValidName(fresh) { return .Err("a name has only lowercase letters, digits, dots, dashes and underscores") }
+        if self.hasVariable(fresh) { return .Err("there is a variable named " + fresh + " already") }
+        self.Variables.Edit(row, fn(&item Variable) void capture(fresh) { item.Name = text.Copy(fresh) })
+        self.retype("get:" + old, "get:" + fresh)
+        self.retype("set:" + old, "set:" + fresh)
+        .Ok()
+    }
+
+    /// Sets the first value of a variable.
+    fn SetVariable(&self, name String, value String) bool {
+        const row = self.variableRow(name)
+        if row < 0 { return false }
+        self.Variables.Edit(row, fn(&item Variable) void capture(value) { item.Value = text.Copy(value) })
+        true
+    }
+
+    /// Changes the type of a variable and clears its value. Wires that no longer fit are removed.
+    fn SetVariableKind(&self, catalog Catalog, name String, kind PinKind) bool {
+        const row = self.variableRow(name)
+        if row < 0 || sameKind(kind, .Flow) { return false }
+        self.Variables.Edit(row, fn(&item Variable) void capture(kind) {
+            item.Kind = kind
+            item.Value = blankValue(kind)
+        })
+        self.prune(catalog)
+        true
+    }
+
+    /// Removes a variable that no node uses.
+    fn RemoveVariable(&self, name String) Result<void, String> {
+        const row = self.variableRow(name)
+        if row < 0 { return .Err("no variable is named " + name) }
+        const reader = self.user("get:" + name)
+        const writer = self.user("set:" + name)
+        if reader != 0 { return .Err("node " + format.I32(reader) + " reads " + name) }
+        if writer != 0 { return .Err("node " + format.I32(writer) + " writes " + name) }
+        discard self.Variables.RemoveAt(row)
+        .Ok()
+    }
+
+    /// Adds a function without inputs and outputs, with its first and last node, and returns the name.
+    fn AddFunction(&self, catalog Catalog) String {
+        var number = 1
+        while self.hasFunction(numbered("function", number)) { number += 1 }
+        const name = numbered("function", number)
+        self.Functions.Push(Function { Name = text.Copy(name) Pins = ">" })
+        const enter = self.AddNode("function.enter", name, 0.0, 0.0)
+        const leave = self.AddNode("function.leave", name, 440.0, 0.0)
+        self.Connect(catalog, enter, "next", leave, "run") else reason { panic(reason) }
+        name
+    }
+
+    /// Renames a function together with its nodes and its calls.
+    fn RenameFunction(&self, old String, fresh String) Result<void, String> {
+        if old == fresh { return .Ok() }
+        const row = self.functionRow(old)
+        if row < 0 { return .Err("no function is named " + old) }
+        if !ValidName(fresh) { return .Err("a name has only lowercase letters, digits, dots, dashes and underscores") }
+        if self.hasFunction(fresh) { return .Err("there is a function named " + fresh + " already") }
+        self.Functions.Edit(row, fn(&item Function) void capture(fresh) { item.Name = text.Copy(fresh) })
+        var i = 0
+        while i < self.Nodes.Len() {
+            self.Nodes.Edit(i, fn(&node Node) void capture(old, fresh) { if text.Equal(node.Scope, old) { node.Scope = text.Copy(fresh) } })
+            i += 1
+        }
+        self.retype("call:" + old, "call:" + fresh)
+        .Ok()
+    }
+
+    /// Changes the inputs and outputs of a function, written as "a:number > b:flag". Wires that no longer fit are removed.
+    fn SetPins(&self, catalog Catalog, name String, pins String) Result<void, String> {
+        const row = self.functionRow(name)
+        if row < 0 { return .Err("no function is named " + name) }
+        const checked = design(name, .Call, 0, pins) else { return .Err("write inputs and outputs as a:number b:vector > c:flag") }
+        if checked.Has(.Flow, true) || checked.Has(.Flow, false) { return .Err("a function has its flow pins already") }
+        self.Functions.Edit(row, fn(&item Function) void capture(pins) { item.Pins = text.Copy(pins) })
+        self.prune(catalog)
+        .Ok()
+    }
+
+    /// Removes a function that nothing calls, with the nodes inside it.
+    fn RemoveFunction(&self, name String) Result<void, String> {
+        const row = self.functionRow(name)
+        if row < 0 { return .Err("no function is named " + name) }
+        const caller = self.user("call:" + name)
+        if caller != 0 { return .Err("node " + format.I32(caller) + " calls " + name) }
+        var i = self.Nodes.Len()
+        while i > 0 {
+            i -= 1
+            const node = collections.At(self.Nodes, i)
+            if node.Scope == name { discard self.RemoveNode(node.Id) }
+        }
+        discard self.Functions.RemoveAt(row)
+        .Ok()
+    }
+
+    /// Removes the wires whose pins are gone or changed their type, and the values of pins that are gone.
+    fn prune(&self, catalog Catalog) void {
+        var i = self.Links.Len()
+        while i > 0 {
+            i -= 1
+            const link = collections.At(self.Links, i)
+            if self.refusal(catalog, link.From, link.Out, link.To, link.In) != "" { discard self.Links.RemoveAt(i) }
+        }
+        i = self.Constants.Len()
+        while i > 0 {
+            i -= 1
+            const entry = collections.At(self.Constants, i)
+            const at = self.IndexOf(entry.Node)
+            if at < 0 { continue }
+            const kind = self.Design(catalog, collections.At(self.Nodes, at)) else { continue }
+            const old = kind.Find(entry.Pin, false) < 0
+            const typed = text.StartsWith(kind.Name, "set:")
+            if old || typed && !self.fits(collections.At(kind.Pins, kind.Find(entry.Pin, false)).Kind, entry.Value) { discard self.Constants.RemoveAt(i) }
+        }
+    }
+
+    fn fits(self, kind PinKind, value String) bool {
+        match kind {
+            Text: true
+            Flag: value == "true" || value == "false"
+            _: value != "true" && value != "false"
+        }
+    }
+}

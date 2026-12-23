@@ -242,6 +242,9 @@ struct Catalog {
     fn AddValue(&self, name String, code i32, pins String) void { self.add(name, .Value, code, pins) }
 }
 
+/// Makes a catalog without any node types, for graphs that are not games.
+fn EmptyCatalog() Catalog { Catalog { designs = collections.NewVec<Design>() } }
+
 /// Makes a catalog with the node types that need no host. Host codes start at zero.
 fn NewCatalog() Catalog {
     var all = Catalog { designs = collections.NewVec<Design>() }

@@ -266,16 +266,22 @@ struct Document {
         found
     }
 
+    /// Sets the value of an input. A known value keeps its place in the file.
     fn SetConstant(&self, node i32, pin String, value String) void {
-        var i = self.Constants.Len() - 1
-        while i >= 0 {
+        const fresh = Constant { Node = node Pin = text.Copy(pin) Value = text.Copy(value) }
+        var i = 0
+        while i < self.Constants.Len() {
             const entry = collections.At(self.Constants, i)
-            if entry.Node == node && entry.Pin == pin { discard self.Constants.RemoveAt(i) }
-            i -= 1
+            if entry.Node == node && entry.Pin == pin {
+                self.Constants.Put(i, $fresh)
+                return
+            }
+            i += 1
         }
-        self.Constants.Push(Constant { Node = node Pin = text.Copy(pin) Value = text.Copy(value) })
+        self.Constants.Push($fresh)
     }
 
+    /// Writes the graph as text. The values of a node follow it, so that a change stays in one place.
     fn Encode(self) String {
         var result = "strata.graph/1\n"
         var i = 0
@@ -295,12 +301,12 @@ struct Document {
             const n = collections.At(self.Nodes, i)
             const scope = "-" if n.Scope == "" else text.Copy(n.Scope)
             result = result + "node " + format.I32(n.Id) + " " + n.Kind + " " + scope + " " + format.F64(n.X) + " " + format.F64(n.Y) + "\n"
-            i += 1
-        }
-        i = 0
-        while i < self.Constants.Len() {
-            const c = collections.At(self.Constants, i)
-            result = result + "value " + format.I32(c.Node) + " " + c.Pin + " " + c.Value + "\n"
+            var j = 0
+            while j < self.Constants.Len() {
+                const c = collections.At(self.Constants, j)
+                if c.Node == n.Id { result = result + "value " + format.I32(c.Node) + " " + c.Pin + " " + c.Value + "\n" }
+                j += 1
+            }
             i += 1
         }
         i = 0

@@ -14,6 +14,8 @@ struct Request {
     Code i32
     Values [12]f64
     Text String
+    /// Node that asks.
+    Node i32 = 0
 }
 
 /// The answer of the host. Failure stops the event and is shown on the node.
@@ -366,9 +368,9 @@ struct Machine {
         const y = run.at(input + 1)
         if (code == -13 || code == -14) && y == 0.0 { return "division by zero" }
         if code == -24 {
-            self.seed = self.seed ^ (self.seed << 13)
+            self.seed = self.seed ^ ((self.seed & 2251799813685247) << 13)
             self.seed = self.seed ^ (self.seed >> 7)
-            self.seed = self.seed ^ (self.seed << 17)
+            self.seed = self.seed ^ ((self.seed & 140737488355327) << 17)
             const bits = u32.From(self.seed >> 33) else { 0 }
             self.put(&run, output, x + (y - x) * f64.From(bits) / 2147483648.0)
             return ""
@@ -389,7 +391,7 @@ struct Machine {
 
     fn ask(&self, &host Host, &run fiber, index i32, input i32, output i32) String {
         const shape = collections.At(self.program.shapes, index)
-        var request = Request { Code = shape.Code Values = NoValues() Text = "" }
+        var request = Request { Code = shape.Code Values = NoValues() Text = "" Node = run.node }
         var i = 0
         while i < shape.Taken {
             const slot = usize.From(i) else { 0 }
