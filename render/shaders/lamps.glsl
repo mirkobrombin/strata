@@ -1,7 +1,11 @@
 /* Lamps near the eye. The first row of each slot holds their number. */
+#ifdef WEB
+#include "lamplist.glsl"
+#else
 struct Lamp { vec4 place, color, aim; };
 layout(set = 0, binding = 2) readonly buffer Lamps { vec4 count; Lamp v[]; } lampLists[];
 #define LAMPS frame.maps[6][3]
+#endif
 
 /* Share of the light from direction w that a surface sends to the eye. Size is the radius of the source. */
 vec3 reflected(vec3 n, vec3 v, vec3 w, float d, float nl, vec3 diffuse, vec3 f0, float alpha, float clear, float size) {
@@ -13,6 +17,13 @@ vec3 reflected(vec3 n, vec3 v, vec3 w, float d, float nl, vec3 diffuse, vec3 f0,
     return light;
 }
 
+#ifdef WEB
+void gather(ivec2 pixel) {}
+#define TILE uint(lampList.count.x)
+#define FIRST 0u
+#define NEARBY(i) lampList.v[i]
+#include "torch.glsl"
+#else
 shared uint tileNear, tileFar, tileCount, tileLamps[96];
 
 /* Lists the lamps that reach the surfaces of a group of pixels. Every invocation of the group calls it. */
@@ -49,13 +60,17 @@ void gather(ivec2 pixel) {
     }
     barrier();
 }
+#define TILE tileCount
+#define FIRST push.slot * 96u
+#define NEARBY(i) lampLists[LAMPS].v[first + tileLamps[i]]
+#endif
 
 /* Sum of direct light from the lamps, for one surface. Call gather first. */
 vec3 lamplight(vec3 point, vec3 n, vec3 v, vec3 diffuse, vec3 f0, float alpha, float clear) {
     vec3 sum = vec3(0);
-    uint first = push.slot * 96u;
-    for (uint i = 0u; i < tileCount; ++i) {
-        Lamp l = lampLists[LAMPS].v[first + tileLamps[i]];
+    uint first = FIRST;
+    for (uint i = 0u; i < TILE; ++i) {
+        Lamp l = NEARBY(i);
         vec3 to = l.place.xyz - frame.eye.xyz - point;
         float far = dot(to, to), range = l.place.w * l.place.w;
         if (far > range) continue;
@@ -65,6 +80,9 @@ vec3 lamplight(vec3 point, vec3 n, vec3 v, vec3 diffuse, vec3 f0, float alpha, f
         if (nl <= 0.0) continue;
         float spot = l.aim.w > -1.0 ? smoothstep(l.aim.w, mix(l.aim.w, 1.0, 0.55), dot(-w, l.aim.xyz)) : 1.0;
         if (spot <= 0.0) continue;
+#ifdef WEB
+        if (i == 0u) spot *= torchlight(point, n);
+#endif
         float fade = square(sat(1.0 - square(far / range))) / (far + 0.12);
         sum += reflected(n, v, w, d, nl, diffuse, f0, alpha, clear, l.color.w) * l.color.rgb * (nl * fade * spot);
     }

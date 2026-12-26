@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Translates the shaders of the renderer to GLSL ES 3.00, for browsers.
+
+Usage: tools/webshaders FILE. The file receives one JavaScript object with the source of every program."""
+import json
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PLACES = [ROOT / "web/shaders", ROOT / "render/shaders"]
+PASSES = ["transmit", "sky", "probe", "occlusion", "light", "polish", "resolve", "bloom", "exposure", "tone"]
+
+
+def load(name, seen):
+    """Reads a file with its includes. A file of the package for browsers wins over one of the renderer."""
+    if name in seen:
+        return ""
+    seen.add(name)
+    path = next(p / name for p in PLACES if (p / name).exists())
+    out = []
+    for line in path.read_text().splitlines():
+        found = re.match(r'\s*#include "(.+)"', line)
+        if found:
+            out.append(load(found.group(1), seen))
+        elif not re.match(r"\s*#(version|extension)|layout\(local_size", line):
+            out.append(line)
+    return "\n".join(out)
+
+
+def discarding(source):
+    """A fragment that writes nothing keeps what was there, as an image store that does not happen."""
+    at = source.index("void main() {")
+    return source[:at] + re.sub(r"\breturn;", "discard;", source[at:])
+
+
+def named(s):
+    """Uses the sampler of each image in place of the lists of images."""
+    s = re.sub(r"\bsampler2D(?:Array(?:Shadow)?)?\((?:images|arrays)\[([\w.]+)\], \w+\)", r"\1", s)
+    s = re.sub(r"\b(?:images|arrays)\[([\w.]+)\]", r"\1", s)
+    return s
+
+
+def fragment(name):
+    seen = set()
+    s = load(name + ".comp", seen)
+    if "textureGather(" in s:
+        seen = set()
+        s = "\n".join([load("bind.glsl", seen), load("gather.glsl", seen), load(name + ".comp", seen)])
+    s = named(s)
+    s = s.replace("reals[PROBE].v[9].x", "texelFetch(exposureMap, ivec2(0), 0).x")
+    s = re.sub(r"\breals\[PROBE\]\.v\[(\w+)\]", r"texelFetch(PROBE, ivec2(\1, 0), 0)", s)
+    s = re.sub(r"imageStore\(stores\[[\w.]+\], [^;]*?, (vec4\([^;]*\))\);", r"result = clean(\1);", s)
+    s = s.replace("gl_GlobalInvocationID", "uvec3(gl_FragCoord.xy, 0)")
+    for old, new in {"push.a": "firstMap", "push.b": "secondMap", "push.e": "modes.x", "push.f": "modes.y", "push.p": "pushP", "push.q": "pushQ"}.items():
+        s = re.sub(rf"{re.escape(old)}\b", new, s)
+    defines = "#define WEB\n"
+    return "#version 300 es\n" + defines + discarding(s).replace("/* result */", "").replace("void main() {", "out vec4 result;\n\nvoid main() {", 1)
+
+
+def main():
+    shaders = {name: fragment(name) for name in PASSES}
+    for path in sorted((ROOT / "web/shaders").glob("*.vert")) + sorted((ROOT / "web/shaders").glob("*.frag")):
+        shaders[path.name] = "#version 300 es\n#define WEB\n" + named(load(path.name, set()))
+    shaders["bind"] = "#version 300 es\n#define WEB\n" + load("bind.glsl", set())
+    pathlib.Path(sys.argv[1]).write_text("export default " + json.dumps(shaders) + ";\n")
+
+
+main()

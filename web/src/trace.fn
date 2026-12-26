@@ -1,0 +1,427 @@
+package strata.web
+
+import strata.math
+
+fn cellOf(v f64) i32 { math.Whole(math.Clamp((v + 64.0) * 0.5, 0.0, 63.0)) }
+
+fn slot(&s Scene, at usize) i32 {
+    // SAFETY: The host owns 64 by 64 cells of 32 numbers, and every caller stays below that.
+    unsafe { return *(s.Cells + at) }
+}
+
+fn setSlot(&s Scene, at usize, value i32) void {
+    // SAFETY: The host owns 64 by 64 cells of 32 numbers, and every caller stays below that.
+    unsafe { *(s.Cells + at) = value }
+}
+
+/// Sorts the boxes into cells, so that a ray looks at few of them.
+fn Sort(&s Scene) void {
+    var i usize = 0
+    while i < 131072 {
+        setSlot(&s, i, 0)
+        i += 32
+    }
+    i = 0
+    while i < s.BoxCount {
+        const b = s.Boxes[i]
+        const wide = math.Magnitude(b.Cos) * b.Half.X + math.Magnitude(b.Sin) * b.Half.Z + 0.02
+        const deep = math.Magnitude(b.Sin) * b.Half.X + math.Magnitude(b.Cos) * b.Half.Z + 0.02
+        const x1 = cellOf(b.At.X + wide)
+        const z1 = cellOf(b.At.Z + deep)
+        var z = cellOf(b.At.Z - deep)
+        while z <= z1 {
+            var x = cellOf(b.At.X - wide)
+            while x <= x1 {
+                const at = Place(f64.From((z * 64 + x) * 32))
+                const n = slot(&s, at)
+                if n < 31 {
+                    setSlot(&s, at + 1 + Place(f64.From(n)), math.Whole(Count(i)))
+                    setSlot(&s, at, n + 1)
+                }
+                x += 1
+            }
+            z += 1
+        }
+        i += 1
+    }
+}
+
+/// Where a ray enters a box, or a number below zero. The axis comes back in the hit.
+fn enter(&s Scene, which usize, from math.Vec3, way math.Vec3, far f64) f64 {
+    const b = s.Boxes[which]
+    if b.Kind == 0 || b.Kind == 3 return -1.0
+    const d = math.Subtract(from, b.At)
+    const px = b.Cos * d.X - b.Sin * d.Z
+    const pz = b.Sin * d.X + b.Cos * d.Z
+    const wx = b.Cos * way.X - b.Sin * way.Z
+    const wz = b.Sin * way.X + b.Cos * way.Z
+    const ix = 1.0 / (wx if math.Magnitude(wx) > 0.00001 else 0.00001)
+    const iy = 1.0 / (way.Y if math.Magnitude(way.Y) > 0.00001 else 0.00001)
+    const iz = 1.0 / (wz if math.Magnitude(wz) > 0.00001 else 0.00001)
+    const ax = -px * ix
+    const ay = -d.Y * iy
+    const az = -pz * iz
+    const kx = math.Magnitude(ix) * b.Half.X
+    const ky = math.Magnitude(iy) * b.Half.Y
+    const kz = math.Magnitude(iz) * b.Half.Z
+    const near = math.Most(math.Most(ax - kx, ay - ky), az - kz)
+    const out = math.Least(math.Least(ax + kx, ay + ky), az + kz)
+    if out < near || out < 0.0 || near > far return -1.0
+    if near < 0.0 return 0.0
+    if near == ax - kx {
+        const side f64 = -1.0 if wx > 0.0 else 1.0
+        s.HitNormal = math.Vector(b.Cos * side, 0.0, -b.Sin * side)
+    } else {
+        if near == ay - ky {
+            s.HitNormal = math.Vector(0.0, -1.0 if way.Y > 0.0 else 1.0, 0.0)
+        } else {
+            const side f64 = -1.0 if wz > 0.0 else 1.0
+            s.HitNormal = math.Vector(b.Sin * side, 0.0, b.Cos * side)
+        }
+    }
+    near
+}
+
+/// Follows a ray to the first box and returns how far it went, or `far` when nothing was in the way.
+fn Hit(&s Scene, from math.Vec3, way math.Vec3, far f64) f64 {
+    var best = far
+    var x = cellOf(from.X)
+    var z = cellOf(from.Z)
+    const sx i32 = if way.X > 0.0 { 1 } else { -1 }
+    const sz i32 = if way.Z > 0.0 { 1 } else { -1 }
+    const dx = 2.0 / math.Most(math.Magnitude(way.X), 0.00001)
+    const dz = 2.0 / math.Most(math.Magnitude(way.Z), 0.00001)
+    var tx = math.Magnitude(f64.From(if sx > 0 { x + 1 } else { x }) * 2.0 - 64.0 - from.X) / math.Most(math.Magnitude(way.X), 0.00001)
+    var tz = math.Magnitude(f64.From(if sz > 0 { z + 1 } else { z }) * 2.0 - 64.0 - from.Z) / math.Most(math.Magnitude(way.Z), 0.00001)
+    var steps i32 = 0
+    while steps < 40 && x >= 0 && z >= 0 && x < 64 && z < 64 {
+        const at = Place(f64.From((z * 64 + x) * 32))
+        const n = slot(&s, at)
+        var k i32 = 1
+        while k <= n {
+            const which = Place(f64.From(slot(&s, at + Place(f64.From(k)))))
+            const normal = s.HitNormal
+            const t = enter(&s, which, from, way, best)
+            if t >= 0.0 && t < best {
+                best = t
+                s.HitAlbedo = s.Boxes[which].Albedo
+            } else { s.HitNormal = normal }
+            k += 1
+        }
+        const next = math.Least(tx, tz)
+        if next > best break
+        if tx < tz {
+            x += sx
+            tx += dx
+        } else {
+            z += sz
+            tz += dz
+        }
+        steps += 1
+    }
+    s.HitAt = math.Add(from, math.Scale(way, best))
+    best
+}
+
+/// Whether a place lies in the open part of a tunnel or above a floor.
+fn Hollow(&s Scene, at math.Vec3) bool {
+    var i usize = 0
+    while i < s.LaneCount {
+        const l = s.Lanes[i]
+        if laneGap(l, at) < l.Radius * 1.25 return true
+        i += 1
+    }
+    i = 0
+    while i < s.FloorCount {
+        const f = s.Floors[i]
+        if math.Magnitude(at.X - f.X) < f.HalfX && math.Magnitude(at.Z - f.Z) < f.HalfZ return true
+        i += 1
+    }
+    false
+}
+
+/// Distance from the middle line of a tunnel. The line runs a meter above its ground.
+fn laneGap(l Lane, at math.Vec3) f64 {
+    const line = math.Subtract(l.B, l.A)
+    const from = math.Subtract(at, math.Add(l.A, math.Vector(0.0, 0.9, 0.0)))
+    const h = math.Clamp(math.Dot(from, line) / math.Most(math.Dot(line, line), 0.0001), 0.0, 1.0)
+    math.Length(math.Subtract(from, math.Scale(line, h)))
+}
+
+/// Whether light gets from one place to another.
+fn Sees(&s Scene, from math.Vec3, to math.Vec3) bool {
+    const d = math.Subtract(to, from)
+    const far = math.Length(d)
+    const way = math.Scale(d, 1.0 / math.Most(far, 0.0001))
+    if Hit(&s, from, way, far - 0.03) < far - 0.03 return false
+    if s.LaneCount == 0 return true
+    var t f64 = 0.35
+    while t < far {
+        if !Hollow(&s, math.Add(from, math.Scale(way, t))) return false
+        t += 0.45
+    }
+    true
+}
+
+/// Light that falls straight from the lamps on a place with a direction, over pi, with the falloff of lamps.glsl.
+fn direct(&s Scene, at math.Vec3, n math.Vec3, seed i32) math.Vec3 {
+    var sum = math.Vector(0.0, 0.0, 0.0)
+    var i usize = 0
+    while i < s.LampCount {
+        const l = s.Lamps[i]
+        const d = math.Subtract(l.At, at)
+        const far = math.Length(d)
+        if far < l.Reach {
+            const face = math.Dot(d, n) / math.Most(far, 0.001)
+            if face > 0.0 {
+                const jolt = math.Vector(Hash(seed, 3) - 0.5, Hash(seed, 5) - 0.5, Hash(seed, 7) - 0.5)
+                const to = math.Add(l.At, math.Scale(jolt, 0.16))
+                if Sees(&s, at, to) {
+                    const share = far * far / (l.Reach * l.Reach)
+                    const edge = 1.0 - share * share
+                    sum = math.Add(sum, math.Scale(l.Color, 0.31830989 * face * edge * edge / (0.12 + far * far)))
+                }
+            }
+        }
+        i += 1
+    }
+    sum
+}
+
+/// Light that comes to a place from everywhere around it. More rays give a calmer result.
+fn gather(&s Scene, at math.Vec3, n math.Vec3, rays i32, seed i32) math.Vec3 {
+    const guide = if math.Magnitude(n.Y) < 0.9 { math.Vector(0.0, 1.0, 0.0) } else { math.Vector(1.0, 0.0, 0.0) }
+    const u = math.Unit(math.Cross(guide, n))
+    const v = math.Cross(n, u)
+    var sum = math.Vector(0.0, 0.0, 0.0)
+    var i i32 = 0
+    while i < rays {
+        const turn = (f64.From(i) + Hash(seed, 1)) * 0.618034
+        const a = 6.2831855 * (turn - math.Floor(turn))
+        const r = math.Root((f64.From(i) + 0.5) / f64.From(rays))
+        const way = math.Unit(math.Add(math.Add(math.Scale(u, math.Cosine(a) * r), math.Scale(v, math.Sine(a) * r)), math.Scale(n, math.Root(1.0 - r * r))))
+        const far = Hit(&s, at, way, 14.0)
+        if far < 14.0 {
+            const spot = math.Add(s.HitAt, math.Scale(s.HitNormal, 0.03))
+            const paint = s.HitAlbedo
+            const face = s.HitNormal
+            const e = direct(&s, spot, face, seed + i)
+            sum = math.Add(sum, math.Vector((e.X + s.Sky.X * 0.05) * paint.X, (e.Y + s.Sky.Y * 0.05) * paint.Y, (e.Z + s.Sky.Z * 0.05) * paint.Z))
+        } else {
+            sum = math.Add(sum, s.Sky)
+        }
+        i += 1
+    }
+    math.Scale(sum, 1.0 / f64.From(rays))
+}
+
+fn inside(&s Scene, at math.Vec3) bool {
+    const cell = Place(f64.From((cellOf(at.Z) * 64 + cellOf(at.X)) * 32))
+    const n = slot(&s, cell)
+    var k i32 = 1
+    while k <= n {
+        const b = s.Boxes[Place(f64.From(slot(&s, cell + Place(f64.From(k)))))]
+        const d = math.Subtract(at, b.At)
+        if (b.Kind == 1 || b.Kind == 2) && math.Magnitude(d.Y) < b.Half.Y && math.Magnitude(b.Cos * d.X - b.Sin * d.Z) < b.Half.X && math.Magnitude(b.Sin * d.X + b.Cos * d.Z) < b.Half.Z return true
+        k += 1
+    }
+    false
+}
+
+fn keep(light math.Vec3) u32 { PackBytes(math.Root(light.X / 8.0), math.Root(light.Y / 8.0), math.Root(light.Z / 8.0), 1.0) }
+
+/// Computes the light of some points of the world that stands still. Returns true when all are done.
+fn Light(&s Scene, &c Clay, many usize) bool {
+    var n usize = 0
+    const cave = s.LaneCount > 0
+    const rays i32 = if s.Fine > 1 { 22 } else { 12 }
+    while n < many && s.Baked < c.Count {
+        const i = s.Baked
+        if s.Parts > 1 && i / 64 % s.Parts != s.Part {
+            s.Baked += 1
+            continue
+        }
+        // SAFETY: The point is below the number of points on the table.
+        unsafe {
+            const p = c.Points + i
+            const normal = math.Vector(byteOf((*p).Normal, 0), byteOf((*p).Normal, 1), byteOf((*p).Normal, 2))
+            const at = math.Add(placeOf(*p), math.Scale(normal, 0.03))
+            if inside(&s, at) {
+                (*p).Rig = 0
+            } else {
+                const seed = math.Whole(Count(i % 100000))
+                const straight = direct(&s, at, normal, seed)
+                const around = if cave { math.Scale(math.Add(s.Sky, math.Scale(straight, 0.25)), 1.0) } else { gather(&s, at, normal, rays, seed) }
+                (*p).Rig = keep(math.Add(straight, around))
+            }
+        }
+        s.Baked += 1
+        n += 1
+    }
+    if s.Baked < c.Count return false
+    if s.Parts < 2 { Mend(&c) }
+    true
+}
+
+fn rigOf(&c Clay, at usize) u32 {
+    // SAFETY: Every caller reads a number that the table holds.
+    unsafe { return (*(c.Points + at)).Rig }
+}
+
+/// Points that hide in another box take the light of a neighbor. Call it when all the parts are together.
+fn Mend(&c Clay) void {
+    var i usize = 0
+    while i + 2 < c.Used {
+        // SAFETY: The order holds only numbers of points on the table.
+        unsafe {
+            const a = Wide(*(c.Order + i))
+            const b = Wide(*(c.Order + i + 1))
+            const d = Wide(*(c.Order + i + 2))
+            const ra = rigOf(&c, a)
+            const rb = rigOf(&c, b)
+            const rd = rigOf(&c, d)
+            const good = if ra != 0 { ra } else { if rb != 0 { rb } else { rd } }
+            if ra == 0 { (*(c.Points + a)).Rig = good }
+            if rb == 0 { (*(c.Points + b)).Rig = good }
+            if rd == 0 { (*(c.Points + d)).Rig = good }
+        }
+        i += 3
+    }
+}
+
+/// The light around something that moves.
+fn Feel(&s Scene, at math.Vec3) math.Vec3 {
+    if s.LaneCount > 0 {
+        const up = direct(&s, at, math.Vector(0.0, 1.0, 0.0), 1)
+        return math.Add(s.Sky, math.Scale(up, 0.6))
+    }
+    var sum = math.Vector(0.0, 0.0, 0.0)
+    var i i32 = 0
+    while i < 4 {
+        const a = 0.785 + 1.5708 * f64.From(i)
+        const n = math.Vector(math.Cosine(a) * 0.8, 0.6, math.Sine(a) * 0.8)
+        sum = math.Add(sum, direct(&s, at, n, i))
+        i += 1
+    }
+    const around = gather(&s, at, math.Vector(0.0, 1.0, 0.0), 6, 3)
+    math.Add(math.Scale(sum, 0.25), around)
+}
+
+/// Height of the ground under a place, or -999 when there is none. Ground far above the feet does not count.
+fn High(&s Scene, at math.Vec3) f64 {
+    var best f64 = -999.0
+    var i usize = 0
+    while i < s.FloorCount {
+        const f = s.Floors[i]
+        const dx = at.X - f.X
+        const dz = at.Z - f.Z
+        if math.Magnitude(dx) <= f.HalfX && math.Magnitude(dz) <= f.HalfZ {
+            const t = if f.Along == 1 { dx / f.HalfX * 0.5 + 0.5 } else { dz / f.HalfZ * 0.5 + 0.5 }
+            const y = Mix(f.Low, f.High, t) if f.Along > 0 else f.Low
+            if y > best && y < at.Y + 0.55 { best = y }
+        }
+        i += 1
+    }
+    i = 0
+    while i < s.LaneCount {
+        const l = s.Lanes[i]
+        const line = math.Subtract(l.B, l.A)
+        const flat = math.Vector(line.X, 0.0, line.Z)
+        const from = math.Subtract(at, l.A)
+        const h = math.Clamp((from.X * flat.X + from.Z * flat.Z) / math.Most(math.Dot(flat, flat), 0.0001), 0.0, 1.0)
+        const spot = math.Add(l.A, math.Scale(line, h))
+        const gone = math.Root((at.X - spot.X) * (at.X - spot.X) + (at.Z - spot.Z) * (at.Z - spot.Z))
+        if gone < l.Radius && spot.Y > best && spot.Y < at.Y + 0.55 { best = spot.Y }
+        i += 1
+    }
+    best
+}
+
+/// Moves a person out of the walls. The feet are at `at`, and `tall` is how much of them can hit something.
+fn Steer(&s Scene, at math.Vec3, r f64, tall f64) math.Vec3 {
+    var x = at.X
+    var z = at.Z
+    var turn i32 = 0
+    while turn < 2 {
+        var cz = cellOf(z - r)
+        while cz <= cellOf(z + r) {
+            var cx = cellOf(x - r)
+            while cx <= cellOf(x + r) {
+                const cell = Place(f64.From((cz * 64 + cx) * 32))
+                const n = slot(&s, cell)
+                var k i32 = 1
+                while k <= n {
+                    const b = s.Boxes[Place(f64.From(slot(&s, cell + Place(f64.From(k)))))]
+                    if (b.Kind == 1 || b.Kind == 3) && b.At.Y + b.Half.Y > at.Y + 0.38 && b.At.Y - b.Half.Y < at.Y + tall {
+                        const wx = x - b.At.X
+                        const wz = z - b.At.Z
+                        const px = b.Cos * wx - b.Sin * wz
+                        const pz = b.Sin * wx + b.Cos * wz
+                        const nx = math.Clamp(px, -b.Half.X, b.Half.X)
+                        const nz = math.Clamp(pz, -b.Half.Z, b.Half.Z)
+                        const ex = px - nx
+                        const ez = pz - nz
+                        const d = math.Root(ex * ex + ez * ez)
+                        if d < r {
+                            var qx = px
+                            var qz = pz
+                            if d > 0.0001 {
+                                qx = nx + ex * r / d
+                                qz = nz + ez * r / d
+                            } else {
+                                if b.Half.X - math.Magnitude(px) < b.Half.Z - math.Magnitude(pz) {
+                                    qx = b.Half.X + r if px > 0.0 else -b.Half.X - r
+                                } else {
+                                    qz = b.Half.Z + r if pz > 0.0 else -b.Half.Z - r
+                                }
+                            }
+                            x = b.At.X + b.Cos * qx + b.Sin * qz
+                            z = b.At.Z - b.Sin * qx + b.Cos * qz
+                        }
+                    }
+                    k += 1
+                }
+                cx += 1
+            }
+            cz += 1
+        }
+        turn += 1
+    }
+    const spot = math.Vector(x, at.Y, z)
+    if s.LaneCount == 0 return spot
+    leash(&s, spot, r)
+}
+
+/// Keeps a person inside the tunnels and the floors.
+fn leash(&s Scene, at math.Vec3, r f64) math.Vec3 {
+    var i usize = 0
+    while i < s.FloorCount {
+        const f = s.Floors[i]
+        if math.Magnitude(at.X - f.X) < f.HalfX && math.Magnitude(at.Z - f.Z) < f.HalfZ && math.Magnitude(at.Y - Mix(f.Low, f.High, 0.5)) < 2.5 return at
+        i += 1
+    }
+    var best f64 = 999.0
+    var to = at
+    i = 0
+    while i < s.LaneCount {
+        const l = s.Lanes[i]
+        const line = math.Subtract(l.B, l.A)
+        const flat = math.Vector(line.X, 0.0, line.Z)
+        const from = math.Subtract(at, l.A)
+        const h = math.Clamp((from.X * flat.X + from.Z * flat.Z) / math.Most(math.Dot(flat, flat), 0.0001), 0.0, 1.0)
+        const spot = math.Add(l.A, math.Scale(line, h))
+        const dx = at.X - spot.X
+        const dz = at.Z - spot.Z
+        const d = math.Root(dx * dx + dz * dz)
+        const free = math.Most(l.Radius * 0.86 - r, 0.05)
+        if math.Magnitude(at.Y - spot.Y) < 2.5 {
+            if d <= free return at
+            if d - free < best {
+                best = d - free
+                to = math.Vector(spot.X + dx * free / d, at.Y, spot.Z + dz * free / d)
+            }
+        }
+        i += 1
+    }
+    to
+}

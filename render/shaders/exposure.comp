@@ -2,7 +2,9 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 layout(local_size_x = 1) in;
+#ifndef WEB
 layout(set = 0, binding = 2) buffer Coefficients { vec4 v[]; } probes[];
+#endif
 
 /* Center weighted log average of a small bloom level, adapted over time. */
 void main() {
@@ -15,6 +17,11 @@ void main() {
     }
     float wanted = 0.2 / exp2(sum / total);
     if (frame.before.w > 0.0) wanted = min(wanted, frame.before.w);
+#ifdef WEB
+    float old = texelFetch(exposureMap, ivec2(0), 0).x;
+    result = clean(vec4(frame.weather.z > 0.0 && old > 0.0 ? mix(old, wanted, 0.04) : wanted));
+#else
     float old = probes[PROBE].v[9].x;
     probes[PROBE].v[9].x = frame.weather.z > 0.0 && old > 0.0 ? mix(old, wanted, 0.04) : wanted;
+#endif
 }

@@ -1,0 +1,264 @@
+package strata.web
+
+import strata.math
+
+/// A box that stops people and light. It turns around the vertical axis only.
+@layout(c)
+struct Box {
+    At math.Vec3
+    Half math.Vec3
+    Sin f64
+    Cos f64
+    Albedo math.Vec3
+    /// 0 is nothing, 1 stops people and light, 2 only light and 3 only people.
+    Kind i32
+}
+
+/// Ground that people walk on. Along 1 it climbs from Low to High with x, along 2 with z.
+@layout(c)
+struct Floor {
+    X f64
+    Z f64
+    HalfX f64
+    HalfZ f64
+    Low f64
+    High f64
+    Along i32
+    /// What the steps sound like.
+    Sound i32
+}
+
+/// A tunnel between two places. Radius is half of its width.
+@layout(c)
+struct Lane {
+    A math.Vec3
+    B math.Vec3
+    Radius f64
+}
+
+/// A light that stands still. Its light and its shadows are computed once.
+@layout(c)
+struct Lamp {
+    At math.Vec3
+    Color math.Vec3
+    Reach f64
+}
+
+/// One draw of the world that does not move.
+@layout(c)
+struct Piece {
+    Mesh i32
+    First usize
+    Points usize
+    From usize
+    Order usize
+    Low math.Vec3
+    High math.Vec3
+}
+
+/// Something with bones, in this frame only.
+@layout(c)
+struct Actor {
+    Mesh i32
+    Bones [240]f64
+    Before [240]f64
+    At math.Vec3
+    Radius f64
+    /// One for what is in the hands: it casts no shadow of the torch.
+    Held f64
+    Glow math.Vec3
+}
+
+/// A copy of a shape, in this frame only.
+@layout(c)
+struct Copy {
+    Mesh i32
+    At math.Vec3
+    Scale f64
+    Yaw f64
+    Tint math.Vec3
+    Glow math.Vec3
+}
+
+/// Smoke, sparks and drops. Kind 0 is smoke, 1 shines and 2 is a crumb.
+@layout(c)
+struct Puff {
+    At math.Vec3
+    Color math.Vec3
+    Alpha f64
+    Size f64
+    Kind i32
+    Turn f64
+}
+
+/// Everything that the renderer knows. The host owns one and keeps it for the whole program.
+@layout(c)
+struct Scene {
+    Boxes [1500]Box
+    BoxCount usize
+    Floors [120]Floor
+    FloorCount usize
+    Lanes [60]Lane
+    LaneCount usize
+    Lamps [64]Lamp
+    LampCount usize
+    Pieces [64]Piece
+    PieceCount usize
+    /// Boxes that touch each of 64 by 64 cells of two meters, up to 31 for a cell behind their number.
+    Cells *i32
+    Actors [40]Actor
+    ActorCount usize
+    Copies [600]Copy
+    CopyCount usize
+    Puffs [700]Puff
+    PuffCount usize
+    Batch *f32
+    /// The air: its color with how thick it is for a meter, and how much of the torch it shows.
+    Mist math.Vec3
+    Thick f64
+    Beam f64
+    /// Light on smoke and dust that no torch reaches.
+    Air math.Vec3
+    /// Lights without shadows that can move. Four numbers for the place and the reach, four for the color.
+    LightAt [32]f64
+    LightColor [32]f64
+    LightCount usize
+    Eye math.Vec3
+    Frame math.Axes
+    /// Height of the view at a distance of one is 2 / Lens.
+    Lens f64
+    /// The torch: where it is, where it points and how strong it is.
+    TorchAt math.Vec3
+    TorchWay math.Vec3
+    Torch f64
+    Clock f64
+    /// Strength of every light that was computed before, so that the power can fail.
+    Power f64
+    /// Light that comes from everywhere when no wall is in the way.
+    Sky math.Vec3
+    Sun math.Vec3
+    Sunlight f64
+    /// Highest exposure, so that the dark stays dark. Zero leaves it free.
+    Exposure f64
+    /// Whether the sky lights the scene. Rooms take only the light that was computed for them.
+    Outside i32
+    /// Each material: how often it repeats in a meter, its relief, its share of metal and its clear layer.
+    Sizes [64]f64
+    /// Work for each point while the light is computed: 1 is quick, 2 is fine.
+    Fine i32
+    Baked usize
+    /// Several programs can share the work: each one computes every Parts-th group of points and leaves the others.
+    Part usize
+    Parts usize
+    HitAt math.Vec3
+    HitNormal math.Vec3
+    HitAlbedo math.Vec3
+}
+
+/// Forgets the world before a new one is built.
+fn Clear(&s Scene) void {
+    var i usize = 0
+    while i < s.PieceCount {
+        // SAFETY: The host forgets a mesh that nothing draws any more.
+        unsafe { jsDrop(s.Pieces[i].Mesh) }
+        i += 1
+    }
+    s.BoxCount = 0
+    s.FloorCount = 0
+    s.LaneCount = 0
+    s.LampCount = 0
+    s.PieceCount = 0
+    s.Baked = 0
+}
+
+extern c fn jsDrop(mesh i32) void as js_drop
+
+fn AddBox(&s Scene, at math.Vec3, half math.Vec3, yaw f64, albedo math.Vec3, kind i32) usize {
+    const i = s.BoxCount
+    if i >= 1500 return 1499
+    s.Boxes[i] = Box { At = at Half = half Sin = math.Sine(yaw) Cos = math.Cosine(yaw) Albedo = albedo Kind = kind }
+    s.BoxCount += 1
+    i
+}
+
+fn AddFloor(&s Scene, x0 f64, z0 f64, x1 f64, z1 f64, low f64, high f64, along i32, sound i32) void {
+    if s.FloorCount >= 120 return
+    s.Floors[s.FloorCount] = Floor { X = (x0 + x1) * 0.5 Z = (z0 + z1) * 0.5 HalfX = math.Magnitude(x1 - x0) * 0.5 HalfZ = math.Magnitude(z1 - z0) * 0.5 Low = low High = high Along = along Sound = sound }
+    s.FloorCount += 1
+}
+
+fn AddLane(&s Scene, a math.Vec3, b math.Vec3, radius f64) void {
+    if s.LaneCount >= 60 return
+    s.Lanes[s.LaneCount] = Lane { A = a B = b Radius = radius }
+    s.LaneCount += 1
+}
+
+fn AddLamp(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
+    if s.LampCount >= 64 return
+    s.Lamps[s.LampCount] = Lamp { At = at Color = color Reach = reach }
+    s.LampCount += 1
+}
+
+/// Starts a frame: every actor keeps where it was, and nothing is shown until it is asked for.
+fn Renew(&s Scene) void {
+    s.CopyCount = 0
+    s.PuffCount = 0
+    s.LightCount = 0
+    var i usize = 0
+    while i < 40 {
+        s.Actors[i].Before = s.Actors[i].Bones
+        s.Actors[i].Mesh = 0
+        i += 1
+    }
+    s.ActorCount = 40
+}
+
+/// Tells that an actor has just come from elsewhere, so it does not seem to fly there.
+fn Settle(&s Scene, actor usize) void { if actor < 40 { s.Actors[actor].Before = s.Actors[actor].Bones } }
+
+/// Shows a copy of a shape in this frame.
+fn Put(&s Scene, mesh i32, at math.Vec3, scale f64, yaw f64, tint math.Vec3, glow math.Vec3) void {
+    if s.CopyCount >= 600 return
+    s.Copies[s.CopyCount] = Copy { Mesh = mesh At = at Scale = scale Yaw = yaw Tint = tint Glow = glow }
+    s.CopyCount += 1
+}
+
+/// Shows smoke, a spark or a crumb in this frame.
+fn Blow(&s Scene, at math.Vec3, color math.Vec3, alpha f64, size f64, kind i32, turn f64) void {
+    if s.PuffCount >= 700 return
+    s.Puffs[s.PuffCount] = Puff { At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn }
+    s.PuffCount += 1
+}
+
+/// Adds a light for this frame. It has no shadow, so it should stay in the open.
+fn Shine(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
+    if s.LightCount >= 8 return
+    const k = s.LightCount * 4
+    s.LightAt[k] = at.X
+    s.LightAt[k + 1] = at.Y
+    s.LightAt[k + 2] = at.Z
+    s.LightAt[k + 3] = reach
+    s.LightColor[k] = color.X
+    s.LightColor[k + 1] = color.Y
+    s.LightColor[k + 2] = color.Z
+    s.LightColor[k + 3] = 0.0
+    s.LightCount += 1
+}
+
+/// Sets one of the twenty bones of an actor.
+fn Bend(&a Actor, bone usize, m Rigid) void {
+    if bone >= 20 return
+    const at = bone * 12
+    a.Bones[at] = m.A.X
+    a.Bones[at + 1] = m.A.Y
+    a.Bones[at + 2] = m.A.Z
+    a.Bones[at + 3] = m.B.X
+    a.Bones[at + 4] = m.B.Y
+    a.Bones[at + 5] = m.B.Z
+    a.Bones[at + 6] = m.C.X
+    a.Bones[at + 7] = m.C.Y
+    a.Bones[at + 8] = m.C.Z
+    a.Bones[at + 9] = m.T.X
+    a.Bones[at + 10] = m.T.Y
+    a.Bones[at + 11] = m.T.Z
+}

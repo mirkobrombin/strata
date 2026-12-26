@@ -63,6 +63,9 @@ void main() {
     vec4 old = frame.previous * vec4(point.xyz / point.w, 1);
     vec2 before = vec2(old.x, -old.y) / old.w * 0.5 + 0.5;
     vec4 moved = texelFetch(images[VELOCITY], front, 0);
+#ifdef WEB
+    moved = moved.zwxy;
+#endif
     if (moved.x != 0.0 || moved.y != 0.0) before = uv - moved.xy;
     vec3 color = current;
     if (all(greaterThan(before, vec2(0))) && all(lessThan(before, vec2(1))) && frame.weather.z > 0.0) {

@@ -7,6 +7,13 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 #include "lamps.glsl"
 
+#ifdef WEB
+#include "rooms.glsl"
+#else
+#define ambient(n, pixel) irradiance(n)
+#define beyond(r, pixel) around(r)
+#endif
+
 const float WATER = 11.5;
 
 vec3 sunDisk(vec3 d) {
@@ -39,7 +46,7 @@ vec4 trace(vec3 at, vec3 r, float reach, float blur) {
             ivec2 k = ivec2(uv * frame.size.xy);
             vec3 albedo = square3(texelFetch(images[ALBEDO], k, 0).rgb), m = unpackNormal(texelFetch(images[NORMAL], k, 0).xy);
             float lit = shadow(q, m, length(q), blur);
-            vec3 light = albedo * (irradiance(m) + sunLight() * lit * max(dot(m, frame.sun.xyz), 0.0) / PI);
+            vec3 light = albedo * (ambient(m, k) + sunLight() * lit * max(dot(m, frame.sun.xyz), 0.0) / PI);
             vec4 air = haze(q);
             return vec4(light * air.a + air.rgb, 1);
         }
@@ -132,11 +139,14 @@ void main() {
             mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, 1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_, 0.0).r);
         float open = min(a.a, room);
         color += lamplight(point, n, v, diffuse, f0, alpha, layer);
-        color += diffuse * irradiance(n) * (open + albedo * (1.0 - open) * 0.4);
+        color += diffuse * ambient(n, pixel) * (open + albedo * (1.0 - open) * 0.4);
         vec3 r = reflect(d, n);
         vec2 e = environment(nv, rough);
         vec3 mirror = mix(skyColor(normalize(vec3(r.x, max(r.y, 0.02), r.z))), irradiance(r), sat(rough * 1.4 - 0.2));
         mirror *= mix(1.0, sat(0.35 + r.y * 3.0), 0.8);
+#ifdef WEB
+        mirror = mirrored(mirror, r, rough, pixel);
+#endif
         color += (1.0 - 0.8 * thin) * mirror * (f0 * e.x + e.y) * sat(pow(nv + open, exp2(-16.0 * rough - 1.0)) - 1.0 + open);
 #ifdef POLISH
         if (metal > 0.5 || coat > 0.6) {
@@ -146,7 +156,7 @@ void main() {
             vec4 met = trace(point + n * 0.02, r, 0.12, blur);
             vec3 sharp = met.rgb;
             if (met.a == 0.0) {
-                sharp = around(r);
+                sharp = beyond(r, pixel);
                 /* Clouds show only in mirrors that are strong enough. */
                 if (r.y > 0.05 && max(f, metal) > 0.10) {
                     vec4 cloud = clouds(r, 6, blur);
@@ -154,7 +164,7 @@ void main() {
                 }
             }
             if (metal > 0.0) {
-                vec3 soft = mix(sharp, around(normalize(r + n * 0.4)), sat(rough * 1.5));
+                vec3 soft = mix(sharp, beyond(normalize(r + n * 0.4), pixel), sat(rough * 1.5));
                 color += (soft - mirror) * (f0 * e.x + e.y) * open * metal;
             }
             if (coat > 0.6) {

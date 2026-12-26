@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Room</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 16px system-ui; overflow: hidden }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none }
+  p { position: fixed; left: 16px; bottom: 8px; text-shadow: 0 1px 2px #000 }
+</style>
+<canvas id="view" tabindex="0" aria-label="A room that you can walk through"></canvas>
+<p id="note">Computing the light</p>
+<script type="module">
+import shaders from './shaders.js'
+import { browser } from './strata.js'
+
+const view = document.getElementById('view'), note = document.getElementById('note'), keys = new Set()
+let room, turn = 0, look = 0, last = 0
+
+try {
+  const gl = view.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' })
+  if (!gl) throw new Error('This page needs WebGL 2')
+  const env = { ...browser(gl, shaders, () => room.memory) }
+  for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
+  room = (await WebAssembly.instantiate(await (await fetch('game.wasm')).arrayBuffer(), { env })).instance.exports
+  room.start()
+  while (!room.ready()) await new Promise(done => setTimeout(done))
+  const fit = () => { view.width = innerWidth * devicePixelRatio; view.height = innerHeight * devicePixelRatio; room.fit(view.width, view.height, 0.6) }
+  addEventListener('resize', fit)
+  fit()
+  note.textContent = 'W A S D walks, a drag looks around'
+  requestAnimationFrame(frame)
+} catch (error) {
+  note.textContent = error.message
+}
+
+function frame(now) {
+  const held = (a, b) => keys.has(a) - keys.has(b)
+  room.walk(Math.min(0.05, (now - last) / 1000), held('KeyD', 'KeyA'), held('KeyW', 'KeyS'), turn, look)
+  last = now
+  turn = look = 0
+  requestAnimationFrame(frame)
+}
+
+addEventListener('keydown', event => keys.add(event.code))
+addEventListener('keyup', event => keys.delete(event.code))
+addEventListener('blur', () => keys.clear())
+view.addEventListener('pointerdown', event => view.setPointerCapture(event.pointerId))
+view.addEventListener('pointermove', event => {
+  if (!event.buttons) return
+  turn += event.movementX * 0.004
+  look -= event.movementY * 0.004
+})
+</script>
+</html>

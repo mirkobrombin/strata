@@ -3,7 +3,9 @@
 #include "common.glsl"
 #include "sky.glsl"
 layout(local_size_x = 1) in;
+#ifndef WEB
 layout(set = 0, binding = 2) buffer Coefficients { vec4 v[]; } probes[];
+#endif
 
 void main() {
     vec3 sum[9];
@@ -20,5 +22,10 @@ void main() {
     }
     /* Squared basis norms times the cosine lobe over pi, so lookups only evaluate polynomials. */
     const float k[9] = float[9](0.0795775, 0.159155, 0.159155, 0.159155, 0.298415, 0.298415, 0.0248680, 0.298415, 0.0746039);
+#ifdef WEB
+    int i = min(int(gl_FragCoord.x), 8);
+    result = vec4(sum[i] * k[i], 0);
+#else
     for (int i = 0; i < 9; ++i) probes[push.a].v[i] = vec4(sum[i] * k[i], 0);
+#endif
 }

@@ -1,0 +1,93 @@
+package strata.web
+
+import strata.math
+
+extern c fn Narrow(value f64) f32 as strata_narrow
+extern c fn Widen(value f32) f64 as strata_widen
+extern c fn Count(value usize) f64 as strata_count
+extern c fn Place(value f64) usize as strata_place
+extern c fn Small(value usize) u32 as strata_small
+extern c fn Wide(value u32) usize as strata_wide
+extern c fn PackSigned(x f64, y f64, z f64, w f64) u32 as strata_pack_signed
+extern c fn PackBytes(x f64, y f64, z f64, w f64) u32 as strata_pack_bytes
+extern c fn byteOf(value u32, which i32) f64 as strata_byte
+
+fn Mix(a f64, b f64, t f64) f64 { a + (b - a) * t }
+
+fn placeOf(p Point) math.Vec3 { math.Vector(Widen(p.X), Widen(p.Y), Widen(p.Z)) }
+
+/// The same number from 0 to 1 for the same pair, without a pattern.
+fn Hash(x i32, y i32) f64 {
+    const a = u64.From(x & 65535) else { return 0.0 }
+    const b = u64.From(y & 65535) else { return 0.0 }
+    var h = (a * 374761393 + b * 668265263 + 97) & 4294967295
+    h = ((h ^ (h >> 13)) * 1274126177) & 4294967295
+    h = ((h ^ (h >> 16)) * 2246822519) & 4294967295
+    const last = i32.From((h ^ (h >> 15)) & 65535) else { return 0.0 }
+    f64.From(last) / 65536.0
+}
+
+/// Smooth noise that repeats after a number of cells.
+fn Cloud(x f64, y f64, cells i32) f64 {
+    const cx = math.Whole(x)
+    const cy = math.Whole(y)
+    var u = x - f64.From(cx)
+    var v = y - f64.From(cy)
+    u = u * u * (3.0 - 2.0 * u)
+    v = v * v * (3.0 - 2.0 * v)
+    const x0 = (cx % cells + cells) % cells
+    const y0 = (cy % cells + cells) % cells
+    const x1 = (x0 + 1) % cells
+    const y1 = (y0 + 1) % cells
+    Mix(Mix(Hash(x0, y0), Hash(x1, y0), u), Mix(Hash(x0, y1), Hash(x1, y1), u), v)
+}
+
+/// A turn and a place: three axes and where the origin goes.
+@layout(c)
+struct Rigid {
+    A math.Vec3
+    B math.Vec3
+    C math.Vec3
+    T math.Vec3
+}
+
+fn Still() Rigid { Rigid { A = math.Vector(1.0, 0.0, 0.0) B = math.Vector(0.0, 1.0, 0.0) C = math.Vector(0.0, 0.0, 1.0) T = math.Vector(0.0, 0.0, 0.0) } }
+
+fn Aim(m Rigid, v math.Vec3) math.Vec3 { math.Add(math.Add(math.Scale(m.A, v.X), math.Scale(m.B, v.Y)), math.Scale(m.C, v.Z)) }
+
+fn Apply(m Rigid, v math.Vec3) math.Vec3 { math.Add(Aim(m, v), m.T) }
+
+fn Join(a Rigid, b Rigid) Rigid { Rigid { A = Aim(a, b.A) B = Aim(a, b.B) C = Aim(a, b.C) T = Apply(a, b.T) } }
+
+fn Moved(t math.Vec3) Rigid {
+    const base = Still()
+    Rigid { A = base.A B = base.B C = base.C T = t }
+}
+
+fn Grown(k f64) Rigid { Rigid { A = math.Vector(k, 0.0, 0.0) B = math.Vector(0.0, k, 0.0) C = math.Vector(0.0, 0.0, k) T = math.Vector(0.0, 0.0, 0.0) } }
+
+fn TurnX(a f64) Rigid {
+    const s = math.Sine(a)
+    const c = math.Cosine(a)
+    Rigid { A = math.Vector(1.0, 0.0, 0.0) B = math.Vector(0.0, c, s) C = math.Vector(0.0, -s, c) T = math.Vector(0.0, 0.0, 0.0) }
+}
+
+fn TurnY(a f64) Rigid {
+    const s = math.Sine(a)
+    const c = math.Cosine(a)
+    Rigid { A = math.Vector(c, 0.0, -s) B = math.Vector(0.0, 1.0, 0.0) C = math.Vector(s, 0.0, c) T = math.Vector(0.0, 0.0, 0.0) }
+}
+
+fn TurnZ(a f64) Rigid {
+    const s = math.Sine(a)
+    const c = math.Cosine(a)
+    Rigid { A = math.Vector(c, s, 0.0) B = math.Vector(-s, c, 0.0) C = math.Vector(0.0, 0.0, 1.0) T = math.Vector(0.0, 0.0, 0.0) }
+}
+
+fn Turned(x f64, y f64, z f64) Rigid { Join(TurnY(y), Join(TurnX(x), TurnZ(z))) }
+
+/// Turns around a joint of the resting body instead of around the origin.
+fn Hinge(at math.Vec3, x f64, y f64, z f64) Rigid {
+    const t = Turned(x, y, z)
+    Rigid { A = t.A B = t.B C = t.C T = math.Subtract(at, Aim(t, at)) }
+}

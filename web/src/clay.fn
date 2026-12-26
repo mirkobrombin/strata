@@ -1,0 +1,474 @@
+package strata.web
+
+import strata.math
+
+@layout(c)
+struct Point {
+    X f32
+    Y f32
+    Z f32
+    Normal u32
+    Ink u32
+    Rig u32
+}
+
+/// One piece of a sculpture. Kind 0 is a limb, 1 an egg, 2 a brick, 3 a ring, 4 a drum and 5 a tunnel.
+@layout(c)
+struct Lump {
+    A math.Vec3
+    B math.Vec3
+    R f64
+    S f64
+    Soft f64
+    Ink u32
+    Kind i32
+    Bone i32
+    Carve i32
+}
+
+/// The table where every shape is made before it goes to the graphics card.
+@layout(c)
+struct Clay {
+    Points *Point
+    Order *u32
+    Field *f32
+    Cells *u32
+    Count usize
+    Used usize
+    Lumps [160]Lump
+    Total usize
+    /// 1 digs the pieces out of rock, so that one can walk inside. Rough is how deep the rock is torn, in meters.
+    Hollow i32
+    Rough f64
+    /// What lies on the ground of a cave.
+    Under u32
+}
+
+/// A color with its material.
+fn Ink(r f64, g f64, b f64, material f64) u32 { PackBytes(r, g, b, material / 255.0) }
+
+fn noRig() u32 { 0 }
+
+fn piece(&c Clay, kind i32, bone i32, paint u32, a math.Vec3, b math.Vec3, r f64, s f64, soft f64) void {
+    if c.Total >= 160 return
+    c.Lumps[c.Total] = Lump { A = a B = b R = r S = s Soft = soft Ink = paint Kind = kind Bone = bone Carve = 0 }
+    c.Total += 1
+}
+
+fn Limb(&c Clay, bone i32, paint u32, a math.Vec3, b math.Vec3, r f64, s f64, soft f64) void { piece(&c, 0, bone, paint, a, b, r, s, soft) }
+
+fn Ball(&c Clay, bone i32, paint u32, at math.Vec3, r f64, soft f64) void { piece(&c, 0, bone, paint, at, math.Add(at, math.Vector(0.0, 0.001, 0.0)), r, r, soft) }
+
+fn Egg(&c Clay, bone i32, paint u32, at math.Vec3, radii math.Vec3, soft f64) void { piece(&c, 1, bone, paint, at, radii, 0.0, 0.0, soft) }
+
+/// A brick with round edges, turned by `lean` around the axis that points right.
+fn Brick(&c Clay, bone i32, paint u32, at math.Vec3, half math.Vec3, edge f64, lean f64, soft f64) void { piece(&c, 2, bone, paint, at, half, edge, lean, soft) }
+
+fn Ring(&c Clay, bone i32, paint u32, at math.Vec3, axis math.Vec3, r f64, s f64, soft f64) void { piece(&c, 3, bone, paint, at, math.Unit(axis), r, s, soft) }
+
+fn Drum(&c Clay, bone i32, paint u32, a math.Vec3, b math.Vec3, r f64, edge f64, soft f64) void { piece(&c, 4, bone, paint, a, b, r, edge, soft) }
+
+/// The room of a Lane, with flat ground. It only makes sense when the table digs.
+fn Dig(&c Clay, paint u32, l Lane) void { piece(&c, 5, 0, paint, l.A, l.B, l.Radius, 0.0, 0.5) }
+
+/// Takes the last piece away from the ones before it.
+fn Carve(&c Clay) void { if c.Total > 0 { c.Lumps[c.Total - 1].Carve = 1 } }
+
+fn gap(p Lump, at math.Vec3) f64 {
+    if p.Kind == 0 {
+        const line = math.Subtract(p.B, p.A)
+        const from = math.Subtract(at, p.A)
+        const h = math.Clamp(math.Dot(from, line) / math.Dot(line, line), 0.0, 1.0)
+        return math.Length(math.Subtract(from, math.Scale(line, h))) - Mix(p.R, p.S, h)
+    }
+    if p.Kind == 5 {
+        const line = math.Subtract(p.B, p.A)
+        const from = math.Subtract(at, p.A)
+        const h = math.Clamp(math.Dot(from, line) / math.Most(math.Dot(line, line), 0.0001), 0.0, 1.0)
+        const middle = math.Add(p.A, math.Scale(line, h))
+        return math.Most(math.Length(math.Subtract(at, math.Add(middle, math.Vector(0.0, 0.9, 0.0)))) - p.R, middle.Y - at.Y)
+    }
+    if p.Kind == 1 {
+        const q = math.Subtract(at, p.A)
+        const near = math.Vector(q.X / p.B.X, q.Y / p.B.Y, q.Z / p.B.Z)
+        const far = math.Vector(near.X / p.B.X, near.Y / p.B.Y, near.Z / p.B.Z)
+        const k = math.Length(near)
+        return k * (k - 1.0) / math.Most(math.Length(far), 0.0001)
+    }
+    if p.Kind == 2 {
+        const q = Aim(TurnX(-p.S), math.Subtract(at, p.A))
+        const x = math.Magnitude(q.X) - p.B.X + p.R
+        const y = math.Magnitude(q.Y) - p.B.Y + p.R
+        const z = math.Magnitude(q.Z) - p.B.Z + p.R
+        return math.Length(math.Vector(math.Most(x, 0.0), math.Most(y, 0.0), math.Most(z, 0.0))) + math.Least(math.Most(x, math.Most(y, z)), 0.0) - p.R
+    }
+    if p.Kind == 3 {
+        const q = math.Subtract(at, p.A)
+        const up = math.Dot(q, p.B)
+        const out = math.Length(math.Subtract(q, math.Scale(p.B, up))) - p.R
+        return math.Root(out * out + up * up) - p.S
+    }
+    const line = math.Subtract(p.B, p.A)
+    const tall = math.Length(line)
+    const axis = math.Scale(line, 1.0 / tall)
+    const q = math.Subtract(at, math.Scale(math.Add(p.A, p.B), 0.5))
+    const up = math.Dot(q, axis)
+    const x = math.Length(math.Subtract(q, math.Scale(axis, up))) - p.R + p.S
+    const y = math.Magnitude(up) - tall * 0.5 + p.S
+    math.Root(math.Most(x, 0.0) * math.Most(x, 0.0) + math.Most(y, 0.0) * math.Most(y, 0.0)) + math.Least(math.Most(x, y), 0.0) - p.S
+}
+
+/// Distance from the sculpture. Soft pieces melt into the ones before them.
+fn field(&c Clay, at math.Vec3) f64 {
+    var d f64 = 100.0
+    var i usize = 0
+    while i < c.Total {
+        const e = gap(c.Lumps[i], at)
+        const k = math.Most(c.Lumps[i].Soft, 0.0001)
+        if c.Lumps[i].Carve == 1 {
+            const h = math.Most(k - math.Magnitude(-e - d), 0.0) / k
+            d = math.Most(d, -e) + h * h * k * 0.25
+        } else {
+            const h = math.Most(k - math.Magnitude(d - e), 0.0) / k
+            d = math.Least(d, e) - h * h * k * 0.25
+        }
+        i += 1
+    }
+    if c.Hollow == 1 return c.Rough * rock(at) - d
+    d
+}
+
+/// Noise in space, from minus one to one.
+fn rock(at math.Vec3) f64 {
+    const a = Cloud(at.X * 1.1 + 40.0, at.Z * 1.1 + at.Y * 0.7 + 40.0, 64)
+    const b = Cloud(at.Z * 2.3 + at.X * 0.5 + 80.0, at.Y * 2.3 + 80.0, 64)
+    const d = Cloud(at.X * 5.1 + at.Y * 2.0 + 90.0, at.Z * 5.1 - at.Y * 3.0 + 90.0, 64)
+    a * 1.1 + b * 0.62 + d * 0.28 - 1.0
+}
+
+fn slope(&c Clay, at math.Vec3, e f64) math.Vec3 {
+    const a = field(&c, math.Add(at, math.Vector(e, -e, -e)))
+    const b = field(&c, math.Add(at, math.Vector(-e, -e, e)))
+    const d = field(&c, math.Add(at, math.Vector(-e, e, -e)))
+    const f = field(&c, math.Add(at, math.Vector(e, e, e)))
+    math.Unit(math.Vector(a - b - d + f, -a - b + d + f, -a + b - d + f))
+}
+
+/// Color of the nearest piece, and the two bones that move the point.
+fn dress(&c Clay, at math.Vec3) Point {
+    var best f64 = 100.0
+    var paint u32 = 0
+    var near f64 = 100.0
+    var next f64 = 100.0
+    var bone i32 = 0
+    var other i32 = 0
+    var i usize = 0
+    while i < c.Total {
+        if c.Lumps[i].Carve == 0 {
+            const e = gap(c.Lumps[i], at)
+            const b = c.Lumps[i].Bone
+            if e < best {
+                best = e
+                paint = c.Lumps[i].Ink
+            }
+            if b == bone {
+                near = math.Least(near, e)
+            } else {
+                if e < near {
+                    next = near
+                    other = bone
+                    near = e
+                    bone = b
+                } else {
+                    if e < next {
+                        next = e
+                        other = b
+                    }
+                }
+            }
+        }
+        i += 1
+    }
+    const share f64 = 0.5 + 0.5 * math.Clamp((next - near) / 0.10, 0.0, 1.0)
+    Point { X = Narrow(at.X) Y = Narrow(at.Y) Z = Narrow(at.Z) Normal = 0 Ink = paint Rig = PackBytes(f64.From(bone) / 255.0, f64.From(other) / 255.0, share, 0.0) }
+}
+
+fn Mark(&c Clay, point Point) usize {
+    const at = c.Count
+    if at >= 400000 return 0
+    // SAFETY: The host owns room for 400000 points.
+    unsafe { *(c.Points + at) = point }
+    c.Count += 1
+    at
+}
+
+fn Trace(&c Clay, a usize, b usize, d usize) void {
+    if c.Used + 3 > 2400000 return
+    // SAFETY: The host owns room for 2400000 numbers.
+    unsafe {
+        *(c.Order + c.Used) = Small(a)
+        *(c.Order + c.Used + 1) = Small(b)
+        *(c.Order + c.Used + 2) = Small(d)
+    }
+    c.Used += 3
+}
+
+fn Quad(&c Clay, a usize, b usize, d usize, e usize, back bool) void {
+    if back {
+        Trace(&c, a, e, d)
+        Trace(&c, a, d, b)
+    } else {
+        Trace(&c, a, b, d)
+        Trace(&c, a, d, e)
+    }
+}
+
+/// Turns the pieces on the table into triangles, as fine as `step`, and clears the pieces.
+fn Sculpt(&c Clay, low math.Vec3, high math.Vec3, step f64) void {
+    const nx = Place((high.X - low.X) / step) + 2
+    const ny = Place((high.Y - low.Y) / step) + 2
+    const nz = Place((high.Z - low.Z) / step) + 2
+    if nx * ny * nz > 4194304 {
+        c.Total = 0
+        return
+    }
+    fill(&c, low, step, nx, ny, nz)
+    skin(&c, low, step, nx, ny, nz)
+    weave(&c, nx, ny, nz)
+    c.Total = 0
+}
+
+/// Measures the space in blocks and looks closer only where the surface can be.
+fn fill(&c Clay, low math.Vec3, step f64, nx usize, ny usize, nz usize) void {
+    var bz usize = 0
+    while bz < nz {
+        var by usize = 0
+        while by < ny {
+            var bx usize = 0
+            while bx < nx {
+                const d = field(&c, math.Add(low, math.Scale(math.Vector(Count(bx) + 3.5, Count(by) + 3.5, Count(bz) + 3.5), step)))
+                const far = math.Magnitude(d) > step * 7.5 + 0.03 + c.Rough
+                var z = bz
+                while z < bz + 8 && z < nz {
+                    var y = by
+                    while y < by + 8 && y < ny {
+                        var x = bx
+                        while x < bx + 8 && x < nx {
+                            var value = d
+                            if !far { value = field(&c, math.Add(low, math.Scale(math.Vector(Count(x), Count(y), Count(z)), step))) }
+                            // SAFETY: The caller keeps the grid inside the room of the host.
+                            unsafe { *(c.Field + (z * ny + y) * nx + x) = Narrow(value) }
+                            x += 1
+                        }
+                        y += 1
+                    }
+                    z += 1
+                }
+                bx += 8
+            }
+            by += 8
+        }
+        bz += 8
+    }
+}
+
+fn reach(&c Clay, at usize) f64 {
+    // SAFETY: The callers stay inside the grid that fill measured.
+    unsafe { return Widen(*(c.Field + at)) }
+}
+
+/// Puts one point in every cell that the surface crosses.
+fn skin(&c Clay, low math.Vec3, step f64, nx usize, ny usize, nz usize) void {
+    var z usize = 0
+    while z + 1 < nz {
+        var y usize = 0
+        while y + 1 < ny {
+            var x usize = 0
+            while x + 1 < nx {
+                const at = (z * ny + y) * nx + x
+                var sum = math.Vector(0.0, 0.0, 0.0)
+                var hits f64 = 0.0
+                var axis usize = 0
+                while axis < 3 {
+                    var side usize = 0
+                    while side < 4 {
+                        const u = side & 1
+                        const v = side >> 1
+                        const ox usize = if axis == 0 { 0 } else { u }
+                        const oy usize = if axis == 1 { 0 } else { if axis == 0 { u } else { v } }
+                        const oz usize = if axis == 2 { 0 } else { v }
+                        const from = at + (oz * ny + oy) * nx + ox
+                        const jump usize = if axis == 0 { 1 } else { if axis == 1 { nx } else { nx * ny } }
+                        const a = reach(&c, from)
+                        const b = reach(&c, from + jump)
+                        if (a < 0.0) != (b < 0.0) {
+                            const t = a / (a - b)
+                            sum = math.Add(sum, math.Vector(Count(ox) + (if axis == 0 { t } else { 0.0 }), Count(oy) + (if axis == 1 { t } else { 0.0 }), Count(oz) + (if axis == 2 { t } else { 0.0 })))
+                            hits += 1.0
+                        }
+                        side += 1
+                    }
+                    axis += 1
+                }
+                if hits > 0.0 {
+                    const p = math.Add(low, math.Scale(math.Add(math.Vector(Count(x), Count(y), Count(z)), math.Scale(sum, 1.0 / hits)), step))
+                    const n = slope(&c, p, step * 0.5)
+                    const open = math.Clamp((field(&c, math.Add(p, math.Scale(n, 0.05))) / 0.05 + field(&c, math.Add(p, math.Scale(n, 0.12))) / 0.12) * 0.5, 0.12, 1.0)
+                    var point = dress(&c, p)
+                    if c.Hollow == 1 {
+                        point.Rig = 0
+                        if n.Y > 0.62 { point.Ink = c.Under }
+                    }
+                    point.Normal = PackSigned(n.X, n.Y, n.Z, open)
+                    const index = Small(Mark(&c, point))
+                    // SAFETY: The caller keeps the grid inside the room of the host.
+                    unsafe { *(c.Cells + at) = index }
+                }
+                x += 1
+            }
+            y += 1
+        }
+        z += 1
+    }
+}
+
+fn cell(&c Clay, at usize) usize {
+    // SAFETY: The callers stay inside the grid, and skin wrote this cell.
+    unsafe { return Wide(*(c.Cells + at)) }
+}
+
+fn weave(&c Clay, nx usize, ny usize, nz usize) void {
+    const sheet = nx * ny
+    var z usize = 1
+    while z + 1 < nz {
+        var y usize = 1
+        while y + 1 < ny {
+            var x usize = 1
+            while x + 1 < nx {
+                const at = z * sheet + y * nx + x
+                const here = reach(&c, at) < 0.0
+                if here != (reach(&c, at + 1) < 0.0) {
+                    const a = cell(&c, at - nx - sheet)
+                    const b = cell(&c, at - sheet)
+                    const d = cell(&c, at)
+                    const e = cell(&c, at - nx)
+                    Quad(&c, a, b, d, e, !here)
+                }
+                if here != (reach(&c, at + nx) < 0.0) {
+                    const a = cell(&c, at - 1 - sheet)
+                    const b = cell(&c, at - 1)
+                    const d = cell(&c, at)
+                    const e = cell(&c, at - sheet)
+                    Quad(&c, a, b, d, e, !here)
+                }
+                if here != (reach(&c, at + sheet) < 0.0) {
+                    const a = cell(&c, at - 1 - nx)
+                    const b = cell(&c, at - nx)
+                    const d = cell(&c, at)
+                    const e = cell(&c, at - 1)
+                    Quad(&c, a, b, d, e, !here)
+                }
+                x += 1
+            }
+            y += 1
+        }
+        z += 1
+    }
+}
+
+fn Spot(&c Clay, at math.Vec3, normal math.Vec3, open f64, paint u32, rig u32) usize {
+    Mark(&c, Point { X = Narrow(at.X) Y = Narrow(at.Y) Z = Narrow(at.Z) Normal = PackSigned(normal.X, normal.Y, normal.Z, open) Ink = paint Rig = rig })
+}
+
+/// A flat face. The first two corners take the shade `low`, the others `high`.
+fn Face(&c Clay, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, paint u32, low f64, high f64) void {
+    const n = math.Unit(math.Cross(math.Subtract(b, a), math.Subtract(e, a)))
+    const first = Spot(&c, a, n, low, paint, 0)
+    discard Spot(&c, b, n, low, paint, 0)
+    discard Spot(&c, d, n, high, paint, 0)
+    discard Spot(&c, e, n, high, paint, 0)
+    Quad(&c, first, first + 1, first + 2, first + 3, false)
+}
+
+/// A box of six faces that stands in a frame of its own.
+fn Crate(&c Clay, frame Rigid, half math.Vec3, paint u32, low f64, high f64) void {
+    const a = Apply(frame, math.Vector(-half.X, -half.Y, -half.Z))
+    const b = Apply(frame, math.Vector(half.X, -half.Y, -half.Z))
+    const d = Apply(frame, math.Vector(half.X, half.Y, -half.Z))
+    const e = Apply(frame, math.Vector(-half.X, half.Y, -half.Z))
+    const f = Apply(frame, math.Vector(-half.X, -half.Y, half.Z))
+    const g = Apply(frame, math.Vector(half.X, -half.Y, half.Z))
+    const h = Apply(frame, math.Vector(half.X, half.Y, half.Z))
+    const i = Apply(frame, math.Vector(-half.X, half.Y, half.Z))
+    Face(&c, g, b, d, h, paint, low, high)
+    Face(&c, a, f, i, e, paint, low, high)
+    Face(&c, f, g, h, i, paint, low, high)
+    Face(&c, b, a, e, d, paint, low, high)
+    Face(&c, i, h, d, e, paint, high, high)
+    Face(&c, a, b, g, f, paint, low * 0.5, low * 0.5)
+}
+
+fn Block(&c Clay, at math.Vec3, half math.Vec3, paint u32) void { Crate(&c, Moved(at), half, paint, 0.75, 0.95) }
+
+/// A round bar from one place to another, thicker or thinner at the end.
+fn Bar(&c Clay, a math.Vec3, b math.Vec3, r f64, s f64, sides i32, paint u32, open f64) void {
+    const axis = math.Unit(math.Subtract(b, a))
+    const guide = if math.Magnitude(axis.Y) < 0.9 { math.Vector(0.0, 1.0, 0.0) } else { math.Vector(1.0, 0.0, 0.0) }
+    const u = math.Unit(math.Cross(guide, axis))
+    const v = math.Cross(axis, u)
+    const first = c.Count
+    var i i32 = 0
+    while i <= sides {
+        const t f64 = 6.2831855 * f64.From(i) / f64.From(sides)
+        const out = math.Add(math.Scale(u, math.Cosine(t)), math.Scale(v, math.Sine(t)))
+        const n = math.Unit(math.Add(out, math.Scale(axis, (r - s) / math.Most(math.Length(math.Subtract(b, a)), 0.01))))
+        discard Spot(&c, math.Add(a, math.Scale(out, r)), n, open, paint, 0)
+        discard Spot(&c, math.Add(b, math.Scale(out, s)), n, open, paint, 0)
+        i += 1
+    }
+    var at usize = 0
+    i = 0
+    while i < sides {
+        Quad(&c, first + at, first + at + 2, first + at + 3, first + at + 1, false)
+        at += 2
+        i += 1
+    }
+    if s > 0.004 {
+        const cap = Spot(&c, b, axis, open, paint, 0)
+        i = 0
+        at = 0
+        while i < sides {
+            Trace(&c, first + at + 1, first + at + 3, cap)
+            at += 2
+            i += 1
+        }
+    }
+}
+
+/// A small sphere for lights and baubles. The phase makes every light blink by itself.
+fn Bead(&c Clay, at math.Vec3, r f64, paint u32, phase f64) void {
+    const first = c.Count
+    var row i32 = 0
+    while row <= 5 {
+        var col i32 = 0
+        while col <= 7 {
+            const up f64 = 3.1415927 * f64.From(row) / 5.0
+            const round f64 = 6.2831855 * f64.From(col) / 7.0
+            const n = math.Vector(math.Sine(up) * math.Cosine(round), math.Cosine(up), math.Sine(up) * math.Sine(round))
+            discard Spot(&c, math.Add(at, math.Scale(n, r)), n, 1.0, paint, PackBytes(0.0, 0.0, 1.0, phase))
+            col += 1
+        }
+        row += 1
+    }
+    row = 0
+    var start = first
+    while row < 5 {
+        var step usize = 0
+        while step < 7 {
+            Quad(&c, start + step, start + step + 1, start + step + 9, start + step + 8, false)
+            step += 1
+        }
+        start += 8
+        row += 1
+    }
+}

@@ -1,0 +1,80 @@
+package strata.room
+
+/// Paints the color of each material, or its height and how rough it is when HEIGHT is defined.
+fn paintText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+float noise(vec2 p, vec2 period) {
+    vec2 i = floor(p), f = fract(p), a = mod(i, period), b = mod(i + 1.0, period);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+
+float layers(vec2 at, vec2 period) {
+    float sum = 0.0, share = 0.5;
+    for (int i = 0; i < 5; ++i) { sum += share * noise(at * period, period); share *= 0.5; period *= 2.0; }
+    return sum;
+}
+
+void main() {
+    float height = 0.5, rough = 0.8, cloud = layers(spot, vec2(4.0)), grain = layers(spot + 0.3, vec2(50.0));
+    vec3 color = vec3(0.5);
+    if (modes.x == 0) {
+        /* Plaster. */
+        color = vec3(0.52, 0.49, 0.44) * (0.75 + 0.5 * cloud);
+        height = 0.4 * cloud + 0.2 * grain;
+        rough = 0.9;
+    }
+    if (modes.x == 1) {
+        /* Boards. */
+        float across = spot.x * 6.0, board = floor(across), inside = fract(across);
+        float fibre = layers(vec2(spot.x, spot.y + hash(vec2(board, 2.0))), vec2(90.0, 3.0));
+        float gap = smoothstep(0.0, 0.04, min(inside, 1.0 - inside));
+        color = mix(vec3(0.12, 0.065, 0.035), vec3(0.36, 0.22, 0.12), fibre) * (0.7 + 0.5 * hash(vec2(board, 7.0))) * (0.2 + 0.8 * gap);
+        height = 0.6 * gap + 0.2 * fibre;
+        rough = 0.45 + 0.3 * fibre;
+    }
+    if (modes.x == 2) {
+        /* Glazed clay. */
+        color = vec3(0.45) * (0.9 + 0.2 * cloud);
+        height = 0.5 + 0.05 * cloud;
+        rough = 0.22 + 0.1 * grain;
+    }
+    result = vec4(sqrt(color), 1);
+#ifdef HEIGHT
+    result = vec4(height, rough, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// Turns heights into slopes, how open each spot is, and roughness.
+fn cutText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float high(vec2 by) { return texture(firstMap, spot + by * pushP.x).r; }
+
+void main() {
+    float here = high(vec2(0)), shut = 0.0;
+    vec2 slope = vec2(high(vec2(-1, 0)) - high(vec2(1, 0)), high(vec2(0, -1)) - high(vec2(0, 1))) * 3.0 * pushP.y;
+    for (int i = 0; i < 12; ++i) {
+        float turn = float(i) * 2.4, far = 2.0 + float(i) * 2.0;
+        shut += max(high(vec2(cos(turn), sin(turn)) * far) - here, 0.0);
+    }
+    slope /= max(1.0, length(slope) * 1.1);
+    result = vec4(slope * 0.5 + 0.5, clamp(1.0 - shut * 0.35, 0.15, 1.0), texture(firstMap, spot).g);
+}
+")
+    }
+}

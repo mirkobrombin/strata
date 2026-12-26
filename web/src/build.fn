@@ -1,0 +1,149 @@
+package strata.web
+
+import strata.math
+
+/// A color for a surface with its material. One is the color of the material itself, two is twice as bright.
+fn Paint(r f64, g f64, b f64, material i32) u32 { PackBytes(math.Root(r / 4.0), math.Root(g / 4.0), math.Root(b / 4.0), f64.From(material) / 255.0) }
+
+/// What a material sends back of the light that falls on it.
+fn AlbedoOf(paint u32) math.Vec3 {
+    const r = share(paint, 0)
+    const g = share(paint, 1)
+    const b = share(paint, 2)
+    math.Scale(math.Vector(r * r * 4.0, g * g * 4.0, b * b * 4.0), 0.22)
+}
+
+fn share(paint u32, which i32) f64 {
+    const v = byteOf(paint, which) * 127.0
+    (v if v >= 0.0 else v + 256.0) / 255.0
+}
+
+/// A flat surface of many small faces, so that the light can change along it.
+fn Panel(&c Clay, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, paint u32, step f64) void {
+    const n = math.Unit(math.Cross(math.Subtract(b, a), math.Subtract(e, a)))
+    const nx = Place(math.Clamp(math.Length(math.Subtract(b, a)) / step + 0.7, 1.0, 80.0))
+    const ny = Place(math.Clamp(math.Length(math.Subtract(e, a)) / step + 0.7, 1.0, 80.0))
+    const first = c.Count
+    var j usize = 0
+    while j <= ny {
+        var i usize = 0
+        while i <= nx {
+            const u = Count(i) / Count(nx)
+            const v = Count(j) / Count(ny)
+            discard Spot(&c, math.Between(math.Between(a, b, u), math.Between(e, d, u), v), n, 1.0, paint, 0)
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < ny {
+        var i usize = 0
+        while i < nx {
+            const at = first + j * (nx + 1) + i
+            Quad(&c, at, at + 1, at + nx + 2, at + nx + 1, false)
+            i += 1
+        }
+        j += 1
+    }
+}
+
+/// Materials with a grain follow the longest side of a box when their number grows by 16.
+fn grained(paint u32, turn bool) u32 { if turn { paint + 268435456 } else { paint } }
+
+/// A box of the world: drawn, and in the way of people and light.
+fn Slab(&s Scene, &c Clay, at math.Vec3, half math.Vec3, paint u32, step f64) usize { Beam(&s, &c, at, half, 0.0, paint, step, 1) }
+
+/// A box that is turned around the vertical axis. Kind is as in Box.
+fn Beam(&s Scene, &c Clay, at math.Vec3, half math.Vec3, yaw f64, paint u32, step f64, kind i32) usize {
+    const f = Join(Moved(at), TurnY(yaw))
+    const x = half.X
+    const y = half.Y
+    const z = half.Z
+    const a = Apply(f, math.Vector(-x, -y, -z))
+    const b = Apply(f, math.Vector(x, -y, -z))
+    const d = Apply(f, math.Vector(x, y, -z))
+    const e = Apply(f, math.Vector(-x, y, -z))
+    const g = Apply(f, math.Vector(-x, -y, z))
+    const h = Apply(f, math.Vector(x, -y, z))
+    const i = Apply(f, math.Vector(x, y, z))
+    const j = Apply(f, math.Vector(-x, y, z))
+    const m = share(paint, 3) * 255.0
+    const wood = m > 0.5 && m < 2.5 || m > 14.5 && m < 15.5
+    const alongX = wood && x > y && x > z
+    const alongZ = wood && z > y && z > x
+    const sides = grained(paint, alongX)
+    const ends = grained(paint, alongZ)
+    const tops = grained(paint, alongX)
+    if x > 0.004 || z > 0.004 {
+        Panel(&c, h, b, d, i, ends, step)
+        Panel(&c, a, g, j, e, ends, step)
+        Panel(&c, g, h, i, j, sides, step)
+        Panel(&c, b, a, e, d, sides, step)
+    }
+    Panel(&c, j, i, d, e, tops, step)
+    Panel(&c, a, b, h, g, tops, step)
+    if kind == 0 return 1499
+    AddBox(&s, at, half, yaw, AlbedoOf(paint), kind)
+}
+
+/// Ends a part of the world, so that it is drawn only when somebody can see it.
+fn Seal(&s Scene, &c Clay) void {
+    var first usize = 0
+    var from usize = 0
+    if s.PieceCount > 0 {
+        const last = s.Pieces[s.PieceCount - 1]
+        first = last.First + last.Points
+        from = last.From + last.Order
+    }
+    if c.Used == from || s.PieceCount >= 64 return
+    var low = math.Vector(9999.0, 9999.0, 9999.0)
+    var high = math.Vector(-9999.0, -9999.0, -9999.0)
+    var i = first
+    while i < c.Count {
+        // SAFETY: The point is below the number of points on the table.
+        unsafe {
+            const p = c.Points + i
+            const at = placeOf(*p)
+            low = math.Vector(math.Least(low.X, at.X), math.Least(low.Y, at.Y), math.Least(low.Z, at.Z))
+            high = math.Vector(math.Most(high.X, at.X), math.Most(high.Y, at.Y), math.Most(high.Z, at.Z))
+        }
+        i += 1
+    }
+    s.Pieces[s.PieceCount] = Piece { Mesh = 0 First = first Points = c.Count - first From = from Order = c.Used - from Low = low High = high }
+    s.PieceCount += 1
+}
+
+/// Sends the world to the graphics card and clears the table.
+fn Ship(&s Scene, &c Clay) void {
+    var i usize = 0
+    while i < s.PieceCount {
+        const p = s.Pieces[i]
+        var k usize = 0
+        const base = Small(p.First)
+        // SAFETY: Every piece names a stretch of the table that Seal measured.
+        unsafe {
+            while k < p.Order {
+                const at = c.Order + p.From + k
+                *at = *at - base
+                k += 1
+            }
+            s.Pieces[i].Mesh = jsMesh(c.Points + p.First, p.Points, c.Order + p.From, p.Order)
+        }
+        i += 1
+    }
+    c.Count = 0
+    c.Used = 0
+}
+
+/// Sends one shape from the table to the graphics card and clears the table.
+fn Bake(&c Clay) i32 {
+    // SAFETY: The browser copies both lists during the call.
+    unsafe {
+        const mesh = jsMesh(c.Points, c.Count, c.Order, c.Used)
+        c.Count = 0
+        c.Used = 0
+        return mesh
+    }
+}
+
+extern c fn jsMesh(points *Point, count usize, order *u32, used usize) i32 as js_mesh

@@ -1,0 +1,227 @@
+package strata.web
+
+import strata.math
+
+extern c fn newScene(count usize, size usize) *Scene as still_scene
+
+extern c fn newStage(count usize, size usize) *Stage as still_stage
+
+extern c fn newClay(count usize, size usize) *Clay as still_clay
+
+extern c fn newPoints(count usize, size usize) *Point as still_points
+
+extern c fn newWords(count usize, size usize) *u32 as still_words
+
+extern c fn newReals(count usize, size usize) *f32 as still_reals
+
+extern c fn newCells(count usize, size usize) *i32 as still_cells
+
+fn at(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn near(a f64, b f64, slack f64) bool { math.Magnitude(a - b) < slack }
+
+/// The tables of a program. They live as long as the tests.
+fn sceneOf() *Scene {
+    // SAFETY: The room is larger than a scene, and zero is an empty one.
+    unsafe {
+        const s = newScene(1, 2000000)
+        (*s).Cells = newCells(131072, 4)
+        (*s).Batch = newReals(2400, 4)
+        return s
+    }
+}
+
+fn clayOf() *Clay {
+    // SAFETY: The room is larger than the table, and every list has the size that the package asks for.
+    unsafe {
+        const c = newClay(1, 100000)
+        (*c).Points = newPoints(100000, 24)
+        (*c).Order = newWords(600000, 4)
+        (*c).Field = newReals(4194304, 4)
+        (*c).Cells = newWords(4194304, 4)
+        return c
+    }
+}
+
+/// A closed room of eight by eight meters with a block in the middle.
+fn room(&s Scene, &c Clay) void {
+    const paint = Paint(1.0, 1.0, 1.0, 0)
+    discard Slab(&s, &c, at(0.0, -0.1, 0.0), at(4.0, 0.1, 4.0), paint, 0.5)
+    discard Slab(&s, &c, at(0.0, 3.1, 0.0), at(4.0, 0.1, 4.0), paint, 0.5)
+    discard Slab(&s, &c, at(-4.1, 1.5, 0.0), at(0.1, 1.5, 4.0), paint, 0.5)
+    discard Slab(&s, &c, at(4.1, 1.5, 0.0), at(0.1, 1.5, 4.0), paint, 0.5)
+    discard Slab(&s, &c, at(0.0, 1.5, -4.1), at(4.0, 1.5, 0.1), paint, 0.5)
+    discard Slab(&s, &c, at(0.0, 1.5, 4.1), at(4.0, 1.5, 0.1), paint, 0.5)
+    discard Slab(&s, &c, at(0.0, 0.5, 0.0), at(0.5, 0.5, 0.5), paint, 0.5)
+    AddFloor(&s, -4.0, -4.0, 4.0, 4.0, 0.0, 0.0, 0, 0)
+    AddLamp(&s, at(2.0, 2.5, 0.0), at(4.0, 4.0, 4.0), 12.0)
+    Seal(&s, &c)
+    Sort(&s)
+}
+
+test "a ray stops at the first box" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        const c = clayOf()
+        room(&*s, &*c)
+        expect(near(Hit(&*s, at(-3.0, 0.5, 0.0), at(1.0, 0.0, 0.0), 20.0), 2.5, 0.001))
+        expect(near((*s).HitNormal.X, -1.0, 0.001))
+        expect(near(Hit(&*s, at(-3.0, 2.0, 0.0), at(1.0, 0.0, 0.0), 20.0), 7.0, 0.001))
+        expect(near(Hit(&*s, at(-3.0, 2.0, 0.0), at(1.0, 0.0, 0.0), 3.0), 3.0, 0.001))
+    }
+}
+
+test "a box hides what is behind it" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        const c = clayOf()
+        room(&*s, &*c)
+        expect(!Sees(&*s, at(-2.0, 0.5, 0.0), at(2.0, 0.5, 0.0)))
+        expect(Sees(&*s, at(-2.0, 2.0, 0.0), at(2.0, 2.0, 0.0)))
+    }
+}
+
+test "a person does not walk into a box" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        const c = clayOf()
+        room(&*s, &*c)
+        const out = Steer(&*s, at(-0.6, 0.0, 0.0), 0.3, 1.7)
+        expect(near(out.X, -0.8, 0.01))
+        const wall = Steer(&*s, at(-3.9, 0.0, 2.0), 0.3, 1.7)
+        expect(near(wall.X, -3.7, 0.01))
+        const free = Steer(&*s, at(-2.0, 0.0, 2.0), 0.3, 1.7)
+        expect(near(free.X, -2.0, 0.0001) && near(free.Z, 2.0, 0.0001))
+    }
+}
+
+test "the ground has a height only where there is a floor" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        AddFloor(&*s, 0.0, 0.0, 4.0, 2.0, 0.0, 2.0, 1, 0)
+        expect(near(High(&*s, at(2.0, 1.2, 1.0)), 1.0, 0.001))
+        expect(High(&*s, at(9.0, 1.0, 1.0)) < -900.0)
+    }
+}
+
+test "light reaches the lit side of a room and not under the block" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        const c = clayOf()
+        room(&*s, &*c)
+        const lit = direct(&*s, at(2.0, 0.01, 0.0), at(0.0, 1.0, 0.0), 1)
+        const hidden = direct(&*s, at(-1.0, 0.01, 0.0), at(0.0, 1.0, 0.0), 1)
+        expect(lit.X > 0.01)
+        expect(hidden.X < lit.X * 0.2)
+        while !Light(&*s, &*c, 500) {}
+        expect((*s).Baked == (*c).Count)
+    }
+}
+
+test "programs that share the light give the same points" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        const whole = clayOf()
+        room(&*s, &*whole)
+        while !Light(&*s, &*whole, 1000) {}
+        var part usize = 0
+        while part < 2 {
+            const other = sceneOf()
+            const c = clayOf()
+            room(&*other, &*c)
+            (*other).Part = part
+            (*other).Parts = 2
+            while !Light(&*other, &*c, 1000) {}
+            var i usize = part * 64
+            while i < (*c).Count {
+                const mine = (*((*c).Points + i)).Rig
+                const all = (*((*whole).Points + i)).Rig
+                expect(mine == all || mine == 0)
+                i += 128
+            }
+            part += 1
+        }
+    }
+}
+
+test "a sculpted ball has the size that was asked" {
+    // SAFETY: The tables live as long as the tests, and the loop stays below the number of points.
+    unsafe {
+        const c = clayOf()
+        Ball(&*c, 0, Paint(1.0, 1.0, 1.0, 0), at(0.0, 0.0, 0.0), 0.5, 0.0)
+        Sculpt(&*c, at(-0.6, -0.6, -0.6), at(0.6, 0.6, 0.6), 0.05)
+        expect((*c).Count > 100)
+        expect((*c).Used % 3 == 0)
+        var i usize = 0
+        while i < (*c).Count {
+            const far = math.Length(placeOf(*((*c).Points + i)))
+            expect(near(far, 0.5, 0.02))
+            i += 1
+        }
+        i = 0
+        while i < (*c).Used {
+            expect(Wide(*((*c).Order + i)) < (*c).Count)
+            i += 1
+        }
+    }
+}
+
+test "the tables do not overflow" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        var i usize = 0
+        while i < 1600 {
+            discard AddBox(&*s, at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0), 0.0, at(0.2, 0.2, 0.2), 1)
+            Put(&*s, 1, at(0.0, 0.0, 0.0), 1.0, 0.0, at(1.0, 1.0, 1.0), at(0.0, 0.0, 0.0))
+            Blow(&*s, at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0), 1.0, 1.0, 0, 0.0)
+            Shine(&*s, at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0), 1.0)
+            i += 1
+        }
+        expect((*s).BoxCount == 1500)
+        expect((*s).CopyCount == 600)
+        expect((*s).PuffCount == 700)
+        expect((*s).LightCount == 8)
+    }
+}
+
+test "a turn around a joint leaves the joint in place" {
+    const joint = at(0.2, 1.4, -0.3)
+    const there = Apply(Hinge(joint, 0.4, -0.7, 0.2), joint)
+    expect(math.Length(math.Subtract(there, joint)) < 0.000001)
+}
+
+test "a frame can be drawn without a browser" {
+    // SAFETY: The tables live as long as the tests, and the host only counts.
+    unsafe {
+        const s = sceneOf()
+        const c = clayOf()
+        const t = newStage(1, 100000)
+        Open(&*t)
+        Cards(&*t, &*c)
+        Fit(&*t, 640, 360, 0.5)
+        room(&*s, &*c)
+        while !Light(&*s, &*c, 1000) {}
+        Ship(&*s, &*c)
+        expect((*c).Count == 0)
+        expect((*s).Pieces[0].Mesh > 0)
+        (*s).Eye = at(0.0, 1.7, -3.0)
+        (*s).Frame = math.LookAlong(at(0.0, 0.0, 1.0))
+        (*s).Lens = 1.5
+        (*s).TorchAt = (*s).Eye
+        (*s).TorchWay = at(0.0, 0.0, 1.0)
+        (*s).Torch = 1.0
+        Renew(&*s)
+        Show(&*t, &*s)
+        Show(&*t, &*s)
+        expect((*t).Count == 2)
+        Clear(&*s)
+        expect((*s).PieceCount == 0)
+    }
+}

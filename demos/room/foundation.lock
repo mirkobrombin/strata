@@ -1,0 +1,9 @@
+format foundation.lock/v1
+root strata.room 0.3.0
+target linux
+native c room - sha256:93a8cfd68e8af6eac3270f371342f3c38a02ecb50390f0beb0d674149bd2f9fa
+package strata.math 0.3.0 sha256:d300df61860115074b5aba219e7d2d66f1c7e2402ad3847df07c91dd3f876056 path ../../math
+package strata.web 0.3.0 sha256:87e21fa0b524ade7972b25f1a732260560f9047c1ef8edd0bc41ede5f96896fa path ../../web
+edge strata.room strata.math
+edge strata.room strata.web
+edge strata.web strata.math

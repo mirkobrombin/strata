@@ -1,0 +1,125 @@
+package strata.room
+
+import strata.math
+import strata.web
+
+/// Where the person stands and looks, and the shape on the table.
+@layout(c)
+struct Visit {
+    At math.Vec3
+    Yaw f64
+    Pitch f64
+    Clock f64
+    Vase i32
+}
+
+fn at(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+/// Prepares the materials, the vase and the room.
+extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay, visit *Visit) void as room_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Open(&*t)
+        web.Materials(&*t, paintText(), cutText(), 512)
+        web.Cards(&*t, &*c)
+        vase(&*c)
+        (*visit).Vase = web.Bake(&*c)
+        (*visit).At = at(-2.6, 0.0, -2.4)
+        (*visit).Yaw = 0.8
+        build(&*s, &*c)
+    }
+}
+
+fn vase(&c web.Clay) void {
+    const blue = web.Paint(0.25, 0.7, 1.3, 2)
+    web.Egg(&c, 0, blue, at(0.0, 0.17, 0.0), at(0.13, 0.16, 0.13), 0.0)
+    web.Limb(&c, 0, blue, at(0.0, 0.28, 0.0), at(0.0, 0.40, 0.0), 0.05, 0.045, 0.05)
+    web.Ring(&c, 0, web.Paint(1.6, 1.3, 0.5, 2), at(0.0, 0.41, 0.0), at(0.0, 1.0, 0.0), 0.055, 0.014, 0.01)
+    web.Sculpt(&c, at(-0.16, -0.01, -0.16), at(0.16, 0.46, 0.16), 0.008)
+}
+
+fn build(&s web.Scene, &c web.Clay) void {
+    const plaster = web.Paint(1.0, 1.0, 1.0, 0)
+    const boards = web.Paint(1.0, 1.0, 1.0, 1)
+    discard web.Slab(&s, &c, at(0.0, -0.1, 0.0), at(4.0, 0.1, 4.0), boards, 0.3)
+    discard web.Slab(&s, &c, at(0.0, 3.1, 0.0), at(4.0, 0.1, 4.0), plaster, 0.4)
+    discard web.Slab(&s, &c, at(-4.1, 1.5, 0.0), at(0.1, 1.5, 4.0), plaster, 0.3)
+    discard web.Slab(&s, &c, at(4.1, 1.5, 0.0), at(0.1, 1.5, 4.0), web.Paint(1.5, 0.45, 0.35, 0), 0.3)
+    discard web.Slab(&s, &c, at(0.0, 1.5, -4.1), at(4.0, 1.5, 0.1), plaster, 0.3)
+    discard web.Slab(&s, &c, at(0.0, 1.5, 4.1), at(4.0, 1.5, 0.1), plaster, 0.3)
+    discard web.Slab(&s, &c, at(1.2, 0.78, 1.2), at(0.8, 0.03, 0.5), boards, 0.15)
+    for x in [0.48, 1.92] {
+        for z in [0.78, 1.62] { discard web.Slab(&s, &c, at(x, 0.375, z), at(0.035, 0.375, 0.035), boards, 0.2) }
+    }
+    discard web.Beam(&s, &c, at(-2.4, 0.4, 2.3), at(0.4, 0.4, 0.4), 0.5, boards, 0.2, 1)
+    web.AddFloor(&s, -4.0, -4.0, 4.0, 4.0, 0.0, 0.0, 0, 0)
+    // Material 32 is light itself.
+    web.Bead(&c, at(0.2, 2.45, 0.4), 0.09, web.Paint(4.0, 3.2, 2.2, 32), 0.0)
+    web.Bar(&c, at(0.2, 2.52, 0.4), at(0.2, 3.0, 0.4), 0.008, 0.008, 6, web.Paint(0.2, 0.2, 0.2, 2), 0.9)
+    web.AddLamp(&s, at(0.2, 2.45, 0.4), at(9.0, 6.6, 4.2), 14.0)
+    web.Seal(&s, &c)
+    web.Sort(&s)
+    s.Fine = 1
+    s.Lens = 1.5
+    s.Power = 1.0
+    s.Exposure = 2.6
+    s.Sun = at(0.3, 0.7, 0.2)
+    s.Thick = 0.01
+    s.Mist = at(0.001, 0.001, 0.001)
+    s.Air = at(0.01, 0.01, 0.01)
+    s.Beam = 0.01
+    // How often each material repeats in a meter, its relief, its share of metal and its clear layer.
+    const rows = [[0.5, 0.7, 0.0, 0.0], [0.8, 0.9, 0.0, 0.0], [1.0, 0.3, 0.0, 0.8]]
+    var i usize = 0
+    while i < 16 {
+        var k usize = 0
+        while k < 4 {
+            s.Sizes[i * 4 + k] = rows[i][k] if i < 3 else 0.5
+            k += 1
+        }
+        i += 1
+    }
+}
+
+/// Computes light for a while. Returns one when the room is ready.
+extern c fn Ready(s *web.Scene, c *web.Clay) i32 as room_ready {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        if !web.Light(&*s, &*c, 1500) return 0
+        web.Ship(&*s, &*c)
+        return 1
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as room_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// One frame: walks, looks around and draws.
+extern c fn Walk(s *web.Scene, t *web.Stage, visit *Visit, seconds f64, side f64, ahead f64, turn f64, look f64) void as room_walk {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        walk(&*s, &*visit, seconds, side, ahead, turn, look)
+        web.Show(&*t, &*s)
+    }
+}
+
+fn walk(&s web.Scene, &visit Visit, seconds f64, side f64, ahead f64, turn f64, look f64) void {
+    web.Renew(&s)
+    visit.Clock = visit.Clock + seconds
+    visit.Yaw = math.Wrap(visit.Yaw - turn)
+    visit.Pitch = math.Clamp(visit.Pitch + look, -1.4, 1.4)
+    const level = math.LookAlong(at(math.Sine(visit.Yaw), 0.0, math.Cosine(visit.Yaw)))
+    const step = math.Add(math.Scale(level.Ahead, ahead * 2.4 * seconds), math.Scale(level.Side, side * 2.4 * seconds))
+    const wanted = math.Add(visit.At, step)
+    visit.At = web.Steer(&s, wanted, 0.3, 1.7)
+    s.Clock = visit.Clock
+    s.Eye = math.Add(visit.At, at(0.0, 1.65, 0.0))
+    const flat = math.Cosine(visit.Pitch)
+    s.Frame = math.LookAlong(at(math.Sine(visit.Yaw) * flat, math.Sine(visit.Pitch), math.Cosine(visit.Yaw) * flat))
+    s.TorchAt = math.Add(s.Eye, math.Add(math.Scale(s.Frame.Side, 0.2), math.Scale(s.Frame.Up, -0.2)))
+    s.TorchWay = s.Frame.Ahead
+    s.Torch = 0.25
+    web.Put(&s, visit.Vase, at(1.2, 0.81, 1.2), 1.0, visit.Clock * 0.5, at(1.0, 1.0, 1.0), at(0.0, 0.0, 0.0))
+}

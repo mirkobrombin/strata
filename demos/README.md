@@ -5,6 +5,7 @@
 | Night Run | `tools/game demos/nightrun` | A night race against four cars, made with `strata.game` |
 | Player | `tools/game demos/player projects/valley` | Opens a project with its graph and the editor, made with `strata.play` |
 | Valley | `tools/valley` | Free drive through the valley, made with `strata.render` |
+| Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
 
@@ -20,6 +21,7 @@ W A S D or the arrows drive or walk, and Escape quits, except in Player. A contr
 | Player | Space handbrake, H automatic driver, R restart, Tab editor, Escape menu, F11 full screen |
 | Night Run | Space handbrake, H automatic driver, R restart |
 | Valley | Space brake, H automatic driver, R restart |
+| Room | A drag looks around |
 | Valley road | Space follows the road, T time trial, E endurance, C last gate, L load, R free drive |
 | Relay | W, Up or Space jump, R restart |
 | Vault | Space stuns the sentry, L last checkpoint, R restart |
