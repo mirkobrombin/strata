@@ -65,7 +65,7 @@ fn createOutput(&device gpu.Device, output frameSize) outputImages {
     const first = plain(&device, gpu.Format.Rgb11F, output)
     const second = plain(&device, gpu.Format.Rgb11F, output)
     const display = plain(&device, gpu.Format.Rgba8, output)
-    outputImages { history = [first, second]display = display glow = glow widen = widen }
+    outputImages { history = [first, second] display = display glow = glow widen = widen }
 }
 
 fn createTargets(&device gpu.Device, render frameSize, output frameSize) targets {

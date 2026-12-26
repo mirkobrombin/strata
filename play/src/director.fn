@@ -75,7 +75,7 @@ struct Director implements graph.Host {
             if self.gates.Len() >= 40 { return graph.Refuse("there are 40 gates already") }
             const entity = game.AddArch(&self.World, v[0], color(v, 1))
             const number = self.gates.Len() + 1
-            self.gates.Push(gate { entity = entity z = v[0]number = number })
+            self.gates.Push(gate { entity = entity z = v[0] number = number })
             self.sign(entity, "gate", number, request.Node)
             reply.Values[0] = f64.From(entity)
             reply.Values[1] = f64.From(number)
@@ -104,7 +104,7 @@ struct Director implements graph.Host {
         }
         if request.Code == 6 {
             if !self.has(it) { return graph.Refuse("this object is not a car") }
-            self.World.Pilot(it, game.Pilot { Lane = v[1]Top = math.Clamp(v[2], 0.0, 90.0) Courage = math.Clamp(v[3], 0.1, 0.85) })
+            self.World.Pilot(it, game.Pilot { Lane = v[1] Top = math.Clamp(v[2], 0.0, 90.0) Courage = math.Clamp(v[3], 0.1, 0.85) })
             if it == self.Player { self.Driven = false }
         }
         if request.Code == 7 {

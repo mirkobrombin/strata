@@ -161,7 +161,7 @@ fn DecodeShots(source String) Result<collections.Vec<Shot>, String> {
             i += 1
         }
         if v[0] < 0.0 || v[0] > 3600.0 || v[6] < 0.2 || v[6] > 12.0 { return .Err(where + "the time or the lens is out of range") }
-        const mark = Mark { Time = v[0]Eye = math.Vector(v[1], v[2], v[3]) Yaw = v[4]Tilt = v[5]Lens = v[6] }
+        const mark = Mark { Time = v[0] Eye = math.Vector(v[1], v[2], v[3]) Yaw = v[4] Tilt = v[5] Lens = v[6] }
         made.Edit(made.Len() - 1, fn(&shot Shot) void capture(mark) { discard shot.Put(mark.Clone()) })
     }
     .Ok(made)

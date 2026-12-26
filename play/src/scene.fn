@@ -123,7 +123,7 @@ struct Scene {
             discard i
             if thing.Kind != "hill" || all.Len() >= runtime.HillLimit() { return }
             const v = thing.Values
-            all.Push(runtime.Hill { X = v[0]Z = v[2]Wide = v[4] * 0.5 Deep = v[6] * 0.5 Yaw = thing.Yaw() Rise = v[1]Edge = v[16] })
+            all.Push(runtime.Hill { X = v[0] Z = v[2] Wide = v[4] * 0.5 Deep = v[6] * 0.5 Yaw = thing.Yaw() Rise = v[1] Edge = v[16] })
         })
         all
     }
@@ -241,12 +241,12 @@ fn build(&world game.World, thing Thing, pattern i32, shape i32) i32 {
     const color = math.Vector(thing.Values[7], thing.Values[8], thing.Values[9])
     const origin = math.Vector(0.0, 0.0, 0.0)
     if thing.Kind == "lamp" {
-        world.Shine(entity, render.Lamp { Position = origin Color = math.Scale(color, thing.Values[14]) Range = thing.Values[15]Size = 0.15 })
+        world.Shine(entity, render.Lamp { Position = origin Color = math.Scale(color, thing.Values[14]) Range = thing.Values[15] Size = 0.15 })
         world.Attach(entity, render.Solid { Position = origin Size = math.Vector(0.11, 0.11, 0.11) Round = true Color = color Glows = true })
         return entity
     }
     const half = thing.Half()
-    world.Attach(entity, render.Solid { Position = origin Size = half Round = thing.Kind == "cylinder" Color = color Rough = thing.Values[10]Metal = thing.Values[11]Glows = thing.Values[12] >= 0.5 Pattern = pattern Model = shape })
+    world.Attach(entity, render.Solid { Position = origin Size = half Round = thing.Kind == "cylinder" Color = color Rough = thing.Values[10] Metal = thing.Values[11] Glows = thing.Values[12] >= 0.5 Pattern = pattern Model = shape })
     const low = thing.Values[1] < 1.2 && thing.Values[1] + thing.Values[5] > 0.25
     if thing.Values[13] >= 0.5 && low {
         world.Fence(entity, runtime.Wall { X = center.X Z = center.Z Wide = half.X Deep = half.Z Yaw = thing.Yaw() })

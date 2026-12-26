@@ -98,7 +98,7 @@ fn film(&device gpu.Device, &scene render.Renderer, folder String, frames i32) i
     var warm = 0
     const lead = i32.From(math.Floor(number("VALLEY_LEAD", 4.0) * 60.0)) else { 0 }
     const buffer = device.CreateBuffer(scene.Width() * scene.Height() * 4, true)
-    var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
+    var trail = chase { yaw = game.Pose()[3] height = game.Pose()[1] }
     var index = -lead
     while index < frames {
         if !hands.advance(&game, 2, 0.0, 0.0, 0.0, true) { return 1 }
@@ -145,7 +145,7 @@ fn voice(&speaker gpu.Speaker, &mixer runtime.DriveMixer) void {
 fn play(&device gpu.Device, &scene render.Renderer) i32 {
     var game = runtime.NewAlpineDrive()
     var hands = driver {}
-    var trail = chase { yaw = game.Pose()[3]height = game.Pose()[1] }
+    var trail = chase { yaw = game.Pose()[3] height = game.Pose()[1] }
     var last = milliseconds()
     var pending u64 = 0
     var seconds = 0.0
