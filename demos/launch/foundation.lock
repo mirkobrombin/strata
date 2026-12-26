@@ -1,5 +1,5 @@
 format foundation.lock/v1
-root strata.launch 0.2.0
+root strata.launch 0.3.0
 target linux
-package strata.gpu 0.2.0 sha256:456ec7669a8afa561c97fa8f3e1600012a011ce27d580a1eda3c81265c745ae0 path ../../gpu
+package strata.gpu 0.3.0 sha256:d81013bf04a2a07807cc5cd2fec725e74c0ea5c5aac6732fa913dface05c9ea4 path ../../gpu
 edge strata.launch strata.gpu
