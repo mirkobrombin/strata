@@ -1,0 +1,37 @@
+package strata.math
+
+fn nearly(a f64, b f64) bool { Magnitude(a - b) < 0.000001 }
+
+test "a view goes back through its inverse" {
+    const frame = LookAlong(Vector(0.3, -0.2, 0.9))
+    const clip = Multiply(Perspective(1.4, 1.6, 0.1, 0.01, -0.02), ViewMatrix(frame, Vector(0.0, 0.0, 0.0)))
+    const both = Multiply(clip, InverseClip(frame, 1.4, 1.6, 0.1, 0.01, -0.02))
+    var i usize = 0
+    while i < 16 {
+        const wanted = 1.0 if i % 5 == 0 else 0.0
+        expect(nearly(both.M[i] / both.M[15], wanted))
+        i += 1
+    }
+}
+
+test "a cone holds what is ahead" {
+    const seen = ViewCone(LookAlong(Vector(0.0, 0.0, 1.0)), Vector(0.0, 0.0, 0.0), 1.5, 1.6)
+    expect(seen.Holds(Vector(0.0, 0.0, 5.0), 0.5))
+    expect(!seen.Holds(Vector(0.0, 0.0, -5.0), 0.5))
+    expect(seen.Holds(Vector(0.0, 0.0, -0.4), 0.5))
+}
+
+test "a cascade holds its slice of the view" {
+    const frame = LookAlong(Vector(0.0, 0.0, 1.0))
+    const built = Cascade(frame, Vector(0.0, 2.0, 0.0), 1.5, Vector(0.0, 0.8, 0.6), 1.6, 0.1, 14.0)
+    expect(built.Volume.Holds(Vector(0.0, 2.0, 7.0), 0.0))
+}
+
+test "the jitter stays inside a pixel" {
+    var i u32 = 0
+    while i < 32 {
+        const at = Jitter(i)
+        expect(Magnitude(at[0]) <= 0.5 && Magnitude(at[1]) <= 0.5)
+        i += 1
+    }
+}

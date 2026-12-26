@@ -8,6 +8,7 @@ extern c fn expOf(value f64) f64 as exp
 extern c fn atanOf(y f64, x f64) f64 as atan2
 
 /// A turn is measured from +z toward +x. Y points up and lengths are meters.
+@layout(c)
 struct Vec3 {
     X f64 = 0.0
     Y f64 = 0.0
@@ -44,6 +45,7 @@ fn Offset(base Vec3, yaw f64, by Vec3) Vec3 {
     Vector(base.X + c * by.X + s * by.Z, base.Y + by.Y, base.Z - s * by.X + c * by.Z)
 }
 
+@layout(c)
 struct Axes {
     Side Vec3
     Up Vec3

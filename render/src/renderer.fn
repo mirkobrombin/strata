@@ -87,9 +87,9 @@ struct Renderer {
     reliefs u32
     noise u32
     count u32 = 0
-    past matrix
+    past math.Matrix
     before math.Vec3
-    held [4]matrix
+    held [4]math.Matrix
     heldEye [4]math.Vec3
     lastSun math.Vec3
     lastRain f64 = 0.0
@@ -100,8 +100,8 @@ struct Renderer {
     rain math.Vec3
     fallen f64 = 0.0
 
-    fn put(self, &device gpu.Device, &word u32, values matrix) void {
-        for value in values.m {
+    fn put(self, &device gpu.Device, &word u32, values math.Matrix) void {
+        for value in values.M {
             device.WriteReal(self.constants, word, value)
             word += 1
         }
@@ -241,32 +241,32 @@ struct Renderer {
         const height = f64.From(size.height)
         const aspect = width / height
         const near = 0.1
-        const shake = halton(self.count % 32)
+        const shake = math.Jitter(self.count % 32)
         const jitterX = shake[0] * 2.0 / width
         const jitterY = shake[1] * 2.0 / height
         const origin = math.Vector(0.0, 0.0, 0.0)
-        const turned = viewMatrix(seen.Frame, origin)
-        const clip = multiply(perspective(seen.Lens, aspect, near, jitterX, jitterY), turned)
-        const steady = multiply(perspective(seen.Lens, aspect, near, 0.0, 0.0), turned)
+        const turned = math.ViewMatrix(seen.Frame, origin)
+        const clip = math.Multiply(math.Perspective(seen.Lens, aspect, near, jitterX, jitterY), turned)
+        const steady = math.Multiply(math.Perspective(seen.Lens, aspect, near, 0.0, 0.0), turned)
         if self.count == 0 {
             self.past = steady
             self.before = seen.Eye
         }
-        const previous = carried(self.past, math.Subtract(seen.Eye, self.before))
+        const previous = math.Carried(self.past, math.Subtract(seen.Eye, self.before))
         const splits = [14.0, 52.0, 190.0, 760.0]
         var cascades = [clip, clip, clip, clip]
-        var cones = [viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), viewCone(seen.Frame, seen.Eye, seen.Lens, aspect),
-            viewCone(seen.Frame, seen.Eye, seen.Lens, aspect), viewCone(seen.Frame, seen.Eye, seen.Lens, aspect)]
+        var cones = [math.ViewCone(seen.Frame, seen.Eye, seen.Lens, aspect), math.ViewCone(seen.Frame, seen.Eye, seen.Lens, aspect),
+            math.ViewCone(seen.Frame, seen.Eye, seen.Lens, aspect), math.ViewCone(seen.Frame, seen.Eye, seen.Lens, aspect)]
         var start = near
         var i usize = 0
         while i < 4 {
-            const built = cascade(seen, aspect, start, splits[i])
+            const built = math.Cascade(seen.Frame, seen.Eye, seen.Lens, seen.Sun, aspect, start, splits[i])
             if renewed(self.count, i) {
-                self.held[i] = built.clip
+                self.held[i] = built.Clip
                 self.heldEye[i] = seen.Eye
             }
-            cascades[i] = carried(self.held[i], math.Subtract(seen.Eye, self.heldEye[i]))
-            cones[i] = built.volume
+            cascades[i] = math.Carried(self.held[i], math.Subtract(seen.Eye, self.heldEye[i]))
+            cones[i] = built.Volume
             start = splits[i] * 0.9
             i += 1
         }
@@ -274,7 +274,7 @@ struct Renderer {
         var word = slot * 256
         self.put(&device, &word, clip)
         self.put(&device, &word, previous)
-        self.put(&device, &word, inverseClip(seen.Frame, seen.Lens, aspect, near, jitterX, jitterY))
+        self.put(&device, &word, math.InverseClip(seen.Frame, seen.Lens, aspect, near, jitterX, jitterY))
         for value in cascades { self.put(&device, &word, value) }
         self.four(&device, &word, splits[0], splits[1], splits[2], splits[3])
         self.four(&device, &word, seen.Eye.X, seen.Eye.Y, seen.Eye.Z, seen.Seconds)
@@ -337,7 +337,7 @@ struct Renderer {
         device.Mark(2)
 
         const first = list.count
-        const cone_ = viewCone(seen.Frame, seen.Eye, seen.Lens, aspect)
+        const cone_ = math.ViewCone(seen.Frame, seen.Eye, seen.Lens, aspect)
         list.cover(&device, cone_, seen.Eye)
         device.Target(t.albedo, 0, gpu.Load.Discard)
         device.Target(t.normal, 0, gpu.Load.Discard)
@@ -500,18 +500,6 @@ struct Renderer {
     }
 }
 
-/// Moves a camera-relative matrix to an eye that has moved since the matrix was built.
-fn carried(old matrix, moved math.Vec3) matrix {
-    var result = old
-    const m = old.m
-    var row usize = 0
-    while row < 4 {
-        result.m[12 + row] = m[12 + row] + m[row] * moved.X + m[4 + row] * moved.Y + m[8 + row] * moved.Z
-        row += 1
-    }
-    result
-}
-
 /// Wide shadow maps change slowly on screen, so each frame draws the closest one and only one of the others.
 fn renewed(frame u32, cascade usize) bool {
     if cascade == 0 || frame < 4 { return true }
@@ -520,75 +508,11 @@ fn renewed(frame u32, cascade usize) bool {
     frame % 4 == 3
 }
 
-fn halton(index u32) [2]f64 {
-    [radical(index + 1, 2) - 0.5, radical(index + 1, 3) - 0.5]
-}
-
-fn radical(index u32, base u32) f64 {
-    var left = index
-    var weight = 1.0
-    var result = 0.0
-    while left > 0 {
-        weight = weight / f64.From(base)
-        result += weight * f64.From(left % base)
-        left = left / base
-    }
-    result
-}
-
-/// Inverse of the camera-relative clip matrix.
-fn inverseClip(frame math.Axes, lens f64, aspect f64, near f64, jitterX f64, jitterY f64) matrix {
-    const w = aspect / lens
-    const h = 1.0 / lens
-    const s = math.Scale(frame.Side, w)
-    const u = math.Scale(frame.Up, h)
-    const f = math.Add(frame.Ahead, math.Add(math.Scale(s, -jitterX), math.Scale(u, -jitterY)))
-    matrix {
-        m = [s.X, s.Y, s.Z, 0.0, u.X, u.Y, u.Z, 0.0, 0.0, 0.0, 0.0, 1.0 / near, f.X, f.Y, f.Z, 0.0]
-    }
-}
-
-struct cascadeView {
-    clip matrix
-    volume cone
-}
-
-/// Bounds one slice of the view with a sphere, so its size does not change while the Camera turns.
-fn cascade(seen Camera, aspect f64, near f64, far f64) cascadeView {
-    const h = 1.0 / seen.Lens
-    const w = aspect * h
-    const spread = w * w + h * h
-    var middle = 0.5 * (far + near) * (1.0 + spread)
-    if middle > far { middle = far }
-    const edge = far - middle
-    var radius = math.Root(edge * edge + far * far * spread)
-    radius = math.Floor(radius * 16.0 + 1.0) / 16.0
-    const light = math.LookAlong(math.Scale(seen.Sun, -1.0))
-    const center = math.Add(seen.Eye, math.Scale(seen.Frame.Ahead, middle))
-    const texel = radius * 2.0 / 2048.0
-    const x = math.Floor(math.Dot(center, light.Side) / texel) * texel
-    const y = math.Floor(math.Dot(center, light.Up) / texel) * texel
-    const z = math.Dot(center, light.Ahead)
-    const snapped = math.Add(math.Add(math.Scale(light.Side, x), math.Scale(light.Up, y)), math.Scale(light.Ahead, z))
-    const reach = 1600.0
-    const relative = math.Subtract(snapped, seen.Eye)
-    const box = cone {
-        origin = snapped
-        planes = [light.Side, math.Scale(light.Side, -1.0), light.Up, math.Scale(light.Up, -1.0),
-            math.Scale(light.Ahead, -1.0), math.Scale(light.Ahead, radius / reach)]
-        slack = radius
-    }
-    cascadeView {
-        clip = multiply(orthographic(radius, -reach, radius * 2.0 + 200.0), viewMatrix(light, relative))
-        volume = box
-    }
-}
-
 /// Loads shaders and prepared data. It must own the first buffer of the device. Scale is the share of 1920x1080 that is drawn before reconstruction.
 fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Renderer {
     const wide = u32.From(math.Whole(240.0 * math.Clamp(scale, 0.4, 1.0) + 0.5)) else { 160 }
     const output = frameSize { width = 1920 height = 1080 }
-    const blank = matrix { m = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    const blank = math.Matrix { M = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
     const constants = device.CreateBuffer(2048, true)
     if constants != 0 { panic("create the renderer before any other buffer") }
     const layers = loadLayers(&device, data + "/color.raw", gpu.Format.Srgb8, 1024, 8, gpu.Shape.Array)

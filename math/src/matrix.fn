@@ -1,0 +1,52 @@
+package strata.math
+
+extern c fn tangent(value f64) f64 as tan
+
+/// Column-major Matrix for GLSL.
+@layout(c)
+struct Matrix {
+    M [16]f64
+}
+
+fn Multiply(a Matrix, b Matrix) Matrix {
+    var result = Matrix { M = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    var column usize = 0
+    while column < 4 {
+        var row usize = 0
+        while row < 4 {
+            var sum = 0.0
+            var k usize = 0
+            while k < 4 {
+                sum += a.M[k * 4 + row] * b.M[column * 4 + k]
+                k += 1
+            }
+            result.M[column * 4 + row] = sum
+            row += 1
+        }
+        column += 1
+    }
+    result
+}
+
+fn ViewMatrix(frame Axes, eye Vec3) Matrix {
+    const s = frame.Side
+    const u = frame.Up
+    const f = frame.Ahead
+    Matrix {
+        M = [
+            s.X, u.X, -f.X, 0.0, s.Y, u.Y, -f.Y, 0.0, s.Z, u.Z, -f.Z, 0.0,
+            -Dot(s, eye), -Dot(u, eye), Dot(f, eye), 1.0
+        ]
+    }
+}
+
+/// Reversed depth with an infinite far plane. The jitter is in clip units.
+fn Perspective(lens f64, aspect f64, near f64, jitterX f64, jitterY f64) Matrix {
+    Matrix { M = [lens / aspect, 0.0, 0.0, 0.0, 0.0, lens, 0.0, 0.0, -jitterX, -jitterY, 0.0, -1.0, 0.0, 0.0, near, 0.0] }
+}
+
+/// Reversed depth from the near plane at one to the far plane at zero.
+fn Orthographic(radius f64, near f64, far f64) Matrix {
+    const depth = 1.0 / (far - near)
+    Matrix { M = [1.0 / radius, 0.0, 0.0, 0.0, 0.0, 1.0 / radius, 0.0, 0.0, 0.0, 0.0, depth, 0.0, 0.0, 0.0, far * depth, 1.0] }
+}

@@ -1,0 +1,124 @@
+package strata.math
+
+/// The space that a camera or a light sees. Points inside lie on the positive side of every plane.
+struct Cone {
+    Planes [6]Vec3
+    Origin Vec3
+    Slack f64 = 0.0
+
+    fn Sees(self, x f64, z f64, size f64, low f64, high f64) bool {
+        for plane in self.Planes {
+            var px = x
+            var py = low
+            var pz = z
+            if plane.X > 0.0 { px += size }
+            if plane.Y > 0.0 { py = high }
+            if plane.Z > 0.0 { pz += size }
+            if Dot(plane, Subtract(Vector(px, py, pz), self.Origin)) < -self.Slack { return false }
+        }
+        true
+    }
+
+    /// Whether a sphere touches the cone.
+    fn Holds(self, center Vec3, radius f64) bool {
+        const to = Subtract(center, self.Origin)
+        for plane in self.Planes {
+            if Dot(plane, to) < -self.Slack - radius * Length(plane) { return false }
+        }
+        true
+    }
+}
+
+fn ViewCone(frame Axes, eye Vec3, lens f64, aspect f64) Cone {
+    const w = aspect / lens
+    const h = 1.0 / lens
+    const f = frame.Ahead
+    Cone {
+        Origin = eye
+        Planes = [
+            Add(Scale(f, w), frame.Side),
+            Subtract(Scale(f, w), frame.Side),
+            Add(Scale(f, h), frame.Up),
+            Subtract(Scale(f, h), frame.Up),
+            f,
+            f
+        ]
+    }
+}
+
+/// Moves a camera-relative matrix to an eye that has moved since the matrix was built.
+fn Carried(old Matrix, moved Vec3) Matrix {
+    var result = old
+    const m = old.M
+    var row usize = 0
+    while row < 4 {
+        result.M[12 + row] = m[12 + row] + m[row] * moved.X + m[4 + row] * moved.Y + m[8 + row] * moved.Z
+        row += 1
+    }
+    result
+}
+
+/// Offset of a frame inside its pixels, from -0.5 to 0.5. It never repeats soon.
+fn Jitter(index u32) [2]f64 {
+    [radical(index + 1, 2) - 0.5, radical(index + 1, 3) - 0.5]
+}
+
+fn radical(index u32, base u32) f64 {
+    var left = index
+    var weight = 1.0
+    var result = 0.0
+    while left > 0 {
+        weight = weight / f64.From(base)
+        result += weight * f64.From(left % base)
+        left = left / base
+    }
+    result
+}
+
+/// Inverse of the camera-relative clip matrix.
+fn InverseClip(frame Axes, lens f64, aspect f64, near f64, jitterX f64, jitterY f64) Matrix {
+    const w = aspect / lens
+    const h = 1.0 / lens
+    const s = Scale(frame.Side, w)
+    const u = Scale(frame.Up, h)
+    const f = Add(frame.Ahead, Add(Scale(s, -jitterX), Scale(u, -jitterY)))
+    Matrix {
+        M = [s.X, s.Y, s.Z, 0.0, u.X, u.Y, u.Z, 0.0, 0.0, 0.0, 0.0, 1.0 / near, f.X, f.Y, f.Z, 0.0]
+    }
+}
+
+struct CascadeView {
+    Clip Matrix
+    Volume Cone
+}
+
+/// Bounds one slice of the view with a sphere, so its size does not change while the camera turns.
+fn Cascade(frame Axes, eye Vec3, lens f64, sun Vec3, aspect f64, near f64, far f64) CascadeView {
+    const h = 1.0 / lens
+    const w = aspect * h
+    const spread = w * w + h * h
+    var middle = 0.5 * (far + near) * (1.0 + spread)
+    if middle > far { middle = far }
+    const edge = far - middle
+    var radius = Root(edge * edge + far * far * spread)
+    radius = Floor(radius * 16.0 + 1.0) / 16.0
+    const light = LookAlong(Scale(sun, -1.0))
+    const center = Add(eye, Scale(frame.Ahead, middle))
+    const texel = radius * 2.0 / 2048.0
+    const x = Floor(Dot(center, light.Side) / texel) * texel
+    const y = Floor(Dot(center, light.Up) / texel) * texel
+    const z = Dot(center, light.Ahead)
+    const snapped = Add(Add(Scale(light.Side, x), Scale(light.Up, y)), Scale(light.Ahead, z))
+    const reach = 1600.0
+    const relative = Subtract(snapped, eye)
+    const box = Cone {
+        Origin = snapped
+        Planes = [light.Side, Scale(light.Side, -1.0), light.Up, Scale(light.Up, -1.0),
+            Scale(light.Ahead, -1.0), Scale(light.Ahead, radius / reach)]
+        Slack = radius
+    }
+    CascadeView {
+        Clip = Multiply(Orthographic(radius, -reach, radius * 2.0 + 200.0), ViewMatrix(light, relative))
+        Volume = box
+    }
+}

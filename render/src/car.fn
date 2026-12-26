@@ -121,27 +121,27 @@ struct carModel {
     }
 
     /// Draws the shadows of the cars into the first or the second shadow map.
-    fn shade(self, &device gpu.Device, sight cone, layer usize) void {
+    fn shade(self, &device gpu.Device, sight math.Cone, layer usize) void {
         self.part(&device, self.shadow, 0, sight, layer + 1)
         self.part(&device, self.shadow, 2, sight, layer + 1)
     }
 
     /// Lays the windows over the lit image.
-    fn glaze(self, &device gpu.Device, sight cone) void { self.part(&device, self.pane, 2, sight, 0) }
+    fn glaze(self, &device gpu.Device, sight math.Cone) void { self.part(&device, self.pane, 2, sight, 0) }
 
-    fn draw(self, &device gpu.Device, program u32, sight cone) void {
+    fn draw(self, &device gpu.Device, program u32, sight math.Cone) void {
         self.part(&device, program, 0, sight, 0)
         self.part(&device, program, 1, sight, 0)
     }
 
     /// Draws the shell, the cabin or the windows of every car that the cone sees, at least as light as the given level.
-    fn part(self, &device gpu.Device, program u32, piece usize, sight cone, least usize) void {
+    fn part(self, &device gpu.Device, program u32, piece usize, sight math.Cone, least usize) void {
         const whole = [self.shell, self.cabin, self.glass]
         var i u32 = 0
         while i < self.shown {
             const row = usize.From(i)
             const at = self.places[row]
-            if !sight.holds(at, 2.9) {
+            if !sight.Holds(at, 2.9) {
                 i += 1
                 continue
             }
