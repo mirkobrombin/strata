@@ -57,6 +57,7 @@ struct Camera {
 
 /// Draws the alpine valley with cars, solids and lamps into a display image.
 struct Renderer {
+    memory gpu.Memory
     programs programs
     land landscape
     targets targets
@@ -202,11 +203,17 @@ struct Renderer {
     }
 
     /// Adds a solid to this frame. Up to 8192 fit.
-    fn Solid(&self, device gpu.Device, item Solid) void { self.things.add(device, item) }
+    fn Solid(&self, item Solid) void {
+        const memory = self.memory
+        self.things.add(memory, item)
+    }
 
     /// Writes one record of a material. Row 0 holds the number of steps and the steps for color, roughness, metal and light.
     /// The others hold an operation, three earlier steps and a constant. Solids use a material as pattern 100 plus its number.
-    fn Ink(&self, device gpu.Device, material i32, row i32, values [8]f64) void { self.things.ink(device, material, row, values) }
+    fn Ink(&self, material i32, row i32, values [8]f64) void {
+        const memory = self.memory
+        self.things.ink(memory, material, row, values)
+    }
 
     /// Changes the ground of the valley. Only the parts of the height maps that differ are computed again.
     fn Sculpt(&self, hills collections.Vec<runtime.Hill>) void {
@@ -214,10 +221,16 @@ struct Renderer {
     }
 
     /// Stores a model under a number for Solid.Model. False means that there is no room for it.
-    fn Mould(&self, device gpu.Device, number i32, model Model) bool { self.things.mould(device, number, model) }
+    fn Mould(&self, number i32, model Model) bool {
+        const memory = self.memory
+        self.things.mould(memory, number, model)
+    }
 
     /// Adds a lamp to this frame. Up to 95 fit.
-    fn Light(&self, device gpu.Device, item Lamp) void { self.things.light(device, item) }
+    fn Light(&self, item Lamp) void {
+        const memory = self.memory
+        self.things.light(memory, item)
+    }
 
     /// Records the frame with the first cars of a list. At most eight are drawn.
     fn Show(&self, &device gpu.Device, seen Camera, vehicles [Pose], count usize) void {
@@ -588,6 +601,7 @@ fn NewRenderer(&device gpu.Device, shaders String, data String, scale f64) Rende
     const middle = withOutput(&device, levels, frameSize { width = 1600 height = 900 })
     const small = withOutput(&device, levels, frameSize { width = 1280 height = 720 })
     Renderer {
+        memory = device.Memory()
         programs = programs_
         land = newLandscape(&device, shaders)
         targets = levels[0]

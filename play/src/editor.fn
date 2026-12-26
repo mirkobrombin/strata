@@ -290,7 +290,10 @@ struct Editor {
     /// Connects an output to an input. A refusal stays in Notice.
     fn Connect(&self, from i32, out String, to i32, into String) bool {
         const state = self.document.Encode()
-        self.document.Connect(self.catalog, from, out, to, into) else reason {
+        var document = replace self.document with graph.NewDocument()
+        const joined = document.Connect(self.catalog, from, out, to, into)
+        self.document = document
+        joined else reason {
             self.Notice = reason + ""
             return false
         }
@@ -393,7 +396,9 @@ struct Editor {
         if at.row < 0 {
             if at.column != 3 { return }
             if at.part == 1 { discard self.document.AddVariable() } else {
-                const name = self.document.AddFunction(self.catalog)
+                var document = replace self.document with graph.NewDocument()
+                const name = document.AddFunction(self.catalog)
+                self.document = document
                 self.Enter(name)
             }
             self.remember(state)
@@ -404,7 +409,9 @@ struct Editor {
             if at.column == 0 { self.Entry = text.Copy(variable.Name) }
             if at.column == 2 { self.Entry = text.Copy(variable.Value) }
             if at.column == 1 {
-                discard self.document.SetVariableKind(self.catalog, variable.Name, graph.NextKind(variable.Kind))
+                var document = replace self.document with graph.NewDocument()
+                discard document.SetVariableKind(self.catalog, variable.Name, graph.NextKind(variable.Kind))
+                self.document = document
                 self.remember(state)
                 return
             }
@@ -468,7 +475,10 @@ struct Editor {
         }
         const function = collections.At(self.document.Functions, at.row)
         if at.column > 0 {
-            self.document.SetPins(self.catalog, function.Name, value) else reason { return reason }
+            var document = replace self.document with graph.NewDocument()
+            const changed = document.SetPins(self.catalog, function.Name, value)
+            self.document = document
+            changed else reason { return reason }
             return ""
         }
         const inside = self.scope == function.Name

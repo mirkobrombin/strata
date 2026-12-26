@@ -181,6 +181,9 @@ fn AddStreetLamp(&world World, z f64, lane f64) i32 {
     id
 }
 
+/// A race without gates and drivers.
+fn NewRace() Race { Race { gates = collections.NewVec<i32>() places = collections.NewVec<f64>() Entries = collections.NewVec<Entry>() } }
+
 /// Builds a sprint with evenly spaced gates. The last gate is the finish.
 fn Sprint(&world World, first f64, spacing f64, count i32) Race {
     var gates = collections.NewVec<i32>()

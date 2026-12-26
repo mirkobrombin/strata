@@ -494,6 +494,9 @@ fn double(code i32, x f64, y f64) f64 {
 }
 
 /// Prepares a compiled graph. Fire event.start to begin.
+/// A machine without a program. It takes the place of another one while that runs.
+fn Idle() Machine { NewMachine(emptyProgram()) }
+
 fn NewMachine($program Program) Machine {
     var cells = collections.NewVec<f64>()
     var i = 0

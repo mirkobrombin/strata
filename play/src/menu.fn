@@ -140,28 +140,28 @@ fn paintMenu(&app game.App, menu Menu, title String) void {
     const shade = screen.Color { R = 0.012 G = 0.015 B = 0.024 A = 0.80 }
     const share = math.Ease(7.0, menu.age)
     lean(&app, menu.age)
-    app.Canvas.Quad(app.Device, [-300.0, -400.0, 830.0, -400.0, 700.0, 1480.0, -300.0, 1480.0], 0.0, shade.Fade(share))
-    app.Canvas.Quad(app.Device, [830.0, -400.0, 842.0, -400.0, 712.0, 1480.0, 700.0, 1480.0], 0.0, Accent().Fade(share))
-    app.Canvas.Mark(app.Device, 172.0, 236.0, 150.0)
-    discard app.Canvas.Text(app.Device, 250.0, 242.0, 64.0, screen.Weight.Bold, game.White().Fade(share), "Garage" if menu.Garage else title + "")
-    discard app.Canvas.Text(app.Device, 253.0, 286.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6 * share), "Strata GT")
+    app.Canvas.Quad([-300.0, -400.0, 830.0, -400.0, 700.0, 1480.0, -300.0, 1480.0], 0.0, shade.Fade(share))
+    app.Canvas.Quad([830.0, -400.0, 842.0, -400.0, 712.0, 1480.0, 700.0, 1480.0], 0.0, Accent().Fade(share))
+    app.Canvas.Mark(172.0, 236.0, 150.0)
+    discard app.Canvas.Text(250.0, 242.0, 64.0, screen.Weight.Bold, game.White().Fade(share), "Garage" if menu.Garage else title + "")
+    discard app.Canvas.Text(253.0, 286.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6 * share), "Strata GT")
     var row = 0
     while row < menu.Rows() {
         const y = lineTop() + lineHigh() * f64.From(row)
         const chosen = row == menu.Row
         var ink = game.White().Fade(0.72 * share)
         if chosen {
-            app.Canvas.Quad(app.Device, [110.0, y, 700.0, y, 680.0, y + lineHigh() - 8.0, 110.0, y + lineHigh() - 8.0], 0.0, Accent().Fade(share))
+            app.Canvas.Quad([110.0, y, 700.0, y, 680.0, y + lineHigh() - 8.0, 110.0, y + lineHigh() - 8.0], 0.0, Accent().Fade(share))
             ink = screen.Color { R = 0.03 G = 0.03 B = 0.04 A = share }
         }
-        discard app.Canvas.Text(app.Device, 138.0, y + 45.0, 38.0, screen.Weight.Bold, ink, rowName(menu, row, app.Full()))
+        discard app.Canvas.Text(138.0, y + 45.0, 38.0, screen.Weight.Bold, ink, rowName(menu, row, app.Full()))
         if menu.Garage && row < coatCount() {
             const paint = coat(row)
             const color = screen.Color { R = math.Root(paint.X) G = math.Root(paint.Y) B = math.Root(paint.Z) }
-            app.Canvas.Box(app.Device, screen.Area(600.0, y + 13.0, 36.0, 36.0), screen.Box { Fill = color Radius = 18.0 Border = 2.5 Edge = game.White().Fade(0.9) })
+            app.Canvas.Box(screen.Area(600.0, y + 13.0, 36.0, 36.0), screen.Box { Fill = color Radius = 18.0 Border = 2.5 Edge = game.White().Fade(0.9) })
         }
         row += 1
     }
-    discard app.Canvas.Text(app.Device, 138.0, 1062.0, 24.0, screen.Weight.Regular, game.White().Fade(0.55 * share), "W S  choose     Enter  take     Esc  back")
+    discard app.Canvas.Text(138.0, 1062.0, 24.0, screen.Weight.Regular, game.White().Fade(0.55 * share), "W S  choose     Enter  take     Esc  back")
     app.Canvas.Flat()
 }

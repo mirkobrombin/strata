@@ -110,7 +110,7 @@ struct Car {
         const gap = bounded(input.Steer, 1.0) - self.wheel
         self.wheel += bounded(gap, 0.035)
         const limit = 1.0 / (1.0 + b.speed * b.speed * 0.0042)
-        Controls { throttle = feet[0]brake = feet[1]steer = self.wheel * limit }
+        Controls { throttle = feet[0] brake = feet[1] steer = self.wheel * limit }
     }
 
     /// Starts a drift on the handbrake, or on a tap of the brake with the throttle held, and ends it when the car runs straight.

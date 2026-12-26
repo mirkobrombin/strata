@@ -95,7 +95,7 @@ tools/game demos/nightrun
 
 ## Requirements
 
-Foundation 1.6.0, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
+Foundation 1.7.2, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
 `tools/windows demos/player build/play.exe` builds one for Windows. The scripts in `tools` also use Zig as C
 compiler and `glslangValidator`. `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also
 pass the compiler checks for macOS.

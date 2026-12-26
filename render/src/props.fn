@@ -44,7 +44,7 @@ fn propLimit() u32 { 8192 }
 
 fn lampLimit() u32 { 95 }
 
-fn writeSolid(device gpu.Device, buffer u32, start u32, item Solid) void {
+fn writeSolid(memory gpu.Memory, buffer u32, start u32, item Solid) void {
     var word = start
     const p = item.Position
     var shape = 0.0
@@ -54,7 +54,7 @@ fn writeSolid(device gpu.Device, buffer u32, start u32, item Solid) void {
     const values = [p.X, p.Y, p.Z, item.Yaw, item.Size.X, item.Size.Y, item.Size.Z, shape, item.Color.X, item.Color.Y, item.Color.Z, item.Seed,
         item.Rough, item.Metal, glow, f64.From(item.Pattern)]
     for value in values {
-        device.WriteReal(buffer, word, value)
+        memory.WriteReal(buffer, word, value)
         word += 1
     }
 }
@@ -91,51 +91,51 @@ struct props {
         self.shown.Clear()
     }
 
-    fn add(&self, device gpu.Device, item Solid) void {
+    fn add(&self, memory gpu.Memory, item Solid) void {
         const taken = u32.From(self.shown.Len()) else { return }
         if self.count + taken >= propLimit() { return }
         if item.Model >= 0 {
             if item.Model >= self.molds.Len() { return }
             self.shown.Push(item.Model)
-            writeSolid(device, self.solids, ((self.slot + 1) * propLimit() - 1 - taken) * 16, item)
+            writeSolid(memory, self.solids, ((self.slot + 1) * propLimit() - 1 - taken) * 16, item)
             return
         }
-        writeSolid(device, self.solids, (self.slot * propLimit() + self.count) * 16, item)
+        writeSolid(memory, self.solids, (self.slot * propLimit() + self.count) * 16, item)
         self.count += 1
     }
 
-    fn light(&self, device gpu.Device, item Lamp) void {
+    fn light(&self, memory gpu.Memory, item Lamp) void {
         if self.lamps >= lampLimit() { return }
         self.lamps += 1
         var word = (self.slot * (lampLimit() + 1) + self.lamps) * 12 + 4
         const p = item.Position
         const values = [p.X, p.Y, p.Z, item.Range, item.Color.X, item.Color.Y, item.Color.Z, item.Size, item.Aim.X, item.Aim.Y, item.Aim.Z, item.Cone]
         for value in values {
-            device.WriteReal(self.lights, word, value)
+            memory.WriteReal(self.lights, word, value)
             word += 1
         }
     }
 
-    fn ink(self, device gpu.Device, material i32, row i32, values [8]f64) void {
+    fn ink(self, memory gpu.Memory, material i32, row i32, values [8]f64) void {
         if material < 0 || material >= MaterialLimit() || row < 0 || row >= StepLimit() { panic("the material does not fit") }
         const first = u32.From((material * StepLimit() + row) * 8) else { return }
         var word = first
         for value in values {
-            device.WriteReal(self.steps, word, value)
+            memory.WriteReal(self.steps, word, value)
             word += 1
         }
     }
 
     /// Stores a model. False means that no room is left.
-    fn mould(&self, device gpu.Device, number i32, model Model) bool {
+    fn mould(&self, memory gpu.Memory, number i32, model Model) bool {
         const count = u32.From(model.Vertices.Len() / 8) else { return false }
         const limit = u32.From(VertexLimit()) else { return false }
         if number < 0 || number >= ModelLimit() || self.used + count > limit { return false }
         var word = self.used * 8
         const buffer = self.vertices
-        model.Vertices.Each(fn(i i32, value f64) void capture(&word, device, buffer) {
+        model.Vertices.Each(fn(i i32, value f64) void capture(&word, memory, buffer) {
             discard i
-            device.WriteReal(buffer, word, value)
+            memory.WriteReal(buffer, word, value)
             word += 1
         })
         while self.molds.Len() <= number { self.molds.Push(mold {}) }

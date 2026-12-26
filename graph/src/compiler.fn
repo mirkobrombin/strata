@@ -651,21 +651,25 @@ fn routine(document Document, name String) i32 {
     0
 }
 
+fn emptyProgram() Program {
+    Program {
+        code = collections.NewVec<i32>()
+        constants = collections.NewVec<f64>()
+        texts = collections.NewVec<String>()
+        entries = collections.NewVec<Entry>()
+        routines = collections.NewVec<Routine>()
+        slots = collections.NewVec<Slot>()
+        shapes = collections.NewVec<Shape>()
+        cells = collections.NewVec<Cell>()
+        initial = collections.NewVec<f64>()
+        watched = 0
+    }
+}
+
 /// Compiles a graph. Every problem names its node and pin.
 fn Compile(document Document, catalog Catalog) Build {
     var made = builder {
-        program = Program {
-            code = collections.NewVec<i32>()
-            constants = collections.NewVec<f64>()
-            texts = collections.NewVec<String>()
-            entries = collections.NewVec<Entry>()
-            routines = collections.NewVec<Routine>()
-            slots = collections.NewVec<Slot>()
-            shapes = collections.NewVec<Shape>()
-            cells = collections.NewVec<Cell>()
-            initial = collections.NewVec<f64>()
-            watched = 0
-        }
+        program = emptyProgram()
         problems = collections.NewVec<Problem>()
         parts = collections.NewVec<part>()
         debts = collections.NewVec<debt>()

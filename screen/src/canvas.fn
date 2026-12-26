@@ -99,6 +99,7 @@ struct letters {
 
 /// Collects shapes for one frame and draws them over an image. Coordinates are pixels from the top left.
 struct Canvas {
+    memory gpu.Memory
     program u32
     buffer u32
     atlas u32
@@ -146,7 +147,7 @@ struct Canvas {
     /// Restores a limit returned by Clip.
     fn Restore(&self, area Rect) void { self.clip = area }
 
-    fn put(&self, device gpu.Device, area Rect, color Color, edge Color, extra [4]f64, kind f64, more [3]f64) void {
+    fn put(&self, area Rect, color Color, edge Color, extra [4]f64, kind f64, more [3]f64) void {
         if self.count >= self.room { return }
         const c = self.clip
         if area.X > c.X + c.W || area.Y > c.Y + c.H || area.X + area.W < c.X || area.Y + area.H < c.Y { return }
@@ -155,30 +156,30 @@ struct Canvas {
             extra[0], extra[1], extra[2], extra[3], c.X, c.Y, c.X + c.W, c.Y + c.H, kind, more[0], more[1], more[2],
             self.tilt[0], self.tilt[1], self.tilt[2], self.tilt[3]]
         for value in values {
-            device.WriteReal(self.buffer, word, value)
+            self.memory.WriteReal(self.buffer, word, value)
             word += 1
         }
         self.count += 1
     }
 
-    fn Box(&self, device gpu.Device, area Rect, look Box) void {
+    fn Box(&self, area Rect, look Box) void {
         const grow = look.Blur + 1.0
         const outer = Rect { X = area.X - grow Y = area.Y - grow W = area.W + grow * 2.0 H = area.H + grow * 2.0 }
-        self.put(device, outer, look.Fill, look.Edge, [area.X, area.Y, area.W, area.H], 0.0, [look.Radius, look.Border, look.Blur])
+        self.put(outer, look.Fill, look.Edge, [area.X, area.Y, area.W, area.H], 0.0, [look.Radius, look.Border, look.Blur])
     }
 
-    fn Fill(&self, device gpu.Device, area Rect, color Color, radius f64) void { self.Box(device, area, Box { Fill = color Radius = radius }) }
+    fn Fill(&self, area Rect, color Color, radius f64) void { self.Box(area, Box { Fill = color Radius = radius }) }
 
-    fn Line(&self, device gpu.Device, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
+    fn Line(&self, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
         const grow = thickness * 0.5 + 1.0
         const x = least(ax, bx) - grow
         const y = least(ay, by) - grow
         const area = Rect { X = x Y = y W = most(ax, bx) + grow - x H = most(ay, by) + grow - y }
-        self.put(device, area, color, color, [ax, ay, bx, by], 1.0, [thickness, 0.0, 0.0])
+        self.put(area, color, color, [ax, ay, bx, by], 1.0, [thickness, 0.0, 0.0])
     }
 
     /// Draws a smooth curve that leaves and arrives horizontally.
-    fn Wire(&self, device gpu.Device, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
+    fn Wire(&self, ax f64, ay f64, bx f64, by f64, thickness f64, color Color) void {
         const across = bx - ax
         const reach = most(24.0, (across if across > 0.0 else -across) * 0.5)
         var px = ax
@@ -189,7 +190,7 @@ struct Canvas {
             const s = 1.0 - t
             const x = s * s * s * ax + 3.0 * s * s * t * (ax + reach) + 3.0 * s * t * t * (bx - reach) + t * t * t * bx
             const y = s * s * s * ay + 3.0 * s * s * t * ay + 3.0 * s * t * t * by + t * t * t * by
-            self.Line(device, px, py, x, y, thickness, color)
+            self.Line(px, py, x, y, thickness, color)
             px = x
             py = y
             i += 1
@@ -197,7 +198,7 @@ struct Canvas {
     }
 
     /// Fills a shape with four corners, given in turn. It grows by the given width on every side.
-    fn Quad(&self, device gpu.Device, corners [8]f64, grow f64, color Color) void {
+    fn Quad(&self, corners [8]f64, grow f64, color Color) void {
         var x = corners[0]
         var y = corners[1]
         var right = x
@@ -212,23 +213,23 @@ struct Canvas {
         }
         const pad = grow + 1.0
         const area = Area(x - pad, y - pad, right - x + pad * 2.0, low - y + pad * 2.0)
-        const rest = Color { R = corners[4]G = corners[5]B = corners[6]A = corners[7] }
-        self.put(device, area, color, rest, [corners[0], corners[1], corners[2], corners[3]], 5.0, [grow, 0.0, 0.0])
+        const rest = Color { R = corners[4] G = corners[5] B = corners[6] A = corners[7] }
+        self.put(area, color, rest, [corners[0], corners[1], corners[2], corners[3]], 5.0, [grow, 0.0, 0.0])
     }
 
     /// Draws part of a ring. Angles are turns, clockwise from the top.
-    fn Ring(&self, device gpu.Device, x f64, y f64, radius f64, thickness f64, from f64, to f64, color Color) void {
+    fn Ring(&self, x f64, y f64, radius f64, thickness f64, from f64, to f64, color Color) void {
         const grow = radius + thickness + 1.0
         const area = Area(x - grow, y - grow, grow * 2.0, grow * 2.0)
-        self.put(device, area, color, color, [x, y, from, to], 3.0, [thickness, radius, 0.0])
+        self.put(area, color, color, [x, y, from, to], 3.0, [thickness, radius, 0.0])
     }
 
-    fn Picture(&self, device gpu.Device, image u32, area Rect, tint Color, radius f64) void {
-        self.put(device, area, tint, tint, [area.X, area.Y, area.W, area.H], 4.0, [radius, f64.From(image), 0.0])
+    fn Picture(&self, image u32, area Rect, tint Color, radius f64) void {
+        self.put(area, tint, tint, [area.X, area.Y, area.W, area.H], 4.0, [radius, f64.From(image), 0.0])
     }
 
     /// Draws one line of text with its baseline at y and returns its width.
-    fn Text(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) f64 {
+    fn Text(&self, x f64, y f64, size f64, weight Weight, color Color, value String) f64 {
         var pen = x
         var at u64 = 0
         while at < text.ByteLen(value) {
@@ -240,7 +241,7 @@ struct Canvas {
                 const atlas = f64.From(atlasSize())
                 const cell = f64.From(emPixels())
                 const uv = [g.u / atlas, g.v / atlas, g.width * cell / atlas, g.height * cell / atlas]
-                self.put(device, area, color, color, uv, 2.0, [size / cell * spread() * 2.0, 0.0, 0.0])
+                self.put(area, color, color, uv, 2.0, [size / cell * spread() * 2.0, 0.0, 0.0])
             }
             pen += g.advance * size
         }
@@ -258,14 +259,14 @@ struct Canvas {
         pen
     }
 
-    fn Center(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) void {
+    fn Center(&self, x f64, y f64, size f64, weight Weight, color Color, value String) void {
         const half = self.Measure(size, weight, value) * 0.5
-        discard self.Text(device, x - half, y, size, weight, color, value)
+        discard self.Text(x - half, y, size, weight, color, value)
     }
 
-    fn Right(&self, device gpu.Device, x f64, y f64, size f64, weight Weight, color Color, value String) void {
+    fn Right(&self, x f64, y f64, size f64, weight Weight, color Color, value String) void {
         const wide = self.Measure(size, weight, value)
-        discard self.Text(device, x - wide, y, size, weight, color, value)
+        discard self.Text(x - wide, y, size, weight, color, value)
     }
 
     fn find(self, weight Weight, code i32) glyph {
@@ -448,6 +449,7 @@ fn NewCanvas(&device gpu.Device, shaders String, regular String, bold String) Re
     const buffer = device.CreateBuffer(room * 112 * 2, true)
     .Ok(
         Canvas {
+        memory = device.Memory()
         program = device.Raster(
             shaders + "/screen.vert.spv",
             shaders + "/screen.frag.spv",

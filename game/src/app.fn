@@ -194,7 +194,9 @@ struct App {
                 None: {}
             }
         }
-        const slot = self.Scene.Begin(&self.Device)
+        var device = replace self.Device with gpu.Vacant()
+        const slot = self.Scene.Begin(&device)
+        self.Device = device
         self.Canvas.Begin(slot, 1920, 1080)
         true
     }
@@ -250,11 +252,15 @@ struct App {
         self.Scene.Sculpt(world.Hills)
         self.populate(world, view_)
         const cars = poses(world, view_)
-        self.Scene.Show(&self.Device, view_, cars.list, cars.count)
+        var device = replace self.Device with gpu.Vacant()
+        self.Scene.Show(&device, view_, cars.list, cars.count)
+        self.Device = device
         const display = self.Scene.Display()
         const wide = self.Scene.Width()
         const high = self.Scene.Height()
-        self.Canvas.Draw(&self.Device, display, wide, high)
+        device = replace self.Device with gpu.Vacant()
+        self.Canvas.Draw(&device, display, wide, high)
+        self.Device = device
         if self.Filming() {
             self.record()
             return
@@ -311,7 +317,7 @@ struct App {
                     var solid = item.solid
                     solid.Position = math.Offset(place.Position, place.Yaw, item.solid.Position)
                     solid.Yaw = place.Yaw + item.solid.Yaw
-                    self.Scene.Solid(self.Device, solid)
+                    self.Scene.Solid(solid)
                 }
             )
             i += 1
@@ -332,7 +338,7 @@ struct App {
                     var lamp = item.lamp
                     lamp.Position = math.Offset(place.Position, place.Yaw, item.lamp.Position)
                     lamp.Aim = math.Offset(math.Vector(0.0, 0.0, 0.0), place.Yaw, item.lamp.Aim)
-                    self.Scene.Light(self.Device, lamp)
+                    self.Scene.Light(lamp)
                 }
             )
             i += 1
@@ -351,7 +357,7 @@ struct App {
                 Aim = aim
                 Cone = 0.905
             }
-            self.Scene.Light(self.Device, lamp)
+            self.Scene.Light(lamp)
         }
         const glow = render.Lamp {
             Position = math.Offset(at, ride.Yaw, math.Vector(0.0, 0.1, -2.6))
@@ -359,7 +365,7 @@ struct App {
             Range = 9.0
             Size = 0.6
         }
-        self.Scene.Light(self.Device, glow)
+        self.Scene.Light(glow)
     }
 
     /// Prints what the run did and releases everything.

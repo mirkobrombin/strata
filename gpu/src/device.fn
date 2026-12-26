@@ -191,6 +191,37 @@ struct Device {
     }
 }
 
+/// Stands in for a device while that is lent out. It has no room for anything, so every use of its tables stops the program, and it needs no Close.
+fn Vacant() Device {
+    const blank = VkRenderingAttachmentInfo {}
+    // SAFETY: Nothing reads the null tables, as all limits are zero.
+    unsafe {
+        return Device {
+            limits = Limits { Images = 0 Buffers = 0 Programs = 0 Spans = 0 Frames = 0 Barriers = 0 Words = 0 }
+            instance = 0
+            window = 0
+            surface = 0
+            physical = 0
+            device = 0
+            queue = 0
+            family = 0
+            period = 0.0
+            clock = 0
+            images = null<*Image>()
+            buffers = null<*Buffer>()
+            programs = null<*Program>()
+            slots = null<*Slot>()
+            colors = [blank, blank, blank, blank]
+            depth = blank
+            barriers = null<*VkImageMemoryBarrier2>()
+            push = null<*u32>()
+            names = null<*u32>()
+            totals = null<*f64>()
+            swapchain = Swapchain { images = null<*u64>() rendered = null<*u64>() }
+        }
+    }
+}
+
 struct candidate {
     physical usize = 0
     family u32 = 0

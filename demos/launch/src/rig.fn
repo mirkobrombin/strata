@@ -47,7 +47,7 @@ struct rig {
 fn tint(color [3]f64, k f64) [3]f64 { [color[0] * k, color[1] * k, color[2] * k] }
 
 fn dark() rig {
-    const none = lamp { at = [0.0, 0.0, 0.0]along = [1.0, 0.0, 0.0]long = 0.0 across = [0.0, 1.0, 0.0]wide = 0.0 color = [0.0, 0.0, 0.0] }
+    const none = lamp { at = [0.0, 0.0, 0.0] along = [1.0, 0.0, 0.0] long = 0.0 across = [0.0, 1.0, 0.0] wide = 0.0 color = [0.0, 0.0, 0.0] }
     rig {
         lamps = [none, none, none, none, none, none, none, none, none, none, none, none,
             none, none, none, none, none, none, none, none, none, none, none, none]
@@ -64,16 +64,16 @@ fn lighting(kind i32, t f64, power f64) rig {
     const z = [0.0, 0.0, 1.0]
     var set = dark()
     if kind == 0 {
-        set.add(lamp { at = [0.0, 2.3, -4.2 + 2.5 * t]along = x long = 2.6 across = z wide = 0.16 color = tint(cool, 9.0 * power) })
-        set.add(lamp { at = [-3.4, 0.9, 0.0]along = z long = 3.2 across = y wide = 0.035 color = tint(cool, 1.6 * power) })
+        set.add(lamp { at = [0.0, 2.3, -4.2 + 2.5 * t] along = x long = 2.6 across = z wide = 0.16 color = tint(cool, 9.0 * power) })
+        set.add(lamp { at = [-3.4, 0.9, 0.0] along = z long = 3.2 across = y wide = 0.035 color = tint(cool, 1.6 * power) })
     }
     if kind == 1 {
         const drift = 0.35 * sine(t * 1.1)
-        set.add(lamp { at = [drift, 3.0, 0.0]along = z long = 3.3 across = x wide = 0.85 color = tint(cool, 2.7 * power) soft = 0.10 })
-        set.add(lamp { at = [3.6, 0.75, drift]along = z long = 3.6 across = y wide = 0.10 color = tint(warm, 5.0 * power) })
-        set.add(lamp { at = [-3.6, 0.95, -drift]along = z long = 3.6 across = y wide = 0.10 color = tint(cool, 5.0 * power) })
-        set.add(lamp { at = [0.0, 1.5, -5.4]along = x long = 2.6 across = y wide = 0.10 color = tint(cool, 5.0 * power) })
-        set.add(lamp { at = [0.0, 1.2, 5.6]along = x long = 2.2 across = y wide = 0.07 color = tint(cool, 3.2 * power) })
+        set.add(lamp { at = [drift, 3.0, 0.0] along = z long = 3.3 across = x wide = 0.85 color = tint(cool, 2.7 * power) soft = 0.10 })
+        set.add(lamp { at = [3.6, 0.75, drift] along = z long = 3.6 across = y wide = 0.10 color = tint(warm, 5.0 * power) })
+        set.add(lamp { at = [-3.6, 0.95, -drift] along = z long = 3.6 across = y wide = 0.10 color = tint(cool, 5.0 * power) })
+        set.add(lamp { at = [0.0, 1.5, -5.4] along = x long = 2.6 across = y wide = 0.10 color = tint(cool, 5.0 * power) })
+        set.add(lamp { at = [0.0, 1.2, 5.6] along = x long = 2.2 across = y wide = 0.07 color = tint(cool, 3.2 * power) })
     }
     if kind == 2 {
         var i = 0
@@ -83,34 +83,34 @@ fn lighting(kind i32, t f64, power f64) rig {
             const fade = power * (1.0 - smooth(6.5, 10.0, place)) * smooth(-10.2, -7.5, place)
             var color = tint(cool, 6.5 * fade)
             if i % 3 == 0 { color = tint(red, 11.0 * fade) }
-            set.add(lamp { at = [0.0, 2.15, place]along = x long = 2.9 across = z wide = 0.075 color = color shown = 1.0 })
-            set.add(lamp { at = [2.95, 0.70, place]along = y long = 1.45 across = z wide = 0.075 color = color shown = 1.0 })
-            set.add(lamp { at = [-2.95, 0.70, place]along = y long = 1.45 across = z wide = 0.075 color = color shown = 1.0 })
+            set.add(lamp { at = [0.0, 2.15, place] along = x long = 2.9 across = z wide = 0.075 color = color shown = 1.0 })
+            set.add(lamp { at = [2.95, 0.70, place] along = y long = 1.45 across = z wide = 0.075 color = color shown = 1.0 })
+            set.add(lamp { at = [-2.95, 0.70, place] along = y long = 1.45 across = z wide = 0.075 color = color shown = 1.0 })
             i += 1
         }
     }
     if kind == 3 {
-        set.add(lamp { at = [0.0, 3.4, 0.0]along = z long = 3.6 across = x wide = 1.5 color = tint([1.0, 1.0, 1.0], 1.5 * power) soft = 0.25 })
-        set.add(lamp { at = [3.9, 0.9, 0.6 * sine(t)]along = z long = 3.0 across = y wide = 0.16 color = tint([1.0, 1.0, 1.0], 2.4 * power) })
-        set.add(lamp { at = [-3.9, 0.9, 0.0]along = z long = 3.0 across = y wide = 0.16 color = tint([1.0, 1.0, 1.0], 2.4 * power) })
+        set.add(lamp { at = [0.0, 3.4, 0.0] along = z long = 3.6 across = x wide = 1.5 color = tint([1.0, 1.0, 1.0], 1.5 * power) soft = 0.25 })
+        set.add(lamp { at = [3.9, 0.9, 0.6 * sine(t)] along = z long = 3.0 across = y wide = 0.16 color = tint([1.0, 1.0, 1.0], 2.4 * power) })
+        set.add(lamp { at = [-3.9, 0.9, 0.0] along = z long = 3.0 across = y wide = 0.16 color = tint([1.0, 1.0, 1.0], 2.4 * power) })
     }
     if kind == 4 {
         const place = -3.6 + 3.0 * t
         for side in [2.4, -2.4] {
-            set.add(lamp { at = [side, 0.9, place]along = y long = 1.7 across = z wide = 0.09 color = tint(cool, 9.0 * power) })
-            set.add(lamp { at = [side, 0.9, place - 1.1]along = y long = 1.7 across = z wide = 0.03 color = tint(red, 16.0 * power) })
+            set.add(lamp { at = [side, 0.9, place] along = y long = 1.7 across = z wide = 0.09 color = tint(cool, 9.0 * power) })
+            set.add(lamp { at = [side, 0.9, place - 1.1] along = y long = 1.7 across = z wide = 0.03 color = tint(red, 16.0 * power) })
         }
-        set.add(lamp { at = [0.0, 2.8, 0.0]along = z long = 3.4 across = x wide = 0.12 color = tint(cool, 3.2 * power) })
+        set.add(lamp { at = [0.0, 2.8, 0.0] along = z long = 3.4 across = x wide = 0.12 color = tint(cool, 3.2 * power) })
     }
     if kind == 5 {
         var i = 0
         while i < 5 {
             const place = f64.From(i) * 1.5 - 3.0 + 0.5 * sine(t * 0.9)
-            set.add(lamp { at = [0.0, 2.6, place]along = x long = 2.4 across = z wide = 0.13 color = tint(cool, 4.6 * power) shown = 1.0 })
+            set.add(lamp { at = [0.0, 2.6, place] along = x long = 2.4 across = z wide = 0.13 color = tint(cool, 4.6 * power) shown = 1.0 })
             i += 1
         }
-        set.add(lamp { at = [3.4, 0.7, 0.0]along = z long = 3.4 across = y wide = 0.07 color = tint(red, 12.0 * power) })
-        set.add(lamp { at = [-3.4, 0.7, 0.0]along = z long = 3.4 across = y wide = 0.07 color = tint(red, 12.0 * power) })
+        set.add(lamp { at = [3.4, 0.7, 0.0] along = z long = 3.4 across = y wide = 0.07 color = tint(red, 12.0 * power) })
+        set.add(lamp { at = [-3.4, 0.7, 0.0] along = z long = 3.4 across = y wide = 0.07 color = tint(red, 12.0 * power) })
     }
     set
 }

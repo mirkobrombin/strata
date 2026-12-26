@@ -27,7 +27,7 @@ fn chart(&app game.App, world game.World, player i32) void {
     const area = chartArea()
     const middle = area.X + area.W * 0.5
     const base = area.Y + area.H * 0.62
-    app.Canvas.Box(app.Device, area, screen.Box { Fill = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.66 } Radius = 18.0 Border = 1.5 Edge = game.White().Fade(0.16) })
+    app.Canvas.Box(area, screen.Box { Fill = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.66 } Radius = 18.0 Border = 1.5 Edge = game.White().Fade(0.16) })
     const before = app.Canvas.Clip(area.Inset(5.0))
     const scale = chartScale()
     const road = screen.Color { R = 0.46 G = 0.49 B = 0.55 A = 0.75 }
@@ -37,7 +37,7 @@ fn chart(&app game.App, world game.World, player i32) void {
         const z = from + 24.0 * f64.From(step)
         const a = Bearing(here, ride.Yaw, math.Vector(runtime.RoadCenter(z), 0.0, z))
         const b = Bearing(here, ride.Yaw, math.Vector(runtime.RoadCenter(z + 24.0), 0.0, z + 24.0))
-        app.Canvas.Line(app.Device, middle + a[0] * scale, base - a[1] * scale, middle + b[0] * scale, base - b[1] * scale, 9.0, road)
+        app.Canvas.Line(middle + a[0] * scale, base - a[1] * scale, middle + b[0] * scale, base - b[1] * scale, 9.0, road)
         step += 1
     }
     const others = world.Entities()
@@ -48,8 +48,8 @@ fn chart(&app game.App, world game.World, player i32) void {
         if other == player || !world.IsCar(other) { continue }
         const at = world.Ride(other)
         const spot = Bearing(here, ride.Yaw, math.Vector(at.X, 0.0, at.Z))
-        app.Canvas.Fill(app.Device, screen.Area(middle + spot[0] * scale - 5.0, base - spot[1] * scale - 5.0, 10.0, 10.0), screen.Color { R = 0.98 G = 0.72 B = 0.22 }, 5.0)
+        app.Canvas.Fill(screen.Area(middle + spot[0] * scale - 5.0, base - spot[1] * scale - 5.0, 10.0, 10.0), screen.Color { R = 0.98 G = 0.72 B = 0.22 }, 5.0)
     }
-    app.Canvas.Quad(app.Device, [middle, base - 15.0, middle + 10.0, base + 10.0, middle, base + 4.0, middle - 10.0, base + 10.0], 1.0, Accent())
+    app.Canvas.Quad([middle, base - 15.0, middle + 10.0, base + 10.0, middle, base + 4.0, middle - 10.0, base + 10.0], 1.0, Accent())
     app.Canvas.Restore(before)
 }

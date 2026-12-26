@@ -72,7 +72,8 @@ struct Session {
         self.Director = director
         self.Director.Paints = self.paintNames()
         self.Director.Shapes = collections.CloneVec(self.Shapes)
-        self.Director.Arrange(self.Scene)
+        const scene = self.Scene.Copy()
+        self.Director.Arrange(scene)
         self.Director.Shots = collections.CloneVec(self.Shots)
         self.Problem = ""
         self.chase = game.Chase {}
@@ -152,7 +153,9 @@ struct Session {
 
     /// Runs one node after a breakpoint, or everything that is left.
     fn Continue(&self, step bool) void {
-        if step { self.Machine.Step(&self.Director) } else { self.Machine.Resume(&self.Director) }
+        var machine = replace self.Machine with graph.Idle()
+        if step { machine.Step(&self.Director) } else { machine.Resume(&self.Director) }
+        self.Machine = machine
     }
 
     /// Starts again with another graph. A broken graph leaves the running one in place.
@@ -346,7 +349,7 @@ struct Session {
         while self.models.Len() > 0 {
             const last = self.models.Len() - 1
             const model = self.models.RemoveAt(last)
-            if !app.Scene.Mould(app.Device, last, model) { self.Problem = "no room is left for the model " + collections.At(self.Shapes, last).Name }
+            if !app.Scene.Mould(last, model) { self.Problem = "no room is left for the model " + collections.At(self.Shapes, last).Name }
         }
     }
 
@@ -367,7 +370,7 @@ struct Session {
                     var row = look.Rows()
                     while row > 0 {
                         row -= 1
-                        app.Scene.Ink(app.Device, i, row, look.Row(row))
+                        app.Scene.Ink(i, row, look.Row(row))
                     }
                 }
                 Err(problem): { if paint.Source == paint.Kept { self.Problem = paint.Name + ": " + problem.Text() } }
@@ -408,19 +411,24 @@ struct Session {
         if editor.Stage.Stale {
             editor.Stage.surface()
             editor.Stage.Stale = false
-            self.Scene = editor.Stage.Scene.Copy()
+            const scene = editor.Stage.Scene.Copy()
+            self.Scene = scene.Copy()
             self.Shots = collections.CloneVec(editor.Stage.Shots)
-            self.Director.Arrange(self.Scene)
+            self.Director.Arrange(scene)
             self.moved = true
         }
-        if free && hand.Save { if self.StoreScene(self.Scene) && self.StoreShots(self.Shots) { editor.Stage.Dirty = false } else { editor.Stage.Notice = "project.txt names no scene or no shots, or a file cannot be written" } }
+        if free && hand.Save { if self.StoreScene() && self.StoreShots() { editor.Stage.Dirty = false } else { editor.Stage.Notice = "project.txt names no scene or no shots, or a file cannot be written" } }
         if free && hand.Play {
             self.moved = true
             editor.Open = false
         }
     }
 
-    fn fire(&self, event String, values [12]f64) void { self.Machine.Fire(&self.Director, event, values) }
+    fn fire(&self, event String, values [12]f64) void {
+        var machine = replace self.Machine with graph.Idle()
+        machine.Fire(&self.Director, event, values)
+        self.Machine = machine
+    }
 
     /// Reads the scene again if somebody saved it.
     fn reload(&self) bool {
@@ -455,9 +463,9 @@ struct Session {
     }
 
     /// Writes the shots to their file.
-    fn StoreShots(&self, shots collections.Vec<Shot>) bool {
-        const source = EncodeShots(shots)
-        if source == self.shotsFile || shots.Len() == 0 && self.shotsFile == "" { return true }
+    fn StoreShots(&self) bool {
+        const source = EncodeShots(self.Shots)
+        if source == self.shotsFile || self.Shots.Len() == 0 && self.shotsFile == "" { return true }
         const path = self.Project.Shots + ""
         if path == "" { return false }
         fs.WriteTextAtomic(path, source, 4194304) else { return false }
@@ -466,8 +474,8 @@ struct Session {
     }
 
     /// Writes the scene to its file. A project without one gets scene.txt.
-    fn StoreScene(&self, scene Scene) bool {
-        const source = scene.Encode()
+    fn StoreScene(&self) bool {
+        const source = self.Scene.Encode()
         const path = self.Project.Scene + ""
         if path == "" { return false }
         fs.WriteTextAtomic(path, source, 4194304) else { return false }
@@ -528,7 +536,9 @@ struct Session {
             self.fire("event.hit", values)
         }
         if self.Director.roll(seconds) { self.fire("event.camera.done", graph.NoValues()) }
-        self.Machine.Tick(&self.Director, seconds)
+        var machine = replace self.Machine with graph.Idle()
+        machine.Tick(&self.Director, seconds)
+        self.Machine = machine
         if self.Machine.Faults.Len() > 0 { self.Problem = collections.At(self.Machine.Faults, 0).Text() }
     }
 
@@ -558,33 +568,35 @@ struct Session {
         const shade = screen.Color { R = 0.02 G = 0.025 B = 0.035 A = 0.46 }
         const plain = !editor.Open && !self.Menu.Open
         if plain && (self.Director.Timing || self.Director.Time > 0.0) {
-            app.Canvas.Fill(app.Device, screen.Area(wide - 330.0, 48.0, 274.0, 118.0), shade, 18.0)
-            app.Canvas.Right(app.Device, wide - 80.0, 104.0, 50.0, screen.Weight.Bold, game.White(), game.Clock(self.Director.Time))
+            app.Canvas.Fill(screen.Area(wide - 330.0, 48.0, 274.0, 118.0), shade, 18.0)
+            app.Canvas.Right(wide - 80.0, 104.0, 50.0, screen.Weight.Bold, game.White(), game.Clock(self.Director.Time))
             if self.Director.Label != "" {
                 const count = game.Whole(self.Director.Count) + " of " + game.Whole(self.Director.Total)
-                app.Canvas.Right(app.Device, wide - 80.0, 142.0, 22.0, screen.Weight.Regular, game.White().Fade(0.6), self.Director.Label + " " + count)
+                app.Canvas.Right(wide - 80.0, 142.0, 22.0, screen.Weight.Regular, game.White().Fade(0.6), self.Director.Label + " " + count)
             }
         }
         if plain && self.Director.Rank > 0.0 {
-            app.Canvas.Fill(app.Device, screen.Area(56.0, 48.0, 236.0, 118.0), shade, 18.0)
-            const taken = app.Canvas.Text(app.Device, 80.0, 132.0, 76.0, screen.Weight.Bold, game.White(), game.Ordinal(math.Whole(self.Director.Rank)))
-            discard app.Canvas.Text(app.Device, 92.0 + taken, 132.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6), "/ " + game.Whole(self.Director.Field))
+            app.Canvas.Fill(screen.Area(56.0, 48.0, 236.0, 118.0), shade, 18.0)
+            const taken = app.Canvas.Text(80.0, 132.0, 76.0, screen.Weight.Bold, game.White(), game.Ordinal(math.Whole(self.Director.Rank)))
+            discard app.Canvas.Text(92.0 + taken, 132.0, 26.0, screen.Weight.Regular, game.White().Fade(0.6), "/ " + game.Whole(self.Director.Field))
         }
         if plain && self.Director.Shown > 0.0 {
             const share = math.Least(1.0, self.Director.Shown * 2.0)
-            app.Canvas.Center(app.Device, wide * 0.5, app.Canvas.Height() * 0.30, 76.0, screen.Weight.Bold, game.White().Fade(share), self.Director.Message)
+            app.Canvas.Center(wide * 0.5, app.Canvas.Height() * 0.30, 76.0, screen.Weight.Bold, game.White().Fade(share), self.Director.Message)
         }
         if plain && self.Problem != "" {
             const low = app.Canvas.Height() - 96.0
-            app.Canvas.Fill(app.Device, screen.Area(48.0, low, wide - 480.0, 52.0), screen.Color { R = 0.35 G = 0.02 B = 0.01 A = 0.8 }, 12.0)
-            discard app.Canvas.Text(app.Device, 72.0, low + 35.0, 25.0, screen.Weight.Regular, game.White(), self.Problem)
+            app.Canvas.Fill(screen.Area(48.0, low, wide - 480.0, 52.0), screen.Color { R = 0.35 G = 0.02 B = 0.01 A = 0.8 }, 12.0)
+            discard app.Canvas.Text(72.0, low + 35.0, 25.0, screen.Weight.Regular, game.White(), self.Problem)
         }
         if editor.Open { draw(&app, editor, self) }
         if plain {
             game.Gauge(&app, ride)
             chart(&app, self.Director.World, player)
         }
-        var seen = self.chase.Follow(self.Director.World, ride, app.Seconds)
+        var chase = self.chase
+        var seen = chase.Follow(self.Director.World, ride, app.Seconds)
+        self.chase = chase
         const film = self.Director.Film
         if film >= 0 {
             match collections.At(self.Director.Shots, film).At(self.Director.FilmTime) {

@@ -2,6 +2,57 @@ package strata.gpu
 
 import std.bytes
 
+/// The part of a device that reads and writes buffers which the host can see. It is small, can be kept beside the number of a buffer, and is valid as long as the device.
+struct Memory {
+    buffers *Buffer
+    limit u32
+}
+
+methods Memory {
+    fn mapped(self, id u32, offset u32, length u32) *u8 {
+        // SAFETY: The range is checked against the mapped buffer.
+        unsafe {
+            if id >= self.limit { panic("buffer id out of range") }
+            const buffer = self.buffers + usize.From(id)
+            if isNull((*buffer).Data) { panic("buffer is not visible to the host") }
+            if u64.From(offset) + u64.From(length) > u64.From((*buffer).Size) { panic("buffer write out of range") }
+            return (*buffer).Data + usize.From(offset)
+        }
+    }
+
+    fn WriteWord(self, id u32, word u32, value u32) void {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const target = pointerCast<*u32>(self.mapped(id, word * 4, 4))
+            *target = value
+        }
+    }
+
+    fn WriteReal(self, id u32, word u32, value f64) void {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const target = pointerCast<*f32>(self.mapped(id, word * 4, 4))
+            *target = Narrow(value)
+        }
+    }
+
+    fn ReadWord(self, id u32, word u32) u32 {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const source = pointerCast<*u32>(self.mapped(id, word * 4, 4))
+            return *source
+        }
+    }
+
+    fn ReadReal(self, id u32, word u32) f64 {
+        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
+        unsafe {
+            const source = pointerCast<*f32>(self.mapped(id, word * 4, 4))
+            return f64.From(*source)
+        }
+    }
+}
+
 methods Device {
     fn CreateBuffer(&self, size u32, host bool) u32 {
         const id = self.bufferCount
@@ -42,47 +93,18 @@ methods Device {
         }
     }
 
-    fn mapped(self, id u32, offset u32, length u32) *u8 {
-        // SAFETY: The range is checked against the mapped buffer.
-        unsafe {
-            const buffer = self.buffer(id)
-            if isNull((*buffer).Data) { panic("buffer is not visible to the host") }
-            if u64.From(offset) + u64.From(length) > u64.From((*buffer).Size) { panic("buffer write out of range") }
-            return (*buffer).Data + usize.From(offset)
-        }
-    }
+    /// The memory of the buffers, to write into them without the device.
+    fn Memory(self) Memory { Memory { buffers = self.buffers limit = self.limits.Buffers } }
 
-    fn WriteWord(self, id u32, word u32, value u32) void {
-        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
-        unsafe {
-            const target = pointerCast<*u32>(self.mapped(id, word * 4, 4))
-            *target = value
-        }
-    }
+    fn mapped(self, id u32, offset u32, length u32) *u8 { self.Memory().mapped(id, offset, length) }
 
-    fn WriteReal(self, id u32, word u32, value f64) void {
-        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
-        unsafe {
-            const target = pointerCast<*f32>(self.mapped(id, word * 4, 4))
-            *target = Narrow(value)
-        }
-    }
+    fn WriteWord(self, id u32, word u32, value u32) void { self.Memory().WriteWord(id, word, value) }
 
-    fn ReadWord(self, id u32, word u32) u32 {
-        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
-        unsafe {
-            const source = pointerCast<*u32>(self.mapped(id, word * 4, 4))
-            return *source
-        }
-    }
+    fn WriteReal(self, id u32, word u32, value f64) void { self.Memory().WriteReal(id, word, value) }
 
-    fn ReadReal(self, id u32, word u32) f64 {
-        // SAFETY: The four bytes are in range and buffer memory is aligned for words.
-        unsafe {
-            const source = pointerCast<*f32>(self.mapped(id, word * 4, 4))
-            return f64.From(*source)
-        }
-    }
+    fn ReadWord(self, id u32, word u32) u32 { self.Memory().ReadWord(id, word) }
+
+    fn ReadReal(self, id u32, word u32) f64 { self.Memory().ReadReal(id, word) }
 
     fn WriteBytes(self, id u32, offset u32, data bytes.Bytes) void {
         const length = data.Len() else { panic("byte length") }
