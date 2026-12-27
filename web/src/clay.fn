@@ -23,7 +23,7 @@ struct Lump {
     Ink u32
     Kind i32
     Bone i32
-    /// 1 takes the piece away from the ones before it, 2 only colors what lies inside.
+    /// 1 takes the piece away from the ones before it, 2 only colors what lies inside and tears the edge, 3 colors it with a clean edge.
     Carve i32
 }
 
@@ -53,6 +53,13 @@ struct Clay {
     Rough f64
     /// What lies on the ground of a cave.
     Under u32
+    /// A box where Sculpt leaves the skin open, so that another piece fits there. No box when both corners are the same.
+    OpenLow math.Vec3
+    OpenHigh math.Vec3
+    /// How many numbers fit in Order and in Cells. Shapes get coarser versions for when they look small only if this is set.
+    Room usize = 0
+    /// How far around a joint the skin follows both bones, in meters. Zero is a tenth of a meter: small limbs need less.
+    Supple f64 = 0.0
 }
 
 /// A color with its material.
@@ -84,6 +91,23 @@ fn Dig(&c Clay, paint u32, l Lane) void { piece(&c, 5, 0, paint, l.A, l.B, l.Rad
 
 /// Takes the last piece away from the ones before it.
 fn Carve(&c Clay) void { if c.Total > 0 { c.Lumps[c.Total - 1].Carve = 1 } }
+
+/// The last piece only colors what lies inside it, with a clean edge. Its softness is how far the color fades.
+fn Dye(&c Clay) void { if c.Total > 0 { c.Lumps[c.Total - 1].Carve = 3 } }
+
+/// Where a line from a place first meets the sculpture on the table. Call it before Sculpt.
+fn Meet(&c Clay, from math.Vec3, way math.Vec3) math.Vec3 {
+    c.NearCount = 0
+    var at = from
+    var i i32 = 0
+    while i < 60 {
+        const d = field(&c, at)
+        if d < 0.0004 return at
+        at = math.Add(at, math.Scale(way, d * 0.8))
+        i += 1
+    }
+    at
+}
 
 /// Colors what lies in a ball, with a torn edge. Soft is how far the edge fades, and wet makes it shine from zero to one.
 fn Stain(&c Clay, paint u32, at math.Vec3, r f64, soft f64, wet f64) void {
@@ -155,7 +179,7 @@ fn field(&c Clay, at math.Vec3) f64 {
         const which = i if c.NearCount == 0 else Place(f64.From(c.Near[i]))
         const kind = c.Lumps[which].Carve
         i += 1
-        if kind == 2 continue
+        if kind >= 2 continue
         const e = gap(c.Lumps[which], at)
         const k = math.Most(c.Lumps[which].Soft, 0.0001)
         if kind == 1 {
@@ -303,7 +327,7 @@ fn dress(&c Clay, at math.Vec3) Point {
             }
         }
     }
-    const share f64 = 0.5 + 0.5 * math.Clamp((next - near) / 0.10, 0.0, 1.0)
+    const share f64 = 0.5 + 0.5 * math.Clamp((next - near) / (c.Supple if c.Supple > 0.0 else 0.10), 0.0, 1.0)
     var wet f64 = 0.0
     if c.Hollow == 0 {
         // Colors of the same stuff run into each other. Dirt gathers where different stuff meets.
@@ -313,13 +337,13 @@ fn dress(&c Clay, at math.Vec3) Point {
         while i < many {
             const which = i if c.NearCount == 0 else Place(f64.From(c.Near[i]))
             i += 1
-            if c.Lumps[which].Carve == 2 {
+            if c.Lumps[which].Carve >= 2 {
                 const l = c.Lumps[which]
-                const rough = (Fog(at.X * 24.0 + 3.0, at.Y * 24.0, at.Z * 24.0) - 0.5) * l.R * 0.9 + torn * 2.0
+                const rough = 0.0 if l.Carve == 3 else (Fog(at.X * 24.0 + 3.0, at.Y * 24.0, at.Z * 24.0) - 0.5) * l.R * 0.9 + torn * 2.0
                 const cover = 1.0 - math.Smooth(-math.Most(l.Soft, 0.001), 0.0, gap(l, at) + rough)
                 if cover > 0.0 {
                     paint = blend(paint, l.Ink, cover)
-                    wet = math.Most(wet, cover * (l.S - l.R) * 10000.0)
+                    if l.Carve == 2 { wet = math.Most(wet, cover * (l.S - l.R) * 10000.0) }
                 }
             }
         }
@@ -380,7 +404,7 @@ fn Sculpt(&c Clay, low math.Vec3, high math.Vec3, size f64) void {
     }
     fill(&c, low, step, nx, ny, nz)
     skin(&c, low, step, nx, ny, nz)
-    weave(&c, nx, ny, nz)
+    weave(&c, low, step, nx, ny, nz)
     c.NearCount = 0
     c.Total = 0
 }
@@ -543,7 +567,10 @@ fn cell(&c Clay, at usize) usize {
     unsafe { return Wide(*(c.Cells + at)) }
 }
 
-fn weave(&c Clay, nx usize, ny usize, nz usize) void {
+fn within(&c Clay, at math.Vec3) bool { at.X > c.OpenLow.X && at.X < c.OpenHigh.X && at.Y > c.OpenLow.Y && at.Y < c.OpenHigh.Y && at.Z > c.OpenLow.Z && at.Z < c.OpenHigh.Z }
+
+fn weave(&c Clay, low math.Vec3, step f64, nx usize, ny usize, nz usize) void {
+    const open = c.OpenHigh.X > c.OpenLow.X
     const sheet = nx * ny
     var z usize = 1
     while z + 1 < nz {
@@ -552,6 +579,10 @@ fn weave(&c Clay, nx usize, ny usize, nz usize) void {
             var x usize = 1
             while x + 1 < nx {
                 const at = z * sheet + y * nx + x
+                if open && within(&c, math.Add(low, math.Scale(math.Vector(Count(x), Count(y), Count(z)), step))) {
+                    x += 1
+                    continue
+                }
                 const here = reach(&c, at) < 0.0
                 if here != (reach(&c, at + 1) < 0.0) {
                     const a = cell(&c, at - nx - sheet)
@@ -676,6 +707,76 @@ fn Bead(&c Clay, at math.Vec3, r f64, paint u32, phase f64) void {
         }
         start += 8
         row += 1
+    }
+}
+
+/// As Hairs, for fur that is soft and dense: its color hardly changes from the root to the tip.
+fn Fur(&c Clay, first usize, material usize, share_ f64, long f64, thin f64, lean math.Vec3, seed i32) void {
+    const last = c.Count
+    const wide = thin * (c.Coarse if c.Coarse > 1.0 else 1.0)
+    var i = first
+    while i < last {
+        // SAFETY: The point is below the number of points on the table.
+        unsafe {
+            const p = *(c.Points + i)
+            const k = math.Whole(Count(i % 60000))
+            if Place(share(p.Ink, 3) * 255.0 + 0.5) == material && Hash(k, seed) < share_ {
+                const at = placeOf(p)
+                const n = math.Unit(math.Vector(byteOf(p.Normal, 0), byteOf(p.Normal, 1), byteOf(p.Normal, 2)))
+                const stray = math.Vector(Hash(k, seed + 1) - 0.5, Hash(k, seed + 2) - 0.5, Hash(k, seed + 3) - 0.5)
+                // Locks lean together, so the noise that bends them is slow.
+                const curl = math.Vector(Fog(at.X * 14.0, at.Y * 14.0, at.Z * 14.0) - 0.5, 0.0, Fog(at.Z * 14.0 + 9.0, at.X * 14.0, at.Y * 14.0) - 0.5)
+                const way = math.Unit(math.Add(math.Add(n, lean), math.Add(math.Scale(stray, 0.5), math.Scale(curl, 1.1))))
+                const side = math.Scale(math.Unit(math.Cross(way, math.Add(stray, math.Vector(0.01, 0.02, 0.03)))), wide)
+                const tall = long * (0.6 + 0.7 * Hash(k, seed + 4))
+                const light = 0.94 + 0.14 * Hash(k, seed + 5)
+                const open = math.Clamp(byteOf(p.Normal, 3), 0.3, 1.0)
+                const a = Spot(&c, math.Add(math.Subtract(at, math.Scale(n, wide)), side), n, open * 0.75, shaded(p.Ink, light * 0.80), p.Rig)
+                const b = Spot(&c, math.Subtract(math.Subtract(at, math.Scale(n, wide)), side), n, open * 0.75, shaded(p.Ink, light * 0.80), p.Rig)
+                const d = Spot(&c, math.Add(at, math.Scale(way, tall)), math.Unit(math.Add(n, math.Scale(way, 0.25))), open, shaded(p.Ink, light * 1.10), p.Rig)
+                if d > 0 {
+                    Trace(&c, a, b, d)
+                    Trace(&c, b, a, d)
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+/// Covers what the table holds since `first`, where it is made of `material`, with leaves that swing in the wind. Share is how many of its
+/// points get one.
+fn Leaves(&c Clay, first usize, material usize, share_ f64, size f64, loose f64, seed i32) void {
+    const last = c.Count
+    var i = first
+    while i < last {
+        // SAFETY: The point is below the number of points on the table.
+        unsafe {
+            const p = *(c.Points + i)
+            const k = math.Whole(Count(i % 60000))
+            if Place(share(p.Ink, 3) * 255.0 + 0.5) == material && Hash(k, seed) < share_ {
+                const n = math.Unit(math.Vector(byteOf(p.Normal, 0), byteOf(p.Normal, 1), byteOf(p.Normal, 2)))
+                const stray = math.Vector(Hash(k, seed + 1) - 0.5, Hash(k, seed + 2) - 0.5, Hash(k, seed + 3) - 0.5)
+                const out = math.Unit(math.Add(n, math.Scale(stray, 1.3)))
+                // Leaves hang over each other like tiles.
+                const way = math.Unit(math.Add(math.Cross(out, math.Unit(math.Add(stray, math.Vector(0.01, 0.4, 0.02)))), math.Vector(0.0, -0.55, 0.0)))
+                const wide = math.Unit(math.Cross(way, out))
+                const long = size * (0.65 + 0.7 * Hash(k, seed + 4))
+                const at = math.Add(placeOf(p), math.Scale(n, size * 0.45 * Hash(k, seed + 6)))
+                const m = math.Unit(math.Add(math.Scale(n, 1.1), out))
+                const light = 0.78 + 0.50 * Hash(k, seed + 5)
+                const rig = PackBytes(0.0, 0.0, 1.0, loose * (0.6 + 0.4 * Hash(k, seed + 7)))
+                const a = Spot(&c, at, m, 0.75, shaded(p.Ink, light * 0.72), rig)
+                const b = Spot(&c, math.Add(at, math.Add(math.Scale(way, long * 0.5), math.Scale(wide, long * 0.30))), m, 0.95, shaded(p.Ink, light), rig)
+                const d = Spot(&c, math.Add(at, math.Add(math.Scale(way, long), math.Scale(out, long * 0.18))), m, 1.0, shaded(p.Ink, light * 1.12), rig)
+                const e = Spot(&c, math.Add(at, math.Subtract(math.Scale(way, long * 0.5), math.Scale(wide, long * 0.30))), m, 0.95, shaded(p.Ink, light), rig)
+                if e > 0 {
+                    Quad(&c, a, b, d, e, false)
+                    Quad(&c, a, b, d, e, true)
+                }
+            }
+        }
+        i += 1
     }
 }
 

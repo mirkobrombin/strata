@@ -1,0 +1,282 @@
+package strata.web
+
+import std.text
+import strata.math
+
+extern c fn jsLetter(font i32, size i32, code i32, out *f32) i32 as js_letter
+extern c fn jsSign(path *const u8, size i32, out *f32) i32 as js_sign
+extern c fn jsWipe() void as js_wipe
+extern c fn jsPaper(from *const f32, count i32, w i32, h i32) void as js_paper
+
+/// A color for flat things, with how much of it covers what lies below.
+@layout(c)
+struct Tone {
+    R f64
+    G f64
+    B f64
+    A f64
+}
+
+/// A letter or a sign that was drawn before: where it lies, its size, how far it stands from the pen and how far the pen moves on.
+@layout(c)
+struct Letter {
+    Key f64
+    Has [7]f32
+}
+
+/// Draws flat things over the picture: boxes, letters, lines and signs. The host owns one, with room for 20000 of them.
+@layout(c)
+struct Paper {
+    Items *f32
+    Count usize
+    /// Pixels in one unit. Letters are drawn for the size that they have on the screen, so they stay sharp.
+    Scale f64
+    W i32
+    H i32
+    Low [2]f64
+    High [2]f64
+    Letters [4096]Letter
+    Known usize
+    Seven [7]f32
+}
+
+/// A color from the six digits that a page uses, such as 0xf47a20.
+fn Hex(value i32, alpha f64) Tone { Tone { R = f64.From(value / 65536) / 255.0 G = f64.From(value / 256 % 256) / 255.0 B = f64.From(value % 256) / 255.0 A = alpha } }
+
+/// The same color, covering less.
+fn Faint(c Tone, share_ f64) Tone { Tone { R = c.R G = c.G B = c.B A = c.A * share_ } }
+
+fn Tinge(a Tone, b Tone, t f64) Tone { Tone { R = Mix(a.R, b.R, t) G = Mix(a.G, b.G, t) B = Mix(a.B, b.B, t) A = Mix(a.A, b.A, t) } }
+
+/// Starts an empty sheet as large as the window, in pixels.
+fn Blank(&p Paper, w i32, h i32, scale f64) void {
+    p.Count = 0
+    p.W = w
+    p.H = h
+    p.Scale = scale
+    Unclip(&p)
+}
+
+/// Shows only what lies in a box, until the next call.
+fn Clip(&p Paper, x f64, y f64, wide f64, high f64) void {
+    p.Low = [x * p.Scale, y * p.Scale]
+    p.High = [(x + wide) * p.Scale, (y + high) * p.Scale]
+}
+
+fn Unclip(&p Paper) void {
+    p.Low = [0.0, 0.0]
+    p.High = [f64.From(p.W), f64.From(p.H)]
+}
+
+fn item(&p Paper, box [4]f64, ink Tone, under Tone, kind [4]f64, extra [4]f64) void {
+    if p.Count >= 20000 return
+    const row = [box[0], box[1], box[2], box[3], ink.R, ink.G, ink.B, ink.A, under.R, under.G, under.B, under.A, kind[0], kind[1], kind[2], kind[3], extra[0], extra[1], extra[2], extra[3],
+        p.Low[0], p.Low[1], p.High[0], p.High[1]]
+    const at = p.Count * 24
+    var k usize = 0
+    while k < 24 {
+        // SAFETY: The host owns room for 20000 items of 24 numbers.
+        unsafe { *(p.Items + at + k) = Narrow(row[k]) }
+        k += 1
+    }
+    p.Count += 1
+}
+
+/// The nearest whole pixel, in units.
+fn Snap(p Paper, v f64) f64 { math.Floor(v * p.Scale + 0.5) / p.Scale }
+
+fn sharp(&p Paper, x f64, y f64, wide f64, high f64) [4]f64 {
+    const left = math.Floor(x * p.Scale + 0.5)
+    const top = math.Floor(y * p.Scale + 0.5)
+    [left, top, math.Floor((x + wide) * p.Scale + 0.5) - left, math.Floor((y + high) * p.Scale + 0.5) - top]
+}
+
+/// A box with one color, and round corners when `round` is more than zero.
+fn Fill(&p Paper, x f64, y f64, wide f64, high f64, round f64, color Tone) void { Shade(&p, x, y, wide, high, round, color, color) }
+
+/// A box whose color changes from its top to its foot.
+fn Shade(&p Paper, x f64, y f64, wide f64, high f64, round f64, top Tone, foot Tone) void {
+    const box = sharp(&p, x, y, wide, high)
+    const r = round * p.Scale
+    item(&p, box, top, foot, [0.0, r, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0])
+}
+
+/// The line around a box.
+fn Frame(&p Paper, x f64, y f64, wide f64, high f64, round f64, line f64, color Tone) void {
+    const box = sharp(&p, x, y, wide, high)
+    const r = round * p.Scale
+    const l = math.Most(1.0, line * p.Scale)
+    item(&p, box, color, color, [0.0, r, l, 0.0], [0.0, 0.0, 0.0, 0.0])
+}
+
+fn Line(&p Paper, x f64, y f64, toX f64, toY f64, thick f64, color Tone) void {
+    const k = p.Scale
+    item(&p, [x * k, y * k, toX * k, toY * k], color, color, [2.0, thick * k * 0.5, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0])
+}
+
+fn Triangle(&p Paper, a [2]f64, b [2]f64, d [2]f64, color Tone) void {
+    const k = p.Scale
+    item(&p, [a[0] * k, a[1] * k, b[0] * k, b[1] * k], color, color, [9.0, 0.0, 0.0, 0.0], [d[0] * k, d[1] * k, 0.0, 0.0])
+}
+
+/// A soft dark patch under a box.
+fn Shadow(&p Paper, x f64, y f64, wide f64, high f64, round f64, soft f64, color Tone) void {
+    const k = p.Scale
+    item(&p, [x * k, y * k, wide * k, high * k], color, color, [3.0, round * k, soft * k, 0.0], [0.0, 0.0, 0.0, 0.0])
+}
+
+/// The face on top of a block whose front starts at a place, and the one on its right.
+fn Faces(&p Paper, x f64, y f64, wide f64, high f64, deep f64, top Tone, right Tone) void {
+    const box = sharp(&p, x, y, wide, high)
+    const d = math.Floor(deep * p.Scale + 0.5)
+    item(&p, [box[0], box[1] - d, box[2], d], top, top, [5.0, d, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0])
+    item(&p, [box[0] + box[2], box[1], d, box[3]], right, right, [6.0, d, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0])
+}
+
+/// A piece of one of the painted materials, `many` times as large as what one picture of it shows.
+fn Swatch(&p Paper, x f64, y f64, wide f64, high f64, round f64, layer f64, many f64, color Tone) void {
+    const r = round * p.Scale
+    const box = sharp(&p, x, y, wide, high)
+    item(&p, box, color, color, [10.0, r, 0.0, 0.0], [layer, many, 0.0, 0.0])
+}
+
+/// Every strength of one hue, from 0 to 1: whiter to the left and darker below.
+fn Hues(&p Paper, x f64, y f64, wide f64, high f64, hue f64) void {
+    const none = Hex(0, 1.0)
+    const r = 2.0 * p.Scale
+    const box = sharp(&p, x, y, wide, high)
+    item(&p, box, none, none, [7.0 if hue >= 0.0 else 8.0, r, 0.0, 0.0], [hue, 0.0, 0.0, 0.0])
+}
+
+fn find(&p Paper, key f64) usize {
+    var at = math.Whole(math.Floor(key - 4093.0 * math.Floor(key / 4093.0)))
+    const first = usize.From(at) else { return 0 }
+    var i = first
+    while p.Letters[i].Key != 0.0 && p.Letters[i].Key != key {
+        i += 1
+        if i == 4096 { i = 0 }
+    }
+    i
+}
+
+/// Forgets every letter, when their picture is full.
+fn wipe(&p Paper) void {
+    var i usize = 0
+    while i < 4096 {
+        p.Letters[i].Key = 0.0
+        i += 1
+    }
+    p.Known = 0
+    // SAFETY: No numbers cross.
+    unsafe { jsWipe() }
+}
+
+fn noPath() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe { return cString("") }
+}
+
+/// Looks a letter up, or has it drawn.
+fn letter(&p Paper, font i32, size i32, code i32, path *const u8) usize {
+    const key = (f64.From(code) * 8.0 + f64.From(font)) * 512.0 + f64.From(size) + 1.0
+    var i = find(&p, key)
+    if p.Letters[i].Key == key return i
+    if p.Known > 3000 {
+        wipe(&p)
+        i = find(&p, key)
+    }
+    // SAFETY: The host writes seven numbers and reads the path during the call.
+    unsafe {
+        var made = 0
+        if font == 7 { made = jsSign(path, size, addressOf(p.Seven[0])) } else { made = jsLetter(font, size, code, addressOf(p.Seven[0])) }
+        if made == 0 {
+            wipe(&p)
+            i = find(&p, key)
+        }
+    }
+    p.Letters[i].Has = p.Seven
+    p.Letters[i].Key = key
+    p.Known += 1
+    i
+}
+
+/// Draws one letter with its foot at `y` and returns how far the pen moves on.
+fn Glyph(&p Paper, x f64, y f64, font i32, size f64, code i32, color Tone) f64 {
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    const i = letter(&p, font, pixels, code, noPath())
+    const has = p.Letters[i].Has
+    if has[2] > 0.0 {
+        const left = math.Floor(x * p.Scale + 0.5) + Widen(has[4])
+        const top = math.Floor(y * p.Scale + 0.5) + Widen(has[5])
+        item(&p, [left, top, Widen(has[2]), Widen(has[3])], color, color, [1.0, 0.0, 0.0, 0.0], [Widen(has[0]), Widen(has[1]), 0.0, 0.0])
+    }
+    Widen(has[6]) / p.Scale
+}
+
+/// Draws a sign in a square. The number has to stay the same for the same path. See js_sign in the host.
+fn Sign(&p Paper, x f64, y f64, size f64, number i32, path *const u8, color Tone) void {
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    const i = letter(&p, 7, pixels, number, path)
+    const has = p.Letters[i].Has
+    const left = math.Floor(x * p.Scale + 0.5)
+    const top = math.Floor(y * p.Scale + 0.5)
+    item(&p, [left, top, Widen(has[2]), Widen(has[3])], color, color, [1.0, 0.0, 0.0, 0.0], [Widen(has[0]), Widen(has[1]), 0.0, 0.0])
+}
+
+/// The number of the letter that starts at a byte of a text, and how many bytes it takes.
+fn CodeAt(value String, at u64) [2]i32 {
+    const first = charAt(value, at)
+    if first < 128 return [first, 1]
+    if first < 224 return [(first - 192) * 64 + charAt(value, at + 1) - 128, 2]
+    if first < 240 return [((first - 224) * 64 + charAt(value, at + 1) - 128) * 64 + charAt(value, at + 2) - 128, 3]
+    [(((first - 240) * 64 + charAt(value, at + 1) - 128) * 64 + charAt(value, at + 2) - 128) * 64 + charAt(value, at + 3) - 128, 4]
+}
+
+fn charAt(value String, at u64) i32 {
+    const found = text.ByteAt(value, at) else { return 0 }
+    const small = i32.From(found) else { return 0 }
+    small
+}
+
+/// Writes a text with its foot at `y` and returns where it ends.
+fn Write(&p Paper, x f64, y f64, font i32, size f64, value String, color Tone) f64 {
+    var pen = x
+    var at u64 = 0
+    const end = text.ByteLen(value)
+    while at < end {
+        const code = CodeAt(value, at)
+        const from = pen
+        pen = from + Glyph(&p, from, y, font, size, code[0], color)
+        const took = u64.From(code[1]) else { return pen }
+        at += took
+    }
+    pen
+}
+
+/// How wide a text would be.
+fn Measure(&p Paper, font i32, size f64, value String) f64 {
+    var wide = 0.0
+    var at u64 = 0
+    const end = text.ByteLen(value)
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    while at < end {
+        const code = CodeAt(value, at)
+        const i = letter(&p, font, pixels, code[0], noPath())
+        wide += Widen(p.Letters[i].Has[6])
+        const took = u64.From(code[1]) else { return wide / p.Scale }
+        at += took
+    }
+    wide / p.Scale
+}
+
+/// Draws the sheet over the window.
+fn Print(&t Stage, &p Paper) void {
+    if p.Count == 0 return
+    // SAFETY: Names come from cString, and the host owns the items.
+    unsafe {
+        ready(&t, 28, cString("paper"), cString("paper"))
+        use(&t, 28)
+        list(&t, cString("pushP"), 1.0 / f64.From(p.W), 1.0 / f64.From(p.H), 0.0, 0.0)
+        jsPaper(p.Items, math.Whole(Count(p.Count)), p.W, p.H)
+    }
+}

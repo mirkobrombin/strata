@@ -46,6 +46,17 @@ float rainfall(vec3 d, float reach) {
     return sum * smoothstep(0.02, 0.16, side);
 }
 
+#ifdef WEB
+/* The grade of a film: more color, more contrast, and a tint for the dark and one for the bright. Zero changes nothing. */
+uniform vec4 gradeIs, gradeLow, gradeHigh;
+
+vec3 graded(vec3 c) {
+    c = max(vec3(0), mix(vec3(luma(c)), c, 1.0 + gradeIs.x));
+    c = mix(c, sat(c) * sat(c) * (3.0 - 2.0 * sat(c)), gradeIs.y);
+    return c * (1.0 + mix(gradeLow.rgb, gradeHigh.rgb, smoothstep(0.0, 0.8, luma(c))));
+}
+#endif
+
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
@@ -73,6 +84,9 @@ void main() {
     vec2 o = uv - 0.5;
     c *= reals[PROBE].v[9].x * (1.0 - 0.42 * dot(o, o));
     c = look(agx(c));
+#ifdef WEB
+    c = graded(c);
+#endif
     c += (dither(vec2(pixel), frame.weather.w) - 0.5) / 255.0;
     imageStore(stores[push.c], pixel, vec4(sat(c), 1));
 }

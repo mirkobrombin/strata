@@ -1,6 +1,6 @@
 #include "bind.glsl"
 #include "place.glsl"
-/* COPIES draws many of one shape, BONES a body. Without them it is the world that stands still. */
+/* MODEL has pictures of its own: the place in them takes the room of the paint. COPIES draws many of one shape, BONES a body. Without them it is the world that stands still. */
 out vec3 seen, local, normal, light, glow;
 out vec4 now, past;
 out vec3 tint;
@@ -8,11 +8,21 @@ out float wet;
 flat out float stuff;
 flat out vec3 bright;
 out float open;
+#ifdef SOLIDS
+flat out vec4 finish;
+#endif
+#ifdef MODEL
+out vec2 where;
+#endif
 
 void main() {
     vec3 at = placed(vec4(place, 1)), old = at, n = slope.xyz;
     tint = ink.rgb * ink.rgb * 4.0;
     bright = tint;
+#ifdef MODEL
+    where = (ink.xz + ink.yw * 256.0) * 255.0 / 65535.0;
+    tint = vec3(1);
+#endif
     stuff = floor(ink.a * 255.0 + 0.5);
     wet = 0.0;
     glow = vec3(0);
@@ -24,6 +34,18 @@ void main() {
     light = pushP.yzw;
     glow = copyGlow.rgb;
     local *= copyPlace.w;
+#elif defined(SOLIDS)
+    /* How much the copy is stretched along each of its own axes. */
+    vec3 grown = now0.xyz * now0.xyz + now1.xyz * now1.xyz + now2.xyz * now2.xyz;
+    n = placed(vec4(n / grown, 0));
+    old = placedBefore(vec4(place, 1));
+    tint *= solidLook.rgb;
+    bright = tint;
+    if (solidLook.w >= 0.0) stuff = solidLook.w;
+    light = pushP.yzw;
+    glow = solidGlow.rgb;
+    finish = vec4(solidFinish.xyz, solidGlow.w);
+    local *= sqrt(grown);
 #elif defined(BONES)
     n = placed(vec4(n, 0));
     old = placedBefore(vec4(place, 1));

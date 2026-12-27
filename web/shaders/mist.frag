@@ -1,9 +1,19 @@
 #include "common.glsl"
 #include "lamplist.glsl"
 #include "torch.glsl"
+#include "sky.glsl"
 /* Air that is not clear: it hides what is far and shows the beam of the torch with the shadows in it. */
 out vec4 result;
 vec3 air;
+
+/* Whether the sun reaches a place in the air. One probe is enough, because each pixel looks at other places. */
+float sunny(vec3 p) {
+    float far = length(p);
+    int c = far < frame.splits.x ? 0 : far < frame.splits.y ? 1 : far < frame.splits.z ? 2 : 3;
+    if (far > frame.splits.w) return 1.0;
+    vec4 q = frame.shadows[c] * vec4(p, 1);
+    return texture(shadowMaps, vec4(vec2(q.x, -q.y) * 0.5 + 0.5, c, q.z));
+}
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -34,5 +44,15 @@ void main() {
         }
     }
     air = halo * pushQ.y;
+    if (pushQ.z > 0.0) {
+        /* The shafts that the sun draws between the leaves. */
+        float reach = min(far, 70.0), start = dither(vec2(pixel) + 3.0, frame.weather.w), lit = 0.0;
+        for (int i = 0; i < 12; ++i) {
+            float t = (float(i) + start) / 12.0;
+            lit += sunny(way * t * t * reach) * t * 2.0 / 12.0;
+        }
+        float c = max(dot(way, frame.sun.xyz), 0.0);
+        air += sunLight() * lit * (1.0 - exp(-0.022 * reach)) * (0.05 + 0.10 * c * c + 0.42 * pow(c, 9.0)) * pushQ.z;
+    }
     result = clean(vec4(pushP.rgb * hidden + l.color.rgb * sum * pushQ.x * 0.05 + air, hidden));
 }

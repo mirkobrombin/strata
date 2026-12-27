@@ -17,10 +17,34 @@ vec4 solidNoise(vec3 p, float slices) {
     return mix(smoothNoise(p.xz + i * vec2(0.3719, 0.6173)), smoothNoise(p.xz + (i + 1.0) * vec2(0.3719, 0.6173)), f * f * (3.0 - 2.0 * f));
 }
 
+#ifdef WEB
+/* A hole in the clouds: its middle over the ground and its radius in meters, how far it is open, its light, and how far it has turned. */
+uniform vec4 riftIs, riftGlow;
+
+/* Distance from the middle of the hole, where one is its rim. */
+float riftFrom(vec2 p) { return length(p - riftIs.xy) / riftIs.z; }
+
+/* The arms of clouds that wind around the hole: three of them, thinner towards the middle. */
+float riftArms(vec2 q, float r) {
+    vec2 a = q / max(length(q), 1e-3);
+    float c = a.x * (4.0 * a.x * a.x - 3.0), s = a.y * (3.0 - 4.0 * a.y * a.y), w = 5.2 * log(max(r, 0.05)) + riftGlow.w * 3.0;
+    return 0.5 + 0.5 * (s * cos(w) + c * sin(w));
+}
+#endif
+
 float cloudDensity(vec3 p, bool fine) {
     float h = (p.y - CLOUDBASE) / (CLOUDTOP - CLOUDBASE);
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float cover = cloudCover(p.xz);
+#ifdef WEB
+    float r = riftIs.w > 0.0 ? riftFrom(p.xz) : 9.0;
+    if (r < 6.0) {
+        vec2 way = p.xz - riftIs.xy;
+        float torn = smoothNoise(p.xz / 2100.0 + riftGlow.w * 0.02).g - 0.5, arms = sat(riftArms(way, r) + 0.75 * torn), storm = smoothstep(6.0, 2.2, r) * riftIs.w, turn = riftIs.w * 1.9 / (r + 0.6) + riftGlow.w * smoothstep(6.0, 1.0, r);
+        cover = mix(cover, mix(0.04, 1.0, smoothstep(0.30, 0.72, arms)), storm) * (1.0 - riftIs.w * smoothstep(1.12, 0.80, r + 0.34 * (0.5 - arms)));
+        p.xz = riftIs.xy + mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * way;
+    }
+#endif
     if (cover <= 0.0) return 0.0;
     float top = 0.25 + 0.75 * cover, body = cover * smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(top * 0.45, top, h));
     vec3 q = p + frame.eye.w * vec3(7.0, 0.0, 3.0);
@@ -56,6 +80,13 @@ vec4 clouds(vec3 d, int steps, float noise) {
         /* The second term stands for light that scattered several times. */
         float h = sat((p.y - CLOUDBASE) / (CLOUDTOP - CLOUDBASE));
         vec3 source = sun * (exp(-shade * 0.016) * phase + (0.9 * exp(-shade * 0.004) + 0.7 * exp(-shade * 0.0012)) * wide) + mix(below, above, 0.3 + 0.7 * h);
+#ifdef WEB
+        /* Storm clouds are dark, and the light of the hole runs along their edges. */
+        if (riftIs.w > 0.0) {
+            float r = riftFrom(p.xz);
+            source = source * mix(1.0, 0.16, riftIs.w * smoothstep(9.0, 3.0, r)) + riftGlow.rgb * riftIs.w * (3.4 * exp(-3.2 * max(r - 0.75, 0.0)) * (1.10 - 0.85 * h) + 0.035 * exp(-0.30 * r));
+        }
+#endif
         float through = exp(-density * 0.016 * size);
         light += kept * (1.0 - through) * source;
         reach += t * kept * (1.0 - through); weight += kept * (1.0 - through);
@@ -65,6 +96,22 @@ vec4 clouds(vec3 d, int steps, float noise) {
     float clear = exp(-reach / weight / 26000.0) * smoothstep(0.015, 0.06, d.y);
     return vec4(light * clear, mix(1.0, kept, clear));
 }
+
+#ifdef WEB
+/* What shines through the hole. */
+vec3 riftBeyond(vec3 d) {
+    if (riftIs.w <= 0.0 || d.y < 0.02) return vec3(0);
+    float r = riftFrom((frame.eye.xyz + d * (1900.0 - frame.eye.y) / d.y).xz);
+    return riftGlow.rgb * riftIs.w * (1.5 * smoothstep(1.7, 0.1, r) + 5.0 * exp(-r * r * 9.0));
+}
+
+/* The storm around the hole keeps the light of the sky away. */
+float riftShade(vec3 d) {
+    if (riftIs.w <= 0.0) return 1.0;
+    float r = riftFrom((frame.eye.xyz + d * (1900.0 - frame.eye.y) / max(d.y, 0.05)).xz);
+    return 1.0 - 0.88 * riftIs.w * smoothstep(16.0, 2.5, r);
+}
+#endif
 
 /* Part of the sun that passes the clouds on its way to a point relative to the eye. */
 float cloudShade(vec3 point) {

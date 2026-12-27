@@ -15,10 +15,14 @@ extern c fn jsTarget(old i32, a i32, b i32, d i32, e i32, depth i32, layer i32) 
 extern c fn jsBind(target i32, w i32, h i32, clear i32) void as js_bind
 extern c fn jsState(depth i32, write i32, blend i32, cull i32) void as js_state
 extern c fn jsMips(image i32) void as js_mips
-extern c fn jsDraw(mesh i32, copies i32) void as js_draw
+
+extern c fn jsPhoto(old i32, material i32, part i32) i32 as js_photo
+extern c fn jsDraw(mesh i32, copies i32, level i32) void as js_draw
 extern c fn jsCopies(from *const f32, floats i32) void as js_copies
 extern c fn jsTriangle() void as js_triangle
-extern c fn jsShow(target i32, w i32, h i32) void as js_show
+extern c fn jsSolids(mesh i32, from *const f32, copies i32, level i32) void as js_solids
+extern c fn jsSlim(mesh i32, to *f32) void as js_slim
+extern c fn jsShow(target i32, x i32, y i32, w i32, h i32) void as js_show
 
 /// Kinds of images that the host makes.
 fn halfImage() i32 { 0 }
@@ -39,10 +43,19 @@ fn noiseImage() i32 { 7 }
 
 fn wideImage() i32 { 8 }
 
+/// A mesh with pictures of its own.
+@layout(c)
+struct Look {
+    Mesh i32
+    Maps [3]i32
+    /// The clear layer, how rough, how deep the relief is and how much of it is metal.
+    Is [4]f64
+}
+
 /// Draws a Scene with the passes of the renderer. The host owns one next to the scene.
 @layout(c)
 struct Stage {
-    Programs [24]i32
+    Programs [32]i32
     /// Albedo, normal, surface, baked, depth, occlusion, light, two of history and the finished picture.
     Images [10]i32
     Glow [6]i32
@@ -69,15 +82,33 @@ struct Stage {
     Words [320]f32
     /// How many materials there are.
     Many i32
+    Looks [48]Look
+    LookCount usize
     W i32
     H i32
     OutW i32
     OutH i32
+    /// Where the picture lies in the window.
+    OutX i32
+    OutY i32
+    /// What is marked, and its target.
+    Mask i32
+    MaskTo i32
     Count i32
     Past math.Matrix
     Before math.Vec3
     LastSun math.Vec3
     LastLight f64
+    LastClock f64
+    /// The picture through the lens: its blur in half the size, and both together.
+    Lens [2]i32
+    LensTo [2]i32
+    /// The coarser versions of the shapes, as the host tells them.
+    Slims [512]Slim
+    Asked [512]i32
+    /// The shadows of the sun as they were drawn last, seen from the eye of the last frame.
+    Suns [4]math.Matrix
+    SunWas [4]math.Vec3
 }
 
 fn put(&t Stage, &at usize, value f64) void {
@@ -169,7 +200,8 @@ fn Open(&t Stage) void {
             jsProgram(cString("screen"), cString("noise")), jsProgram(cString("scene+COPIES"), cString("scene+COPIES")),
             jsProgram(cString("scene+BONES"), cString("scene+BONES")), jsProgram(cString("shade+COPIES"), cString("shade")),
             jsProgram(cString("shade+BONES"), cString("shade")), jsProgram(cString("screen"), cString("mist")),
-            jsProgram(cString("puff"), cString("puff")), jsProgram(cString("mark"), cString("mark")), 0, 0, 0, 0
+            jsProgram(cString("puff"), cString("puff")), jsProgram(cString("mark"), cString("mark")),
+            jsProgram(cString("scene+COPIES+MODEL"), cString("scene+COPIES+MODEL")), jsProgram(cString("scene+BONES+MODEL"), cString("scene+BONES+MODEL")), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         ]
         t.Sky = [image(0, wideImage(), 256, 64, 1), image(0, wideImage(), 256, 144, 1), image(0, halfImage(), 9, 1, 1)]
         var i usize = 0
@@ -208,7 +240,8 @@ fn Open(&t Stage) void {
 /// into slopes.
 fn Materials(&t Stage, paint *const u8, cut *const u8, size i32) void { Paintings(&t, paint, cut, size, 16) }
 
-/// As Materials, for up to 24 of them. Paint names the ones after the sixteenth with 33 and up.
+/// As Materials, for up to 24 of them. Paint names the ones after the sixteenth with 33 and up. Where the page has photographs of a
+/// material, they take the place of the painted one.
 fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void {
     t.Many = many
     // SAFETY: The texts come from cString.
@@ -218,6 +251,11 @@ fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void 
         const colors = jsProgram(cString("screen"), cString("paint"))
         const heights = jsProgram(cString("screen"), cString("paint+HEIGHT"))
         const slopes = jsProgram(cString("screen"), cString("cut"))
+        const photo = jsProgram(cString("screen"), cString("photo"))
+        const photoRelief = jsProgram(cString("screen"), cString("photo+RELIEF"))
+        var first i32 = 0
+        var second i32 = 0
+        var third i32 = 0
         t.Layers = image(t.Layers, layerImage(), size, size, many)
         t.Reliefs = image(t.Reliefs, layerImage(), size, size, many)
         const height = image(0, wideImage(), size, size, 1)
@@ -226,6 +264,25 @@ fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void 
         var target i32 = 0
         var i i32 = 0
         while i < many {
+            first = jsPhoto(first, i, 0)
+            if first > 0 {
+                second = jsPhoto(second, i, 1)
+                third = jsPhoto(third, i, 2)
+                jsGive(cString("firstMap"), first)
+                jsGive(cString("secondMap"), second)
+                jsGive(cString("thirdMap"), third)
+                jsUse(photo)
+                target = jsTarget(target, t.Layers, 0, 0, 0, 0, i)
+                bind(target, size, size, 0)
+                cover()
+                jsUse(photoRelief)
+                target = jsTarget(target, t.Reliefs, 0, 0, 0, 0, i)
+                bind(target, size, size, 0)
+                cover()
+                i += 1
+                continue
+            }
+            first = 0
             jsUse(colors)
             jsModes(i, 0, 0, 0)
             target = jsTarget(target, t.Layers, 0, 0, 0, 0, i)
@@ -248,6 +305,39 @@ fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void 
         jsMips(t.Reliefs)
         discard image(height, byteImage(), 1, 1, 1)
     }
+}
+
+/// Gives a mesh the pictures of a material of the page, in place of paint. Its points carry the place in the pictures as their ink:
+/// two numbers of sixteen bits, across and down. Coat from 0.1 to 0.4 is skin that light goes into, and higher is a clear layer.
+fn Dress(&t Stage, mesh i32, material i32, coat f64, rough f64, deep f64, metal f64) void {
+    var slot usize = 0
+    while slot < t.LookCount && t.Looks[slot].Mesh != mesh { slot += 1 }
+    if slot >= 48 return
+    // SAFETY: Only numbers cross.
+    unsafe {
+        const color = jsPhoto(0, material, 0)
+        if color == 0 return
+        t.Looks[slot] = Look { Mesh = mesh Maps = [color, jsPhoto(0, material, 1), jsPhoto(0, material, 2)] Is = [coat, rough, deep, metal] }
+    }
+    if slot == t.LookCount { t.LookCount += 1 }
+}
+
+/// Uses the program for a mesh with pictures, or `plain` for one with paint. Returns the program in use.
+fn pictured(&t Stage, &s Scene, mesh i32, plain usize, other usize, now usize, view_ math.Matrix) usize {
+    var i usize = 0
+    while i < t.LookCount && t.Looks[i].Mesh != mesh { i += 1 }
+    const wanted = other if i < t.LookCount else plain
+    if wanted != now { wear(&t, &s, wanted, view_, true) }
+    if wanted == plain return plain
+    const look = t.Looks[i]
+    // SAFETY: Names come from cString.
+    unsafe {
+        give(cString("firstMap"), look.Maps[0])
+        give(cString("secondMap"), look.Maps[1])
+        give(cString("thirdMap"), look.Maps[2])
+        list(&t, cString("modelIs"), look.Is[0], look.Is[1], look.Is[2], look.Is[3])
+    }
+    wanted
 }
 
 fn halved(size i32) i32 { (size + 1) / 2 }
@@ -284,6 +374,10 @@ fn Fit(&t Stage, w i32, h i32, share f64) void {
         t.Targets[i] = single(t.Targets[i], t.Images[i + 4])
         i += 1
     }
+    if t.Mask > 0 {
+        t.Mask = image(t.Mask, byteImage(), w, h, 1)
+        t.MaskTo = single(t.MaskTo, t.Mask)
+    }
     var x = halved(halved(w))
     var y = halved(halved(h))
     i = 0
@@ -297,6 +391,10 @@ fn Fit(&t Stage, w i32, h i32, share f64) void {
         i += 1
     }
     t.Count = 0
+    if t.Lens[0] > 0 {
+        t.Lens = [image(t.Lens[0], halfImage(), halved(w), halved(h), 1), image(t.Lens[1], halfImage(), w, h, 1)]
+        t.LensTo = [single(t.LensTo[0], t.Lens[0]), single(t.LensTo[1], t.Lens[1])]
+    }
 }
 
 /// Makes the square that smoke and snow are drawn on. The table must be empty.
@@ -311,8 +409,14 @@ fn Cards(&t Stage, &c Clay) void {
 /// Forgets earlier frames, so that the next one can show another place.
 fn Cut(&t Stage) void { t.Count = 0 }
 
+/// How large one dot of a picture is in the world, in meters: everywhere, and for each meter of distance.
+struct Dot_ {
+    Flat f64
+    Slope f64
+}
+
 /// Draws every shape that a cone sees, either with its colors or as a shadow through `view_`. Copies further than `far` are left out.
-fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, far f64) void {
+fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, far f64, grain Dot_) void {
     const world usize = 0 if shaded else 1
     const many usize = 13 if shaded else 15
     const body usize = 14 if shaded else 16
@@ -327,15 +431,19 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
     }
     if s.CopyCount > 0 {
         wear(&t, &s, many, view_, shaded)
-        copies(&t, &s, shaded, far)
+        copies(&t, &s, shaded, view_, far)
     }
+    solids(&t, &s, seen, view_, 0 if shaded else 1, grain)
     if s.ActorCount > 0 { wear(&t, &s, body, view_, shaded) }
+    var now = body
     i = 0
     while i < s.ActorCount {
         // What is in the hands casts no shadow of its own torch.
         if s.Actors[i].Mesh > 0 && (shaded || s.Actors[i].Held == 0.0) && seen.Holds(s.Actors[i].At, s.Actors[i].Radius) {
             const at = s.Actors[i].At
             const glow = s.Actors[i].Glow
+            const mesh = s.Actors[i].Mesh
+            if shaded { now = pictured(&t, &s, mesh, body, 21, now, view_) }
             // SAFETY: Names come from cString.
             unsafe {
                 pose(&t, cString("bones"), s.Actors[i].Bones)
@@ -346,10 +454,189 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
                     list(&t, cString("pushQ"), glow.X, glow.Y, glow.Z, 0.0)
                 }
             }
-            draw(s.Actors[i].Mesh, 1)
+            const gap = math.Most(math.Length(math.Subtract(at, s.Eye)) - s.Actors[i].Radius, 0.0)
+            const slim = slimOf(&t, mesh)
+            const level = levelFor(slim, grain.Flat + grain.Slope * gap)
+            // A shadow needs only one side of the skin, see Slim.
+            drawn(mesh, 1, level if shaded else level + 8)
         }
         i += 1
     }
+}
+
+/// Compiles a program that not every page needs, the first time it is used.
+fn ready(&t Stage, which usize, vertex *const u8, fragment *const u8) void {
+    if t.Programs[which] > 0 return
+    // SAFETY: The names live as long as the program.
+    unsafe { t.Programs[which] = jsProgram(vertex, fragment) }
+}
+
+fn windy(&t Stage, &s Scene) void {
+    const before = t.LastClock
+    // SAFETY: The name lives as long as the program.
+    unsafe { list(&t, cString("windIs"), s.Wind.X, s.Wind.Z, s.Clock, before) }
+}
+
+/// Looks through the lens: what is far from the sharp distance gets soft. Returns the picture to go on with.
+fn focus(&t Stage, &s Scene, source i32) i32 {
+    if s.Blur <= 0.0 return source
+    const w = halved(t.OutW)
+    const h = halved(t.OutH)
+    const wide = f64.From(t.OutW)
+    const high = f64.From(t.OutH)
+    if t.Lens[0] == 0 {
+        t.Lens = [image(0, halfImage(), w, h, 1), image(0, halfImage(), t.OutW, t.OutH, 1)]
+        t.LensTo = [single(0, t.Lens[0]), single(0, t.Lens[1])]
+    }
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 29, cString("screen"), cString("focus"))
+        use(&t, 29)
+        give(cString("depthMap"), t.Images[4])
+        give(cString("firstMap"), source)
+        list(&t, cString("pushP"), s.Focus, s.Blur, 0.022, 0.0)
+        list(&t, cString("pushQ"), 1.0 / f64.From(w), 1.0 / f64.From(h), 0.0, 0.0)
+        modes(0, 0, 0)
+        bind(t.LensTo[0], w, h, 0)
+        cover()
+        give(cString("secondMap"), t.Lens[0])
+        list(&t, cString("pushQ"), 1.0 / wide, 1.0 / high, 0.0, 0.0)
+        modes(1, 0, 0)
+        bind(t.LensTo[1], t.OutW, t.OutH, 0)
+        cover()
+    }
+    t.Lens[1]
+}
+
+/// Draws the solids. Way 0 gives their colors, 1 their shadows through `view_`, and 2 only what is marked.
+fn solids(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, way i32, grain Dot_) void {
+    if s.SolidCount == 0 return
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 22, cString("scene+SOLIDS"), cString("scene+SOLIDS"))
+        ready(&t, 23, cString("shade+SOLIDS"), cString("shade"))
+        ready(&t, 24, cString("scene+SOLIDS+MODEL"), cString("scene+SOLIDS+MODEL"))
+        ready(&t, 25, cString("shade+SOLIDS"), cString("flat"))
+    }
+    const plain usize = 22 if way == 0 else (23 if way == 1 else 25)
+    var now = plain
+    wear(&t, &s, plain, view_, way == 0)
+    windy(&t, &s)
+    var i usize = 0
+    while i < s.SolidCount {
+        const mesh = SolidAt(&s, i).Mesh
+        const slim = slimOf(&t, mesh)
+        const from = i
+        var levels = [false, false, false, false, false]
+        // SAFETY: Both loops stay below the number of solids.
+        unsafe {
+            while i < s.SolidCount && (*(s.Solids + i)).Mesh == mesh {
+                const c = s.Solids + i
+                i += 1
+                (*c).Level = -1
+                if way == 2 && (*c).Marked == 0 || way == 1 && (*c).Quiet == 1 || way != 1 && (*c).Quiet == 2 { continue }
+                const now_ = (*c).Now
+                const grown = math.Most(math.Length(now_.A), math.Most(math.Length(now_.B), math.Length(now_.C)))
+                // The wind may push a shape a little out of its place.
+                const reach = (*c).Reach if (*c).Reach > 0.0 else f64.From(slim.Reach) * grown * 1.15 + 0.05 if slim.Reach > 0.0 else 0.0
+                if reach > 0.0 && !seen.Holds(now_.T, reach) { continue }
+                const gap = math.Most(math.Length(math.Subtract(now_.T, s.Eye)) - reach, 0.0)
+                const level = levelFor(slim, (grain.Flat + grain.Slope * gap) / math.Most(grown, 0.0001))
+                (*c).Level = level
+                levels[Place(f64.From(level))] = true
+            }
+        }
+        var level i32 = 0
+        while level < 5 {
+            if levels[Place(f64.From(level))] {
+                var k = from
+                while k < i {
+                    var n usize = 0
+                    while k < i && n < 60 {
+                        const at = k
+                        k += 1
+                        // SAFETY: The place lies before the end of this shape.
+                        unsafe {
+                            if (*(s.Solids + at)).Level != level { continue }
+                        }
+                        const solid = SolidAt(&s, at)
+                        row_(&s, solid, n)
+                        n += 1
+                    }
+                    if n == 0 { continue }
+                    if way == 0 {
+                        const was = now
+                        now = pictured(&t, &s, mesh, 22, 24, now, view_)
+                        if now != was { windy(&t, &s) }
+                        const place = SolidAt(&s, from).Now.T
+                        const light = Feel(&s, place)
+                        bright(&t, s.Power, math.Scale(light, s.Power))
+                    }
+                    // SAFETY: The loop wrote n solids of 36 numbers.
+                    unsafe { jsSolids(mesh, s.Batch, math.Whole(Count(n)), level + 8 if way == 1 else level) }
+                }
+            }
+            level += 1
+        }
+    }
+}
+
+/// Writes one solid for the graphics card.
+fn row_(&s Scene, c Solid, n usize) void {
+    const a = c.Now
+    const b = c.Before
+    const row = [a.A.X, a.B.X, a.C.X, a.T.X, a.A.Y, a.B.Y, a.C.Y, a.T.Y, a.A.Z, a.B.Z, a.C.Z, a.T.Z, b.A.X, b.B.X, b.C.X, b.T.X, b.A.Y, b.B.Y,
+        b.C.Y, b.T.Y, b.A.Z, b.B.Z, b.C.Z, b.T.Z, c.Tint.X, c.Tint.Y, c.Tint.Z, f64.From(c.Material), c.Glow.X, c.Glow.Y, c.Glow.Z, c.Metal, c.Rough, c.Coat, 0.0, 0.0]
+    var k usize = 0
+    while k < 36 {
+        // SAFETY: The host owns room for 2400 numbers, and sixty solids take 2160.
+        unsafe { *(s.Batch + n * 36 + k) = Narrow(row[k]) }
+        k += 1
+    }
+}
+
+/// Draws a line around what is marked, over the finished picture.
+fn edges(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix) void {
+    var any = false
+    var i usize = 0
+    while i < s.SolidCount {
+        if SolidAt(&s, i).Marked == 1 { any = true }
+        i += 1
+    }
+    if !any return
+    const color = s.Edge
+    if t.Mask == 0 {
+        t.Mask = image(0, byteImage(), t.OutW, t.OutH, 1)
+        t.MaskTo = single(0, t.Mask)
+    }
+    state(0, 0, 0, 0)
+    bind(t.MaskTo, t.OutW, t.OutH, 1)
+    solids(&t, &s, seen, turned(view_), 2, Dot_ { Flat = 0.0 Slope = 0.0 })
+    state(0, 0, 1, 0)
+    bind(t.Targets[5], t.OutW, t.OutH, 0)
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 26, cString("screen"), cString("edge"))
+        use(&t, 26)
+        give(cString("firstMap"), t.Mask)
+        list(&t, cString("pushP"), color.X, color.Y, color.Z, 1.0)
+        list(&t, cString("pushQ"), 2.0, 0.0, 0.0, 0.0)
+    }
+    cover()
+}
+
+/// Draws lines on the ground, over the finished picture.
+fn grid(&t Stage, strong f64) void {
+    state(0, 0, 1, 0)
+    bind(t.Targets[5], t.OutW, t.OutH, 0)
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 27, cString("screen"), cString("grid"))
+        use(&t, 27)
+        give(cString("depthMap"), t.Images[4])
+        list(&t, cString("pushP"), strong, 0.0, 0.0, 0.0)
+    }
+    cover()
 }
 
 /// Uses one of the three programs for shapes and gives it what stays the same for the whole pass.
@@ -382,14 +669,41 @@ fn pose(&t Stage, name *const u8, bones [240]f64) void {
     unsafe { jsList(name, addressOf(t.Words[0]), 60) }
 }
 
-fn draw(mesh i32, copies i32) void {
+fn draw(mesh i32, copies i32) void { drawn(mesh, copies, 0) }
+
+fn drawn(mesh i32, copies i32, level i32) void {
     // SAFETY: The host checks the number of the mesh.
-    unsafe { jsDraw(mesh, copies) }
+    unsafe { jsDraw(mesh, copies, level) }
+}
+
+/// What the host knows about a shape. It asks once, and only the first shapes have a place in the table.
+fn slimOf(&t Stage, mesh i32) Slim {
+    var slim = Slim { Reach = 0.0 Many = 0.0 Cells = [0.0, 0.0, 0.0, 0.0] First = [0.0, 0.0, 0.0, 0.0] Used = [0.0, 0.0, 0.0, 0.0] Fronts = [0.0, 0.0, 0.0, 0.0, 0.0] }
+    if mesh < 1 || mesh >= 512 return slim
+    const at = Place(f64.From(mesh))
+    if t.Asked[at] == 1 return t.Slims[at]
+    // SAFETY: The host writes 19 numbers.
+    unsafe { jsSlim(mesh, addressOf(slim.Reach)) }
+    t.Slims[at] = slim
+    t.Asked[at] = 1
+    slim
+}
+
+/// The coarsest version whose cells stay below `most` meters.
+fn levelFor(slim Slim, most f64) i32 {
+    var level i32 = 0
+    var i usize = 0
+    while Count(i) < f64.From(slim.Many) && f64.From(slim.Cells[i]) <= most {
+        level += 1
+        i += 1
+    }
+    level
 }
 
 /// Draws the copies of each shape together. The light around the first one serves all of its group.
-fn copies(&t Stage, &s Scene, shaded bool, far f64) void {
+fn copies(&t Stage, &s Scene, shaded bool, view_ math.Matrix, far f64) void {
     var i usize = 0
+    var now usize = 13
     while i < s.CopyCount {
         if math.Length(math.Subtract(s.Copies[i].At, s.Eye)) > far {
             i += 1
@@ -411,6 +725,7 @@ fn copies(&t Stage, &s Scene, shaded bool, far f64) void {
             i += 1
         }
         if shaded {
+            now = pictured(&t, &s, mesh, 13, 20, now, view_)
             const at = s.Copies[first].At
             const light = Feel(&s, at)
             bright(&t, s.Power, math.Scale(light, s.Power))
@@ -534,9 +849,12 @@ fn Show(&t Stage, &s Scene) void {
     if t.Count == 0 {
         t.Past = steady
         t.Before = s.Eye
+        t.LastClock = s.Clock
     }
     const splits = [9.0, 26.0, 70.0, 190.0]
     var suns = [clip, clip, clip, clip]
+    var grains = [0.0, 0.0, 0.0, 0.0]
+    var fresh = [false, false, false, false]
     var cones = [math.ViewCone(s.Frame, s.Eye, s.Lens, aspect), math.ViewCone(s.Frame, s.Eye, s.Lens, aspect),
         math.ViewCone(s.Frame, s.Eye, s.Lens, aspect), math.ViewCone(s.Frame, s.Eye, s.Lens, aspect)]
     const sunny = s.Outside == 1 && s.Sunlight > 0.0
@@ -544,8 +862,21 @@ fn Show(&t Stage, &s Scene) void {
     var i usize = 0
     while i < 4 && sunny {
         const built = math.Cascade(s.Frame, s.Eye, s.Lens, s.Sun, aspect, start, splits[i])
-        suns[i] = built.Clip
+        // What is far away changes little, so its shadows take turns.
+        const turn = t.Count % 4
+        fresh[i] = t.Count < 2 || i == 0 || i == 1 && turn % 2 == 0 || i == 2 && turn == 1 || i == 3 && turn == 3 || math.Dot(s.Sun, t.SunWas[i]) < 0.99999
+        if fresh[i] {
+            suns[i] = built.Clip
+            t.SunWas[i] = s.Sun
+        } else {
+            const old = t.Suns[i]
+            suns[i] = math.Carried(old, math.Subtract(s.Eye, t.Before))
+        }
+        const kept = suns[i]
+        t.Suns[i] = kept
         cones[i] = built.Volume
+        // Two dots of the shadow, which is softer than that.
+        grains[i] = built.Volume.Slack * 4.0 / 2048.0
         start = splits[i] * 0.9
         i += 1
     }
@@ -579,8 +910,12 @@ fn Show(&t Stage, &s Scene) void {
     state(1, 1, 0, 0)
     i = 0
     while i < 4 && sunny {
+        if !fresh[i] {
+            i += 1
+            continue
+        }
         bind(t.CascadeTo[i], 2048, 2048, 1)
-        shapes(&t, &s, cones[i], turned(suns[i]), false, 300.0)
+        shapes(&t, &s, cones[i], turned(suns[i]), false, 300.0, Dot_ { Flat = grains[i] Slope = 0.0 })
         i += 1
     }
     const lamp = math.LookAlong(s.TorchWay)
@@ -590,7 +925,7 @@ fn Show(&t Stage, &s Scene) void {
         bind(t.TorchTo, 1024, 1024, 1)
         const lit = math.ViewCone(lamp, s.TorchAt, 1.1, 1.0)
         // The torch does not reach far, so what is far casts no shadow.
-        shapes(&t, &s, lit, torch, false, 18.0)
+        shapes(&t, &s, lit, torch, false, 18.0, Dot_ { Flat = 0.0 Slope = 0.0024 })
     }
 
     // SAFETY: Names come from cString.
@@ -601,7 +936,8 @@ fn Show(&t Stage, &s Scene) void {
         bind(t.Targets[0], t.W, t.H, 1)
         state(1, 1, 0, 1)
         const seen = math.ViewCone(s.Frame, s.Eye, s.Lens, aspect)
-        shapes(&t, &s, seen, clip, true, 100000.0)
+        const slope = 2.4 / (s.Lens * f64.From(t.H))
+        shapes(&t, &s, seen, clip, true, 100000.0, Dot_ { Flat = 0.0 Slope = slope })
 
         give(cString("depthMap"), t.Images[4])
         stains(&t, &s)
@@ -624,6 +960,7 @@ fn Show(&t Stage, &s Scene) void {
             use(&t, i)
             modes(0, 0, inside)
             matrixOf(&t, cString("torchView"), torch)
+            rift(&t, &s)
             cover()
             i += 1
         }
@@ -634,24 +971,41 @@ fn Show(&t Stage, &s Scene) void {
         bind(t.Targets[3 + odd], t.OutW, t.OutH, 0)
         use(&t, 8)
         cover()
-        const now = t.Images[7 + odd]
+        const resolved = t.Images[7 + odd]
+        const now = focus(&t, &s, resolved)
         glow(&t, now, odd)
-        give(cString("firstMap"), t.Images[7 + odd])
+        give(cString("firstMap"), now)
         give(cString("secondMap"), t.Widen[0])
         give(cString("exposureMap"), t.Metered[odd])
         bind(t.Targets[5], t.OutW, t.OutH, 0)
         use(&t, 11)
+        list(&t, cString("gradeIs"), s.Vivid, s.Contrast, 0.0, 0.0)
+        list(&t, cString("gradeLow"), s.Shade.X, s.Shade.Y, s.Shade.Z, 0.0)
+        list(&t, cString("gradeHigh"), s.Glare.X, s.Glare.Y, s.Glare.Z, 0.0)
         cover()
-        jsShow(t.Targets[5], t.OutW, t.OutH)
+        if s.Grid > 0.0 { grid(&t, s.Grid) }
+        edges(&t, &s, seen, steady)
+        jsShow(t.Targets[5], t.OutX, t.OutY, t.OutW, t.OutH)
     }
     t.Past = steady
     t.Before = s.Eye
+    t.LastClock = s.Clock
     t.Count += 1
+}
+
+/// Tells the clouds where the hole in them is.
+fn rift(&t Stage, &s Scene) void {
+    const rise = 1900.0 / math.Most(s.RiftWay.Y, 0.05)
+    // SAFETY: Names come from cString.
+    unsafe {
+        list(&t, cString("riftIs"), s.Eye.X + s.RiftWay.X * rise, s.Eye.Z + s.RiftWay.Z * rise, math.Most(s.RiftWide, 1.0), s.Rift)
+        list(&t, cString("riftGlow"), s.RiftGlow.X, s.RiftGlow.Y, s.RiftGlow.Z, s.RiftTurn)
+    }
 }
 
 /// Lays the air over the light, then everything that floats in it.
 fn air(&t Stage, &s Scene, torch math.Matrix) void {
-    if s.Thick > 0.0 || s.Beam > 0.0 || s.Halo > 0.0 {
+    if s.Thick > 0.0 || s.Beam > 0.0 || s.Halo > 0.0 || s.Shafts > 0.0 {
         state(0, 0, 1, 0)
         use(&t, 17)
         matrixOf(&t, torchName(), torch)
@@ -661,12 +1015,26 @@ fn air(&t Stage, &s Scene, torch math.Matrix) void {
         // SAFETY: Names come from cString.
         unsafe {
             list(&t, cString("pushP"), m.X, m.Y, m.Z, thick)
-            list(&t, cString("pushQ"), beam, s.Halo, 0.0, 0.0)
+            list(&t, cString("pushQ"), beam, s.Halo, s.Shafts if s.Outside == 1 && s.Sunlight > 0.0 else 0.0, 0.0)
         }
         cover()
     }
     if s.PuffCount > 0 { puffs(&t, &s, torch) }
+    if s.Bare > 0 || s.BareOld > 0 { bare(&t, s.Bare, s.BareOld, s.BareAt, s.BareReach) }
     state(0, 0, 0, 0)
+}
+
+/// Replaces the light with what one part of the renderer knows.
+fn bare(&t Stage, now i32, old i32, at_ math.Vec3, reach f64) void {
+    state(0, 0, 1, 0)
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 28, cString("screen"), cString("bare"))
+        use(&t, 28)
+        list(&t, cString("pushP"), at_.X, at_.Y, at_.Z, reach)
+    }
+    modes(now, old, 0)
+    cover()
 }
 
 fn torchName() *const u8 {

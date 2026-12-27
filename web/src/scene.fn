@@ -69,6 +69,8 @@ struct Actor {
     /// One for what is in the hands: it casts no shadow of the torch.
     Held f64
     Glow math.Vec3
+    /// See Shift.
+    Group i32
 }
 
 /// A copy of a shape, in this frame only.
@@ -80,6 +82,46 @@ struct Copy {
     Yaw f64
     Tint math.Vec3
     Glow math.Vec3
+}
+
+/// A copy of a shape that can be turned and stretched in every way, in this frame only.
+@layout(c)
+struct Solid {
+    Mesh i32
+    /// The material, or -1 for the one that the shape was made with.
+    Material i32
+    Now Rigid
+    /// Where it was in the frame before.
+    Before Rigid
+    Tint math.Vec3
+    Glow math.Vec3
+    /// How rough it is, as a share of the material, and its clear layer.
+    Rough f64
+    Coat f64
+    /// The share of metal, or -1 for the one of the material.
+    Metal f64
+    /// 1 draws a line around it.
+    Marked i32
+    /// How far the shape reaches from its place, so that nobody draws what no one sees. Zero draws it always.
+    Reach f64
+    /// 1 casts no shadow, and 2 shows nothing but its shadow.
+    Quiet i32
+    /// The version of the shape that this pass draws. The engine chooses it.
+    Level i32 = 0
+    /// See Shift.
+    Group i32 = 0
+}
+
+/// How far a shape reaches, and its coarser versions: how large their cells are and where each lies in the order.
+@layout(c)
+struct Slim {
+    Reach f32
+    Many f32
+    Cells [4]f32
+    First [4]f32
+    Used [4]f32
+    /// How much of each version, the finest first, is enough for a shadow: no skin twice, once for each of its sides.
+    Fronts [5]f32
 }
 
 /// A stain or a print on what stands still. Kinds: 0 blood that hit, 1 blood that runs down a wall, 2 a pool that grows, 3 a boot in
@@ -106,6 +148,8 @@ struct Puff {
     Size f64
     Kind i32
     Turn f64
+    /// See Shift.
+    Group i32 = 0
 }
 
 /// Everything that the renderer knows. The host owns one and keeps it for the whole program.
@@ -127,6 +171,10 @@ struct Scene {
     ActorCount usize
     Copies [600]Copy
     CopyCount usize
+    /// Room for solids, when the host gives any, and how many there can be.
+    Solids *Solid
+    SolidRoom usize
+    SolidCount usize
     Puffs [700]Puff
     PuffCount usize
     /// The oldest stain makes room for a new one, but the first ones that the world was built with stay.
@@ -164,10 +212,39 @@ struct Scene {
     Sunlight f64
     /// Highest exposure, so that the dark stays dark. Zero leaves it free, and below zero it is always that much.
     Exposure f64
+    /// How strong the lines on the ground are, for an editor. Zero shows none.
+    Grid f64
+    /// The color of the line around what is marked.
+    Edge math.Vec3
+    /// Shows what is under the finished picture: 1 the colors without light, 2 the shapes without color, 3 the direction of each face and
+    /// 4 the edges. Zero is the finished picture. A wave from BareAt changes BareOld into Bare as BareReach grows, up to 240 meters.
+    Bare i32
+    BareOld i32
+    BareAt math.Vec3
+    BareReach f64
     /// Whether the sky lights the scene. Rooms take only the light that was computed for them.
     Outside i32
     /// Each material: how often it repeats in a meter, its relief, its share of metal and its clear layer.
     Sizes [96]f64
+    /// The wind along the ground. It moves the points of solids that are loose, see Leaves.
+    Wind math.Vec3
+    /// How strong the shafts of sunlight in the air are.
+    Shafts f64
+    /// A hole in the clouds, which turn around it: how far it is open from zero to one, the way from the eye to its middle, how wide it is
+    /// in meters at the height of the clouds, how far the clouds have turned, and the light that falls through it.
+    Rift f64
+    RiftWay math.Vec3
+    RiftWide f64
+    RiftTurn f64
+    RiftGlow math.Vec3
+    /// The lens: the distance that is sharp, and how fast the rest gets soft. Zero keeps everything sharp.
+    Focus f64
+    Blur f64
+    /// The grade of the picture: more color, more contrast, and what the dark and the bright parts gain of each color.
+    Vivid f64
+    Contrast f64
+    Shade math.Vec3
+    Glare math.Vec3
     /// Work for each point while the light is computed: 1 is quick, 2 is fine.
     Fine i32
     Baked usize
@@ -177,6 +254,8 @@ struct Scene {
     HitAt math.Vec3
     HitNormal math.Vec3
     HitAlbedo math.Vec3
+    /// What solids and smoke belong to from now on in this frame, so that Shift finds them again.
+    Group i32
 }
 
 /// Forgets the world before a new one is built.
@@ -229,8 +308,10 @@ fn AddLamp(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
 /// Starts a frame: every actor keeps where it was, and nothing is shown until it is asked for.
 fn Renew(&s Scene) void {
     s.CopyCount = 0
+    s.SolidCount = 0
     s.PuffCount = 0
     s.LightCount = 0
+    s.Group = 0
     var i usize = 0
     while i < 40 {
         s.Actors[i].Before = s.Actors[i].Bones
@@ -250,17 +331,138 @@ fn Put(&s Scene, mesh i32, at math.Vec3, scale f64, yaw f64, tint math.Vec3, glo
     s.CopyCount += 1
 }
 
+/// Shows a solid in this frame. Solids of one shape that come after each other are drawn together.
+fn Stand(&s Scene, solid Solid) void {
+    if s.SolidCount >= s.SolidRoom return
+    // SAFETY: The host owns room for SolidRoom of them.
+    unsafe {
+        *(s.Solids + s.SolidCount) = solid
+        (*(s.Solids + s.SolidCount)).Group = s.Group
+    }
+    s.SolidCount += 1
+}
+
+/// The middle of what belongs to a group in this frame, and how many things that is.
+fn Middle(&s Scene, group i32) [4]f64 {
+    var sum = math.Vector(0.0, 0.0, 0.0)
+    var many = 0.0
+    var i usize = 0
+    while i < s.ActorCount {
+        if s.Actors[i].Mesh > 0 && s.Actors[i].Group == group {
+            const at = s.Actors[i].At
+            return [at.X, at.Y, at.Z, 1.0]
+        }
+        i += 1
+    }
+    i = 0
+    while i < s.SolidCount {
+        const c = SolidAt(&s, i)
+        i += 1
+        if c.Group != group { continue }
+        sum = math.Add(sum, c.Now.T)
+        many += 1.0
+    }
+    if many == 0.0 return [0.0, 0.0, 0.0, 0.0]
+    [sum.X / many, sum.Y / many, sum.Z / many, many]
+}
+
+/// Marks the solids of a group, so that a line is drawn around them.
+fn Note(&s Scene, group i32) void {
+    var i usize = 0
+    while i < s.SolidCount {
+        // SAFETY: The place lies below the number of solids.
+        unsafe { if (*(s.Solids + i)).Group == group { (*(s.Solids + i)).Marked = 1 } }
+        i += 1
+    }
+}
+
+/// Moves, turns and colors all that belongs to a group, or takes it out of this frame. An editor uses it on a film that is code.
+fn Shift(&s Scene, group i32, by Rigid, tint math.Vec3, hidden bool) void {
+    var i usize = 0
+    while i < s.ActorCount {
+        if s.Actors[i].Mesh > 0 && s.Actors[i].Group == group {
+            if hidden { s.Actors[i].Mesh = 0 }
+            const at = s.Actors[i].At
+            s.Actors[i].At = Apply(by, at)
+            const grown = math.Most(math.Length(by.A), math.Most(math.Length(by.B), math.Length(by.C)))
+            s.Actors[i].Radius = s.Actors[i].Radius * grown
+            var bones = s.Actors[i].Bones
+            var before = s.Actors[i].Before
+            var b usize = 0
+            while b < 20 {
+                var k usize = 0
+                while k < 4 {
+                    const n = b * 12 + k * 3
+                    const p = math.Vector(bones[n], bones[n + 1], bones[n + 2])
+                    const q = math.Vector(before[n], before[n + 1], before[n + 2])
+                    const now = Aim(by, p) if k < 3 else Apply(by, p)
+                    const old = Aim(by, q) if k < 3 else Apply(by, q)
+                    bones[n] = now.X
+                    bones[n + 1] = now.Y
+                    bones[n + 2] = now.Z
+                    before[n] = old.X
+                    before[n + 1] = old.Y
+                    before[n + 2] = old.Z
+                    k += 1
+                }
+                b += 1
+            }
+            s.Actors[i].Bones = bones
+            s.Actors[i].Before = before
+        }
+        i += 1
+    }
+    var kept usize = 0
+    i = 0
+    while i < s.SolidCount {
+        var c = SolidAt(&s, i)
+        i += 1
+        if c.Group == group {
+            if hidden { continue }
+            c.Now = Join(by, c.Now)
+            c.Before = Join(by, c.Before)
+            c.Tint = math.Vector(c.Tint.X * tint.X, c.Tint.Y * tint.Y, c.Tint.Z * tint.Z)
+            if c.Reach > 0.0 { c.Reach = c.Reach * math.Most(math.Length(by.A), math.Length(by.B)) }
+        }
+        // SAFETY: The place lies before the one that was just read.
+        unsafe { *(s.Solids + kept) = c }
+        kept += 1
+    }
+    s.SolidCount = kept
+    kept = 0
+    i = 0
+    while i < s.PuffCount {
+        var p = s.Puffs[i]
+        i += 1
+        if p.Group == group {
+            if hidden { continue }
+            const at = p.At
+            p.At = Apply(by, at)
+            const way = p.Way
+            p.Way = Aim(by, way)
+        }
+        s.Puffs[kept] = p
+        kept += 1
+    }
+    s.PuffCount = kept
+}
+
+fn SolidAt(&s Scene, at usize) Solid {
+    // SAFETY: The host owns room for SolidRoom solids, and callers stay below their number.
+    unsafe { return *(s.Solids + at) }
+}
+
 /// Shows smoke, a spark or a crumb in this frame.
 fn Blow(&s Scene, at math.Vec3, color math.Vec3, alpha f64, size f64, kind i32, turn f64) void {
     if s.PuffCount >= 700 return
-    s.Puffs[s.PuffCount] = Puff { Way = math.Vector(0.0, 0.0, 0.0) At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn }
+    s.Puffs[s.PuffCount] = Puff { Way = math.Vector(0.0, 0.0, 0.0) At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn Group = s.Group }
     s.PuffCount += 1
 }
 
 /// Shows something that is drawn out along a way, as a drop that falls. The way is half of its length.
 fn Streak(&s Scene, at math.Vec3, way math.Vec3, color math.Vec3, alpha f64, size f64, kind i32) void {
     if s.PuffCount >= 700 return
-    s.Puffs[s.PuffCount] = Puff { Way = way At = at Color = color Alpha = alpha Size = size Kind = kind Turn = 0.0 }
+    s.Puffs[s.PuffCount] = Puff { Way = way At = at Color = color Alpha = alpha Size = size Kind = kind Turn = 0.0 Group = s.Group }
     s.PuffCount += 1
 }
 

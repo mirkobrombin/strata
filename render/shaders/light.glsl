@@ -110,7 +110,11 @@ void main() {
         return;
 #endif
         vec4 cloud = clouds(d, 18, dither(vec2(pixel), frame.weather.w));
-        color = (skyColor(d) + stars(d) + sunDisk(d) * smoothstep(-0.01, 0.01, d.y)) * cloud.a + cloud.rgb;
+        color = skyColor(d) + stars(d) + sunDisk(d) * smoothstep(-0.01, 0.01, d.y);
+#ifdef WEB
+        color = color * riftShade(d) + riftBeyond(d);
+#endif
+        color = color * cloud.a + cloud.rgb;
     } else {
         vec4 s = texelFetch(images[SURFACE], pixel, 0);
         bool wet = point.y + frame.eye.y < WATER && frame.eye.y > WATER;
@@ -137,7 +141,12 @@ void main() {
         color = sun * max(nl, 0.0) * (diffuse / PI * (1.0 - fresnel) + fresnel * (1.0 - 0.85 * thin) * ggx(nh, alpha) * smith(nv, max(nl, 1e-3), alpha));
         if (thin > 0.0) {
             float through = sat(-nl * 0.6 + 0.4) * (0.3 + 0.7 * pow(sat(dot(d, l)), 3.0));
-            color += sun * diffuse * vec3(1.1, 1.3, 0.35) * through * thin / PI;
+            vec3 leaf = vec3(1.1, 1.3, 0.35);
+#ifdef WEB
+            /* Fur and skin keep their own color. */
+            if (coat > 0.1 && coat < 0.4) leaf = vec3(1.25, 1.05, 0.85);
+#endif
+            color += sun * diffuse * leaf * through * thin / PI;
         }
         vec2 step_ = 2.0 * frame.size.zw;
         float room = 0.25 * (mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, -1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(1, -1), 0.0).r +

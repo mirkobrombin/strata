@@ -137,13 +137,195 @@ fn Ship(&s Scene, &c Clay) void {
 
 /// Sends one shape from the table to the graphics card and clears the table.
 fn Bake(&c Clay) i32 {
-    // SAFETY: The browser copies both lists during the call.
+    const full = c.Used
+    const slim = slimmed(&c)
+    // SAFETY: The browser copies the lists during the call, and slim is 19 numbers.
     unsafe {
         const mesh = jsMesh(c.Points, c.Count, c.Order, c.Used)
+        if slim.Fronts[0] > 0.0 { jsLevels(mesh, addressOf(slim.Reach), math.Whole(Count(full))) }
         c.Count = 0
         c.Used = 0
         return mesh
     }
 }
 
+fn pointAt(&c Clay, i usize) math.Vec3 {
+    // SAFETY: Callers stay below the number of points.
+    unsafe {
+        const p = *(c.Points + i)
+        return math.Vector(f64.From(p.X), f64.From(p.Y), f64.From(p.Z))
+    }
+}
+
+/// Adds coarser versions of the shape after its order. Each one joins the points that share a cell of a grid, and keeps the skin that is left.
+fn slimmed(&c Clay) Slim {
+    var slim = Slim { Reach = 0.0 Many = 0.0 Cells = [0.0, 0.0, 0.0, 0.0] First = [0.0, 0.0, 0.0, 0.0] Used = [0.0, 0.0, 0.0, 0.0] Fronts = [0.0, 0.0, 0.0, 0.0, 0.0] }
+    if c.Used < 900 return slim
+    var low = pointAt(&c, 0)
+    var high = low
+    var reach = 0.0
+    var i usize = 0
+    while i < c.Count {
+        const p = pointAt(&c, i)
+        low = math.Vector(math.Least(low.X, p.X), math.Least(low.Y, p.Y), math.Least(low.Z, p.Z))
+        high = math.Vector(math.Most(high.X, p.X), math.Most(high.Y, p.Y), math.Most(high.Z, p.Z))
+        reach = math.Most(reach, math.Length(p))
+        i += 1
+    }
+    const span = math.Subtract(high, low)
+    const size = math.Most(span.X, math.Most(span.Y, span.Z))
+    const full = c.Used
+    if size <= 0.0 return slim
+    slim.Reach = Narrow(reach)
+    slim.Fronts[0] = Narrow(Count(fronts(&c, 0, full)))
+    if slim.Fronts[0] == 0.0 return slim
+    const whole = skinOf(&c, 0, full)
+    var last = full
+    var many usize = 0
+    for share in [70.0, 38.0, 20.0, 11.0] {
+        const from = c.Used
+        const cell = size / share
+        if !joined(&c, low, cell, Place(share) + 2, full) { return slim }
+        const got = c.Used - from
+        // A version that loses its thin parts, or saves nothing, is of no use.
+        if skinOf(&c, from, got) < whole * 0.72 {
+            c.Used = from
+            return slim
+        }
+        if Count(got) > Count(last) * 0.7 {
+            c.Used = from
+            continue
+        }
+        slim.Cells[many] = Narrow(cell)
+        slim.First[many] = Narrow(Count(from))
+        slim.Used[many] = Narrow(Count(got))
+        many += 1
+        slim.Fronts[many] = Narrow(Count(fronts(&c, from, got)))
+        slim.Many = Narrow(Count(many))
+        last = got
+    }
+    slim
+}
+
+/// Puts the triangles that show the other side of an earlier one last, and returns how much of the order comes before them.
+fn fronts(&c Clay, from usize, used usize) usize {
+    var slots usize = 1024
+    while slots < used { slots = slots * 2 }
+    if slots > c.Room || c.Used + used > c.Room return 0
+    var kept usize = 0
+    var twice usize = 0
+    // SAFETY: Room says how long both lists are. What comes twice waits behind the end of the order.
+    unsafe {
+        var i usize = 0
+        while i < slots {
+            *(c.Cells + i) = 0
+            i += 1
+        }
+        i = 0
+        while i + 2 < used {
+            const t = c.Order + from + i
+            const a = *t
+            const b = *(t + 1)
+            const d = *(t + 2)
+            i += 3
+            const least = a if a < b && a < d else (b if b < d else d)
+            const most = a if a > b && a > d else (b if b > d else d)
+            const rest = a + b + d - least - most
+            var at = (Wide(least) * 1283 + Wide(rest) * 311 + Wide(most) * 73) % slots
+            var again = false
+            while *(c.Cells + at) != 0 {
+                const o = c.Order + from + Wide(*(c.Cells + at)) - 1
+                const x = *o
+                const y = *(o + 1)
+                const z = *(o + 2)
+                if (x == a || x == b || x == d) && (y == a || y == b || y == d) && (z == a || z == b || z == d) {
+                    again = true
+                    break
+                }
+                at = (at + 1) % slots
+            }
+            const to = c.Order + (c.Used + twice if again else from + kept)
+            *to = a
+            *(to + 1) = b
+            *(to + 2) = d
+            if again { twice += 3 } else {
+                *(c.Cells + at) = Small(kept + 1)
+                kept += 3
+            }
+        }
+        i = 0
+        while i < twice {
+            *(c.Order + from + kept + i) = *(c.Order + c.Used + i)
+            i += 1
+        }
+    }
+    kept
+}
+
+/// How large the skin of some triangles is.
+fn skinOf(&c Clay, from usize, used usize) f64 {
+    var sum = 0.0
+    var i usize = 0
+    while i + 2 < used {
+        // SAFETY: The triangles lie inside the order.
+        unsafe {
+            const a_ = Wide(*(c.Order + from + i))
+            const a = pointAt(&c, a_)
+            const b_ = Wide(*(c.Order + from + i + 1))
+            const b = pointAt(&c, b_)
+            const d_ = Wide(*(c.Order + from + i + 2))
+            const d = pointAt(&c, d_)
+            sum += math.Length(math.Cross(math.Subtract(b, a), math.Subtract(d, a)))
+        }
+        i += 3
+    }
+    sum
+}
+
+fn joined(&c Clay, low math.Vec3, cell f64, side usize, full usize) bool {
+    const cells = side * side * side
+    if cells + c.Count > c.Room || c.Used + full > c.Room return false
+    // SAFETY: Room says how long both lists are. The cells come first in Cells, and then the way from each point to its cell.
+    unsafe {
+        var i usize = 0
+        while i < cells {
+            *(c.Cells + i) = 0
+            i += 1
+        }
+        i = 0
+        while i < c.Count {
+            const p = math.Scale(math.Subtract(pointAt(&c, i), low), 1.0 / cell)
+            const at = Place(math.Floor(p.X)) + side * (Place(math.Floor(p.Y)) + side * Place(math.Floor(p.Z)))
+            // The point closest to the middle of a cell speaks for all of them.
+            const old = Wide(*(c.Cells + at))
+            const other = p if old == 0 else math.Scale(math.Subtract(pointAt(&c, old - 1), low), 1.0 / cell)
+            if old == 0 || middling(p) < middling(other) { *(c.Cells + at) = Small(i + 1) }
+            *(c.Cells + cells + i) = Small(at)
+            i += 1
+        }
+        i = 0
+        while i + 2 < full {
+            const a = *(c.Cells + Wide(*(c.Cells + cells + Wide(*(c.Order + i)))))
+            const b = *(c.Cells + Wide(*(c.Cells + cells + Wide(*(c.Order + i + 1)))))
+            const d = *(c.Cells + Wide(*(c.Cells + cells + Wide(*(c.Order + i + 2)))))
+            i += 3
+            if a == b || b == d || a == d { continue }
+            *(c.Order + c.Used) = a - 1
+            *(c.Order + c.Used + 1) = b - 1
+            *(c.Order + c.Used + 2) = d - 1
+            c.Used += 3
+        }
+    }
+    true
+}
+
+/// How far a point lies from the middle of its cell, squared.
+fn middling(p math.Vec3) f64 {
+    const x = p.X - math.Floor(p.X) - 0.5
+    const y = p.Y - math.Floor(p.Y) - 0.5
+    const z = p.Z - math.Floor(p.Z) - 0.5
+    x * x + y * y + z * z
+}
+
+extern c fn jsLevels(mesh i32, slim *const f32, full i32) void as js_levels
 extern c fn jsMesh(points *Point, count usize, order *u32, used usize) i32 as js_mesh
