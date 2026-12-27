@@ -1,13 +1,18 @@
 <div align="center">
   <img src="assets/brand/strata-icon.svg" width="128" alt="Strata logo">
   <h1>Strata</h1>
-  <p><strong>A game SDK written in Foundation.</strong></p>
+  <p><strong>A toolkit for making 3D games by writing code.</strong></p>
 </div>
 
-Strata is a set of [Foundation](https://github.com/mirkobrombin/foundation-lang) packages for making 3D
-games in code. It opens a window, simulates cars and terrain, draws them with Vulkan and plays the sound.
-A game needs only code. Projects with
-graphs, scenes and an editor are there for those who want them.
+Strata draws the world, handles the physics and plays the sound, and you write the game on top. Your code is in
+[Foundation](https://github.com/mirkobrombin/foundation-lang), a programming language I made. The games run on
+Linux and Windows, and there is a version for the browser too.
+
+On the desktop Strata is made for driving games for now: it comes with a car, computer drivers and a mountain
+valley. The browser version is for rooms and landscapes seen in first person: [Nightmare](https://lang.foundation/play/nightmare/),
+a short horror game, is made with it. [lang.foundation/strata](https://lang.foundation/strata/) shows more.
+
+A game needs only code. If you prefer to connect blocks and move things by hand, there is an editor too.
 
 ![Night Run, one of the demos](assets/media/night-run.jpg)
 
@@ -17,19 +22,22 @@ graphs, scenes and an editor are there for those who want them.
 |---|---|---|
 | `strata.game` | `game` | Game loop, world, cars, computer drivers, races, sound, chase camera and dashboard |
 | `strata.play` | `play` | Projects: gameplay graphs, scenes, materials, camera moves, a menu, a map and the editor |
-| `strata.render` | `render` | Terrain, cars, plants, lamps, sky, shadows and temporal reconstruction |
-| `strata.web` | `web` | The renderer in a browser with WebGL 2: rooms with computed light, sculpted shapes, a torch, smoke and collisions |
+| `strata.render` | `render` | Terrain, cars, plants, lamps, sky and shadows, drawn small and made sharp over several frames |
+| `strata.web` | `web` | The renderer in a browser with WebGL 2: rooms with computed light, sculpted shapes, stains, a torch, smoke and collisions |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
 | `strata.runtime` | `runtime` | Vehicle and terrain simulation, collisions, physics, scenes and animation |
 | `strata.gpu` | `gpu` | Vulkan 1.3, window, keyboard, controllers and sound output |
 | `strata.math` | `math` | Vectors, angles, matrices and views |
-| `strata.catalog` | `catalog` | Content addressed asset records |
+| `strata.catalog` | `catalog` | Records of asset files, each named after its content |
 
 ## Use
 
+Install the [Foundation SDK](https://lang.foundation/getting-started/) and add this line to the `foundation.package` of
+your project:
+
 ```text
-dependency strata.game ^0.3.0 registry foundation
+dependency strata.game ^0.4.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -65,7 +73,7 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.3.0/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.4.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
@@ -88,21 +96,22 @@ moves, and shows live values and breakpoints. Files that change on disk load whi
 
 `strata.web` draws with the shaders of `strata.render`, translated to WebGL 2. Everything in a scene is made
 in code: walls and furniture from boxes, bodies and objects from melted shapes, materials from a shader. The
-light of standing lamps is computed once, when the scene is built.
+light of standing lamps is computed once, when the scene is built. Shapes can have skin, cloth, fur or dented
+metal as their surface, and the ground keeps footprints and stains.
 
 ```sh
 tools/web demos/room build/room
 python3 -m http.server -d build/room
 ```
 
-[demos/room](demos/room) is a small room to walk through and shows all the parts a page needs. The build script
-and the shader translator are in this repository, not in the registry package.
+[demos/room](demos/room) is a small room to walk through and shows all the parts a page needs.
+[demos/blocks](demos/blocks) is the scene of the Strata page. The build script and the shader translator are in this repository, not in the registry package.
 
 ## Demos
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.3.0/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.4.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 
@@ -122,7 +131,7 @@ compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a b
 - An Intel Iris Xe laptop runs the projects at 57 to 60 frames per second in a 1920x1080 window. The scene
   itself is drawn at a lower resolution, which follows the load, and is then enlarged.
 - Models come from OBJ files, without textures.
-- A scene of `strata.web` has up to 16 materials, 64 standing lamps, 8 moving lights and one torch. Only the torch
+- A scene of `strata.web` has up to 24 materials, 64 standing lamps, 12 moving lights, 220 stains and one torch. Only the torch
   and the sun cast shadows that move.
 
 ## License
