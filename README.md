@@ -9,10 +9,11 @@ Strata draws the world, handles the physics and plays the sound, and you write t
 Linux and Windows, and there is a version for the browser too.
 
 On the desktop Strata is made for driving games for now: it comes with a car, computer drivers and a mountain
-valley. The browser version is for rooms and landscapes seen in first person: [Nightmare](https://lang.foundation/play/nightmare/),
+valley. The browser version is for games in first person and for films: [Nightmare](https://lang.foundation/play/nightmare/),
 a short horror game, is made with it. [lang.foundation/strata](https://lang.foundation/strata/) shows more.
 
-A game needs only code. If you prefer to connect blocks and move things by hand, there is an editor too.
+A game needs only code. If you prefer to put a scene together by hand, [Strata Studio](studio) is an editor that runs in a
+browser, and the desktop version has one for driving games.
 
 ![Night Run, one of the demos](assets/media/night-run.jpg)
 
@@ -24,6 +25,7 @@ A game needs only code. If you prefer to connect blocks and move things by hand,
 | `strata.play` | `play` | Projects: gameplay graphs, scenes, materials, camera moves, a menu, a map and the editor |
 | `strata.render` | `render` | Terrain, cars, plants, lamps, sky and shadows, drawn small and made sharp over several frames |
 | `strata.web` | `web` | The renderer in a browser with WebGL 2: rooms with computed light, sculpted shapes, stains, a torch, smoke and collisions |
+| `strata.studio` | `studio` | An editor for games and films that runs in a browser, with its panels drawn by `strata.web` |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
 | `strata.runtime` | `runtime` | Vehicle and terrain simulation, collisions, physics, scenes and animation |
@@ -37,7 +39,7 @@ Install the [Foundation SDK](https://lang.foundation/getting-started/) and add t
 your project:
 
 ```text
-dependency strata.game ^0.4.0 registry foundation
+dependency strata.game ^0.5.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -73,7 +75,7 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.4.0/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.5.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
@@ -105,13 +107,26 @@ python3 -m http.server -d build/room
 ```
 
 [demos/room](demos/room) is a small room to walk through and shows all the parts a page needs.
-[demos/blocks](demos/blocks) is the scene of the Strata page. The build script and the shader translator are in this repository, not in the registry package.
+[demos/blocks](demos/blocks) is the scene of the Strata page and a car chase of 30 seconds, and [demos/holdon](demos/holdon) is
+a film of two and a half minutes without words. The build script and the shader translator are in this repository, not in the
+registry package.
+
+## Strata Studio
+
+```sh
+tools/web studio build/studio
+python3 -m http.server -d build/studio
+```
+
+You put shapes, lamps and cameras into a scene, tell things what they do, and play the result in the same window. It saves a
+game as one HTML file and a film as a video. It also opens films that are written in code: `tools/web demos/holdon/edit build/holdon-edit`
+builds the editor with one inside. [studio](studio) has the keys and the file format.
 
 ## Demos
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.4.0/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.5.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 

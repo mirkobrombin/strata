@@ -1,9 +1,9 @@
 format foundation.lock/v1
-root strata.blocks 0.4.0
+root strata.blocks 0.5.0
 target linux
 native c blocks - sha256:5b573b638d77a15194d179303d68fb2c1b80d20d584fc9af4254b43d09bf2d9c
-package strata.math 0.4.0 sha256:d218a815707d285d576f040aed137b1b38c9f1f73e3f4ca76f5d84e2dd83cb72 path ../../math
-package strata.web 0.4.0 sha256:f3f54797751dfcc22001d37ba412b454365ae530708a9c7ef585e0c9747bcc98 path ../../web
+package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../../math
+package strata.web 0.5.0 sha256:622bded54b0c71900348aa07e4ed2c8833b0ba87860a67c22516b1bfadcdad27 path ../../web
 edge strata.blocks strata.math
 edge strata.blocks strata.web
 edge strata.web strata.math

@@ -6,7 +6,9 @@
 | Player | `tools/game demos/player projects/valley` | Opens a project with its graph and the editor, made with `strata.play` |
 | Valley | `tools/valley` | Free drive through the valley, made with `strata.render` |
 | Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
-| Blocks | `tools/web demos/blocks build/blocks` | Blocks that build seven figures, the scene of the [Strata page](https://lang.foundation/strata/) |
+| Blocks | `tools/web demos/blocks build/blocks` | Blocks that build figures and a car chase, the scene of the [Strata page](https://lang.foundation/strata/) |
+| Hold On | `tools/web demos/holdon build/holdon` | A film without words, drawn while you watch, made with `strata.web` |
+| Strata Studio with a film | `tools/web demos/holdon/edit build/holdon-edit`, or `demos/blocks/edit` | The editor with Hold On or the car chase opened in it |
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
 

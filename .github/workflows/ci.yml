@@ -27,7 +27,7 @@ jobs:
           sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
       - name: Check packages
         run: |
-          for package in math catalog gpu runtime graph screen render game play web demos/nightrun demos/player demos/valley demos/launch demos/headless demos/room demos/blocks; do
+          for package in math catalog gpu runtime graph screen render game play web studio demos/nightrun demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit demos/holdon demos/holdon/edit; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
@@ -55,6 +55,10 @@ jobs:
         run: |
           tools/web demos/room build/room
           tools/web demos/blocks build/blocks
+          tools/web demos/holdon build/holdon
+          tools/web studio build/studio
+          tools/web demos/blocks/edit build/blocks-edit
+          tools/web demos/holdon/edit build/holdon-edit
       - name: Build the Windows player
         run: |
           curl -fsSLo build/sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip

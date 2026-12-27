@@ -4,7 +4,11 @@ Strata Studio is an editor for small 3D games and films that runs in a browser. 
 materials and light, tell them what they do in the game, and play it at once. The same window has a timeline: with cameras and
 keys the scene becomes a film.
 
-Everything you see in the window, the panels too, is drawn by `strata.web` and written in Foundation.
+It is part of [Strata](../README.md), my toolkit for 3D games. Its browser renderer, `strata.web`, draws everything in the window,
+the panels too. All of it is written in [Foundation](https://github.com/mirkobrombin/foundation-lang), a programming language I made.
+
+To build it you need Linux with the Foundation SDK, Zig and Python. `tools/web`, a script in this repository, makes a folder with the
+page in it:
 
 ```sh
 tools/web studio build/studio
@@ -32,7 +36,7 @@ file that opens anywhere, and records the film as a video.
 
 ## A film that is code
 
-The studio can open a film that is written in code. Its cameras lie on the timeline and its parts can be moved, turned, colored
+The studio can open a film that was written in Foundation instead of put together by hand. Its cameras lie on the timeline and its parts can be moved, turned, colored
 and hidden, while the film goes on moving them by itself. [demos/holdon/edit](../demos/holdon/edit) and
 [demos/blocks/edit](../demos/blocks/edit) do this with the two films of this repository:
 
@@ -40,7 +44,8 @@ and hidden, while the film goes on moving them by itself. [demos/holdon/edit](..
 tools/web demos/blocks/edit build/chase
 ```
 
-The host of such a page defines `REEL` before it includes `studio/host.c` and gives four functions: `studio_reel_play` shows one
+To open a film of your own, copy one of the two folders. Its `host.c` is the C file between the page and the film: it defines `REEL`
+before it includes `studio/host.c`, and gives four functions: `studio_reel_play` shows one
 moment of the film, `studio_reel_shot` tells when each camera starts, `studio_reel_reach` how large each part is for a click, and
 `studio_reel_letter` spells their names. A part of the film is what it draws while `Group` of the scene has the number of that part.
 

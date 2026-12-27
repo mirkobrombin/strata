@@ -1,10 +1,10 @@
 format foundation.package/v1
 name strata.render
-version 0.4.0
+version 0.5.0
 language 1
 source src
 test_source tests
-dependency strata.runtime 0.4.0 path ../runtime
-dependency strata.math 0.4.0 path ../math
-dependency strata.gpu 0.4.0 path ../gpu
+dependency strata.runtime 0.5.0 path ../runtime
+dependency strata.math 0.5.0 path ../math
+dependency strata.gpu 0.5.0 path ../gpu
 dependency sinty.collections ^0.1.2 registry foundation

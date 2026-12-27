@@ -1,14 +1,14 @@
 format foundation.lock/v1
-root strata.nightrun 0.4.0
+root strata.nightrun 0.5.0
 target linux
 package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
-package strata.catalog 0.4.0 sha256:23df4baaece719cf21a125c8973b58de3526b6a6050d6a24655e9cafbfa021df path ../../catalog
-package strata.game 0.4.0 sha256:b0fd723416ed04cc21bf1b070b6dfd05746fe9750ac381ad0af46edd054367fd path ../../game
-package strata.gpu 0.4.0 sha256:ac03f3fa676efff880af9b7352ac0cfea4e827a87b749a7f4d1f2fdaa9f10e7b path ../../gpu
-package strata.math 0.4.0 sha256:d218a815707d285d576f040aed137b1b38c9f1f73e3f4ca76f5d84e2dd83cb72 path ../../math
-package strata.render 0.4.0 sha256:b1225814a74d3687927e27349fa61fe565266d139b47281e21f7a56402225c07 path ../../render
-package strata.runtime 0.4.0 sha256:eb322f886e5cf47075a5bbb3ae85eefe33789c9a3aa2388a77ddcd854b48e983 path ../../runtime
-package strata.screen 0.4.0 sha256:ad1fdfde05f9fb92f90c4ed14bc672100109a9a3885c28ec3208cf58b4e910bd path ../../screen
+package strata.catalog 0.5.0 sha256:b1f8d89c8a13cedc5c0ad2584a22d16bb9e8fe1c8546642e09a402d9cd4f0d6c path ../../catalog
+package strata.game 0.5.0 sha256:f713c96911b2a8cda6d04d3a5601bfeaebad39654c2e7061e2552035689240fd path ../../game
+package strata.gpu 0.5.0 sha256:f9919f7fa221dfb09a6d8a9bdb4a006236c16f0d7082dac147e3a83ff59d6ca8 path ../../gpu
+package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../../math
+package strata.render 0.5.0 sha256:09ca3559a3c627ece90e2c7b70f0b5fcad2d4bcd9a9788608022a3e1451d17c5 path ../../render
+package strata.runtime 0.5.0 sha256:10f752bbbd835052a2ac2a6f6bd6dc7df01b51b3b977ffa8cd90f1b8da4ec293 path ../../runtime
+package strata.screen 0.5.0 sha256:8016e30760f610eb3244b0a72ad7755da9b072a2fe889ea7fdf73a2b3e90200f path ../../screen
 edge strata.game sinty.collections
 edge strata.game strata.gpu
 edge strata.game strata.math
