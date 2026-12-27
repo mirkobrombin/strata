@@ -1,0 +1,625 @@
+package strata.blocks
+
+import strata.math
+import strata.web
+
+/// The film between two frames. The page sets the goals, and the values follow them.
+@layout(c)
+struct Film {
+    Time f64
+    /// Zero holds the film, one lets it run and less is slow motion.
+    Rate f64
+    RateGoal f64
+    Zoom f64
+    ZoomGoal f64
+    /// How far the visitor has pulled the camera around what it films.
+    TurnX f64
+    TurnY f64
+    GoalX f64
+    GoalY f64
+    Take i32
+    /// Whether the table of solids holds the frame before.
+    Warm bool
+}
+
+/// Where a car is, and how it leans.
+struct Ride {
+    At math.Vec3
+    Pitch f64
+    Yaw f64
+    Roll f64
+}
+
+/// What the camera does at a moment.
+struct Take {
+    Number i32
+    Eye math.Vec3
+    To math.Vec3
+    Lens f64
+    Roll f64
+}
+
+fn filmLong() f64 { 30.7 }
+
+/// The train crosses the street here, and the first of the two that follow does not jump over it.
+fn railway() f64 { 8.0 }
+
+fn crash() f64 { 8.48 }
+
+/// The second one drives under a tower that falls.
+fn smash() f64 { 11.7 }
+
+/// The time in the scene at a moment of the film. The film nearly stops for the jump and for the blast.
+fn sceneTime(time f64) f64 {
+    const when = [0.0, 7.6, 8.6, 9.6, 16.8, 18.6, 18.9, 19.7, 20.3, 24.1, 24.9, 30.7]
+    const rate = [0.9, 0.9, 0.25, 0.06, 0.06, 0.25, 1.0, 1.0, 0.1, 0.1, 1.0, 1.0]
+    var sum f64 = 0.0
+    var i usize = 0
+    while i < 11 {
+        const long = when[i + 1] - when[i]
+        const t = math.Clamp(time - when[i], 0.0, long)
+        sum += t * (rate[i] + (rate[i + 1] - rate[i]) * t / long * 0.5)
+        i += 1
+    }
+    sum
+}
+
+/// A car that comes `late` seconds after the first one. Way 1 takes the ramp and way 0 stays beside it.
+fn rideAt(scene f64, late f64, way i32) Ride {
+    const t = scene - late
+    const z = -150.0 + 20.0 * t
+    const calm = math.Smooth(4.6, 6.0, t) * math.Smooth(10.6, 9.4, t)
+    const swing = 2.3 * (1.0 - calm)
+    const x = swing * math.Sine(t * 1.7 + late) + (5.2 * math.Smooth(3.8, 5.8, t) if way == 0 else 0.0)
+    const drift = swing * 1.7 * math.Cosine(t * 1.7 + late)
+    var r = Ride { At = at(x, 0.025 * math.Sine(t * 23.0), z) Pitch = 0.0 Yaw = drift * 0.075 Roll = drift * 0.022 }
+    if way == 0 return r
+    const climb = math.Clamp((z + 23.0) / 8.0, 0.0, 1.0)
+    const fly = math.Clamp((t - 6.75) / 2.0, 0.0, 1.0)
+    if climb > 0.0 && fly == 0.0 {
+        r.At.Y = 2.4 * climb
+        r.Pitch = -0.29 * math.Smooth(0.0, 0.4, climb)
+    }
+    if fly > 0.0 && fly < 1.0 {
+        r.At.Y = 2.4 * (1.0 - fly) + 19.0 * fly * (1.0 - fly)
+        r.Pitch = web.Mix(-0.36, 0.26, fly)
+        r.Roll = 0.24 * math.Sine(fly * 3.14159)
+    }
+    if t > 8.75 {
+        const down = t - 8.75
+        r.At.Y = 0.35 * math.Magnitude(math.Sine(down * 7.0)) * math.Exponential(-down * 3.5)
+        r.Pitch = 0.1 * math.Sine(down * 9.0) * math.Exponential(-down * 3.0)
+    }
+    r
+}
+
+fn bodyOf(r Ride) web.Rigid { web.Join(web.Moved(r.At), web.Turned(r.Pitch, r.Yaw, r.Roll)) }
+
+/// Shows a block that can lean. It remembers where it was, so that fast ones do not leave a trail.
+fn cast(&s web.Scene, m Model, now web.Rigid, tint math.Vec3, glow math.Vec3) void {
+    if s.SolidCount >= s.SolidRoom return
+    const n = s.SolidCount
+    const before = web.SolidAt(&s, n).Now if m.Film.Warm else now
+    web.Stand(&s, web.Solid {
+        Mesh = m.Mesh Material = -1 Now = now Before = before Tint = tint Glow = glow Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0
+    })
+}
+
+/// A block of a size at a place inside of something that moves.
+fn within(base web.Rigid, place math.Vec3, size f64) web.Rigid { web.Join(base, web.Join(web.Moved(place), web.Grown(size))) }
+
+/// Where a block is that flew off `age` seconds ago. It bounces on the ground and then lies still.
+fn flung(from math.Vec3, way math.Vec3, size f64, age f64, n i32) web.Rigid {
+    const low = size * 0.25
+    var y = from.Y + way.Y * age - 5.6 * age * age
+    // The time until it lands.
+    const land = (way.Y + math.Root(way.Y * way.Y + 22.4 * math.Most(0.0, from.Y - low))) / 11.2
+    var gone = age
+    if age > land {
+        const more = age - land
+        const hop = way.Y * 0.35
+        y = low + math.Most(0.0, hop * more - 5.6 * more * more)
+        gone = land + 0.4 * (1.0 - math.Exponential(-more * 2.5))
+    }
+    const spin = math.Least(gone, land + 0.3) * 5.0
+    const turn = web.Turned((web.Hash(n, 61) - 0.5) * spin * 2.0, (web.Hash(n, 62) - 0.5) * spin, (web.Hash(n, 63) - 0.5) * spin * 2.0)
+    web.Join(web.Moved(at(from.X + way.X * gone, math.Most(low, y), from.Z + way.Z * gone)), web.Join(turn, web.Grown(size)))
+}
+
+/// Shows the scene of the film at a moment, as seen from `eye`.
+fn perform(&s web.Scene, m Model, scene f64, eye math.Vec3) void {
+    // An editor moves and hides the parts by their numbers.
+    s.Group = 1
+    hero(&s, m, scene)
+    s.Group = 2
+    chaser(&s, m, scene, 0.85, 0, crash())
+    s.Group = 3
+    chaser(&s, m, scene, 1.7, 1, smash())
+    s.Group = 4
+    ramp(&s, m)
+    s.Group = 5
+    train(&s, m, scene)
+    s.Group = 6
+    collapse(&s, m, scene)
+    s.Group = 7
+    dust(&s, scene, 0.0, 1, 100.0)
+    dust(&s, scene, 0.85, 0, crash())
+    dust(&s, scene, 1.7, 1, smash())
+    s.Group = 8
+    fire(&s, scene - crash(), at(5.2, 1.4, 4.6), 1.0)
+    fire(&s, scene - smash(), at(0.0, 1.2, 55.0), 0.7)
+    s.Group = 0
+    street(&s, m, scene, eye)
+}
+
+/// The car of the page, block by block.
+fn hero(&s web.Scene, m Model, scene f64) void {
+    const base = bodyOf(rideAt(scene, 0.0, 1))
+    var i usize = 0
+    while i < blockCount() {
+        const b = kept(m, 2, i)
+        i += 1
+        if b.Role < 2 || b.Role > 4 { continue }
+        var glow = none()
+        if b.Role == 3 { glow = at(3.0, 2.6, 1.8) }
+        if b.Role == 4 { glow = at(3.4, 0.12, 0.05) }
+        cast(&s, m, within(base, b.At, 1.0), b.Tint, glow)
+    }
+}
+
+/// One of the two that follow. It is made of larger blocks, and flies apart at `end`.
+fn chaser(&s web.Scene, m Model, scene f64, late f64, way i32, end f64) void {
+    const whole = scene < end
+    const base = bodyOf(rideAt(scene if whole else end, late, way))
+    const age = scene - end
+    var n i32 = 0
+    while n < 54 {
+        const x = f64.From(n % 4) - 1.5
+        const z = f64.From(n / 4 % 8) - 3.5
+        var place = at(x, 0.95, z)
+        var size f64 = 1.98
+        var tint = at(1.25, 1.2, 1.1)
+        var glow = none()
+        if n >= 32 && n < 48 {
+            const k = n - 32
+            place = at(f64.From(k % 4) * 0.95 - 1.425, 1.9, f64.From(k / 4) - 2.0)
+            tint = grey(0.04) if k / 4 == 3 || k / 4 == 0 else at(1.25, 1.2, 1.1)
+        }
+        if n >= 48 && n < 52 {
+            place = at(-1.65 if n % 2 == 0 else 1.65, 0.42, -2.4 if n < 50 else 2.4)
+            size = 1.7
+            tint = grey(0.025)
+        }
+        if n >= 52 {
+            place = at(-1.2 if n == 52 else 1.2, 1.0, 4.05)
+            size = 0.9
+            tint = at(1.8, 0.05, 0.02)
+            glow = at(4.0, 0.16, 0.06)
+        }
+        if whole {
+            cast(&s, m, within(base, place, size), tint, glow)
+        } else {
+            const from = web.Apply(base, place)
+            const out = at(place.X * 3.6 + (web.Hash(n, 51) - 0.5) * 9.0, 4.0 + 9.0 * web.Hash(n, 52) + place.Y * 1.5, place.Z * 1.6 + 3.0 + (web.Hash(n, 53) - 0.5) * 10.0)
+            const hot = math.Clamp(1.0 - age * 0.8, 0.0, 1.0) * web.Hash(n, 54)
+            cast(&s, m, flung(from, out, size, age, n), math.Between(tint, grey(0.06), math.Clamp(age * web.Hash(n, 55) * 1.6, 0.0, 0.9)), math.Scale(at(2.4, 0.7, 0.1), hot * hot))
+        }
+        n += 1
+    }
+}
+
+fn ramp(&s web.Scene, m Model) void {
+    const base = web.Join(web.Moved(at(0.0, 0.0, -23.0)), web.TurnX(-0.29))
+    var n i32 = 0
+    while n < 63 {
+        const row = n / 7
+        const pale = (row + n % 7) % 2 == 0
+        cast(&s, m, within(base, at(f64.From(n % 7) - 3.0, -0.5, f64.From(row) + 0.3), 1.98), orange() if pale else grey(0.12), none())
+        n += 1
+    }
+}
+
+/// A train without an end. Where the car hits it, its blocks jump off the rails.
+fn train(&s web.Scene, m Model, scene f64) void {
+    const age = scene - crash()
+    const run = 13.0 * scene
+    const first = math.Floor(-run / 2.6)
+    var n i32 = 0
+    while n < 52 {
+        const number = first + f64.From(n) - 26.0
+        const x = number * 2.6 + run
+        const kind = math.Whole(number + 4000.0) % 5
+        const tint = at(1.25, 1.2, 1.1) if kind == 2 else (orange() if kind == 3 else grey(0.16))
+        const size = 0.8 if kind == 0 else 5.0
+        const place = at(x, 0.7 if kind == 0 else 1.75, railway())
+        // The number of a block stays the same while it moves.
+        const met = number * 2.6 + 13.0 * crash()
+        const seed = math.Whole(number + 4000.0)
+        if age > 0.0 && math.Magnitude(met - 5.2) < 6.5 {
+            const from = at(met, place.Y, place.Z)
+            const out = at((met - 5.2) * 1.2 + 4.0, 5.5 + 5.0 * web.Hash(seed, 57), 6.0 + 7.0 * web.Hash(seed, 58))
+            cast(&s, m, flung(from, out, size, age, seed), tint, none())
+        } else {
+            // What follows stops behind the gap.
+            const slow = math.Clamp(age, 0.0, 2.0)
+            const stop = 13.0 * (age - (slow - slow * slow * 0.25)) if age > 0.0 && met < 5.2 else 0.0
+            cast(&s, m, within(web.Moved(at(place.X - stop, place.Y, place.Z)), none(), size), tint, none())
+        }
+        n += 1
+    }
+}
+
+/// The height of a tower in blocks of four meters.
+fn storeys(lot i32, left bool) i32 { 2 + math.Whole(web.Hash(lot * 2 + (1 if left else 0), 31) * 3.0) }
+
+fn lotAt(lot i32) f64 { f64.From(lot) * 9.0 - 190.0 }
+
+/// Whether a tower falls on the street: one of the two of each lot, after the jump.
+fn falls(lot i32, left bool) bool { lot >= 27 && lot < 41 && left == (lot % 2 == 0) }
+
+fn towerTint(lot i32, y i32, left bool) math.Vec3 {
+    const chance = web.Hash(lot * 7 + y, 34 if left else 35)
+    if chance > 0.93 return orange()
+    if chance > 0.86 return at(1.1, 1.05, 0.98)
+    grey(0.09 + 0.12 * chance)
+}
+
+/// The towers fall across the street, one after the other.
+fn collapse(&s web.Scene, m Model, scene f64) void {
+    var lot i32 = 27
+    while lot < 41 {
+        const left = lot % 2 == 0
+        const z = lotAt(lot)
+        // The fall runs down the street faster than the car, and stays right behind it once it is there.
+        const lands = math.Most(smash() + (z - 53.0) / 45.0, (z + 150.0) / 20.0 + 0.5)
+        const start = lands - 1.457
+        const t = math.Most(0.0, scene - start)
+        const lean = math.Least(1.5708, 0.74 * t * t)
+        const lain = math.Most(0.0, t - 1.457)
+        const hinge = web.Join(web.Moved(at(-13.5 if left else 13.5, 0.0, z)), web.TurnZ(-lean if left else lean))
+        const high = 5
+        var y i32 = 0
+        while y < high {
+            const seed = lot * 9 + y
+            const place = within(hinge, at(-2.0 if left else 2.0, 2.0 + 4.0 * f64.From(y), 0.0), 7.9)
+            const jolt = math.Sine(math.Least(3.14159, lain * (3.0 + 2.0 * web.Hash(seed, 44)))) * (0.4 + 1.6 * web.Hash(seed, 45))
+            const slide = (web.Hash(seed, 46) - 0.5) * 3.0 * math.Smooth(0.0, 0.8, lain)
+            const twist = web.TurnY((web.Hash(seed, 47) - 0.5) * 0.7 * math.Smooth(0.0, 0.8, lain))
+            var now = web.Join(place, twist)
+            now.T = math.Add(now.T, at(0.0, jolt, slide))
+            cast(&s, m, now, towerTint(lot, y, left), none())
+            y += 1
+        }
+        if lain > 0.0 && lain < 1.6 {
+            var k i32 = 0
+            while k < 14 {
+                const far = web.Hash(lot * 31 + k, 48)
+                const x = (13.0 - 19.0 * far) * (-1.0 if left else 1.0)
+                const grow = math.Root(lain)
+                web.Blow(&s, at(x, 0.6 + 1.6 * lain * web.Hash(k, 49), z + (web.Hash(k, 50 + lot) - 0.5) * 9.0 * grow), at(1.0, 0.5, 0.24), 0.32 * (1.0 - lain / 1.6), 1.2 + 3.0 * grow, 0, far * 6.0)
+                k += 1
+            }
+        }
+        lot += 1
+    }
+}
+
+/// The towers that stand, the curbs, the line and the lamps near the eye.
+fn street(&s web.Scene, m Model, scene f64, eye math.Vec3) void {
+    const near = math.Whole((eye.Z + 190.0) / 9.0)
+    var lot = near - 9
+    while lot < near + 12 {
+        const z = lotAt(lot)
+        const open = math.Magnitude(z - railway()) < 19.0
+        for x in [-15.5, 15.5] {
+            const left = x < 0.0
+            if open || falls(lot, left) { continue }
+            const high = storeys(lot, left)
+            var y i32 = 0
+            while y < high {
+                web.Put(&s, m.Mesh, at(x, 2.0 + 4.0 * f64.From(y), z), 7.9, 0.0, towerTint(lot, y, left), none())
+                y += 1
+            }
+        }
+        if lot % 2 == 0 {
+            for x in [-31.0, 31.0] {
+                const high = 2 + math.Whole(web.Hash(lot, 33 if x < 0.0 else 36) * 4.0)
+                var y i32 = 0
+                while y < high && !(math.Magnitude(z - railway()) < 10.0) {
+                    web.Put(&s, m.Mesh, at(x, 4.5 + 9.0 * f64.From(y), z), 17.6, 0.0, grey(0.07 + 0.05 * web.Hash(lot + y, 38)), none())
+                    y += 1
+                }
+            }
+        }
+        lot += 1
+    }
+    var i i32 = -14
+    const begin = math.Floor(eye.Z * 0.5) * 2.0
+    while i < 26 {
+        const z = begin + f64.From(i) * 2.0
+        const mark = math.Whole(z * 0.5 + 4000.0)
+        const pale = mark % 2 == 0
+        const rail = math.Magnitude(z - railway()) < 2.5
+        for x in [-7.6, 7.6] {
+            if !rail { web.Put(&s, m.Mesh, at(x, -0.18, z), 1.98, 0.0, at(1.4, 1.35, 1.28) if pale else grey(0.08), none()) }
+        }
+        if mark % 3 == 0 && !rail { web.Put(&s, m.Mesh, at(0.0, -0.44, z), 1.98, 0.0, at(1.4, 1.35, 1.28), none()) }
+        if mark % 4 == 0 && math.Magnitude(z - railway()) > 6.0 {
+            var y i32 = 0
+            while y < 5 {
+                web.Put(&s, m.Mesh, at(-9.0, 0.5 + f64.From(y), z), 1.1 if y < 4 else 1.6, 0.0, grey(0.05) if y < 4 else at(1.9, 1.3, 0.5), none() if y < 4 else at(2.2, 1.2, 0.3))
+                y += 1
+            }
+        }
+        i += 1
+    }
+    discard scene
+}
+
+/// The dust behind the wheels of a car on the ground.
+fn dust(&s web.Scene, scene f64, late f64, way i32, end f64) void {
+    var n i32 = 0
+    while n < 36 {
+        const beat = scene * 1.25 + f64.From(n) / 36.0
+        const old = (beat - math.Floor(beat)) * 0.8
+        const seed = math.Whole(math.Floor(beat)) * 40 + n
+        const then = scene - old
+        n += 1
+        if then > end { continue }
+        const r = rideAt(then, late, way)
+        if r.At.Y > 0.4 { continue }
+        const wide = 1.6 if n % 2 == 0 else -1.6
+        const place = web.Apply(bodyOf(r), at(wide, 0.3, -3.6))
+        web.Blow(&s, math.Add(place, at((web.Hash(seed, 71) - 0.5) * old * 3.0, old * 1.4 * web.Hash(seed, 72), 0.0)), at(1.0, 0.5, 0.24), 0.3 * (1.0 - old / 0.8), 0.35 + 1.7 * old, 0, web.Hash(seed, 73) * 6.0)
+    }
+}
+
+/// Fire, sparks and smoke, `age` seconds after a crash.
+fn fire(&s web.Scene, age f64, place math.Vec3, strong f64) void {
+    if age <= 0.0 || age > 3.2 return
+    const heat = math.Exponential(-age * 1.6)
+    web.Shine(&s, math.Add(place, at(0.0, 2.2, 0.0)), math.Scale(at(150.0, 52.0, 9.0), heat * strong), 26.0)
+    var n i32 = 0
+    while n < 120 {
+        const turn = web.Hash(n, 81) * 6.2831853
+        const lift = web.Hash(n, 82)
+        const fast = 0.35 + 0.65 * web.Hash(n, 83)
+        const flat = math.Root(1.0 - lift * lift)
+        const way = at(math.Cosine(turn) * flat, lift * 1.1, math.Sine(turn) * flat)
+        const far = (1.0 - math.Exponential(-age * 2.6)) * 5.2 * fast * strong
+        const at_ = math.Add(place, math.Scale(way, far))
+        const lit = math.Clamp(1.25 - age * (0.7 + 0.5 * lift), 0.0, 1.0)
+        if n < 44 {
+            web.Blow(&s, math.Add(at_, at(0.0, age * 1.1, 0.0)), at(0.075, 0.05, 0.04), 0.5 * math.Smooth(0.05, 0.4, age) * math.Smooth(3.2, 1.2, age), 1.0 + 1.5 * math.Root(age), 0, turn)
+        }
+        if n >= 44 && n < 74 {
+            web.Blow(&s, math.Scale(math.Add(at_, math.Scale(place, 0.5)), 0.6666667), math.Scale(at(7.0, 2.0, 0.28), lit * lit), 0.75 * lit, (0.7 + 1.1 * math.Root(age)) * strong, 1, turn)
+        }
+        if n >= 74 {
+            const dash = math.Scale(way, 9.0 + 13.0 * fast)
+            const spark = math.Add(math.Add(place, math.Scale(dash, age)), at(0.0, -4.9 * age * age, 0.0))
+            if spark.Y > 0.0 { web.Streak(&s, spark, math.Scale(math.Add(dash, at(0.0, -9.8 * age, 0.0)), 0.016), at(9.0, 4.4, 1.0), lit, 0.035, 1) }
+        }
+        n += 1
+    }
+}
+
+/// When each of the nine takes ends.
+fn takeEnds() [9]f64 { [2.3, 4.4, 6.6, 8.8, 18.6, 19.8, 24.3, 27.9, 30.8] }
+
+/// The nine takes of the film. Each one ends in a cut.
+fn takeAt(time f64, scene f64) Take {
+    const ends = takeEnds()
+    var n usize = 0
+    var number i32 = 0
+    var start f64 = 0.0
+    while n < 8 && time >= ends[n] {
+        start = ends[n]
+        n += 1
+        number += 1
+    }
+    const u = math.Clamp((time - start) / (ends[n] - start), 0.0, 1.0)
+    const e = math.Smooth(0.0, 1.0, u)
+    const h = rideAt(scene, 0.0, 1).At
+    var r = Take { Number = number Eye = none() To = math.Add(h, at(0.0, 1.2, 0.0)) Lens = 1.2 Roll = 0.0 }
+    var shake f64 = 0.03
+    if n == 0 {
+        // The camera runs in front of the car and lets it come close.
+        r.Eye = math.Add(h, at(web.Mix(-5.2, 3.4, e), web.Mix(0.7, 1.7, u), web.Mix(15.0, 7.2, u)))
+        r.To = math.Add(h, at(0.0, 1.5, -6.0))
+        r.Roll = web.Mix(-0.08, 0.07, e)
+        shake = 0.07
+    }
+    if n == 1 {
+        // It rides along behind the lamps.
+        r.Eye = at(-11.0, 1.5, h.Z + web.Mix(-7.0, 6.0, e))
+        r.Lens = 1.35
+        shake = 0.05
+    }
+    if n == 2 {
+        // It dives from the roofs to the road.
+        r.Eye = math.Add(h, at(web.Mix(9.0, 0.6, e), web.Mix(25.0, 3.4, e), web.Mix(-38.0, -11.5, e)))
+        r.To = math.Add(h, at(0.0, 1.0, web.Mix(2.0, 12.0, e)))
+        r.Roll = web.Mix(0.65, 0.0, e)
+        r.Lens = 1.1
+    }
+    if n == 3 {
+        // It lies on the road while the car flies over it.
+        r.Eye = at(4.4, 0.55, -5.0)
+        r.Lens = web.Mix(1.35, 0.9, math.Smooth(0.2, 0.7, u))
+        r.Roll = web.Mix(0.0, -0.18, e)
+        shake = 0.05 + 0.1 * math.Smooth(-24.0, -8.0, h.Z)
+    }
+    if n == 4 {
+        // It circles the car over the train.
+        const a = web.Mix(2.75, 0.15, e)
+        r.Eye = math.Add(h, at(math.Sine(a) * 9.5, web.Mix(-1.2, 0.4, e), math.Cosine(a) * 9.5))
+        r.Roll = web.Mix(0.22, -0.16, e)
+        r.Lens = 1.25
+        shake = 0.01
+    }
+    if n == 5 {
+        const after = scene - crash()
+        r.Eye = at(web.Mix(-9.0, -8.0, u), 6.6, 21.0)
+        r.To = at(3.6, 1.2, 2.0)
+        r.Lens = web.Mix(1.35, 1.7, u)
+        shake = 0.03 + (0.9 * math.Exponential(-after * 3.0) if after > 0.0 else 0.0)
+    }
+    if n == 6 {
+        // Time nearly stops, and the camera flies around the blast.
+        const a = web.Mix(-0.75, -5.6, e)
+        const far = web.Mix(15.0, 11.5, math.Smooth(0.0, 0.6, u))
+        r.Eye = at(5.2 + math.Sine(a) * far, web.Mix(6.2, 4.2, e), 5.0 + math.Cosine(a) * far)
+        r.To = at(4.6, 3.2, 6.0)
+        r.Roll = 0.12 * math.Sine(u * 6.28)
+        r.Lens = 1.15
+        shake = 0.0
+    }
+    if n == 7 {
+        // It flees backwards from the towers.
+        r.Eye = math.Add(h, at(web.Mix(3.6, -3.4, e), web.Mix(1.0, 4.6, e), web.Mix(9.0, 14.0, e)))
+        r.To = math.Add(h, at(0.0, 2.6, -12.0))
+        r.Lens = 1.05
+        r.Roll = web.Mix(0.09, -0.07, e)
+        shake = 0.09
+    }
+    if n == 8 {
+        const rise = u * u * (1.6 - 0.6 * u)
+        // It climbs away from the fall.
+        r.Eye = math.Add(h, at(web.Mix(8.0, -4.0, e), web.Mix(7.0, 50.0, rise), web.Mix(9.0, 27.0, e)))
+        r.To = math.Add(h, at(0.0, 0.0, web.Mix(-3.0, -11.0, e)))
+        r.Roll = web.Mix(-0.3, 0.0, e)
+        shake = 0.04
+    }
+    const beat = scene * 9.0
+    const jerk = at(math.Sine(beat * 1.31) + math.Sine(beat * 2.7), math.Sine(beat * 1.73 + 1.0) + math.Sine(beat * 3.1), 0.0)
+    r.To = math.Add(r.To, math.Scale(jerk, shake * 1.6))
+    r.Eye = math.Add(r.Eye, math.Scale(jerk, shake * 0.4))
+    r
+}
+
+/// How far the view has left the camera: zero looks through the lens, one shows the camera at work. It leaves when the picture is whole
+/// again after the jump, and returns while the camera flies around the blast.
+fn outside(time f64) f64 { math.Smooth(16.6, 18.3, time) * math.Smooth(23.4, 21.9, time) }
+
+/// While the car hangs in the air, a wave takes one part of the picture away after the other, and the last one brings all of it back.
+fn undress(&s web.Scene, time f64, center math.Vec3) void {
+    const pace = 1.4
+    const beat = math.Floor((time - 9.4) / pace)
+    s.Bare = 0
+    s.BareOld = 0
+    if beat < 0.0 || beat > 4.0 return
+    const u = math.Clamp((time - 9.4 - beat * pace) / 1.1, 0.0, 1.0)
+    const step_ = math.Whole(beat)
+    s.BareOld = step_
+    s.Bare = 0 if step_ == 4 else step_ + 1
+    s.BareAt = center
+    s.BareReach = 1.5 * (math.Exponential(5.1 * u) - 1.0)
+}
+
+fn stepFilm(&f Film, seconds f64, live bool) void {
+    f.Rate = f.Rate + (f.RateGoal - f.Rate) * math.Ease(9.0, seconds)
+    f.Zoom = f.Zoom + (f.ZoomGoal - f.Zoom) * math.Ease(8.0, seconds)
+    f.TurnX = f.TurnX + (f.GoalX - f.TurnX) * math.Ease(8.0, seconds)
+    f.TurnY = f.TurnY + (f.GoalY - f.TurnY) * math.Ease(8.0, seconds)
+    if !live return
+    f.Time = f.Time + seconds * f.Rate
+    f.Time = f.Time - filmLong() * math.Floor(f.Time / filmLong())
+}
+
+/// Forgets the frame before when the film cuts to another take.
+fn cue(&t web.Stage, &f Film) void {
+    const number = takeAt(f.Time, sceneTime(f.Time)).Number
+    if number == f.Take && f.Warm return
+    web.Cut(&t)
+    f.Warm = false
+    f.Take = number
+}
+
+/// Points the scene the way the film does, and shows everything that plays in it.
+fn roll(&s web.Scene, m Model, aspect f64) void {
+    const time = m.Film.Time
+    const scene = sceneTime(time)
+    const take = takeAt(time, scene)
+    // The visitor pulls the camera around what it films.
+    const arm = math.Subtract(take.Eye, take.To)
+    const flat = math.Root(arm.X * arm.X + arm.Z * arm.Z)
+    const far = math.Length(arm)
+    const yaw = math.Angle(arm.X, arm.Z) + m.Film.TurnX
+    const tilt = math.Clamp(math.Angle(arm.Y, flat) + m.Film.TurnY, -1.2, 1.35)
+    var eye = math.Add(take.To, at(math.Sine(yaw) * math.Cosine(tilt) * far, math.Sine(tilt) * far, math.Cosine(yaw) * math.Cosine(tilt) * far))
+    eye.Y = math.Most(0.35, eye.Y)
+    const frame = rolled(math.LookAlong(math.Subtract(take.To, eye)), take.Roll)
+    const beside = outside(time)
+    // A tall picture shows less of the sides, so it gets a wider lens.
+    const room = math.Clamp(aspect / 1.5, 0.5, 1.0)
+    s.Lens = math.Most(0.55, web.Mix(take.Lens * m.Film.Zoom, 1.15, beside) * room)
+    s.Eye = eye
+    s.Frame = frame
+    if beside > 0.002 {
+        const back = math.Unit(at(frame.Ahead.X, 0.0, frame.Ahead.Z))
+        const across = math.Unit(at(frame.Side.X, 0.0, frame.Side.Z))
+        // The view leaves the camera sideways and then backwards, so that it does not pass through it.
+        const wide = math.Smooth(0.0, 0.6, beside)
+        const behind = math.Smooth(0.15, 1.0, beside)
+        var away = math.Add(eye, math.Add(math.Scale(back, -7.5 * behind), math.Add(math.Scale(across, 4.2 * wide), at(0.0, 2.8 * behind, 0.0))))
+        away.X = math.Clamp(away.X, math.Least(eye.X, -10.5), math.Most(eye.X, 10.5))
+        const aim = math.Between(take.To, math.Add(eye, math.Scale(frame.Ahead, 3.0)), beside)
+        s.Eye = away
+        s.Frame = rolled(math.LookAlong(math.Subtract(aim, s.Eye)), take.Roll * (1.0 - beside))
+    }
+    s.Clock = m.Clock
+    s.Sun = math.Unit(at(-0.42, 0.62, 0.66))
+    s.Sunlight = 1.0
+    const dark = math.Most(1.0 - math.Smooth(0.0, 0.5, time), math.Smooth(30.0, 30.65, time))
+    s.Exposure = -(7.3 + 9.0 * dark)
+    s.Mist = at(0.60, 0.18, 0.025)
+    s.Thick = 0.0024
+    s.Air = at(1.0, 0.9, 0.8)
+    undress(&s, time, rideAt(scene, 0.0, 1).At)
+    web.Renew(&s)
+    const seen = s.Eye
+    perform(&s, m, scene, seen)
+    s.Group = 9
+    if beside > 0.05 { crew(&s, m, eye, frame, time) }
+    s.Group = 0
+}
+
+fn rolled(f math.Axes, a f64) math.Axes {
+    const c = math.Cosine(a)
+    const k = math.Sine(a)
+    math.Axes { Side = math.Add(math.Scale(f.Side, c), math.Scale(f.Up, k)) Up = math.Subtract(math.Scale(f.Up, c), math.Scale(f.Side, k)) Ahead = f.Ahead }
+}
+
+/// The camera at work, with the edges of what it sees.
+fn crew(&s web.Scene, m Model, eye math.Vec3, frame math.Axes, time f64) void {
+    // Its lens looks along the third axis.
+    const base = web.Rigid { A = math.Scale(frame.Side, -1.0) B = frame.Up C = frame.Ahead T = eye }
+    for z in [-1.9, -1.4, -0.9] {
+        for y in [-0.25, 0.25] {
+            for x in [-0.25, 0.25] { cast(&s, m, within(base, at(x, y, z), 0.98), grey(0.13), none()) }
+        }
+    }
+    cast(&s, m, within(base, at(0.0, 0.0, -0.45), 0.9), grey(0.04), none())
+    cast(&s, m, within(base, at(0.0, 0.0, -0.1), 1.1), orange(), none())
+    cast(&s, m, within(base, at(0.42, 0.3, -1.9), 0.3), at(1.8, 0.05, 0.02), at(5.0, 0.2, 0.08))
+    for z in [-1.95, -0.95] {
+        var n i32 = 0
+        while n < 8 {
+            const a = f64.From(n) * 0.785398 + time * 4.0
+            cast(&s, m, within(web.Join(base, web.Join(web.Moved(at(0.0, 0.98, z)), web.TurnX(a))), at(0.0, 0.34, 0.0), 0.5), at(1.3, 1.25, 1.15) if n % 2 == 0 else grey(0.1), none())
+            n += 1
+        }
+    }
+    const thin = 0.05 * math.Smooth(0.3, 1.0, outside(time)) + 0.0005
+    const high = 1.0 / math.Most(0.6, 1.2 * m.Film.Zoom)
+    for x in [-1.7, 1.7] {
+        for y in [-1.0, 1.0] {
+            const way = math.Unit(at(x * high, y * high, 1.0))
+            const side_ = math.Unit(math.Cross(at(0.0, 1.0, 0.0), way))
+            const up = math.Cross(way, side_)
+            const bar = web.Rigid { A = math.Scale(side_, thin) B = math.Scale(up, thin) C = math.Scale(way, 9.0) T = math.Scale(way, 2.6) }
+            cast(&s, m, web.Join(base, bar), orange(), at(2.6, 0.9, 0.12))
+        }
+    }
+}

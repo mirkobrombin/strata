@@ -9,6 +9,8 @@ struct Block {
     At math.Vec3
     Size f64
     Yaw f64
+    /// Turns it around the axis that points right.
+    Pitch f64
     Tint math.Vec3
     Glow math.Vec3
     /// What the block does in its figure: 0 lies on the floor, the others are up to the figure.
@@ -16,24 +18,40 @@ struct Block {
     Phase f64
 }
 
-/// Seven figures made of the same 440 blocks, and where the page is between them.
+/// Eleven figures made of the same 440 blocks, a film, and where the page is between them.
 @layout(c)
 struct Model {
     Mesh i32
+    /// The page that shows the figures: 0 is about Strata, 1 is the gallery.
+    Page i32
     /// Room for the blocks of every figure, 440 for each. The host owns it.
     Blocks *Block
-    Used [7]usize
+    Used [11]usize
     Shown f64
     Clock f64
     Intro f64
     PointerX f64
     PointerY f64
     Held [10]f64
+    Film Film
 }
 
 fn blockCount() usize { 440 }
 
-fn figureCount() usize { 7 }
+fn figureCount() usize { 11 }
+
+/// The figure at each place of the page. The film plays inside the camera, so both places have the same one.
+fn figureOf(m Model, place usize) usize {
+    if m.Page == 1 {
+        const shelves = [0.0, 8.0, 9.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
+        return web.Place(shelves[place])
+    }
+    const order = [0.0, 2.0, 1.0, 7.0, 7.0, 3.0, 4.0, 5.0, 6.0]
+    web.Place(order[place])
+}
+
+/// The place of the page where the film plays.
+fn cinema() f64 { 4.0 }
 
 /// Half of the side of a block. A cell of a figure is as wide as a block.
 fn half() f64 { 0.25 }
@@ -92,7 +110,7 @@ fn side(&c web.Clay, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, out mat
 }
 
 fn ground(&s web.Scene, &c web.Clay) void {
-    web.Panel(&c, at(-150.0, 0.0, 150.0), at(150.0, 0.0, 150.0), at(150.0, 0.0, -150.0), at(-150.0, 0.0, -150.0), web.Paint(2.0, 0.29, 0.0, 0), 10.0)
+    web.Panel(&c, at(-300.0, 0.0, 300.0), at(300.0, 0.0, 300.0), at(300.0, 0.0, -300.0), at(-300.0, 0.0, -300.0), web.Paint(2.0, 0.29, 0.0, 0), 20.0)
     web.Seal(&s, &c)
     web.Sort(&s)
     web.Ship(&s, &c)
@@ -104,6 +122,22 @@ fn ground(&s web.Scene, &c web.Clay) void {
     while i < 16 {
         s.Sizes[i * 4] = 0.5
         i += 1
+    }
+}
+
+/// What the visitor wants from the film. A `seek` below zero leaves the time alone. Returns the time of the film.
+extern c fn Direct(model *Model, seek f64, rate f64, zoom f64, x f64, y f64) f64 as blocks_direct {
+    // SAFETY: The host owns the model for the whole program.
+    unsafe {
+        if seek >= 0.0 {
+            (*model).Film.Time = math.Least(seek, filmLong() - 0.01)
+            (*model).Film.Warm = false
+        }
+        (*model).Film.RateGoal = rate
+        (*model).Film.ZoomGoal = zoom
+        (*model).Film.GoalX = x
+        (*model).Film.GoalY = y
+        return (*model).Film.Time
     }
 }
 
@@ -119,8 +153,20 @@ extern c fn Frame(s *web.Scene, t *web.Stage, model *Model, seconds f64, wanted 
     unsafe {
         step(&*model, seconds, wanted, x, y, held)
         const aspect = f64.From((*t).W) / f64.From((*t).H)
-        look(&*s, *model, aspect, aside, raise)
-        show(&*s, *model, aspect)
+        const live = dive(*model) > 0.93
+        stepFilm(&(*model).Film, seconds, live)
+        if live {
+            cue(&*t, &(*model).Film)
+            roll(&*s, *model, aspect)
+            (*model).Film.Warm = true
+        } else {
+            if (*model).Film.Warm {
+                web.Cut(&*t)
+                (*model).Film.Warm = false
+            }
+            look(&*s, *model, aspect, aside, raise)
+            show(&*s, *model, aspect)
+        }
         web.Show(&*t, &*s)
     }
 }
@@ -128,7 +174,7 @@ extern c fn Frame(s *web.Scene, t *web.Stage, model *Model, seconds f64, wanted 
 fn step(&m Model, seconds f64, wanted f64, x f64, y f64, held i32) void {
     m.Clock = m.Clock + seconds
     m.Intro = math.Least(1.0, m.Intro + seconds / 2.4)
-    m.Shown = m.Shown + (math.Clamp(wanted, 0.0, 6.0) - m.Shown) * math.Ease(6.0, seconds)
+    m.Shown = m.Shown + (math.Clamp(wanted, 0.0, 8.0) - m.Shown) * math.Ease(6.0, seconds)
     m.PointerX = m.PointerX + (x - m.PointerX) * math.Ease(12.0, seconds)
     m.PointerY = m.PointerY + (y - m.PointerY) * math.Ease(12.0, seconds)
     var i usize = 0
@@ -142,16 +188,20 @@ fn step(&m Model, seconds f64, wanted f64, x f64, y f64, held i32) void {
 }
 
 /// The figure below the shown one, and how far the next one has come.
-fn between(shown f64) usize { web.Place(math.Clamp(math.Floor(shown), 0.0, 5.0)) }
+fn between(shown f64) usize { web.Place(math.Clamp(math.Floor(shown), 0.0, 7.0)) }
+
+/// How near the film is, from zero to one.
+fn dive(m Model) f64 { 0.0 if m.Page == 1 else math.Clamp(1.0 - math.Magnitude(m.Shown - cinema()), 0.0, 1.0) }
 
 /// How much of the night figure is there.
-fn night(m Model) f64 { math.Clamp(1.0 - math.Magnitude(m.Shown - 5.0) * 1.5, 0.0, 1.0) }
+fn night(m Model) f64 { 0.0 if m.Page == 1 else math.Clamp(1.0 - math.Magnitude(m.Shown - 7.0) * 1.5, 0.0, 1.0) }
 
 /// Where the camera looks: the height of the middle, the radius of the figure, and the turn and the tilt of the view.
 fn views(figure usize) [4]f64 {
     const all = [
         [2.5, 3.5, 0.785, 0.615], [0.6, 5.7, 0.62, 0.60], [1.0, 4.6, 0.95, 0.42], [0.6, 5.7, 0.70, 0.80],
-        [3.4, 5.9, 0.42, 0.36], [3.3, 4.5, 0.45, 0.32], [4.9, 5.6, 0.785, 0.42]
+        [3.4, 5.9, 0.42, 0.36], [3.3, 4.5, 0.45, 0.32], [4.9, 5.6, 0.785, 0.42], [3.9, 5.1, 0.72, 0.30],
+        [3.7, 4.9, 0.52, 0.26], [2.9, 4.9, 0.36, 0.26], [4.4, 5.0, 0.60, 0.30]
     ]
     all[figure]
 }
@@ -162,8 +212,8 @@ fn lean(v f64) f64 { v * (1.0 - math.Smooth(1.0, 2.5, math.Magnitude(v))) }
 fn look(&s web.Scene, m Model, aspect f64, aside f64, raise f64) void {
     const low = between(m.Shown)
     const part = math.Smooth(0.0, 1.0, m.Shown - web.Count(low))
-    const a = views(low)
-    const b = views(low + 1)
+    const a = views(figureOf(m, low))
+    const b = views(figureOf(m, low + 1))
     const height = web.Mix(a[0], b[0], part)
     const radius = web.Mix(a[1], b[1], part)
     const yaw = web.Mix(a[2], b[2], part) + 0.05 * math.Sine(m.Clock * 0.35) + lean(m.PointerX) * 0.05
@@ -171,34 +221,65 @@ fn look(&s web.Scene, m Model, aspect f64, aside f64, raise f64) void {
     const flat = math.Cosine(tilt)
     const back = at(math.Sine(yaw) * flat, math.Sine(tilt), math.Cosine(yaw) * flat)
     const room = math.Least(aspect * (1.0 - math.Magnitude(aside)), 1.0 - math.Magnitude(raise))
-    const far = s.Lens * radius / math.Most(room, 0.2)
+    const far = 3.4 * radius / math.Most(room, 0.2)
+    s.Lens = 3.4
     s.Frame = math.LookAlong(math.Scale(back, -1.0))
-    const shift = math.Add(math.Scale(s.Frame.Side, -aside * aspect * far / s.Lens), math.Scale(s.Frame.Up, -raise * far / s.Lens))
+    const shift = math.Add(math.Scale(s.Frame.Side, -aside * aspect * far / 3.4), math.Scale(s.Frame.Up, -raise * far / 3.4))
     s.Eye = math.Add(math.Add(at(0.0, height, 0.0), math.Scale(back, far)), shift)
     s.Clock = m.Clock
     const dark = night(m)
     s.Sun = math.Unit(at(-0.55, web.Mix(0.95, 0.75, dark), 0.42))
     s.Sunlight = web.Mix(1.0, 0.02, dark)
     s.Exposure = -web.Mix(7.2, 2.2, dark)
+    s.Bare = 0
+    s.BareOld = 0
+    // Around the camera the sky takes the color of the ground.
+    s.Mist = at(0.75, 0.2, 0.025)
+    s.Thick = 0.0 if m.Page == 1 else 0.0012 * math.Smooth(2.4, 3.0, m.Shown) * math.Smooth(5.0, 4.5, m.Shown)
+    // The view goes into the lens of the camera, whose glass is black.
+    const near = dive(m)
+    const e = math.Smooth(0.42, 0.93, near)
+    if e <= 0.0 return
+    s.Thick = web.Mix(s.Thick, 0.0035, e)
+    const glass = at(0.0, 3.75, 3.62)
+    const gap = math.Subtract(s.Eye, glass)
+    // The lens seems to grow evenly.
+    const reach = 1.0 / web.Mix(1.0 / math.Length(gap), 3.3, e * e * e * e)
+    const way = math.Unit(math.Between(math.Unit(gap), at(0.0, 0.0, 1.0), math.Smooth(0.0, 0.75, e)))
+    const before = s.Frame.Ahead
+    s.Eye = math.Add(glass, math.Scale(way, reach))
+    s.Frame = math.LookAlong(math.Between(before, math.Scale(way, -1.0), math.Smooth(0.0, 0.25, e)))
+    s.Lens = web.Mix(3.4, 1.4, e)
+    s.Exposure = s.Exposure - 7.0 * math.Smooth(0.74, 0.92, near)
 }
 
 fn show(&s web.Scene, m Model, aspect f64) void {
     web.Renew(&s)
     const low = between(m.Shown)
-    const part = m.Shown - web.Count(low)
+    var part = m.Shown - web.Count(low)
+    // The view leaves the lens before the camera falls apart.
+    if m.Page == 0 && low == 3 { part = 0.0 }
+    if m.Page == 0 && low == 4 { part = math.Clamp((part - 0.5) * 2.0, 0.0, 1.0) }
     const reach = math.Unit(math.Add(s.Frame.Ahead, math.Add(math.Scale(s.Frame.Side, m.PointerX * aspect / s.Lens), math.Scale(s.Frame.Up, m.PointerY / s.Lens))))
     var i usize = 0
     var n i32 = 0
     while i < blockCount() {
-        var now = alive(m, low, i)
+        var now = alive(m, figureOf(m, low), i)
         const chance = web.Hash(n, 71)
         if part > 0.001 {
-            const next = alive(m, low + 1, i)
+            const next = alive(m, figureOf(m, low + 1), i)
             now = between2(now, next, math.Smooth(0.0, 1.0, math.Clamp((part - 0.45 * chance) / 0.55, 0.0, 1.0)), chance)
         }
         if m.Intro < 1.0 { now = falling(now, m.Intro, chance) }
-        now = touched(now, s.Eye, reach)
-        if now.Size > 0.01 { web.Put(&s, m.Mesh, now.At, now.Size, now.Yaw, now.Tint, now.Glow) }
+        if dive(m) < 0.4 { now = touched(now, s.Eye, reach) }
+        if now.Size > 0.01 {
+            if now.Pitch == 0.0 {
+                web.Put(&s, m.Mesh, now.At, now.Size, now.Yaw, now.Tint, now.Glow)
+            } else {
+                const lean = web.Join(web.Moved(now.At), web.Join(web.Turned(now.Pitch, now.Yaw, 0.0), web.Grown(now.Size)))
+                cast(&s, m, lean, now.Tint, now.Glow)
+            }
+        }
         i += 1
         n += 1
     }
@@ -215,6 +296,7 @@ fn between2(a Block, b Block, t f64, chance f64) Block {
     r.At = math.Add(math.Between(a.At, b.At, t), at((chance - 0.5) * hop * 2.0, hop * (0.8 + 1.8 * chance), 0.0))
     r.Size = web.Mix(a.Size, b.Size, t) * (1.0 - 0.25 * hop)
     r.Yaw = web.Mix(a.Yaw, b.Yaw, t) + (1.5707963 if chance > 0.5 else -1.5707963) * t
+    r.Pitch = web.Mix(a.Pitch, b.Pitch, t)
     r.Tint = math.Between(a.Tint, b.Tint, t)
     r.Glow = math.Between(a.Glow, b.Glow, t)
     r

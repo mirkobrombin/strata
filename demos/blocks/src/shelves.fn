@@ -1,0 +1,245 @@
+package strata.blocks
+
+import strata.math
+import strata.web
+
+
+
+/// A machine for games. Its picture is 14 points wide and 10 high, and Phase says how the front of a side goes.
+fn cabinet(&m Model) void {
+    var y f64 = 0.0
+    while y < 15.0 {
+        var front = 2.0
+        if y == 5.0 || y == 6.0 { front = 3.0 }
+        if y > 6.0 && y < 12.0 { front = 1.0 }
+        var z = -2.0
+        while z <= front {
+            for x in [-4.0, 4.0] { add(&m, 8, cell(x, y, z), orange() if z == front else grey(0.12), 1, 0.0) }
+            z += 1.0
+        }
+        y += 1.0
+    }
+    var x f64 = -3.0
+    while x < 4.0 {
+        for low in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            const slot = low == 2.0 && math.Magnitude(x) == 1.0
+            add(&m, 8, cell(x, low, 2.0), at(1.8, 0.9, 0.15) if slot else grey(0.07), 3 if slot else 1, 0.0)
+        }
+        add(&m, 8, cell(x, 5.0, 3.0), grey(0.16), 1, 0.0)
+        for z in [2.0, 3.0] { add(&m, 8, cell(x, 6.0, z), grey(0.22), 1, 0.0) }
+        for high in [12.0, 13.0, 14.0] { add(&m, 8, cell(x, high, 2.0), at(1.9, 0.95, 0.12) if high == 13.0 else orange(), 4 if high == 13.0 else 1, x) }
+        for z in [-2.0, -1.0, 0.0, 1.0] { add(&m, 8, cell(x, 14.0, z), grey(0.12), 1, 0.0) }
+        x += 1.0
+    }
+    // The stick and two buttons.
+    add(&m, 8, at(-0.9, 3.72, 1.3), grey(0.5), 5, 0.4)
+    add(&m, 8, at(-0.9, 4.02, 1.3), at(1.9, 0.06, 0.03), 5, 0.62)
+    add(&m, 8, at(0.5, 3.58, 1.3), at(1.6, 1.6, 1.6), 6, 0.5)
+    add(&m, 8, at(1.1, 3.58, 1.3), at(1.9, 1.0, 0.1), 6, 0.5)
+    var row f64 = 0.0
+    while row < 10.0 {
+        var column f64 = 0.0
+        while column < 14.0 {
+            add(&m, 8, at((column - 6.5) * 0.25, 3.62 + row * 0.25, 0.12), grey(0.03), 2, row * 14.0 + column)
+            column += 1.0
+        }
+        row += 1.0
+    }
+}
+
+/// From zero to one and back, at a steady pace.
+fn swing(v f64) f64 { math.Magnitude(v - 2.0 * math.Floor(v * 0.5 + 0.5)) }
+
+/// The machine plays by itself: a ball, a bat that follows it, and bricks that go one by one.
+fn arcade(b Block, clock f64) Block {
+    var r = b
+    const ball = swing(clock * 0.53) * 13.0
+    if b.Role == 2 {
+        const row = math.Floor(b.Phase / 14.0)
+        const column = b.Phase - row * 14.0
+        r.Size = 0.5
+        var tint = at(0.010, 0.012, 0.03)
+        var glow = 0.0
+        const high = 1.0 + swing(clock * 0.83) * 5.0
+        if row > 6.0 {
+            const brick = math.Whole(column * 0.5 - 0.25) + math.Whole(row) * 10
+            const gone = clock / 24.0 - math.Floor(clock / 24.0)
+            if web.Hash(brick, 31) * 0.9 + 0.08 > gone {
+                tint = at(1.9, 0.10, 0.04) if row == 9.0 else (orange() if row == 8.0 else at(1.8, 1.0, 0.1))
+                if math.Whole(column) % 2 == 1 { tint = math.Scale(tint, 0.72) }
+                glow = 0.5
+            }
+        }
+        if row == 0.0 && math.Magnitude(column - math.Clamp(ball, 1.5, 11.5)) < 2.0 {
+            tint = at(0.5, 1.5, 1.8)
+            glow = 0.6
+        }
+        if math.Magnitude(row - high) < 0.51 && math.Magnitude(column - ball) < 0.51 {
+            tint = at(2.0, 2.0, 2.0)
+            glow = 0.8
+        }
+        r.Tint = tint
+        r.Glow = math.Scale(tint, glow)
+        return r
+    }
+    if b.Role == 3 { r.Glow = math.Scale(b.Tint, 0.4 + 0.3 * math.Sine(clock * 3.0)) }
+    if b.Role == 4 { r.Glow = math.Scale(b.Tint, 0.9 if math.Sine(clock * 5.0 - b.Phase) > 0.0 else 0.2) }
+    if b.Role == 5 {
+        r.Size = b.Phase
+        r.At.X = b.At.X + (b.At.Y - 3.5) * 0.35 * math.Sine(clock * 1.7)
+    }
+    if b.Role == 6 { r.Size = b.Phase }
+    r
+}
+
+/// A cinema: a screen of 24 by 14 points, its frame and two rows of seats.
+fn theatre(&m Model) void {
+    var row f64 = 0.0
+    while row < 14.0 {
+        var column f64 = 0.0
+        while column < 24.0 {
+            add(&m, 9, at((column - 11.5) * 0.3, 1.65 + row * 0.3, -2.0), grey(0.05), 2, row * 24.0 + column)
+            column += 1.0
+        }
+        row += 1.0
+    }
+    var x f64 = -7.5
+    while x < 8.0 {
+        for y in [2.0, 11.0] { add(&m, 9, cell(x, y, -4.0), grey(0.07), 1, 0.0) }
+        x += 1.0
+    }
+    for side in [-7.5, 7.5] {
+        var y f64 = 3.0
+        while y < 11.0 {
+            add(&m, 9, cell(side, y, -4.0), grey(0.07), 1, 0.0)
+            y += 1.0
+        }
+    }
+    for foot in [-5.5, 5.5] {
+        for y in [0.0, 1.0] { add(&m, 9, cell(foot, y, -4.0), grey(0.07), 1, 0.0) }
+    }
+    for z in [2.0, 5.0] {
+        x = -6.0
+        while x < 7.0 {
+            add(&m, 9, cell(x, 0.0, z), at(0.9, 0.03, 0.02), 1, 0.0)
+            add(&m, 9, cell(x, 1.0, z + 1.0), at(0.9, 0.03, 0.02), 1, 0.0)
+            x += 2.0
+        }
+    }
+}
+
+fn inside(x f64, y f64, w f64, h f64) bool { x * x / (w * w) + y * y / (h * h) < 1.0 }
+
+/// The film on the screen: the two walk hand in hand, then a shadow comes for her.
+fn screened(b Block, clock f64) Block {
+    var r = b
+    if b.Role != 2 return r
+    r.Size = 0.6
+    const y = math.Floor(b.Phase / 24.0)
+    const x = b.Phase - y * 24.0
+    const time = clock - 15.0 * math.Floor(clock / 15.0)
+    const dusk = math.Smooth(7.0, 8.5, time) * math.Smooth(15.0, 14.4, time)
+    const taken = math.Smooth(10.0, 13.0, time)
+    var tint = math.Between(at(1.5, 0.95, 0.5), at(0.10, 0.12, 0.38), dusk)
+    if y < 3.0 { tint = math.Between(at(0.16, 0.62, 0.06), at(0.02, 0.13, 0.08), dusk) }
+    if y == 0.0 { tint = math.Between(at(0.75, 0.42, 0.16), at(0.12, 0.08, 0.10), dusk) }
+    // Hills far away go by.
+    const hill = 4.2 + 1.3 * math.Sine((x + math.Floor(clock * 2.0 * (1.0 - dusk))) * 0.45)
+    if y >= 3.0 && y < hill { tint = math.Between(at(0.55, 0.62, 0.22), at(0.05, 0.08, 0.20), dusk) }
+    // The shadow comes from the right.
+    const near = web.Mix(30.0, 18.5, math.Smooth(7.8, 10.0, time)) + taken * 9.0
+    const cloak = inside(x - near, y - 4.0, 4.4, 8.6)
+    if cloak { tint = at(0.004, 0.003, 0.012) }
+    if y == 9.0 && (x == math.Floor(near - 1.5) || x == math.Floor(near + 1.5)) { tint = at(2.0, 2.0, 1.7) }
+    const step = 1.0 if dusk < 0.5 else 0.0
+    const him = y - 1.0 - step * math.Floor(1.99 * math.Magnitude(math.Sine(clock * 4.0)))
+    const her = y - 1.0 - step * math.Floor(1.99 * math.Magnitude(math.Sine(clock * 4.0 + 0.8))) - math.Floor(taken * 3.0)
+    const hx = x - 7.0
+    const wx = x - 14.0 - math.Floor(taken * 14.0)
+    if him >= 0.0 {
+        if inside(hx, him - 1.6, 3.6, 3.9) || math.Magnitude(hx) == 2.0 && him < 8.0 && him > 3.0 { tint = at(1.9, 0.62, 0.05) }
+        if inside(hx, him, 1.8, 1.8) { tint = at(1.8, 1.3, 0.7) }
+        if him == 3.0 && math.Magnitude(hx) == 1.0 { tint = at(0.01, 0.005, 0.005) }
+        // He cries when she is gone.
+        if taken > 0.3 && math.Magnitude(hx) == 1.0 && him == 2.0 - math.Floor(2.99 * (clock * 1.4 - math.Floor(clock * 1.4))) { tint = at(0.5, 1.3, 2.0) }
+    }
+    if her >= 0.0 {
+        if inside(wx, her - 1.6, 3.6, 3.9) { tint = at(1.7, 1.55, 1.6) }
+        if math.Magnitude(wx) == 1.0 && her > 4.0 && her < 9.0 { tint = at(1.7, 1.55, 1.6) if her < 6.0 || her == 8.0 else at(1.9, 0.6, 0.7) }
+        if her == 3.0 && math.Magnitude(wx) == 1.0 { tint = at(0.01, 0.005, 0.01) }
+    }
+    // A heart between the two.
+    const px = math.Magnitude(x - 10.5)
+    const lift = y - 9.0 - math.Floor(math.Smooth(2.0, 6.0, time) * 1.5)
+    const heart = px < 1.0 && lift >= 0.0 && lift < 2.0 || px < 2.0 && lift >= 1.0 && lift < 3.0
+    if heart && time > 2.0 && time < 6.6 { tint = at(1.9, 0.08, 0.12) }
+    r.Tint = tint
+    r.Glow = math.Scale(tint, 0.35)
+    r
+}
+
+/// An atom: a heart of blocks and three rings. On a ring, At keeps the ring and the angle.
+fn atom(&m Model) void {
+    var x f64 = -2.0
+    while x < 3.0 {
+        var y f64 = -2.0
+        while y < 3.0 {
+            var z f64 = -2.0
+            while z < 3.0 {
+                const far = x * x + y * y + z * z
+                if far < 6.5 && far > 1.5 {
+                    const which = math.Whole(math.Magnitude(x + y * 3.0 + z * 5.0)) % 2
+                    add(&m, 10, at(x * 0.42, y * 0.42, z * 0.42), orange() if which == 0 else grey(0.1), 3, web.Hash(math.Whole(x * 7.0 + y * 31.0 + z * 3.0 + 200.0), 5))
+                }
+                z += 1.0
+            }
+            y += 1.0
+        }
+        x += 1.0
+    }
+    for ring in [0.0, 1.0, 2.0] {
+        var k f64 = 0.0
+        while k < 64.0 {
+            add(&m, 10, at(ring, 0.0, k * 0.09817477), grey(0.14), 2, 0.0)
+            k += 1.0
+        }
+        for x in [-0.5, 0.5] {
+            for y in [-0.5, 0.5] {
+                for z in [-0.5, 0.5] { add(&m, 10, at(ring, x + y * 10.0, z), at(1.8, 1.7, 1.5), 4, 0.0) }
+            }
+        }
+    }
+}
+
+/// A place on one of the three rings. The first stands almost flat and the others lean to both sides.
+fn onRing(ring f64, angle f64, reach f64) math.Vec3 {
+    const lean = [0.32, 2.42, 4.51][web.Place(ring)]
+    const flat = math.Cosine(angle) * reach
+    const deep = math.Sine(angle) * reach
+    at(flat * math.Cosine(lean) + deep * 0.24 * math.Sine(lean), 4.4 + flat * math.Sine(lean) - deep * 0.24 * math.Cosine(lean), deep * 0.97)
+}
+
+fn orbiting(b Block, clock f64) Block {
+    var r = b
+    if b.Role == 3 {
+        const beat = 1.0 + 0.05 * math.Sine(clock * 2.6 + b.Phase * 6.3)
+        const turn = clock * 0.35
+        r.At = at((b.At.X * math.Cosine(turn) + b.At.Z * math.Sine(turn)) * beat, 4.4 + b.At.Y * beat, (b.At.Z * math.Cosine(turn) - b.At.X * math.Sine(turn)) * beat)
+        r.Yaw = turn
+        r.Size = 0.82
+    }
+    if b.Role == 2 {
+        r.At = onRing(b.At.X, b.At.Z, 3.6)
+        r.Size = 0.34
+        r.Yaw = -b.At.Z
+    }
+    if b.Role == 4 {
+        const angle = clock * (1.1 + 0.25 * b.At.X) + b.At.X * 2.1
+        const high = -0.5 if b.At.Y < 0.0 else 0.5
+        const wide = b.At.Y - high * 10.0
+        r.At = math.Add(onRing(b.At.X, angle, 3.6), math.Scale(at(wide, high, b.At.Z), 0.27))
+        r.Size = 0.54
+        r.Glow = at(0.5, 0.45, 0.35)
+    }
+    r
+}

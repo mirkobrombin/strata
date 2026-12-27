@@ -1,0 +1,55 @@
+package strata.blocks
+
+import strata.math
+import strata.web
+
+/// Prepares the engine and makes the blocks, before an editor adds its own shapes.
+extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) void as blocks_make {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { Start(s, t, c, model) }
+}
+
+/// Shows a moment of the chase without drawing it, so that an editor can add to it. The editor starts the frame.
+extern c fn Play(s *web.Scene, t *web.Stage, model *Model, time f64) void as blocks_play {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*model).Film.Time = time
+        (*model).Film.Zoom = 1.0
+        (*model).Film.Warm = false
+        // The cameras are framed for the shape that a film has.
+        roll(&*s, *model, 16.0 / 9.0)
+    }
+}
+
+/// When a take starts, or the length of the chase after the last one.
+extern c fn Shot(which i32) f64 as blocks_shot {
+    if which < 1 return 0.0
+    if which > 8 return filmLong()
+    takeEnds()[web.Place(f64.From(which - 1))]
+}
+
+/// A name that an editor shows, or nothing: 0 for takes, 1 for parts and 2 for materials.
+extern c fn Name(kind i32, which i32) *const u8 as blocks_name {
+    const at = web.Place(f64.From(which))
+    // SAFETY: The texts live as long as the program.
+    unsafe {
+        if kind == 0 && which < 9 {
+            return [cString("1 In front of the car"), cString("2 Behind the lamps"), cString("3 From the roofs"), cString("4 On the road"), cString("5 Over the train"),
+                cString("6 The crash"), cString("7 Around the blast"), cString("8 The towers fall"), cString("9 The climb")][at]
+        }
+        if kind == 1 && which < 9 {
+            return [cString("The orange car"), cString("First pursuer"), cString("Second pursuer"), cString("The ramp"), cString("The train"), cString("Falling towers"),
+                cString("Dust"), cString("Fire and sparks"), cString("The film camera")][at]
+        }
+        if kind == 2 && which < 2 return [cString("Floor"), cString("Block")][at]
+        return cString("")
+    }
+}
+
+/// How far a part reaches from its middle, so that a click can find it, or zero for one that has no body.
+extern c fn Reach(which i32) f64 as blocks_reach {
+    if which < 3 return 3.2
+    if which == 3 return 4.5
+    if which == 8 return 1.6
+    0.0
+}

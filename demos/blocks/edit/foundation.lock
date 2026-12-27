@@ -1,0 +1,17 @@
+format foundation.lock/v1
+root strata.blocks.edit 0.5.0
+target linux
+native c edit - sha256:3787497a30c476ee94078c6f6eaaa828a76021994b37ed9eb51cadb3ce38e66d
+package strata.blocks 0.5.0 sha256:80e537b8d140c63d31a8cce4552db0410ff32021d4d93bf3fbbeecf11f29e7d1 path ..
+package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../../../math
+package strata.studio 0.5.0 sha256:67f85521696a1fd3909cb078ed39a6d6cc5139e8333b34181351e4be2cc117aa path ../../../studio
+package strata.web 0.5.0 sha256:622bded54b0c71900348aa07e4ed2c8833b0ba87860a67c22516b1bfadcdad27 path ../../../web
+edge strata.blocks strata.math
+edge strata.blocks strata.web
+edge strata.blocks.edit strata.blocks
+edge strata.blocks.edit strata.math
+edge strata.blocks.edit strata.studio
+edge strata.blocks.edit strata.web
+edge strata.studio strata.math
+edge strata.studio strata.web
+edge strata.web strata.math

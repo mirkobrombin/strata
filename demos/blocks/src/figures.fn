@@ -7,8 +7,8 @@ import strata.web
 fn add(&m Model, figure usize, place math.Vec3, tint math.Vec3, role i32, phase f64) void {
     const n = m.Used[figure]
     if n >= blockCount() return
-    // SAFETY: The host owns room for 440 blocks of seven figures, and n is below 440.
-    unsafe { *(m.Blocks + figure * blockCount() + n) = Block { At = place Size = 1.0 Yaw = 0.0 Tint = tint Glow = none() Role = role Phase = phase } }
+    // SAFETY: The host owns room for 440 blocks of eleven figures, and n is below 440.
+    unsafe { *(m.Blocks + figure * blockCount() + n) = Block { At = place Size = 1.0 Yaw = 0.0 Pitch = 0.0 Tint = tint Glow = none() Role = role Phase = phase } }
     m.Used[figure] = n + 1
 }
 
@@ -20,6 +20,10 @@ fn figures(&m Model) void {
     window(&m)
     tree(&m)
     layers(&m)
+    movie(&m)
+    cabinet(&m)
+    theatre(&m)
+    atom(&m)
     var i usize = 0
     while i < figureCount() {
         rest(&m, i)
@@ -253,8 +257,70 @@ fn layers(&m Model) void {
     }
 }
 
+/// A film camera on three legs. Its reels turn, and the glass of its lens is black.
+fn movie(&m Model) void {
+    var y i32 = 5
+    while y < 10 {
+        for x in [-1.5, -0.5, 0.5, 1.5] {
+            var z f64 = -4.0
+            while z < 4.0 {
+                const band = y == 8
+                add(&m, 7, cell(x, f64.From(y), z), orange() if band else grey(0.17), 1, 0.0)
+                z += 1.0
+            }
+        }
+        y += 1
+    }
+    // The lens: a tube, a wider rim and the glass at its bottom.
+    for x in [-1.5, -0.5, 0.5, 1.5] {
+        for h in [5.5, 6.5, 7.5, 8.5] {
+            const rim = math.Magnitude(x) > 1.0 || h < 6.0 || h > 8.0
+            const corner = math.Magnitude(x) > 1.0 && (h < 6.0 || h > 8.0)
+            if !corner {
+                if rim {
+                    for z in [4.0, 5.0, 6.0] { add(&m, 7, cell(x, h, z), grey(0.06) if z < 6.0 else grey(0.3), 1, 0.0) }
+                } else {
+                    for z in [4.0, 5.0] { add(&m, 7, cell(x, h, z), at(0.004, 0.004, 0.006), 1, 0.0) }
+                }
+            }
+        }
+    }
+    for x in [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5] { add(&m, 7, cell(x, 9.6, 6.6), grey(0.08), 1, 0.0) }
+    // Two reels with a hub and spokes. Phase says which one a block belongs to.
+    for reel in [0.0, 1.0] {
+        var ring usize = 0
+        while ring < 3 {
+            const many = [1, 6, 16]
+            var k i32 = 0
+            while k < many[ring] {
+                const a = f64.From(k) * 6.2831853 / f64.From(many[ring])
+                const far = [0.0, 1.35, 2.75][ring]
+                for x in [-0.5, 0.5] {
+                    const pale = ring == 2
+                    add(&m, 7, at(x * 0.5, far * 0.5, a), at(1.25, 1.2, 1.1) if pale else (orange() if ring == 0 else grey(0.1)), 2, reel)
+                }
+                k += 1
+            }
+            ring += 1
+        }
+    }
+    // The head and the legs.
+    for x in [-0.5, 0.5] {
+        for z in [-0.5, 0.5] { add(&m, 7, cell(x, 4.0, z), grey(0.08), 1, 0.0) }
+    }
+    for turn in [0.5236, 2.618, 4.7124] {
+        var k f64 = 0.0
+        while k < 8.0 {
+            const out = 0.5 + k * 0.62
+            add(&m, 7, cell(math.Cosine(turn) * out, 3.5 - k * 0.5, -math.Sine(turn) * out), grey(0.28), 3, 0.0)
+            k += 1.0
+        }
+    }
+    add(&m, 7, cell(1.5, 10.0, -4.0), at(1.8, 0.05, 0.02), 4, 0.0)
+}
+
 fn kept(m Model, figure usize, i usize) Block {
-    // SAFETY: The host owns room for 440 blocks of seven figures.
+    // SAFETY: The host owns room for 440 blocks of eleven figures.
     unsafe { return *(m.Blocks + figure * blockCount() + i) }
 }
 
@@ -283,6 +349,23 @@ fn alive(m Model, figure usize, i usize) Block {
     }
     if figure == 4 { b = pictured(b, clock) }
     if figure == 5 { b = haunted(b, clock) }
+    if figure == 7 {
+        if b.Role == 2 {
+            // The place of a block of a reel is kept as its side, its distance from the hub and its angle.
+            const a = b.At.Z + clock * 1.6
+            const reach = b.At.Y
+            b.Pitch = -a
+            b.At = at(b.At.X, 6.55 + reach * math.Sine(a), (1.45 if b.Phase > 0.5 else -1.75) + reach * math.Cosine(a))
+        }
+        if b.Role == 3 { b.Size = 0.8 }
+        if b.Role == 4 {
+            b.Size = 0.7
+            b.Glow = math.Scale(at(4.0, 0.16, 0.06), 1.0 if math.Sine(clock * 5.0) > 0.0 else 0.05)
+        }
+    }
+    if figure == 8 { b = arcade(b, clock) }
+    if figure == 9 { b = screened(b, clock) }
+    if figure == 10 { b = orbiting(b, clock) }
     if figure == 6 {
         const layer = web.Place(b.Phase)
         const held = m.Held[layer]
