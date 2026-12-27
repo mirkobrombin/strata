@@ -1,0 +1,398 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// One thing of a scene. Kinds: 0 a group, 1 a shape, 2 a lamp, 3 a camera, 4 where the player starts and 5 smoke or fire.
+@layout(c)
+struct Thing {
+    Id i32
+    /// The thing that carries it, or 0.
+    Parent i32
+    Kind i32
+    Shape i32
+    Material i32
+    /// What it does while the game runs. See roleName.
+    Role i32
+    Hidden i32
+    Locked i32
+    Folded i32
+    Name Words
+    At math.Vec3
+    /// Degrees around the three axes.
+    Turn math.Vec3
+    Size math.Vec3
+    Color math.Vec3
+    Rough f64
+    /// Share of metal, from zero to one.
+    Metal f64
+    Coat f64
+    /// How much light it gives by itself.
+    Glow f64
+    /// A lamp: how strong it is and how far it reaches. A camera: how many degrees it sees from top to foot.
+    Strong f64
+    Reach f64
+    /// Numbers for the role: a way in meters, how fast, and how much it counts.
+    Way math.Vec3
+    Pace f64
+    Worth f64
+}
+
+/// A moment of the film: the value that something has at a time. Tracks: 0 place, 1 turn, 2 size, 3 color, 4 strength or view and 5 the
+/// camera that is on from then.
+@layout(c)
+struct Moment {
+    Thing i32
+    Track i32
+    Time f64
+    Value math.Vec3
+    /// 0 is smooth, 1 moves evenly and 2 jumps.
+    Ease i32
+}
+
+/// Everything that a project saves.
+@layout(c)
+struct Project {
+    Things [400]Thing
+    Count usize
+    Next i32
+    Moments [1200]Moment
+    MomentCount usize
+    Name Words
+    /// Length of the film in seconds.
+    Long f64
+    /// The sun: degrees above the ground and around it, and how strong it is.
+    High f64
+    Around f64
+    Sun f64
+    Fog f64
+    FogColor math.Vec3
+    /// Zero lets the picture find how bright it should be.
+    Bright f64
+    /// The player: 0 sees with the eyes, 1 is seen from behind.
+    Behind i32
+    Speed f64
+    Leap f64
+}
+
+fn v(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn radians(a f64) f64 { a * 0.017453292519943295 }
+
+fn degrees(a f64) f64 { a * 57.29577951308232 }
+
+fn roleName(role i32) String {
+    if role == 1 return "Falls"
+    if role == 2 return "Spins"
+    if role == 3 return "Moves to and fro"
+    if role == 4 return "Can be collected"
+    if role == 5 return "Opens when near"
+    if role == 6 return "Chases the player"
+    if role == 7 return "Hurts"
+    if role == 8 return "Is the goal"
+    if role == 9 return "Lets people through"
+    "Stands still"
+}
+
+fn roleAbout(role i32) String {
+    if role == 1 return "It drops and can be pushed."
+    if role == 2 return "It turns around itself."
+    if role == 3 return "It carries who stands on it."
+    if role == 4 return "Touch it to take it."
+    if role == 5 return "It slides away for the player."
+    if role == 6 return "It hurts when it catches you."
+    if role == 7 return "Touching it sends you back."
+    if role == 8 return "Reach it with everything to win."
+    if role == 9 return "You can walk through it."
+    "Nobody can walk through it."
+}
+
+fn blank(kind i32) Thing {
+    Thing {
+        Id = 0 Parent = 0 Kind = kind Shape = 0 Material = 0 Role = 0 Hidden = 0 Locked = 0 Folded = 0 Name = noWords() At = v(0.0, 0.0, 0.0) Turn = v(0.0, 0.0, 0.0)
+        Size = v(1.0, 1.0, 1.0) Color = v(1.0, 1.0, 1.0) Rough = 1.0 Metal = 0.0 Coat = 0.0 Glow = 0.0 Strong = 1.0 Reach = 8.0 Way = v(0.0, 2.0, 0.0) Pace = 1.0 Worth = 1.0
+    }
+}
+
+/// Where a thing is in the list, or 400 when it is gone.
+fn indexOf(&d Project, id i32) usize {
+    var i usize = 0
+    while i < d.Count {
+        if d.Things[i].Id == id return i
+        i += 1
+    }
+    400
+}
+
+/// Adds a thing and returns its place in the list.
+fn insert(&d Project, thing Thing) usize {
+    if d.Count >= 400 return 399
+    const at = d.Count
+    d.Things[at] = thing
+    d.Next += 1
+    const id = d.Next
+    d.Things[at].Id = id
+    d.Count += 1
+    at
+}
+
+/// Takes a thing away with everything that it carries, and with its moments.
+fn erase(&d Project, id i32) void {
+    var i usize = 0
+    while i < d.Count {
+        if d.Things[i].Parent == id {
+            const child = d.Things[i].Id
+            erase(&d, child)
+            i = 0
+        } else { i += 1 }
+    }
+    const at = indexOf(&d, id)
+    if at == 400 return
+    i = at
+    while i + 1 < d.Count {
+        const next = d.Things[i + 1]
+        d.Things[i] = next
+        i += 1
+    }
+    d.Count = d.Count - 1
+    i = 0
+    while i < d.MomentCount { if d.Moments[i].Thing == id { forget(&d, i) } else { i += 1 } }
+}
+
+fn forget(&d Project, at usize) void {
+    var i = at
+    while i + 1 < d.MomentCount {
+        const next = d.Moments[i + 1]
+        d.Moments[i] = next
+        i += 1
+    }
+    if d.MomentCount > 0 { d.MomentCount = d.MomentCount - 1 }
+}
+
+/// Whether `id` is `above`, or something that it carries.
+fn inside(&d Project, id i32, above i32) bool {
+    var now = id
+    var steps = 0
+    while now != 0 && steps < 40 {
+        if now == above return true
+        const at = indexOf(&d, now)
+        if at == 400 return false
+        now = d.Things[at].Parent
+        steps += 1
+    }
+    false
+}
+
+fn turnOf(turn math.Vec3) web.Rigid { web.Turned(radians(turn.X), radians(turn.Y), radians(turn.Z)) }
+
+/// The degrees around the three axes that give a frame of three unit axes.
+fn anglesOf(m web.Rigid) math.Vec3 {
+    const lean = math.Clamp(-m.C.Y, -1.0, 1.0)
+    const x = math.Angle(lean, math.Root(math.Most(0.0, 1.0 - lean * lean)))
+    v(tidy(degrees(x)), tidy(degrees(math.Angle(m.C.X, m.C.Z))), tidy(degrees(math.Angle(m.A.Y, m.B.Y))))
+}
+
+fn frameOf(thing Thing) web.Rigid {
+    const t = turnOf(thing.Turn)
+    web.Rigid { A = math.Scale(t.A, thing.Size.X) B = math.Scale(t.B, thing.Size.Y) C = math.Scale(t.C, thing.Size.Z) T = thing.At }
+}
+
+/// Where a thing stands in the world, with what carries it.
+fn worldOf(&d Project, at usize) web.Rigid {
+    var m = frameOf(d.Things[at])
+    var up = d.Things[at].Parent
+    var steps = 0
+    while up != 0 && steps < 40 {
+        const i = indexOf(&d, up)
+        if i == 400 return m
+        m = web.Join(frameOf(d.Things[i]), m)
+        up = d.Things[i].Parent
+        steps += 1
+    }
+    m
+}
+
+/// The frame of what carries a thing.
+fn carrier(&d Project, at usize) web.Rigid {
+    const up = d.Things[at].Parent
+    if up == 0 return web.Still()
+    const i = indexOf(&d, up)
+    if i == 400 return web.Still()
+    worldOf(&d, i)
+}
+
+/// The frame that undoes another one, also when it is stretched.
+fn undone(m web.Rigid) web.Rigid {
+    const bc = math.Cross(m.B, m.C)
+    const size = math.Dot(m.A, bc)
+    const k = 1.0 / size if math.Magnitude(size) > 0.000000001 else 0.0
+    const x = math.Scale(bc, k)
+    const y = math.Scale(math.Cross(m.C, m.A), k)
+    const z = math.Scale(math.Cross(m.A, m.B), k)
+    const base = web.Rigid { A = v(x.X, y.X, z.X) B = v(x.Y, y.Y, z.Y) C = v(x.Z, y.Z, z.Z) T = v(0.0, 0.0, 0.0) }
+    web.Rigid { A = base.A B = base.B C = base.C T = math.Scale(web.Aim(base, m.T), -1.0) }
+}
+
+/// The three axes without their length.
+fn upright(m web.Rigid) web.Rigid {
+    const a = math.Unit(m.A)
+    const c = math.Unit(math.Cross(a, m.B))
+    web.Rigid { A = a B = math.Cross(c, a) C = c T = m.T }
+}
+
+fn hiddenAt(&d Project, at usize) bool {
+    var now = at
+    var steps = 0
+    while steps < 40 {
+        if d.Things[now].Hidden == 1 return true
+        const up = d.Things[now].Parent
+        if up == 0 return false
+        now = indexOf(&d, up)
+        if now == 400 return false
+        steps += 1
+    }
+    false
+}
+
+/// The value of a track of a thing as it lies in the project.
+fn restOf(thing Thing, track i32) math.Vec3 {
+    if track == 0 return thing.At
+    if track == 1 return thing.Turn
+    if track == 2 return thing.Size
+    if track == 3 return thing.Color
+    v(thing.Strong, thing.Glow, 0.0)
+}
+
+fn setTrack(&thing Thing, track i32, value math.Vec3) void {
+    if track == 0 { thing.At = value }
+    if track == 1 { thing.Turn = value }
+    if track == 2 { thing.Size = value }
+    if track == 3 { thing.Color = value }
+    if track == 4 {
+        thing.Strong = value.X
+        thing.Glow = value.Y
+    }
+}
+
+fn trackName(track i32) String {
+    if track == 0 return "Place"
+    if track == 1 return "Turn"
+    if track == 2 return "Size"
+    if track == 3 return "Color"
+    if track == 4 return "Strength"
+    "Camera"
+}
+
+/// Writes a moment, or changes the one that is there already.
+fn keep(&d Project, id i32, track i32, time f64, value math.Vec3) void {
+    var i usize = 0
+    while i < d.MomentCount {
+        if d.Moments[i].Thing == id && d.Moments[i].Track == track && math.Magnitude(d.Moments[i].Time - time) < 0.017 {
+            d.Moments[i].Value = value
+            return
+        }
+        i += 1
+    }
+    if d.MomentCount >= 1200 return
+    // They stay in the order of time.
+    i = d.MomentCount
+    while i > 0 && d.Moments[i - 1].Time > time {
+        const before = d.Moments[i - 1]
+        d.Moments[i] = before
+        i -= 1
+    }
+    d.Moments[i] = Moment { Thing = id Track = track Time = time Value = value Ease = 0 }
+    d.MomentCount += 1
+}
+
+/// Puts the moments in the order of time again, after one was pulled.
+fn sortMoments(&d Project) void {
+    var i usize = 1
+    while i < d.MomentCount {
+        const one = d.Moments[i]
+        var j = i
+        while j > 0 && d.Moments[j - 1].Time > one.Time {
+            const before = d.Moments[j - 1]
+            d.Moments[j] = before
+            j -= 1
+        }
+        d.Moments[j] = one
+        i += 1
+    }
+}
+
+fn hasTrack(&d Project, id i32, track i32) bool {
+    var i usize = 0
+    while i < d.MomentCount {
+        if d.Moments[i].Thing == id && (track < 0 || d.Moments[i].Track == track) return true
+        i += 1
+    }
+    false
+}
+
+/// What a track says at a time. Smooth moments pass through their values without a corner.
+fn trackAt(&d Project, id i32, track i32, time f64, rest math.Vec3) math.Vec3 {
+    var found [4]usize = [1200, 1200, 1200, 1200]
+    var i usize = 0
+    while i < d.MomentCount {
+        const m = d.Moments[i]
+        if m.Thing == id && m.Track == track {
+            if m.Time <= time {
+                const one = found[1]
+                found[0] = one
+                found[1] = i
+            } else {
+                if found[2] == 1200 { found[2] = i } else { if found[3] == 1200 { found[3] = i } }
+            }
+        }
+        i += 1
+    }
+    if found[1] == 1200 && found[2] == 1200 return rest
+    if found[1] == 1200 return d.Moments[found[2]].Value
+    if found[2] == 1200 return d.Moments[found[1]].Value
+    const a = d.Moments[found[1]]
+    const b = d.Moments[found[2]]
+    if a.Ease == 2 return a.Value
+    const gap = math.Most(b.Time - a.Time, 0.0001)
+    const t = (time - a.Time) / gap
+    if a.Ease == 1 return math.Between(a.Value, b.Value, t)
+    // A track with an end on either side starts and stops softly there.
+    var into = v(0.0, 0.0, 0.0)
+    var out = v(0.0, 0.0, 0.0)
+    if found[0] != 1200 { into = math.Scale(math.Subtract(b.Value, d.Moments[found[0]].Value), gap / math.Most(b.Time - d.Moments[found[0]].Time, 0.0001)) }
+    if found[3] != 1200 { out = math.Scale(math.Subtract(d.Moments[found[3]].Value, a.Value), gap / math.Most(d.Moments[found[3]].Time - a.Time, 0.0001)) }
+    const t2 = t * t
+    const t3 = t2 * t
+    math.Add(math.Add(math.Scale(a.Value, 2.0 * t3 - 3.0 * t2 + 1.0), math.Scale(into, t3 - 2.0 * t2 + t)), math.Add(math.Scale(b.Value, 3.0 * t2 - 2.0 * t3), math.Scale(out, t3 - t2)))
+}
+
+/// The camera that is on at a time, or 0.
+fn cameraAt(&d Project, time f64) i32 {
+    var found = 0
+    var i usize = 0
+    while i < d.MomentCount {
+        if d.Moments[i].Track == 5 && (d.Moments[i].Time <= time || found == 0) { found = d.Moments[i].Thing }
+        i += 1
+    }
+    found
+}
+
+/// Moves a copy of the project to a moment of its film.
+fn pose(&shown Project, time f64) void {
+    var i usize = 0
+    while i < shown.Count {
+        const id = shown.Things[i].Id
+        if hasTrack(&shown, id, -1) {
+            var track = 0
+            while track < 5 {
+                if hasTrack(&shown, id, track) {
+                    const rest = restOf(shown.Things[i], track)
+                    const value = trackAt(&shown, id, track, time, rest)
+                    setTrack(&shown.Things[i], track, value)
+                }
+                track += 1
+            }
+        }
+        i += 1
+    }
+}

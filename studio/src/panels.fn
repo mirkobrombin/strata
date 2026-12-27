@@ -1,0 +1,1304 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// Everything that the editor shows, for this frame.
+fn desk(&st Studio, &s web.Scene) void {
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    table(&st)
+    scenery(&st, &s)
+    bar(&st)
+    if st.Small { phone(&st) } else {
+        const low = h - 14.0
+        const left = 232.0
+        const right = 304.0
+        library(&st, 14.0, 72.0, left, low - 72.0)
+        const x = w - right - 20.0
+        const split = math.Floor((low - 72.0) * 0.34)
+        list(&st, x, 72.0, right, split)
+        details(&st, x, 72.0 + split + 20.0, right, low - 92.0 - split)
+        if st.FilmOpen { film(&st, 14.0 + left + 20.0, h - 14.0 - filmHigh(), w - left - right - 74.0, filmHigh()) }
+    }
+    popups(&st)
+    if st.Bring != 0 { carrying(&st, &s) }
+    toast(&st)
+    showTip(&st.Kit)
+}
+
+/// The table that the panels lie on, around the picture.
+fn table(&st Studio) void {
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    const x = st.View[0]
+    const y = st.View[1]
+    const right = x + st.View[2]
+    const foot = y + st.View[3]
+    const light = web.Hex(0xffa24a, 1.0)
+    const deep = web.Hex(0xf1520c, 1.0)
+    const a = web.Tinge(light, deep, y / h)
+    const b = web.Tinge(light, deep, foot / h)
+    web.Shade(&st.Kit.Paper, 0.0, 0.0, w, y, 0.0, light, a)
+    web.Shade(&st.Kit.Paper, 0.0, y, x, foot - y, 0.0, a, b)
+    web.Shade(&st.Kit.Paper, right, y, w - right, foot - y, 0.0, a, b)
+    web.Shade(&st.Kit.Paper, 0.0, foot, w, h - foot, 0.0, b, deep)
+    const shade = web.Hex(0x3a1200, 0.45)
+    web.Clip(&st.Kit.Paper, right, 0.0, w - right, h)
+    web.Shadow(&st.Kit.Paper, x + 4.0, y + 6.0, right - x, foot - y, 2.0, 10.0, shade)
+    web.Clip(&st.Kit.Paper, 0.0, foot, right, h - foot)
+    web.Shadow(&st.Kit.Paper, x + 4.0, y + 6.0, right - x, foot - y, 2.0, 10.0, shade)
+    web.Unclip(&st.Kit.Paper)
+    web.Faces(&st.Kit.Paper, x, y, right - x, foot - y, 6.0, grey(6), grey(0))
+}
+
+fn filmHigh() f64 { 196.0 }
+
+/// The box of the picture for this window.
+fn layout(&st Studio) void {
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    st.Small = w < 900.0 || h < 480.0
+    if st.Mode != 0 {
+        st.View = [0.0, 0.0, w, h]
+        return
+    }
+    if st.Small {
+        st.View = [0.0, 60.0, w, h - 60.0 - math.Floor(h * 0.42)]
+        return
+    }
+    const foot = 14.0 + (filmHigh() + 20.0 if st.FilmOpen else 0.0)
+    st.View = [266.0, 72.0, w - 266.0 - 344.0, h - 72.0 - foot]
+}
+
+fn logo(&k Kit, x f64, y f64) void {
+    var row i32 = 0
+    while row < 5 {
+        var column i32 = 0
+        while column < 3 {
+            // From the foot up: a full row, one block to the right, a full row, one to the left and a full row.
+            const full = row % 2 == 0 || row == 3 && column == 0 || row == 1 && column == 2
+            if full {
+                const px = x + 6.0 * f64.From(column)
+                const py = y + 6.0 * f64.From(4 - row)
+                web.Faces(&k.Paper, px, py, 6.0, 6.0, 2.0, web.Hex(0xffc08a, 1.0), ember())
+                web.Fill(&k.Paper, px, py, 6.0, 6.0, 0.0, orange())
+            }
+            column += 1
+        }
+        row += 1
+    }
+}
+
+/// The bar at the top.
+fn bar(&st Studio) void {
+    const w = st.Kit.Wide
+    const small = st.Small
+    slab(&st.Kit, 14.0 if !small else 0.0, 14.0 if !small else 6.0, w - 34.0 if !small else w - 6.0, 42.0)
+    const y = 20.0 if !small else 12.0
+    var x = 26.0 if !small else 12.0
+    logo(&st.Kit, x, y + 1.0)
+    x += 32.0
+    if !small {
+        discard strong(&st.Kit, x, y + 20.0, 15.0, "Strata", grey(8))
+        x += 62.0
+    }
+    const isOpen = st.Kit.Popup == 100
+    if button(&st.Kit, 100, x, y, 62.0, 30.0, "File", -1, 2, isOpen) {
+        st.Kit.Popup = 0 if st.Kit.Popup == 100 else 100
+        st.Kit.PopupBox = [x, y + 40.0, 230.0, 8.0 + 28.0 * 9.0]
+    }
+    x += 66.0
+    if button(&st.Kit, 101, x, y, 32.0, 30.0, "", 4, 2, false) { travel(&st, -1) }
+    tip(&st.Kit, 101, "Undo   Ctrl Z")
+    x += 34.0
+    if button(&st.Kit, 102, x, y, 32.0, 30.0, "", 5, 2, false) { travel(&st, 1) }
+    tip(&st.Kit, 102, "Do again   Ctrl Shift Z")
+    x += 46.0
+    if !small { x = tools(&st, x, y, false) }
+    const right = w - 32.0 if !small else w - 14.0
+    if button(&st.Kit, 103, right - 82.0, y, 82.0, 28.0, "Play", 2, 1, false) { play(&st) }
+    tip(&st.Kit, 103, "Play the scene   P")
+    if !small {
+        const reel = st.Reel == 1
+        if button(&st.Kit, 104, right - 184.0, y, 90.0, 30.0, "Export", 11, 2, false) { st.Wish = 5 if reel else 4 }
+        tip(&st.Kit, 104, "Get the film as a video" if reel else "Get the game as one file for any browser")
+        const filmed = st.FilmOpen
+        if button(&st.Kit, 105, right - 262.0, y, 74.0, 30.0, "Film", 36, 2, filmed) { st.FilmOpen = !st.FilmOpen }
+        tip(&st.Kit, 105, "Show the film over time")
+        if right - 280.0 - x > 120.0 {
+            const name = st.Doc.Name
+            if st.Rename == -1 {
+                if textBox(&st.Kit, 106, x + 10.0, y + 2.0, 150.0, name) {
+                    const next = st.Kit.Draft
+                    st.Doc.Name = next
+                    touch(&st)
+                }
+                if st.Kit.Focus != 106 { st.Rename = 0 }
+            } else {
+                const long = span(&st.Kit.Paper, 0, 13.0, name, 40)
+                const q = sense(&st.Kit, 107, x + 8.0, y, long + 8.0, 30.0)
+                discard put(&st.Kit.Paper, x + 12.0, y + 19.6, 0, 13.0, name, grey(8) if q > 0 else grey(7))
+                tip(&st.Kit, 107, "Change the name")
+                if q == 3 {
+                    st.Rename = -1
+                    startTyping(&st.Kit, 106, name)
+                }
+            }
+        }
+    }
+}
+
+/// What the hand does with a thing. Returns where the row ends.
+fn tools(&st Studio, x f64, y f64, down bool) f64 {
+    var pen = x
+    var row = y
+    var i i32 = 0
+    const signs_ = [37, 6, 7, 8]
+    var n usize = 0
+    while i < 4 {
+        const sign = signs_[n]
+        const now = st.Tool == i
+        if button(&st.Kit, 110 + i, pen, row, 34.0, 30.0, "", cursorSign(sign), 2, now) { st.Tool = i }
+        if i == 0 { tip(&st.Kit, 110, "Choose   Q") }
+        if i == 1 { tip(&st.Kit, 111, "Move   W") }
+        if i == 2 { tip(&st.Kit, 112, "Turn   E") }
+        if i == 3 { tip(&st.Kit, 113, "Size   R") }
+        if down { row += 34.0 } else { pen += 36.0 }
+        i += 1
+        n += 1
+    }
+    if down { row += 6.0 } else { pen += 10.0 }
+    const steps = st.Snap
+    const local = st.Local
+    const lined = st.Grid
+    if button(&st.Kit, 115, pen, row, 34.0, 30.0, "", 39, 2, steps) { st.Snap = !st.Snap }
+    tip(&st.Kit, 115, "Move in steps. Shift does the opposite")
+    if down { row += 34.0 } else { pen += 36.0 }
+    if button(&st.Kit, 116, pen, row, 34.0, 30.0, "", 12 if local else 13, 2, false) { st.Local = !st.Local }
+    tip(&st.Kit, 116, "Handles follow the thing or the world")
+    if down return row
+    pen += 36.0
+    if button(&st.Kit, 117, pen, row, 34.0, 30.0, "", 43, 2, lined) { st.Grid = !st.Grid }
+    tip(&st.Kit, 117, "Lines on the ground   G")
+    pen + 36.0
+}
+
+fn cursorSign(sign i32) i32 { 46 if sign == 37 else sign }
+
+/// The picture with its handles, and what the hand does in it.
+fn scenery(&st Studio, &s web.Scene) void {
+    const x = st.View[0]
+    const y = st.View[1]
+    const w = st.View[2]
+    const h = st.View[3]
+    clip(&st.Kit, x, y, w, h)
+    const over = signs(&st, &s)
+    grips(&st, &s)
+    if st.Small {
+        slab(&st.Kit, 4.0, y + 10.0, 42.0, 216.0)
+        discard tools(&st, 8.0, y + 16.0, true)
+    }
+    const through = st.Through
+    if through != 0 {
+        const time = st.Time
+        const on = cameraAt(&st.Doc, time)
+        const i = indexOf(&st.Doc, through if through > 0 else on)
+        if i != 400 {
+            var name = st.Doc.Things[i].Name
+            const long = span(&st.Kit.Paper, 1, 13.0, name, 40) + 60.0
+            slab(&st.Kit, x + w * 0.5 - long * 0.5, y + 14.0, long, 32.0)
+            discard put(&st.Kit.Paper, x + w * 0.5 - long * 0.5 + 12.0, y + 34.6, 1, 13.0, name, grey(8))
+            if button(&st.Kit, 120, x + w * 0.5 + long * 0.5 - 36.0, y + 16.0, 30.0, 28.0, "", 47, 2, false) { st.Through = 0 }
+            tip(&st.Kit, 120, "Back to the free view")
+        }
+    }
+    const did = sense(&st.Kit, 1, x, y, w, h)
+    const grip = st.Grip
+    if st.Kit.Press && st.Kit.Held == 1 {
+        if st.GripOver > 0 { grab(&st, &s) } else { st.Grip = 0 if st.Kit.Touch else 8 }
+        st.Orbit = 3 if st.Grip == 0 else 0
+    }
+    if did == 2 && st.Kit.Dragged {
+        const dx = st.Kit.MoveX
+        const dy = st.Kit.MoveY
+        if grip > 0 && grip < 8 { pull(&st, &s) }
+        if st.Orbit == 3 && st.Through == 0 { swing(&st, dx, dy) }
+        if grip == 8 {
+            const left = math.Least(st.Kit.X, st.Kit.FromX)
+            const top = math.Least(st.Kit.Y, st.Kit.FromY)
+            const wide = math.Magnitude(st.Kit.X - st.Kit.FromX)
+            const tall = math.Magnitude(st.Kit.Y - st.Kit.FromY)
+            web.Fill(&st.Kit.Paper, left, top, wide, tall, 0.0, web.Faint(orange(), 0.15))
+            web.Frame(&st.Kit.Paper, left, top, wide, tall, 0.0, 1.0, orange())
+        }
+    }
+    if st.Kit.Release && st.Kit.Held == 1 {
+        if !st.Kit.Dragged && (grip == 0 || grip == 8) { tap(&st, &s, over) }
+        if st.Kit.Dragged && grip == 8 { gather(&st, &s) }
+        st.Grip = 0
+        st.Orbit = 0
+    }
+    if did == 1 && st.Kit.Wheel != 0.0 && st.Through == 0 {
+        const by = st.Kit.Wheel * 0.16
+        nearer(&st, by)
+    }
+    if st.Doc.Count == 0 { discard write(&st.Kit, x + 24.0, y + h - 22.0, 13.0, "Pull a shape in here to begin", grey(8)) }
+    unclip(&st.Kit)
+}
+
+/// Marks what is under the hand. A group is marked as one, and its parts with another press.
+fn tap(&st Studio, &s web.Scene, sign i32) void {
+    var id = sign
+    if id == 0 {
+        const x = st.Kit.X
+        const y = st.Kit.Y
+        const way = wayAt(&st, &s, x, y)
+        const eye = s.Eye
+        const hit = pick(&st, eye, way)
+        if hit[0] >= 0.0 {
+            const i = web.Place(hit[0])
+            id = st.Shown.Things[i].Id
+        }
+    }
+    const more = st.Kit.Shift
+    if id != 0 {
+        var up = id
+        var top = id
+        var steps = 0
+        while up != 0 && steps < 40 {
+            const i = indexOf(&st.Doc, up)
+            if i == 400 { break }
+            if st.Doc.Things[i].Kind == 0 { top = up }
+            up = st.Doc.Things[i].Parent
+            steps += 1
+        }
+        const main = st.Main
+        if top != id && (main == 0 || !inside(&st.Doc, main, top)) { id = top }
+        const i = indexOf(&st.Doc, id)
+        if i != 400 && st.Doc.Things[i].Locked == 1 { id = 0 }
+    }
+    if id == 0 && more return
+    choose(&st, id, more)
+}
+
+/// Marks every thing whose place lies in the box of the hand.
+fn gather(&st Studio, &s web.Scene) void {
+    const left = math.Least(st.Kit.X, st.Kit.FromX)
+    const top = math.Least(st.Kit.Y, st.Kit.FromY)
+    const right = math.Most(st.Kit.X, st.Kit.FromX)
+    const foot = math.Most(st.Kit.Y, st.Kit.FromY)
+    if !st.Kit.Shift { choose(&st, 0, false) }
+    var i usize = 0
+    while i < st.Shown.Count {
+        const t = st.Shown.Things[i]
+        const m = worldOf(&st.Shown, i)
+        const seen = st.Seen[i] == 1
+        i += 1
+        if !seen || t.Locked == 1 || t.Kind == 0 || t.Kind == reelKind() && t.Shape > 3 { continue }
+        var o = placeOf(&st, i - 1)
+        if t.Kind == 1 {
+            const slot = usize.From(t.Shape) else { return }
+            o = web.Apply(m, math.Between(st.Moulds.Low[slot], st.Moulds.High[slot], 0.5))
+        }
+        const at = spotOf(&st, &s, o)
+        if at[2] > 0.1 && at[0] > left && at[0] < right && at[1] > top && at[1] < foot && !isMarked(&st, t.Id) { choose(&st, t.Id, true) }
+    }
+}
+
+/// A sheet of names to press. Returns the one that was pressed, or -1.
+fn tabs(&k Kit, id i32, x f64, y f64, wide f64, on i32, many i32, a String, b String, d String, e String) i32 {
+    const one = wide / f64.From(many)
+    var found = -1
+    var i i32 = 0
+    while i < many {
+        const px = x + one * f64.From(i)
+        const s = sense(&k, id + i, px, y, one, 32.0)
+        const lit = fade(&k, id + i, 1.0 if on == i else (0.35 if s > 0 else 0.0))
+        if s > 0 { k.Cursor = 1 }
+        web.Fill(&k.Paper, px, y, one, 32.0, 0.0, web.Tinge(grey(2), grey(3), 1.0 if on == i else 0.0))
+        web.Fill(&k.Paper, px, y, one, 3.0, 0.0, web.Faint(orange(), lit))
+        const name = say(a if i == 0 else (b if i == 1 else (d if i == 2 else e)))
+        const long = span(&k.Paper, 1, 12.5, name, 40)
+        discard put(&k.Paper, px + (one - long) * 0.5, y + 21.0, 1, 12.5, name, grey(8) if on == i else grey(7))
+        if s == 3 { found = i }
+        i += 1
+    }
+    found
+}
+
+/// Shapes, lamps and materials to pull into the picture.
+fn library(&st Studio, x f64, y f64, w f64, h f64) void {
+    slab(&st.Kit, x, y, w, h)
+    const now = st.LeftTab
+    const next = tabs(&st.Kit, 130, x, y, w, now, 3, "Shapes", "Things", "Materials", "")
+    if next >= 0 {
+        st.LeftTab = next
+        st.LeftTop = 0.0
+    }
+    const top = y + 32.0
+    const high = h - 32.0
+    clip(&st.Kit, x, top, w, high)
+    const tab = st.LeftTab
+    const many i32 = shapeCount() if tab == 0 else (5 if tab == 1 else materials(&st))
+    const columns i32 = 2 if w < 280.0 else 4
+    const cell = (w - 24.0) / f64.From(columns)
+    const tall = 84.0
+    const content = tall * f64.From((many + columns - 1) / columns) + 16.0
+    const from = st.LeftTop
+    st.LeftTop = scroll(&st.Kit, 135, x, top, w, high, content, from)
+    var i i32 = 0
+    while i < many {
+        const px = x + 10.0 + cell * f64.From(i % columns)
+        const py = top + 10.0 + tall * f64.From(i / columns) - st.LeftTop
+        if py > top - tall && py < top + high { tile(&st, tab, i, px, py, cell - 6.0, tall - 8.0) }
+        i += 1
+    }
+    unclip(&st.Kit)
+}
+
+fn thingName(kind i32) String {
+    if kind == 0 return "Lamp"
+    if kind == 1 return "Camera"
+    if kind == 2 return "Player start"
+    if kind == 3 return "Smoke or fire"
+    "Group"
+}
+
+fn kindSign(kind i32, shape i32) i32 {
+    if kind == 0 return 43
+    if kind == 1 return shapeSign(shape)
+    if kind == 2 return 25
+    if kind == 3 return 26
+    if kind == 4 return 27
+    if kind == reelKind() return 36
+    40
+}
+
+fn tile(&st Studio, tab i32, i i32, x f64, y f64, w f64, h f64) void {
+    const id = 200 + tab * 40 + i
+    const did = sense(&st.Kit, id, x, y, w, h)
+    const lit = fade(&st.Kit, id, 1.0 if did > 0 else 0.0)
+    if did > 0 { st.Kit.Cursor = 1 }
+    const up = 2.0 * lit
+    web.Faces(&st.Kit.Paper, x, y + 4.0 - up, w - 4.0, h - 4.0, 2.0 + up, web.Tinge(grey(5), grey(6), lit), grey(0))
+    web.Fill(&st.Kit.Paper, x, y + 4.0 - up, w - 4.0, h - 4.0, 0.0, web.Tinge(grey(4), grey(5), lit * 0.5))
+    const kind = 2 if i == 0 else (3 if i == 1 else (4 if i == 2 else (5 if i == 3 else 0)))
+    const label = say(shapeName(i)) if tab == 0 else (say(thingName(i)) if tab == 1 else materialWords(&st, i))
+    if tab == 2 {
+        const layer = f64.From(i)
+        web.Swatch(&st.Kit.Paper, x + 6.0, y + 10.0 - up, w - 16.0, h - 32.0, 0.0, layer, 0.7, web.Hex(0xffffff, 1.0))
+    } else {
+        const sign = shapeSign(i) if tab == 0 else kindSign(kind, 0)
+        mark(&st.Kit, x + (w - 4.0) * 0.5 - 15.0, y + 12.0 - up, 30.0, sign, web.Tinge(orange(), web.Hex(0xffc08a, 1.0), lit))
+    }
+    const size = 11.5
+    const long = span(&st.Kit.Paper, 0, size, label, 40)
+    discard put(&st.Kit.Paper, x + (w - 4.0 - long) * 0.5, y + h - 9.0 - up, 0, size, label, grey(8))
+    const code = i + 100 if tab == 0 else (kind * 100 + 5000 if tab == 1 else 1000 + i)
+    // A finger that goes up and down moves the list instead.
+    const aside = !st.Kit.Touch || math.Magnitude(st.Kit.X - st.Kit.FromX) > 14.0
+    if did == 2 && st.Kit.Dragged && aside && st.Bring == 0 { st.Bring = code }
+    const middle = st.View[0] + st.View[2] * 0.5
+    const lower = st.View[1] + st.View[3] * 0.58
+    if did == 3 && !st.Kit.Dragged {
+        st.Kit.Carried = false
+        drop(&st, code, middle, lower)
+    }
+}
+
+/// Lets go of what was pulled out of the library.
+fn drop(&st Studio, code i32, x f64, y f64) void {
+    st.Kit.DropCode = code
+    st.Kit.DropX = x
+    st.Kit.DropY = y
+}
+
+/// Puts it where the hand let go.
+fn landed(&st Studio, &s web.Scene) void {
+    const code = st.Kit.DropCode
+    if code == 0 return
+    st.Kit.DropCode = 0
+    const x = st.Kit.DropX
+    const y = st.Kit.DropY
+    if code >= 1000 && code < 2000 {
+        const way = wayAt(&st, &s, x, y)
+        const eye = s.Eye
+        const hit = pick(&st, eye, way)
+        if st.Kit.Carried && hit[0] >= 0.0 {
+            const i = web.Place(hit[0])
+            const id = st.Shown.Things[i].Id
+            if !isMarked(&st, id) { choose(&st, id, false) }
+        }
+        if st.MarkCount == 0 { told(&st, "Choose a shape first") }
+        setAll(&st, 0, v(f64.From(code - 1000), 0.0, 0.0))
+        return
+    }
+    const at = landing(&st, &s, x, y)
+    if code >= 5000 { bring(&st, (code - 5000) / 100, 0, at) } else { bring(&st, 1, code - 100, at) }
+}
+
+/// What hangs on the hand on its way into the picture.
+fn carrying(&st Studio, &s web.Scene) void {
+    const code = st.Bring
+    const x = st.Kit.X
+    const y = st.Kit.Y
+    const over = within(x, y, st.View[0], st.View[1], st.View[2], st.View[3])
+    const sign = shapeSign(code - 100) if code < 1000 else (kindSign((code - 5000) / 100, 0) if code >= 5000 else 0)
+    st.Kit.Cursor = 4
+    if over && (code < 1000 || code >= 5000) {
+        const at = landing(&st, &s, x, y)
+        const p = spotOf(&st, &s, at)
+        const r = math.Clamp(s.Lens * st.View[3] * 0.25 / math.Most(p[2], 0.1), 8.0, 200.0)
+        web.Frame(&st.Kit.Paper, p[0] - r, p[1] - r * 0.35, r * 2.0, r * 0.7, r * 0.35, 2.0, orange())
+    }
+    slab(&st.Kit, x + 10.0, y + 10.0, 40.0, 40.0)
+    if code >= 1000 && code < 5000 { web.Swatch(&st.Kit.Paper, x + 14.0, y + 14.0, 32.0, 32.0, 0.0, f64.From(code - 1000), 0.5, web.Hex(0xffffff, 1.0)) } else { mark(&st.Kit, x + 18.0, y + 18.0, 24.0, sign, orange()) }
+    if st.Kit.Release {
+        if over {
+            st.Kit.Carried = true
+            drop(&st, code, x, y)
+        }
+        st.Bring = 0
+    }
+}
+
+/// Every thing of the scene, with what carries it.
+fn flat(&st Studio, parent i32, depth i32) void {
+    if depth > 30 return
+    var i usize = 0
+    while i < st.Doc.Count {
+        if st.Doc.Things[i].Parent == parent && st.RowCount < 400 {
+            const id = st.Doc.Things[i].Id
+            const row = st.RowCount
+            st.Rows[row] = id
+            st.Depths[row] = depth
+            st.RowCount = row + 1
+            if st.Doc.Things[i].Folded == 0 { flat(&st, id, depth + 1) }
+        }
+        i += 1
+    }
+}
+
+fn carries(&d Project, id i32) bool {
+    var i usize = 0
+    while i < d.Count {
+        if d.Things[i].Parent == id return true
+        i += 1
+    }
+    false
+}
+
+fn heading(&k Kit, x f64, y f64, w f64, label String) void {
+    web.Fill(&k.Paper, x, y, w, 30.0, 0.0, grey(2))
+    discard strong(&k, x + 12.0, y + 19.6, 12.5, label, grey(7))
+}
+
+fn list(&st Studio, x f64, y f64, w f64, h f64) void {
+    slab(&st.Kit, x, y, w, h)
+    heading(&st.Kit, x, y, w, "Scene")
+    if button(&st.Kit, 150, x + w - 34.0, y + 2.0, 28.0, 26.0, "", 32, 2, false) { deleteMarked(&st) }
+    tip(&st.Kit, 150, "Delete   Del")
+    if button(&st.Kit, 151, x + w - 64.0, y + 2.0, 28.0, 26.0, "", 33, 2, false) { duplicateMarked(&st) }
+    tip(&st.Kit, 151, "Copy   Ctrl D")
+    if button(&st.Kit, 152, x + w - 94.0, y + 2.0, 28.0, 26.0, "", 43, 2, false) { groupMarked(&st) }
+    tip(&st.Kit, 152, "Put into a group   Ctrl G")
+    st.RowCount = 0
+    flat(&st, 0, 0)
+    const top = y + 30.0
+    const high = h - 30.0
+    const tall = 32.0 if st.Kit.Touch else 25.0
+    clip(&st.Kit, x, top, w, high)
+    const from = st.TreeTop
+    const content = web.Count(st.RowCount) * tall + 30.0
+    st.TreeTop = scroll(&st.Kit, 155, x, top, w, high, content, from)
+    var i usize = 0
+    var n i32 = 0
+    var over i32 = -1
+    while i < st.RowCount {
+        const py = top + 4.0 + tall * web.Count(i) - st.TreeTop
+        const id = st.Rows[i]
+        if py > top - tall && py < top + high {
+            const depth = st.Depths[i]
+            row(&st, id, depth, n, x, py, w - 8.0, tall)
+            if within(st.Kit.X, st.Kit.Y, x, py, w, tall) { over = id }
+        }
+        i += 1
+        n += 1
+    }
+    const moving = st.Moving
+    if moving != 0 {
+        st.Kit.Cursor = 4
+        const inList = within(st.Kit.X, st.Kit.Y, x, top, w, high)
+        if st.Kit.Release {
+            if inList && over != moving {
+                adopt(&st, moving, 0 if over < 0 else over)
+                touch(&st)
+            }
+            st.Moving = 0
+        }
+    }
+    unclip(&st.Kit)
+}
+
+fn row(&st Studio, id i32, depth i32, n i32, x f64, y f64, w f64, tall f64) void {
+    const i = indexOf(&st.Doc, id)
+    if i == 400 return
+    const t = st.Doc.Things[i]
+    const marked = isMarked(&st, id)
+    const code = 1000 + n * 3
+    const inset = x + 8.0 + 14.0 * f64.From(depth)
+    if carries(&st.Doc, id) {
+        const f = sense(&st.Kit, code + 1, inset, y, 18.0, tall)
+        mark(&st.Kit, inset + 1.0, y + tall * 0.5 - 7.0, 14.0, 1 if t.Folded == 1 else 0, grey(8) if f > 0 else grey(6))
+        if f == 3 { st.Doc.Things[i].Folded = 1 - t.Folded }
+    }
+    const e = sense(&st.Kit, code + 2, x + w - 26.0, y, 26.0, tall)
+    if e == 3 {
+        st.Doc.Things[i].Hidden = 1 - t.Hidden
+        touch(&st)
+    }
+    const did = sense(&st.Kit, code, x, y, w, tall)
+    const lift = st.Moving != 0 && st.Moving != id && did == 0 && within(st.Kit.X, st.Kit.Y, x, y, w, tall)
+    if marked { web.Fill(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, orange()) } else { if did > 0 || lift { web.Fill(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, grey(4)) } }
+    if lift { web.Frame(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, 1.5, orange()) }
+    const ink = dark() if marked else (grey(5) if t.Hidden == 1 else grey(8))
+    mark(&st.Kit, inset + 18.0, y + tall * 0.5 - 8.0, 16.0, kindSign(t.Kind, t.Shape), ink)
+    if e > 0 || t.Hidden == 1 { mark(&st.Kit, x + w - 24.0, y + tall * 0.5 - 8.0, 16.0, 30 if t.Hidden == 1 else 29, ink) }
+    if st.Rename == id {
+        if textBox(&st.Kit, 156, inset + 38.0, y, x + w - 30.0 - inset - 38.0, t.Name) {
+            const next = st.Kit.Draft
+            st.Doc.Things[i].Name = next
+            touch(&st)
+        }
+        if st.Kit.Focus != 156 { st.Rename = 0 }
+        return
+    }
+    discard put(&st.Kit.Paper, inset + 40.0, y + tall * 0.5 + 4.6, 0, 13.0, t.Name, ink)
+    if did == 2 && st.Kit.Dragged && !st.Kit.Touch && st.Moving == 0 { st.Moving = id }
+    if did == 3 && !st.Kit.Dragged {
+        const more = st.Kit.Shift || st.Kit.Command
+        choose(&st, id, more)
+        if st.Kit.Twice {
+            st.Rename = id
+            startTyping(&st.Kit, 156, t.Name)
+        }
+    }
+}
+
+/// Gives a value to everything that is marked: 0 material, 1 rough, 2 metal, 3 clear layer, 4 glow, 5 role, 6 way, 7 pace, 8 reach,
+/// 9 strength, 10 color and 11 locked.
+fn setAll(&st Studio, what i32, value math.Vec3) void {
+    var i usize = 0
+    while i < st.MarkCount {
+        const id = st.Marks[i]
+        i += 1
+        const at = indexOf(&st.Doc, id)
+        if at == 400 { continue }
+        const x = value.X
+        const t = st.Doc.Things[at]
+        if what == 0 { st.Doc.Things[at].Material = math.Whole(x) }
+        if what == 1 { st.Doc.Things[at].Rough = x }
+        if what == 2 { st.Doc.Things[at].Metal = x }
+        if what == 3 { st.Doc.Things[at].Coat = x }
+        if what == 4 {
+            const shown = st.Shown.Things[at].Strong
+            change(&st, id, 4, v(shown, x, 0.0))
+        }
+        if what == 5 { st.Doc.Things[at].Role = math.Whole(x) }
+        if what == 6 { st.Doc.Things[at].Way = value }
+        if what == 7 { st.Doc.Things[at].Pace = x }
+        if what == 8 { st.Doc.Things[at].Reach = x }
+        if what == 9 { change(&st, id, 4, v(x, t.Glow, 0.0)) }
+        if what == 10 { change(&st, id, 3, value) }
+        if what == 11 { st.Doc.Things[at].Locked = math.Whole(x) }
+    }
+    if st.MarkCount > 0 { touch(&st) }
+}
+
+fn label(&k Kit, x f64, y f64, value String) void { discard write(&k, x, y + 17.6, 12.5, value, grey(7)) }
+
+/// Three numbers with a mark that keeps them in the film.
+fn three(&st Studio, id i32, x f64, y f64, w f64, name String, track i32, value math.Vec3, step f64) void {
+    label(&st.Kit, x, y, name)
+    const from = x + 52.0
+    const one = (w - 52.0 - 26.0) / 3.0
+    var next = value
+    var any = false
+    if numberBox(&st.Kit, id, from, y, one - 4.0, value.X, step, 3, axisTone(1)) {
+        next.X = st.Kit.Number
+        any = true
+    }
+    if numberBox(&st.Kit, id + 1, from + one, y, one - 4.0, value.Y, step, 3, axisTone(2)) {
+        next.Y = st.Kit.Number
+        any = true
+    }
+    if numberBox(&st.Kit, id + 2, from + one * 2.0, y, one - 4.0, value.Z, step, 3, axisTone(3)) {
+        next.Z = st.Kit.Number
+        any = true
+    }
+    const main = st.Main
+    if track < 0 {
+        if any { setAll(&st, 6, next) }
+        return
+    }
+    // The same factor for every side, while Shift is held.
+    if any && track == 2 {
+        const k = next.X / value.X if next.X != value.X else (next.Y / value.Y if next.Y != value.Y else next.Z / value.Z)
+        if st.Kit.Command { next = math.Scale(value, k) }
+        next = v(math.Most(0.01, next.X), math.Most(0.01, next.Y), math.Most(0.01, next.Z))
+    }
+    if any { change(&st, main, track, next) }
+    keyButton(&st, id + 3, x + w - 22.0, y, main, track, value)
+}
+
+/// The mark that keeps a value at the time that is seen.
+fn keyButton(&st Studio, id i32, x f64, y f64, thing i32, track i32, value math.Vec3) void {
+    const did = sense(&st.Kit, id, x, y, 22.0, 26.0)
+    const kept = hasTrack(&st.Doc, thing, track)
+    mark(&st.Kit, x + 3.0, y + 5.0, 16.0, 35, orange() if kept else (grey(8) if did > 0 else grey(5)))
+    if did > 0 { st.Kit.Cursor = 1 }
+    tip(&st.Kit, id, "Keep this value at this time of the film")
+    if did == 3 {
+        const time = st.Time
+        keep(&st.Doc, thing, track, time, value)
+        st.FilmOpen = true
+        touch(&st)
+    }
+}
+
+/// What can be changed about the marked thing, or about the world when nothing is marked.
+fn details(&st Studio, x f64, y f64, w f64, h f64) void {
+    slab(&st.Kit, x, y, w, h)
+    const main = st.Main
+    const i = indexOf(&st.Shown, main)
+    clip(&st.Kit, x, y, w, h)
+    const from = st.SideTop
+    const long = st.SideLong
+    st.SideTop = scroll(&st.Kit, 299, x, y, w, h, long, from)
+    const top = y - st.SideTop
+    var end = top
+    if main == 0 || i == 400 { end = world(&st, x + 12.0, top, w - 28.0) } else { end = thing(&st, i, x + 12.0, top, w - 28.0) }
+    st.SideLong = end - top + 12.0
+    unclip(&st.Kit)
+}
+
+fn section(&k Kit, x f64, y f64, w f64, value String) f64 {
+    web.Line(&k.Paper, x, y + 8.0, x + w, y + 8.0, 1.0, grey(1))
+    discard strong(&k, x, y + 30.0, 12.5, value, orange())
+    y + 40.0
+}
+
+fn slide(&st Studio, id i32, x f64, y f64, w f64, name String, value f64, low f64, high f64, what i32) void {
+    label(&st.Kit, x, y, name)
+    if slider(&st.Kit, id, x + 78.0, y, w - 78.0, value, low, high) {
+        const next = st.Kit.Number
+        setAll(&st, what, v(next, 0.0, 0.0))
+    }
+}
+
+fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
+    const t = st.Shown.Things[i]
+    const id = t.Id
+    var pen = y + 12.0
+    mark(&st.Kit, x, pen + 3.0, 20.0, kindSign(t.Kind, t.Shape), orange())
+    if textBox(&st.Kit, 300, x + 28.0, pen, w - 28.0, t.Name) {
+        const next = st.Kit.Draft
+        const at = indexOf(&st.Doc, id)
+        st.Doc.Things[at].Name = next
+        touch(&st)
+    }
+    pen += 34.0
+    three(&st, 302, x, pen, w, "Place", 0, t.At, 0.05)
+    pen += 30.0
+    three(&st, 306, x, pen, w, "Turn", 1, t.Turn, 1.0)
+    pen += 30.0
+    if t.Kind == 0 || t.Kind == 1 || t.Kind == 5 || t.Kind == reelKind() {
+        three(&st, 310, x, pen, w, "Size", 2, t.Size, 0.05)
+        pen += 30.0
+    }
+    if t.Kind == 1 {
+        pen = section(&st.Kit, x, pen, w, "Look")
+        label(&st.Kit, x, pen, "Material")
+        const reel = st.Reel == 1
+        chooser(&st.Kit, 320, x + 78.0, pen, w - 78.0, "Choose" if reel && t.Material >= 0 else materialName(t.Material), -1, 1)
+        pen += 32.0
+        label(&st.Kit, x, pen, "Color")
+        colorBox(&st.Kit, 330, x + 78.0, pen, w - 104.0, t.Color)
+        keyButton(&st, 339, x + w - 22.0, pen, id, 3, t.Color)
+        pen += 32.0
+        slide(&st, 340, x, pen, w, "Rough", t.Rough, 0.0, 2.0, 1)
+        pen += 28.0
+        slide(&st, 342, x, pen, w, "Metal", t.Metal, 0.0, 1.0, 2)
+        pen += 28.0
+        slide(&st, 344, x, pen, w, "Varnish", t.Coat, 0.0, 1.0, 3)
+        pen += 28.0
+        slide(&st, 346, x, pen, w, "Glow", t.Glow, 0.0, 6.0, 4)
+        pen += 32.0
+    }
+    if t.Kind == reelKind() {
+        pen = section(&st.Kit, x, pen, w, "Made in code")
+        label(&st.Kit, x, pen, "Color")
+        colorBox(&st.Kit, 330, x + 78.0, pen, w - 104.0, t.Color)
+        keyButton(&st, 339, x + w - 22.0, pen, id, 3, t.Color)
+        pen += 34.0
+        discard write(&st.Kit, x, pen + 10.0, 12.0, "The film moves it by itself.", grey(6))
+        discard write(&st.Kit, x, pen + 26.0, 12.0, "What you change is added to that.", grey(6))
+        pen += 44.0
+    }
+    if t.Kind < 2 { pen = rules(&st, t, x, pen, w) }
+    if t.Kind == 2 || t.Kind == 5 {
+        pen = section(&st.Kit, x, pen, w, "Light" if t.Kind == 2 else "Smoke")
+        label(&st.Kit, x, pen, "Color")
+        colorBox(&st.Kit, 330, x + 78.0, pen, w - 104.0, t.Color)
+        keyButton(&st, 339, x + w - 22.0, pen, id, 3, t.Color)
+        pen += 32.0
+        slide(&st, 350, x, pen, w, "Strength" if t.Kind == 2 else "Thick", t.Strong, 0.0, 100.0 if t.Kind == 2 else 2.0, 9)
+        pen += 28.0
+        if t.Kind == 2 { slide(&st, 352, x, pen, w, "Reach", t.Reach, 0.5, 40.0, 8) } else {
+            slide(&st, 354, x, pen, w, "Fire", t.Glow, 0.0, 3.0, 4)
+            pen += 28.0
+            slide(&st, 356, x, pen, w, "Speed", t.Pace, 0.1, 4.0, 7)
+        }
+        pen += 32.0
+        if t.Kind == 2 {
+            discard write(&st.Kit, x, pen + 12.0, 12.0, "The twelve lamps nearest to the view shine.", grey(6))
+            pen += 20.0
+        }
+    }
+    if t.Kind == 3 {
+        pen = section(&st.Kit, x, pen, w, "Camera")
+        slide(&st, 360, x, pen, w, "Angle", t.Strong, 10.0, 120.0, 9)
+        pen += 36.0
+        const looking = st.Through == id
+        if button(&st.Kit, 362, x, pen, w * 0.5 - 8.0, 30.0, "Look through", 29, 0, looking) { st.Through = 0 if st.Through == id else id }
+        if button(&st.Kit, 363, x + w * 0.5 + 2.0, pen, w * 0.5 - 8.0, 30.0, "Move to view", 26, 0, false) {
+            const eye = st.Eye
+            const turn = v(tidy(degrees(st.Pitch)), tidy(degrees(st.Yaw)), 0.0)
+            change(&st, id, 0, v(tidy(eye.X), tidy(eye.Y), tidy(eye.Z)))
+            change(&st, id, 1, turn)
+            st.Through = 0
+        }
+        pen += 40.0
+        if button(&st.Kit, 364, x, pen, w - 6.0, 30.0, "Cut to it at this time", 36, 0, false) {
+            const time = st.Time
+            keep(&st.Doc, id, 5, time, v(0.0, 0.0, 0.0))
+            st.FilmOpen = true
+            touch(&st)
+        }
+        pen += 42.0
+    }
+    if t.Kind == 4 {
+        discard write(&st.Kit, x, pen + 14.0, 12.0, "The game starts here, looking along the blue line.", grey(6))
+        pen += 22.0
+        pen = person(&st, x, pen, w)
+    }
+    pen = section(&st.Kit, x, pen, w, "Editor")
+    if check(&st.Kit, 370, x, pen, w, "Locked against the hand", t.Locked == 1) { setAll(&st, 11, v(1.0 - f64.From(t.Locked), 0.0, 0.0)) }
+    pen + 34.0
+}
+
+/// What a thing does while the game runs.
+fn rules(&st Studio, t Thing, x f64, y f64, w f64) f64 {
+    var pen = section(&st.Kit, x, y, w, "In the game")
+    chooser(&st.Kit, 380, x, pen, w - 6.0, roleName(t.Role), -1, 10)
+    pen += 34.0
+    discard write(&st.Kit, x, pen + 10.0, 12.0, roleAbout(t.Role), grey(6))
+    pen += 20.0
+    if t.Role == 2 {
+        three(&st, 382, x, pen, w, "Axis", -1, t.Way, 0.1)
+        pen += 30.0
+        slide(&st, 386, x, pen, w, "Turns/s", t.Pace, -2.0, 2.0, 7)
+        pen += 32.0
+    }
+    if t.Role == 3 || t.Role == 5 {
+        three(&st, 382, x, pen, w, "Way", -1, t.Way, 0.1)
+        pen += 30.0
+        slide(&st, 386, x, pen, w, "Speed", t.Pace, 0.05, 3.0, 7)
+        pen += 32.0
+    }
+    if t.Role == 5 || t.Role == 6 {
+        slide(&st, 388, x, pen, w, "Notices", t.Reach, 0.5, 30.0, 8)
+        pen += 32.0
+    }
+    if t.Role == 6 {
+        slide(&st, 386, x, pen, w, "Speed", t.Pace, 0.2, 8.0, 7)
+        pen += 32.0
+    }
+    pen
+}
+
+fn person(&st Studio, x f64, y f64, w f64) f64 {
+    var pen = section(&st.Kit, x, y, w, "Player")
+    const behind = st.Doc.Behind == 1
+    if check(&st.Kit, 390, x, pen, w, "Seen from behind", behind) {
+        st.Doc.Behind = 1 - st.Doc.Behind
+        touch(&st)
+    }
+    pen += 30.0
+    label(&st.Kit, x, pen, "Speed")
+    const speed = st.Doc.Speed
+    if slider(&st.Kit, 392, x + 78.0, pen, w - 78.0, speed, 1.0, 14.0) {
+        st.Doc.Speed = st.Kit.Number
+        touch(&st)
+    }
+    pen += 28.0
+    label(&st.Kit, x, pen, "Jump")
+    const leap = st.Doc.Leap
+    if slider(&st.Kit, 394, x + 78.0, pen, w - 78.0, leap, 0.0, 5.0) {
+        st.Doc.Leap = st.Kit.Number
+        touch(&st)
+    }
+    pen + 32.0
+}
+
+/// Sun, air and player.
+fn world(&st Studio, x f64, y f64, w f64) f64 {
+    var pen = y + 12.0
+    discard strong(&st.Kit, x, pen + 12.0, 14.0, "World", grey(8))
+    pen = section(&st.Kit, x, pen + 14.0, w, "Sun")
+    const high = st.Doc.High
+    const around = st.Doc.Around
+    const sun = st.Doc.Sun
+    const bright = st.Doc.Bright
+    const fog = st.Doc.Fog
+    const color = st.Doc.FogColor
+    label(&st.Kit, x, pen, "Height")
+    if slider(&st.Kit, 400, x + 78.0, pen, w - 78.0, high, -10.0, 90.0) {
+        st.Doc.High = st.Kit.Number
+        touch(&st)
+    }
+    pen += 28.0
+    label(&st.Kit, x, pen, "Side")
+    if slider(&st.Kit, 402, x + 78.0, pen, w - 78.0, around, 0.0, 360.0) {
+        st.Doc.Around = st.Kit.Number
+        touch(&st)
+    }
+    pen += 28.0
+    label(&st.Kit, x, pen, "Strength")
+    if slider(&st.Kit, 404, x + 78.0, pen, w - 78.0, sun, 0.0, 2.0) {
+        st.Doc.Sun = st.Kit.Number
+        touch(&st)
+    }
+    pen += 28.0
+    label(&st.Kit, x, pen, "Exposure")
+    if slider(&st.Kit, 406, x + 78.0, pen, w - 78.0, bright, 0.5, 12.0) {
+        st.Doc.Bright = st.Kit.Number
+        touch(&st)
+    }
+    pen = section(&st.Kit, x, pen + 32.0, w, "Air")
+    label(&st.Kit, x, pen, "Fog")
+    if slider(&st.Kit, 408, x + 78.0, pen, w - 78.0, fog, 0.0, 0.1) {
+        st.Doc.Fog = st.Kit.Number
+        touch(&st)
+    }
+    pen += 30.0
+    label(&st.Kit, x, pen, "Color")
+    colorBox(&st.Kit, 410, x + 78.0, pen, w - 84.0, color)
+    pen = person(&st, x, pen + 34.0, w)
+    discard write(&st.Kit, x, pen + 12.0, 12.0, "Choose a thing to change it.", grey(6))
+    pen + 24.0
+}
+
+fn easeName(ease i32) String { "Smooth" if ease == 0 else ("Even" if ease == 1 else "Jump") }
+
+/// The film: when something moves, and which camera is on.
+fn film(&st Studio, x f64, y f64, w f64, h f64) void {
+    slab(&st.Kit, x, y, w, h)
+    web.Fill(&st.Kit.Paper, x, y, w, 38.0, 0.0, grey(2))
+    const long = math.Most(st.Doc.Long, 0.1)
+    var pen = x + 8.0
+    if button(&st.Kit, 500, pen, y + 4.0, 32.0, 30.0, "", 48, 2, false) { st.Time = 0.0 }
+    tip(&st.Kit, 500, "Back to the start")
+    pen += 34.0
+    const rolling = st.Rolling
+    const looped = st.Loop
+    if button(&st.Kit, 501, pen, y + 4.0, 34.0, 30.0, "", 49 if rolling else 2, 2, rolling) { roll(&st) }
+    tip(&st.Kit, 501, "Let the film run   Space")
+    pen += 38.0
+    if button(&st.Kit, 502, pen, y + 4.0, 32.0, 30.0, "", 7, 2, looped) { st.Loop = !st.Loop }
+    tip(&st.Kit, 502, "Start again at the end")
+    pen += 34.0
+    const followed = st.Through == -1
+    if button(&st.Kit, 508, pen, y + 4.0, 32.0, 30.0, "", 26, 2, followed) { st.Through = 0 if followed else -1 }
+    tip(&st.Kit, 508, "See through the camera that is on")
+    pen += 40.0
+    var time = st.Time
+    if numberBox(&st.Kit, 503, pen, y + 6.0, 54.0, time, 0.05, 2, web.Hex(0, 0.0)) {
+        time = st.Kit.Number
+        st.Time = math.Clamp(time, 0.0, long)
+    }
+    pen += 58.0
+    discard write(&st.Kit, pen, y + 23.6, 12.5, "of", grey(6))
+    pen += 18.0
+    if numberBox(&st.Kit, 504, pen, y + 6.0, 54.0, long, 0.1, 2, web.Hex(0, 0.0)) {
+        const next = st.Kit.Number
+        st.Doc.Long = math.Clamp(next, 0.5, 600.0)
+        touch(&st)
+    }
+    pen += 58.0
+    discard write(&st.Kit, pen, y + 23.6, 12.5, "s", grey(6))
+    pen += 18.0
+    const chosen = usize.From(st.Moment) else { 1200 }
+    if chosen < st.Doc.MomentCount && x + w - pen > 250.0 {
+        const ease = st.Doc.Moments[chosen].Ease
+        chooser(&st.Kit, 505, pen, y + 6.0, 92.0, easeName(ease), -1, 3)
+        pen += 98.0
+        if button(&st.Kit, 506, pen, y + 4.0, 32.0, 30.0, "", 32, 2, false) {
+            forget(&st.Doc, chosen)
+            st.Moment = -1
+            touch(&st)
+        }
+        tip(&st.Kit, 506, "Delete this key")
+    }
+    if button(&st.Kit, 507, x + w - (98.0 if w > 520.0 else 42.0), y + 4.0, 90.0 if w > 520.0 else 34.0, 30.0, "Record" if w > 520.0 else "", 50, 2, false) { st.Wish = 5 }
+    tip(&st.Kit, 507, "Save the film as a video")
+    lanes(&st, x, y + 38.0, w, h - 38.0)
+}
+
+fn lanes(&st Studio, x f64, y f64, w f64, h f64) void {
+    const names = 150.0 if w > 520.0 else 96.0
+    const from = x + names + 10.0
+    const wide = w - names - 26.0
+    const long = math.Most(st.Doc.Long, 0.1)
+    const k = wide / long
+    // The ruler, with a step that keeps the numbers apart.
+    var gap = 0.5
+    while gap * k < 46.0 { gap = gap * 2.0 if gap != 2.0 else 5.0 }
+    var t = 0.0
+    web.Fill(&st.Kit.Paper, from - 10.0, y, w - names, 22.0, 0.0, grey(1))
+    while t <= long + 0.001 {
+        const px = from + t * k
+        web.Line(&st.Kit.Paper, px, y + 14.0, px, y + 22.0, 1.0, grey(5))
+        web.Line(&st.Kit.Paper, px, y + 22.0, px, y + h, 1.0, grey(2))
+        discard put(&st.Kit.Paper, px + 4.0, y + 15.0, 0, 10.5, digits(t, 1), grey(6))
+        t += gap
+    }
+    const did = sense(&st.Kit, 510, from - 10.0, y, w - names, 22.0)
+    if did == 2 {
+        const at = math.Clamp((st.Kit.X - from) / k, 0.0, long)
+        st.Time = at if st.Kit.Shift else snapped(at, 0.05)
+        st.Rolling = false
+    }
+    // Every pair of a thing and a track that has keys.
+    var pairs [64]i32 = st.Kit.Pairs
+    var many usize = 0
+    var i usize = 0
+    while i < st.Doc.MomentCount && many < 64 {
+        const m = st.Doc.Moments[i]
+        const code = 5 if m.Track == 5 else m.Thing * 8 + m.Track + 8
+        i += 1
+        var j usize = 0
+        while j < many && pairs[j] != code { j += 1 }
+        if j < many { continue }
+        // They stay in order, so that the rows do not jump.
+        j = many
+        while j > 0 && pairs[j - 1] > code {
+            const before = pairs[j - 1]
+            pairs[j] = before
+            j -= 1
+        }
+        pairs[j] = code
+        many += 1
+    }
+    const top = y + 22.0
+    const high = h - 22.0
+    clip(&st.Kit, x, top, w, high)
+    const old = st.FilmTop
+    st.FilmTop = scroll(&st.Kit, 511, x, top, w, high, web.Count(many) * 24.0 + 6.0, old)
+    if many == 0 { discard write(&st.Kit, x + 14.0, top + 26.0, 12.5, "Choose a thing and press the diamond next to a value to keep it here." if w > 520.0 else "Press the diamond next to a value first.", grey(6)) }
+    var n usize = 0
+    while n < many {
+        const code = pairs[n]
+        const py = top + 3.0 + web.Count(n) * 24.0 - st.FilmTop
+        n += 1
+        if py < top - 24.0 || py > top + high { continue }
+        const cut_ = code == 5
+        const id = 0 if cut_ else (code - 8) / 8
+        const track = 5 if cut_ else code % 8
+        const marked = !cut_ && isMarked(&st, id)
+        web.Fill(&st.Kit.Paper, from - 10.0, py, w - names, 22.0, 0.0, web.Faint(grey(2), 0.75))
+        if cut_ { discard strong(&st.Kit, x + 12.0, py + 15.6, 12.0, "Cameras", orange()) } else {
+            const at = indexOf(&st.Doc, id)
+            if at != 400 {
+                clip(&st.Kit, x, math.Most(top, py), names, math.Least(24.0, top + high - py))
+                const called = st.Doc.Things[at].Name
+                const end = put(&st.Kit.Paper, x + 12.0, py + 15.6, 0, 12.0, called, orange() if marked else grey(8))
+                discard write(&st.Kit, end + 6.0, py + 15.6, 12.0, trackName(track), grey(6))
+                clip(&st.Kit, x, top, w, high)
+            }
+        }
+        keysOf(&st, id, track, from, py, k)
+    }
+    const line = from + st.Time * k
+    unclip(&st.Kit)
+    web.Line(&st.Kit.Paper, line, y + 4.0, line, y + h, 1.6, orange())
+    web.Fill(&st.Kit.Paper, line - 5.0, y + 2.0, 10.0, 12.0, 2.0, orange())
+}
+
+fn keysOf(&st Studio, id i32, track i32, from f64, y f64, k f64) void {
+    var i usize = 0
+    var n i32 = 0
+    while i < st.Doc.MomentCount {
+        const m = st.Doc.Moments[i]
+        if m.Track == track && (track == 5 || m.Thing == id) {
+            const px = from + m.Time * k
+            const chosen = st.Moment == n
+            if track == 5 {
+                // A cut lasts until the next one.
+                var end = st.Doc.Long
+                var j = i + 1
+                while j < st.Doc.MomentCount {
+                    if st.Doc.Moments[j].Track == 5 {
+                        end = st.Doc.Moments[j].Time
+                        break
+                    }
+                    j += 1
+                }
+                const wide = math.Most(4.0, (end - m.Time) * k - 2.0)
+                web.Fill(&st.Kit.Paper, px, y + 1.0, wide, 20.0, 2.0, orange() if chosen else ember())
+                const at = indexOf(&st.Doc, m.Thing)
+                if at != 400 && wide > 60.0 {
+                    const called = st.Doc.Things[at].Name
+                    discard put(&st.Kit.Paper, px + 18.0, y + 15.6, 0, 11.5, called, dark() if chosen else grey(8))
+                }
+            }
+            const did = sense(&st.Kit, 20000 + n, px - 8.0, y, 16.0, 22.0)
+            mark(&st.Kit, px - 8.0, y + 3.0, 16.0, 35, web.Hex(0xffd27a, 1.0) if chosen || did > 0 else grey(8))
+            if did > 0 { st.Kit.Cursor = 3 }
+            if did == 2 && st.Kit.Press {
+                st.Moment = n
+                st.Kit.Start = m.Time
+            }
+            if did == 2 && st.Kit.Dragged {
+                const raw = st.Kit.Start + (st.Kit.X - st.Kit.FromX) / k
+                const time = math.Clamp(raw if st.Kit.Shift else snapped(raw, 0.05), 0.0, st.Doc.Long)
+                if time != m.Time {
+                    st.Doc.Moments[i].Time = time
+                    st.Time = time
+                    sortMoments(&st.Doc)
+                    follow(&st, m, time)
+                    touch(&st)
+                    return
+                }
+            }
+            if did == 3 && !st.Kit.Dragged {
+                st.Time = m.Time
+                choose(&st, m.Thing, false)
+            }
+        }
+        i += 1
+        n += 1
+    }
+}
+
+/// Keeps the hand on a key whose place in the list has changed.
+fn follow(&st Studio, m Moment, time f64) void {
+    var i usize = 0
+    var n i32 = 0
+    while i < st.Doc.MomentCount {
+        const o = st.Doc.Moments[i]
+        if o.Thing == m.Thing && o.Track == m.Track && o.Time == time {
+            st.Moment = n
+            st.Kit.Held = 20000 + n
+            return
+        }
+        i += 1
+        n += 1
+    }
+}
+
+fn roll(&st Studio) void {
+    st.Rolling = !st.Rolling
+    if st.Rolling && st.Time >= st.Doc.Long - 0.01 { st.Time = 0.0 }
+}
+
+/// On a phone one panel at a time lies below the picture.
+fn phone(&st Studio) void {
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    const top = st.View[1] + st.View[3] + 8.0
+    const foot = h - 38.0
+    const tab = st.PhoneTab
+    if tab == 0 { library(&st, 0.0, top, w - 6.0, foot - top) }
+    if tab == 1 { list(&st, 0.0, top, w - 6.0, foot - top) }
+    if tab == 2 { details(&st, 0.0, top, w - 6.0, foot - top) }
+    if tab == 3 { film(&st, 0.0, top, w - 6.0, foot - top) }
+    const next = tabs(&st.Kit, 160, 0.0, foot, w, tab, 4, "Add", "Scene", "Details", "Film")
+    web.Fill(&st.Kit.Paper, 0.0, foot + 32.0, w, h - foot - 32.0, 0.0, grey(2))
+    if next >= 0 { st.PhoneTab = next }
+}
+
+/// The open menu, drawn over everything else.
+fn popups(&st Studio) void {
+    const open_ = st.Kit.Popup
+    if open_ == 0 return
+    if open_ == 100 {
+        beginMenu(&st.Kit)
+        const reel = st.Reel == 1
+        if reel {
+            if choice(&st.Kit, 0, "Start again as it was written", 36, false) { begun(&st, 0) }
+        } else {
+            if choice(&st.Kit, 0, "New scene", 34, false) { begun(&st, 0) }
+            if choice(&st.Kit, 1, "Example: a small game", 42, false) { begun(&st, 1) }
+            if choice(&st.Kit, 2, "Example: a short film", 36, false) { begun(&st, 2) }
+        }
+        const next = 1 if reel else 3
+        if choice(&st.Kit, next, "Open a file", 10, false) { st.Wish = 2 }
+        if choice(&st.Kit, next + 1, "Save to a file", 9, false) { st.Wish = 3 }
+        if choice(&st.Kit, next + 2, "Export the film" if reel else "Export the game", 11, false) { st.Wish = 5 if reel else 4 }
+        if !reel && choice(&st.Kit, 6, "Record the film", 50, false) { st.Wish = 5 }
+        const last = 4 if reel else 7
+        if choice(&st.Kit, last, "Take a picture", 26, false) { st.Wish = 8 }
+        if choice(&st.Kit, last + 1, "Full screen", 8, false) { st.Wish = 6 }
+        endMenu(&st.Kit)
+    }
+    const main = st.Main
+    const i = indexOf(&st.Shown, main)
+    if open_ == 505 {
+        beginMenu(&st.Kit)
+        const at = usize.From(st.Moment) else { 1200 }
+        var e i32 = 0
+        while e < 3 {
+            const on = at < st.Doc.MomentCount && st.Doc.Moments[at].Ease == e
+            if choice(&st.Kit, e, easeName(e), -1, on) && at < st.Doc.MomentCount {
+                st.Doc.Moments[at].Ease = e
+                touch(&st)
+            }
+            e += 1
+        }
+        endMenu(&st.Kit)
+    }
+    if open_ == 410 {
+        const now = st.Doc.FogColor
+        if picker(&st.Kit, now) {
+            st.Doc.FogColor = st.Kit.Color
+            touch(&st)
+        }
+    }
+    if i == 400 {
+        if open_ == 320 || open_ == 330 || open_ == 380 { st.Kit.Popup = 0 }
+        return
+    }
+    if open_ == 330 {
+        const now = st.Shown.Things[i].Color
+        if picker(&st.Kit, now) {
+            const next = st.Kit.Color
+            setAll(&st, 10, next)
+        }
+    }
+    if open_ == 380 {
+        beginMenu(&st.Kit)
+        const now = st.Shown.Things[i].Role
+        var r i32 = 0
+        while r < 10 {
+            if choice(&st.Kit, r, roleName(r), -1, now == r) { setAll(&st, 5, v(f64.From(r), 0.0, 0.0)) }
+            r += 1
+        }
+        endMenu(&st.Kit)
+    }
+    const material = st.Shown.Things[i].Material
+    if open_ == 320 { swatches(&st, material) }
+}
+
+/// Every material as a small picture.
+fn swatches(&st Studio, now i32) void {
+    const wide = 252.0
+    const high = 5.0 * 60.0 + 10.0
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    const x = math.Clamp(st.Kit.PopupBox[0], 8.0, w - wide - 14.0)
+    const y = math.Clamp(st.Kit.PopupBox[1], 10.0, math.Most(10.0, h - high - 14.0))
+    st.Kit.PopupBox = [x, y, wide, high]
+    beginMenu(&st.Kit)
+    var i i32 = -1
+    while i < materials(&st) {
+        const n = i + 1
+        const px = x + 6.0 + 48.0 * f64.From(n % 5)
+        const py = y + 6.0 + 60.0 * f64.From(n / 5)
+        const did = sense(&st.Kit, 600 + n, px, py, 48.0, 58.0)
+        if did > 0 { st.Kit.Cursor = 1 }
+        if i == now || did > 0 { web.Fill(&st.Kit.Paper, px, py, 48.0, 58.0, 3.0, orange() if i == now else grey(5)) }
+        if i >= 0 { web.Swatch(&st.Kit.Paper, px + 3.0, py + 3.0, 42.0, 42.0, 2.0, f64.From(i), 0.5, web.Hex(0xffffff, 1.0)) } else { mark(&st.Kit, px + 12.0, py + 12.0, 24.0, 47, grey(8)) }
+        const name = materialWords(&st, i) if i >= 0 else say("None")
+        clip(&st.Kit, px, py, 48.0, 58.0)
+        const long = span(&st.Kit.Paper, 0, 9.5, name, 40)
+        discard put(&st.Kit.Paper, px + math.Most(2.0, (48.0 - long) * 0.5), py + 54.0, 0, 9.5, name, dark() if i == now else grey(8))
+        unclip(&st.Kit)
+        if did == 3 {
+            setAll(&st, 0, v(f64.From(i), 0.0, 0.0))
+            st.Kit.Popup = 0
+        }
+        i += 1
+    }
+    endMenu(&st.Kit)
+}
+
+/// Starts from a scene that comes with the editor.
+fn begun(&st Studio, which i32) void {
+    if st.Reel == 1 {
+        // The film in code is the only one here, so it starts again as it was written.
+        st.Wish = 11
+        return
+    }
+    if which == 0 { emptyScene(&st.Doc) }
+    if which == 1 { gameScene(&st.Doc) }
+    if which == 2 { filmScene(&st.Doc) }
+    st.FilmOpen = which == 2
+    opened(&st)
+    touch(&st)
+}
+
+/// Forgets what belonged to the scene before.
+fn opened(&st Studio) void {
+    st.Time = 0.0
+    st.Rolling = false
+    st.MarkCount = 0
+    st.Main = 0
+    st.Moment = -1
+    st.Through = -1 if st.Reel == 1 else 0
+    st.Rename = 0
+    st.TreeTop = 0.0
+    st.SideTop = 0.0
+    st.Yaw = 0.62
+    st.Pitch = -0.38
+    st.Far = 22.0
+    st.Eye = math.Subtract(v(0.0, 0.6, -6.0), math.Scale(aheadOf(0.62, -0.38), 22.0))
+}
+
+fn toast(&st Studio) void {
+    const age = st.Kit.Clock - st.ToastAt
+    if st.Toast.Count == 0 || age > 3.0 return
+    const a = math.Smooth(0.0, 0.2, age) * (1.0 - math.Smooth(2.6, 3.0, age))
+    const words = st.Toast
+    const long = span(&st.Kit.Paper, 1, 13.0, words, 40) + 32.0
+    const x = st.View[0] + (st.View[2] - long) * 0.5
+    const y = st.View[1] + st.View[3] - 56.0 + (1.0 - a) * 10.0
+    web.Faces(&st.Kit.Paper, x, y, long, 34.0, 5.0, web.Faint(web.Hex(0xffc08a, 1.0), a), web.Faint(ember(), a))
+    web.Fill(&st.Kit.Paper, x, y, long, 34.0, 0.0, web.Faint(orange(), a))
+    discard put(&st.Kit.Paper, x + 16.0, y + 21.6, 1, 13.0, words, web.Faint(dark(), a))
+}
+
+fn play(&st Studio) void {
+    if st.Reel == 1 {
+        // A film has no player, so it is shown from its start in the whole window.
+        st.Mode = 2
+        st.Rolling = false
+        st.Kit.Popup = 0
+        st.Kit.Focus = 0
+        st.Time = 0.0
+        return
+    }
+    st.Mode = 1
+    st.Rolling = false
+    st.Kit.Popup = 0
+    st.Kit.Focus = 0
+    st.Wish = 7
+    startPlay(&st)
+}
+
+fn stop(&st Studio) void {
+    st.Mode = 0
+    st.Time = 0.0
+    st.Wish = 9
+}

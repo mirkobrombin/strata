@@ -1,0 +1,247 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// The host keeps the text of a project and gives it out letter by letter.
+extern c fn putCode(code i32) void as studio_put_code
+extern c fn nextCode() i32 as studio_next_code
+
+fn out(value Words) void {
+    var i usize = 0
+    while i < value.Count {
+        // SAFETY: Only a number crosses.
+        unsafe { putCode(value.Codes[i]) }
+        i += 1
+    }
+}
+
+fn outNumber(value f64) void {
+    out(digits(value, 4))
+    // SAFETY: Only a number crosses.
+    unsafe { putCode(32) }
+}
+
+fn outThree(value math.Vec3) void {
+    outNumber(value.X)
+    outNumber(value.Y)
+    outNumber(value.Z)
+}
+
+fn endLine() void {
+    // SAFETY: Only a number crosses.
+    unsafe { putCode(10) }
+}
+
+/// Writes a project as text, one line for each thing and each moment. See the README for the order of the numbers.
+fn writeProject(&d Project) void {
+    out(say("strata.scene/v1"))
+    endLine()
+    out(say("name "))
+    out(d.Name)
+    endLine()
+    out(say("film "))
+    outNumber(d.Long)
+    endLine()
+    out(say("sky "))
+    outNumber(d.High)
+    outNumber(d.Around)
+    outNumber(d.Sun)
+    outNumber(d.Fog)
+    outThree(d.FogColor)
+    outNumber(d.Bright)
+    endLine()
+    out(say("player "))
+    outNumber(f64.From(d.Behind))
+    outNumber(d.Speed)
+    outNumber(d.Leap)
+    endLine()
+    var i usize = 0
+    while i < d.Count {
+        const t = d.Things[i]
+        i += 1
+        out(say("thing "))
+        for n in [t.Id, t.Parent, t.Kind, t.Shape, t.Material, t.Role, t.Hidden, t.Locked, t.Folded] { outNumber(f64.From(n)) }
+        outThree(t.At)
+        outThree(t.Turn)
+        outThree(t.Size)
+        outThree(t.Color)
+        for n in [t.Rough, t.Metal, t.Coat, t.Glow, t.Strong, t.Reach] { outNumber(n) }
+        outThree(t.Way)
+        outNumber(t.Pace)
+        outNumber(t.Worth)
+        endLine()
+        out(say("called "))
+        out(t.Name)
+        endLine()
+    }
+    i = 0
+    while i < d.MomentCount {
+        const m = d.Moments[i]
+        i += 1
+        out(say("key "))
+        outNumber(f64.From(m.Thing))
+        outNumber(f64.From(m.Track))
+        outNumber(m.Time)
+        outThree(m.Value)
+        outNumber(f64.From(m.Ease))
+        endLine()
+    }
+}
+
+/// One line of a text: its first word, the numbers behind it and the words behind it.
+@layout(c)
+struct Line {
+    Head Words
+    Rest Words
+    Numbers [40]f64
+    Count usize
+    /// 0 is a line, 1 is the end of the text.
+    End i32
+}
+
+fn readLine(&l Line) void {
+    l.Head = noWords()
+    l.Rest = noWords()
+    l.Count = 0
+    l.End = 0
+    var one = noWords()
+    var first = true
+    while true {
+        // SAFETY: Only a number crosses.
+        const code = unsafeCode()
+        if code == 13 { continue }
+        if code == 32 || code == 10 || code <= 0 {
+            if first {
+                l.Head = one
+                first = false
+            } else {
+                if code == 32 { add(&l.Rest, 32) }
+                const found = numberIn(one)
+                if found[1] > 0.0 && l.Count < 40 {
+                    const at = l.Count
+                    l.Numbers[at] = found[0]
+                    l.Count = at + 1
+                }
+            }
+            one = noWords()
+            if code == 10 return
+            if code <= 0 {
+                l.End = 1
+                return
+            }
+            continue
+        }
+        add(&one, code)
+        if !first { add(&l.Rest, code) }
+    }
+}
+
+fn unsafeCode() i32 {
+    // SAFETY: Only a number crosses.
+    unsafe { return nextCode() }
+}
+
+fn number(&l Line, at usize, other f64) f64 {
+    if at < l.Count return l.Numbers[at]
+    other
+}
+
+fn triple(&l Line, at usize) math.Vec3 { v(number(&l, at, 0.0), number(&l, at + 1, 0.0), number(&l, at + 2, 0.0)) }
+
+fn count(&l Line, at usize, low i32, high i32) i32 {
+    const n = math.Whole(math.Clamp(number(&l, at, 0.0), -2000000.0, 2000000.0))
+    if n < low return low
+    if n > high return high
+    n
+}
+
+/// Reads a project from text. Returns false when the text is none.
+fn readProject(&d Project, &l Line) bool {
+    readLine(&l)
+    if !alike(l.Head, say("strata.scene/v1")) return false
+    fresh(&d)
+    var last usize = 400
+    while l.End == 0 {
+        readLine(&l)
+        if alike(l.Head, say("name")) { d.Name = l.Rest }
+        if alike(l.Head, say("film")) { d.Long = math.Clamp(number(&l, 0, 10.0), 0.5, 600.0) }
+        if alike(l.Head, say("sky")) {
+            d.High = number(&l, 0, 45.0)
+            d.Around = number(&l, 1, 200.0)
+            d.Sun = number(&l, 2, 1.0)
+            d.Fog = number(&l, 3, 0.0)
+            d.FogColor = triple(&l, 4)
+            d.Bright = number(&l, 7, 5.0)
+        }
+        if alike(l.Head, say("player")) {
+            d.Behind = count(&l, 0, 0, 1)
+            d.Speed = number(&l, 1, 5.0)
+            d.Leap = number(&l, 2, 1.2)
+        }
+        if alike(l.Head, say("called")) && last < 400 { d.Things[last].Name = l.Rest }
+        if alike(l.Head, say("thing")) && d.Count < 400 && l.Count >= 21 {
+            var t = blank(count(&l, 2, 0, 6))
+            t.Shape = count(&l, 3, 0, shapeCount() - 1)
+            t.Material = count(&l, 4, -1, materialCount() - 1)
+            t.Role = count(&l, 5, 0, 9)
+            t.Hidden = count(&l, 6, 0, 1)
+            t.Locked = count(&l, 7, 0, 1)
+            t.Folded = count(&l, 8, 0, 1)
+            t.At = triple(&l, 9)
+            t.Turn = triple(&l, 12)
+            const size = triple(&l, 15)
+            t.Size = v(math.Most(0.01, size.X), math.Most(0.01, size.Y), math.Most(0.01, size.Z))
+            t.Color = triple(&l, 18)
+            t.Rough = number(&l, 21, 1.0)
+            t.Metal = number(&l, 22, 0.0)
+            t.Coat = number(&l, 23, 0.0)
+            t.Glow = number(&l, 24, 0.0)
+            t.Strong = number(&l, 25, 1.0)
+            t.Reach = number(&l, 26, 8.0)
+            t.Way = triple(&l, 27)
+            t.Pace = number(&l, 30, 1.0)
+            t.Worth = number(&l, 31, 1.0)
+            const id = count(&l, 0, 1, 2000000)
+            if indexOf(&d, id) == 400 {
+                last = insert(&d, t)
+                d.Things[last].Id = id
+                d.Things[last].Parent = count(&l, 1, 0, 2000000)
+                if id > d.Next { d.Next = id }
+            }
+        }
+        if alike(l.Head, say("key")) && l.Count >= 6 && d.MomentCount < 1200 {
+            const at = d.MomentCount
+            d.Moments[at] = Moment {
+                Thing = count(&l, 0, 1, 2000000) Track = count(&l, 1, 0, 5) Time = number(&l, 2, 0.0) Value = triple(&l, 3) Ease = count(&l, 6, 0, 2)
+            }
+            d.MomentCount = at + 1
+        }
+    }
+    sortMoments(&d)
+    sound(&d)
+    true
+}
+
+/// Things that nobody carries any more, or that would carry themselves, stand on their own.
+fn sound(&d Project) void {
+    var i usize = 0
+    while i < d.Count {
+        var up = d.Things[i].Parent
+        var steps = 0
+        while up != 0 && steps < 32 {
+            const at = indexOf(&d, up)
+            if at == 400 { steps = 32 } else {
+                up = d.Things[at].Parent
+                steps += 1
+            }
+        }
+        if steps >= 32 { d.Things[i].Parent = 0 }
+        i += 1
+    }
+    i = 0
+    while i < d.MomentCount {
+        const id = d.Moments[i].Thing
+        if indexOf(&d, id) == 400 { forget(&d, i) } else { i += 1 }
+    }
+}

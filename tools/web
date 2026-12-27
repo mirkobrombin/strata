@@ -10,8 +10,14 @@ runtime=$(dirname "$(dirname "$(readlink -f "$(command -v foundationc)")")")/run
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/$(dirname "$game")" "$output"
-for package in math web; do cp -r "$root/$package" "$work/$package"; done
-cp -r "$root/$game" "$work/$game"
+# The game comes with every package that it names, and with the ones that those name.
+bring() {
+    [ -e "$work/$1/foundation.package" ] && return
+    mkdir -p "$work/$1"; cp -r "$root/$1/." "$work/$1"
+    local path
+    for path in $(awk '$1 == "dependency" && $4 == "path" { print $5 }' "$root/$1/foundation.package"); do bring "$(realpath -m --relative-to="$root" "$root/$1/$path")"; done
+}
+bring web; bring "$game"
 # The locks are for Linux, so the copies get one for WebAssembly.
 find "$work" -name foundation.lock -delete
 # Zig is the C compiler and the archiver. It has its own name for the target.
@@ -25,10 +31,25 @@ target="--target freestanding --triple wasm32-unknown-unknown"
     && foundationc emit-llvm . -o "$work/game.ll" $target) < /dev/null > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
 # A page shows no traces, so the program leaves them out.
 sed -i '/call void @fdn_frame_\(enter\|leave\)/d' "$work/game.ll"
+# Every package whose functions the host calls has a header.
+for file in $(find "$work" -name foundation.package -not -path "$work/$game/*" -not -path "$work/library/*"); do
+    folder=$(dirname "$file"); name=$(awk '$1 == "native_name" { print $2 }' "$file")
+    if [ -n "$name" ] && grep -q "\"$name.h\"" -r "$work" --include=host.c && [ ! -e "$work/library/include/$name.h" ]; then
+        (cd "$folder" && foundationc package resolve . --target freestanding \
+            && PATH="$work/bin:$PATH" foundationc build-library . -o "$work/heads/$name" --kind static $target --cc "$work/bin/cc") < /dev/null > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+        # Two headers number their structs alike, so each gets names of its own.
+        sed "s/fdn_struct_/${name}_struct_/g" "$work/heads/$name/include/$name.h" > "$work/library/include/$name.h"
+    fi
+done
 flags="-target wasm32-freestanding -mcpu=generic+bulk_memory+simd128+nontrapping_fptoint -O3 -g0 -w -flto"
 zig cc $flags -c "$work/game.ll" -o "$work/game.o"
 zig cc $flags -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--import-symbols -Wl,-z,stack-size=1048576 -I"$runtime/include" \
     -I"$work/library/include" -I"$work/web/host" "$work/game.o" "$work/$game/host.c" "$work"/library/lib/*.a -o "$output/game.wasm"
 "$root/tools/webshaders" "$output/shaders.js"
-cp "$root/web/host/strata.js" "$root/$game"/page/* "$output"
+cp "$root/web/host/strata.js" "$output"
+# A page may use what the pages of its packages are made of, but it opens its own.
+for folder in $(find "$work" -name page -type d -not -path "$work/$game/*"); do
+    find "$folder" -mindepth 1 -maxdepth 1 -not -name index.html -exec cp -r {} "$output" \;
+done
+cp -r "$root/$game"/page/* "$output"
 echo "built $output"

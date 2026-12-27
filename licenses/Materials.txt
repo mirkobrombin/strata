@@ -11,3 +11,14 @@ Poly Haven, https://polyhaven.com, CC0 1.0 Universal
 Car Concept from the Khronos glTF Sample Assets, CC BY 4.0
     Rescaled, regrouped and without the license plate and the steering wheel emblem.
     The attribution is in CarConcept-CC-BY-4.0.txt.
+
+Pictures of Strata Studio, in studio/page/pics
+
+Poly Haven, https://polyhaven.com, CC0 1.0 Universal
+    Textures snow_02, weathered_planks, raw_wooden_floor_01, castle_brick_07, rock_wall_10, pine_bark,
+    rusty_metal_02, burned_ground_01, brown_leather, worn_plaster_wall and rough_linen, resized and recolored.
+
+Letters of Strata Studio, in studio/page/type
+
+Outfit, https://github.com/Outfitio/Outfit-Fonts, SIL Open Font License 1.1
+    The license is in studio/page/type/outfit.txt.

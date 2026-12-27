@@ -1,0 +1,551 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// What the hand does, and what the controls remember between two frames. Every control has a number of its own.
+@layout(c)
+struct Kit {
+    Paper web.Paper
+    Wide f64
+    High f64
+    X f64
+    Y f64
+    MoveX f64
+    MoveY f64
+    Wheel f64
+    /// Left button, or a finger: held, went down and went up in this frame.
+    Down bool
+    Press bool
+    Release bool
+    Twice bool
+    Shift bool
+    Command bool
+    Alt bool
+    Touch bool
+    Seconds f64
+    Clock f64
+    /// The control that holds the hand, the one that takes the keys and the one below the hand.
+    Held i32
+    Focus i32
+    Over i32
+    FromX f64
+    FromY f64
+    Start f64
+    Dragged bool
+    /// The text that is being typed, where the next letter goes, and whether the first one replaces all.
+    Draft Words
+    Caret usize
+    Fresh bool
+    Typed [32]i32
+    TypedCount usize
+    Enter bool
+    Escape bool
+    Back bool
+    Forward bool
+    Left bool
+    Right bool
+    /// Controls take the hand only inside this box.
+    Low [2]f64
+    High2 [2]f64
+    /// The open menu or picker: whose it is, its place, and whether it is being drawn now.
+    Popup i32
+    PopupBox [4]f64
+    Inside bool
+    Fades [512]f64
+    Cursor i32
+    /// What the control that was used last has now.
+    Number f64
+    Color math.Vec3
+    /// What was let go over the picture, and where. Carried tells that the hand brought it there.
+    DropCode i32
+    DropX f64
+    DropY f64
+    Carried bool
+    Pairs [64]i32
+    Tip Words
+    TipOwner i32
+    TipSince f64
+}
+
+fn grey(which i32) web.Tone {
+    if which == 0 return web.Hex(0x141518, 1.0)
+    if which == 1 return web.Hex(0x1b1d21, 1.0)
+    if which == 2 return web.Hex(0x24262c, 1.0)
+    if which == 3 return web.Hex(0x2b2e35, 1.0)
+    if which == 4 return web.Hex(0x383c45, 1.0)
+    if which == 5 return web.Hex(0x4b505b, 1.0)
+    if which == 6 return web.Hex(0x8d929d, 1.0)
+    if which == 7 return web.Hex(0xb4b8c1, 1.0)
+    web.Hex(0xf3f4f6, 1.0)
+}
+
+fn orange() web.Tone { web.Hex(0xf47a20, 1.0) }
+
+fn ember() web.Tone { web.Hex(0xb34a08, 1.0) }
+
+fn dark() web.Tone { web.Hex(0x1c0d02, 1.0) }
+
+/// Font 0 is for text, 1 is strong and 2 has letters of one width.
+fn write(&k Kit, x f64, y f64, size f64, value String, color web.Tone) f64 { web.Write(&k.Paper, x, y, 0, size, value, color) }
+
+fn strong(&k Kit, x f64, y f64, size f64, value String, color web.Tone) f64 { web.Write(&k.Paper, x, y, 1, size, value, color) }
+
+/// Forgets the hand of the frame before.
+fn begin(&k Kit) void {
+    k.Over = 0
+    k.Cursor = 0
+    k.Low = [0.0, 0.0]
+    const w = k.Wide
+    const h = k.High
+    k.High2 = [w, h]
+    k.Inside = false
+}
+
+/// Ends the frame of the controls: what was held is let go, and typed letters are used up.
+fn finish(&k Kit) void {
+    if k.Popup != 0 && (k.Escape || (k.Press && !within(k.X, k.Y, k.PopupBox[0], k.PopupBox[1], k.PopupBox[2], k.PopupBox[3]) && k.Held != k.Popup)) { k.Popup = 0 }
+    if k.Press && k.Held == 0 { k.Focus = 0 }
+    if k.Release { k.Held = 0 }
+    if k.TipOwner != k.Over {
+        k.TipOwner = k.Over
+        const now = k.Clock
+        k.TipSince = now
+    }
+    k.Press = false
+    k.Release = false
+    k.Twice = false
+    k.TypedCount = 0
+    k.Enter = false
+    k.Escape = false
+    k.Back = false
+    k.Forward = false
+    k.Left = false
+    k.Right = false
+    k.MoveX = 0.0
+    k.MoveY = 0.0
+    k.Wheel = 0.0
+}
+
+fn within(px f64, py f64, x f64, y f64, wide f64, high f64) bool { px >= x && py >= y && px < x + wide && py < y + high }
+
+/// Whether a control may take the hand: it is under it, not cut off and not below an open menu.
+fn reach(&k Kit, x f64, y f64, wide f64, high f64) bool {
+    if !within(k.X, k.Y, x, y, wide, high) return false
+    if k.X < k.Low[0] || k.Y < k.Low[1] || k.X >= k.High2[0] || k.Y >= k.High2[1] return false
+    k.Popup == 0 || k.Inside || !within(k.X, k.Y, k.PopupBox[0], k.PopupBox[1], k.PopupBox[2], k.PopupBox[3])
+}
+
+/// Lets a control follow the hand. Returns 1 while the hand is over it, 2 while it is held and 3 when it was let go on it.
+fn sense(&k Kit, id i32, x f64, y f64, wide f64, high f64) i32 {
+    const on = reach(&k, x, y, wide, high) && (k.Held == 0 || k.Held == id)
+    if on {
+        k.Over = id
+        if k.Press && k.Held == 0 {
+            k.Held = id
+            const px = k.X
+            const py = k.Y
+            k.FromX = px
+            k.FromY = py
+            k.Dragged = false
+        }
+    }
+    if k.Held != id return 1 if on else 0
+    if math.Magnitude(k.X - k.FromX) + math.Magnitude(k.Y - k.FromY) > 4.0 { k.Dragged = true }
+    if k.Release return 3 if on else 0
+    2
+}
+
+/// A number that follows `to` softly, one for each control.
+fn fade(&k Kit, id i32, to f64) f64 {
+    const slot = usize.From(id % 512) else { return to }
+    const now = k.Fades[slot]
+    const next = now + (to - now) * math.Ease(22.0, k.Seconds)
+    k.Fades[slot] = next
+    next
+}
+
+fn clip(&k Kit, x f64, y f64, wide f64, high f64) void {
+    web.Clip(&k.Paper, x, y, wide, high)
+    k.Low = [x, y]
+    k.High2 = [x + wide, y + high]
+}
+
+fn unclip(&k Kit) void {
+    web.Unclip(&k.Paper)
+    k.Low = [0.0, 0.0]
+    const w = k.Wide
+    const h = k.High
+    k.High2 = [w, h]
+}
+
+fn tip(&k Kit, id i32, value String) void { if k.TipOwner == id && k.Over == id { k.Tip = say(value) } }
+
+/// A panel is a block that lies on the table: a front, a top and a right side.
+fn slab(&k Kit, x f64, y f64, wide f64, high f64) void {
+    web.Shadow(&k.Paper, x + 4.0, y + 6.0, wide, high, 2.0, 10.0, web.Hex(0x3a1200, 0.45))
+    web.Faces(&k.Paper, x, y, wide, high, 6.0, grey(6), grey(0))
+    web.Fill(&k.Paper, x, y, wide, high, 0.0, grey(3))
+}
+
+/// A block to press. Kind 0 is dark, 1 is orange and 2 is only a sign until the hand is over it.
+fn button(&k Kit, id i32, x f64, y f64, wide f64, high f64, label String, sign i32, kind i32, on bool) bool {
+    const s = sense(&k, id, x, y, wide, high)
+    const lift = fade(&k, id, (1.0 if s == 1 else 0.0) if s != 2 else -0.4)
+    if s > 0 { k.Cursor = 1 }
+    const deep = 3.0 + 1.5 * lift
+    var front = grey(4)
+    var ink = grey(8)
+    if kind == 1 {
+        web.Faces(&k.Paper, x, y, wide, high, deep, web.Hex(0xffc08a, 1.0), ember())
+        front = web.Tinge(orange(), web.Hex(0xff9440, 1.0), math.Clamp(lift, 0.0, 1.0))
+        ink = dark()
+        web.Fill(&k.Paper, x, y, wide, high, 0.0, front)
+    }
+    if kind == 0 {
+        web.Faces(&k.Paper, x, y, wide, high, deep, web.Tinge(grey(6), grey(7), math.Clamp(lift, 0.0, 1.0)), grey(0))
+        if on { front = orange() }
+        if on { ink = dark() }
+        web.Fill(&k.Paper, x, y, wide, high, 0.0, web.Tinge(front, grey(8), 0.06 * math.Clamp(lift, 0.0, 1.0)))
+    }
+    if kind == 2 {
+        if on { ink = dark() }
+        web.Fill(&k.Paper, x, y, wide, high, 3.0, orange() if on else web.Faint(grey(5), math.Clamp(lift, 0.0, 1.0)))
+    }
+    const text_ = say(label)
+    const size = 13.0
+    const long = span(&k.Paper, 1, size, text_, 40)
+    const signWide = 18.0 if sign >= 0 else 0.0
+    const gap = 6.0 if sign >= 0 && text_.Count > 0 else 0.0
+    var pen = x + (wide - long - signWide - gap) * 0.5
+    if sign >= 0 {
+        mark(&k, pen, y + (high - 18.0) * 0.5, 18.0, sign, ink)
+        pen += signWide + gap
+    }
+    discard put(&k.Paper, pen, y + high * 0.5 + 4.6, 1, size, text_, ink)
+    s == 3
+}
+
+/// A box for a yes or a no.
+fn check(&k Kit, id i32, x f64, y f64, wide f64, label String, on bool) bool {
+    const s = sense(&k, id, x, y, wide, 24.0)
+    const lit = fade(&k, id, 1.0 if on else 0.0)
+    if s > 0 { k.Cursor = 1 }
+    web.Fill(&k.Paper, x, y + 4.0, 30.0, 16.0, 8.0, web.Tinge(grey(0), orange(), lit))
+    web.Fill(&k.Paper, x + 2.0 + 14.0 * lit, y + 6.0, 12.0, 12.0, 6.0, web.Tinge(grey(6), dark(), lit))
+    discard write(&k, x + 40.0, y + 16.5, 13.0, label, grey(7) if s == 0 else grey(8))
+    s == 3
+}
+
+fn startTyping(&k Kit, id i32, value Words) void {
+    k.Focus = id
+    k.Draft = value
+    const end = value.Count
+    k.Caret = end
+    k.Fresh = true
+}
+
+/// Moves letters into the text that is being typed.
+fn typing(&k Kit) void {
+    var i usize = 0
+    while i < k.TypedCount {
+        const code = k.Typed[i]
+        i += 1
+        if k.Fresh {
+            k.Draft = noWords()
+            k.Caret = 0
+            k.Fresh = false
+        }
+        if k.Draft.Count >= 39 { continue }
+        var j = k.Draft.Count
+        while j > k.Caret {
+            const before = k.Draft.Codes[j - 1]
+            k.Draft.Codes[j] = before
+            j -= 1
+        }
+        const at = k.Caret
+        k.Draft.Codes[at] = code
+        k.Draft.Count += 1
+        k.Caret += 1
+    }
+    if k.Back && k.Fresh {
+        k.Draft = noWords()
+        k.Caret = 0
+        k.Fresh = false
+        return
+    }
+    if k.Back && k.Caret > 0 {
+        var j = k.Caret
+        while j < k.Draft.Count {
+            const after = k.Draft.Codes[j]
+            k.Draft.Codes[j - 1] = after
+            j += 1
+        }
+        k.Draft.Count = k.Draft.Count - 1
+        k.Caret = k.Caret - 1
+    }
+    if k.Left {
+        k.Fresh = false
+        if k.Caret > 0 { k.Caret = k.Caret - 1 }
+    }
+    if k.Right {
+        k.Fresh = false
+        if k.Caret < k.Draft.Count { k.Caret += 1 }
+    }
+}
+
+/// Shows the text of a field, and its caret while it is typed.
+fn field(&k Kit, id i32, x f64, y f64, wide f64, high f64, value Words, middle bool) void {
+    const typed = k.Focus == id
+    web.Fill(&k.Paper, x, y, wide, high, 3.0, grey(0) if typed else grey(1))
+    if typed { web.Frame(&k.Paper, x, y, wide, high, 3.0, 1.5, orange()) }
+    const shown = k.Draft if typed else value
+    const long = span(&k.Paper, 0, 13.0, shown, 40)
+    var from = x + ((wide - long) * 0.5 if middle && !typed else 8.0)
+    if typed && long > wide - 16.0 { from = x + wide - 8.0 - long }
+    const caret = k.Caret
+    if typed && k.Fresh && shown.Count > 0 { web.Fill(&k.Paper, from - 2.0, y + 4.0, long + 4.0, high - 8.0, 2.0, web.Faint(orange(), 0.35)) }
+    discard put(&k.Paper, from, y + high * 0.5 + 4.6, 0, 13.0, shown, grey(8))
+    if typed && math.Floor(k.Clock * 1.8) * 0.5 == math.Floor(math.Floor(k.Clock * 1.8) * 0.5) {
+        const to = from + span(&k.Paper, 0, 13.0, shown, caret)
+        web.Line(&k.Paper, to, y + 5.0, to, y + high - 5.0, 1.2, orange())
+    }
+}
+
+/// A field for a name. Returns true when a new one was written, which is then in Draft.
+fn textBox(&k Kit, id i32, x f64, y f64, wide f64, value Words) bool {
+    const s = sense(&k, id, x, y, wide, 26.0)
+    if s > 0 { k.Cursor = 2 }
+    if s == 3 && k.Focus != id { startTyping(&k, id, value) }
+    var done = false
+    if k.Focus == id {
+        typing(&k)
+        const left = k.Press && k.Held != id
+        if k.Enter || left {
+            done = k.Draft.Count > 0 && !alike(k.Draft, value)
+            k.Focus = 0
+        }
+        if k.Escape { k.Focus = 0 }
+    }
+    field(&k, id, x, y, wide, 26.0, value, false)
+    done
+}
+
+/// A field for a number: pull it sideways, or press it and type. Returns true when the number has changed, and Number has it.
+fn numberBox(&k Kit, id i32, x f64, y f64, wide f64, value f64, step f64, places i32, side web.Tone) bool {
+    const s = sense(&k, id, x, y, wide, 26.0)
+    if s > 0 { k.Cursor = 3 }
+    if k.Press && s == 2 { k.Start = value }
+    var now = value
+    if s == 2 && k.Dragged && k.Focus != id {
+        const pulled = math.Floor((k.X - k.FromX) * (0.2 if k.Shift else 1.0) * 0.5) * step
+        const next = tidy(k.Start + pulled)
+        now = next
+    }
+    if s == 3 && !k.Dragged && k.Focus != id { startTyping(&k, id, digits(value, places)) }
+    if k.Focus == id {
+        typing(&k)
+        if k.Enter || (k.Press && k.Held != id) {
+            const found = numberIn(k.Draft)
+            if found[1] > 0.0 { now = found[0] }
+            k.Focus = 0
+        }
+        if k.Escape { k.Focus = 0 }
+    }
+    field(&k, id, x, y, wide, 26.0, digits(now, places), true)
+    if side.A > 0.0 { web.Fill(&k.Paper, x, y, 3.0, 26.0, 1.5, side) }
+    k.Number = now
+    now != value
+}
+
+fn tidy(v f64) f64 { math.Floor(v * 10000.0 + 0.5) / 10000.0 }
+
+/// A bar to pull between two ends, with its number beside it.
+fn slider(&k Kit, id i32, x f64, y f64, wide f64, value f64, low f64, high f64) bool {
+    const bar = wide - 62.0
+    const s = sense(&k, id, x, y, bar, 26.0)
+    if s > 0 { k.Cursor = 3 }
+    var now = value
+    if s == 2 {
+        const part = math.Clamp((k.X - x - 6.0) / (bar - 12.0), 0.0, 1.0)
+        const next = math.Floor((low + (high - low) * part) * 1000.0 + 0.5) / 1000.0
+        now = next
+    }
+    const t = math.Clamp((now - low) / (high - low), 0.0, 1.0)
+    const grow = fade(&k, id, 1.0 if s > 0 else 0.0)
+    web.Fill(&k.Paper, x, y + 11.0, bar, 4.0, 2.0, grey(0))
+    web.Fill(&k.Paper, x, y + 11.0, 6.0 + (bar - 12.0) * t, 4.0, 2.0, orange())
+    const r = 6.0 + grow
+    web.Fill(&k.Paper, x + 6.0 + (bar - 12.0) * t - r, y + 13.0 - r, r * 2.0, r * 2.0, 2.0, grey(8))
+    if numberBox(&k, id + 1, x + wide - 54.0, y, 54.0, now, (high - low) * 0.005, 3, web.Hex(0, 0.0)) { now = k.Number }
+    k.Number = now
+    now != value
+}
+
+/// Hue, how much color there is and how bright it is, from red, green and blue.
+fn hueOf(c math.Vec3) math.Vec3 {
+    const most = math.Most(c.X, math.Most(c.Y, c.Z))
+    const least = math.Least(c.X, math.Least(c.Y, c.Z))
+    const gap = most - least
+    if gap <= 0.0001 return math.Vector(0.0, 0.0, most)
+    var h = 0.0
+    if most == c.X { h = (c.Y - c.Z) / gap } else {
+        if most == c.Y { h = 2.0 + (c.Z - c.X) / gap } else { h = 4.0 + (c.X - c.Y) / gap }
+    }
+    h /= 6.0
+    math.Vector(h - math.Floor(h), gap / most, most)
+}
+
+fn rgbOf(h math.Vec3) math.Vec3 { math.Vector(band(h, 0.0), band(h, 0.6666667), band(h, 0.3333333)) }
+
+fn band(h math.Vec3, off f64) f64 {
+    const t = h.X + off
+    const f = math.Clamp(math.Magnitude((t - math.Floor(t)) * 6.0 - 3.0) - 1.0, 0.0, 1.0)
+    h.Z * (1.0 - h.Y + h.Y * f)
+}
+
+fn toneOf(c math.Vec3) web.Tone { web.Tone { R = c.X G = c.Y B = c.Z A = 1.0 } }
+
+/// A color to press, which opens its picker below.
+fn colorBox(&k Kit, id i32, x f64, y f64, wide f64, value math.Vec3) void {
+    const s = sense(&k, id, x, y, wide, 26.0)
+    if s > 0 { k.Cursor = 1 }
+    web.Fill(&k.Paper, x, y, wide, 26.0, 3.0, toneOf(value))
+    web.Frame(&k.Paper, x, y, wide, 26.0, 3.0, 1.0, grey(5) if s == 0 else grey(8))
+    if s == 3 {
+        k.Popup = 0 if k.Popup == id else id
+        const px = math.Least(x + wide - 220.0, k.Wide - 232.0)
+        const py = y + 32.0 if y + 240.0 < k.High else y - 212.0
+        k.PopupBox = [math.Most(8.0, px), py, 220.0, 206.0]
+    }
+}
+
+/// The open picker of a color, drawn after everything else. Returns true while the color changes, and Color has it.
+fn picker(&k Kit, value math.Vec3) bool {
+    var now = value
+    const x = k.PopupBox[0]
+    const y = k.PopupBox[1]
+    const id = k.Popup
+    k.Inside = true
+    slab(&k, x, y, 220.0, 206.0)
+    var h = hueOf(value)
+    const slot = usize.From(id % 512) else { return false }
+    // Black and grey have no hue, so the last one is kept.
+    if h.Y < 0.001 || h.Z < 0.001 { h.X = k.Fades[slot] }
+    var changed = false
+    const a = sense(&k, id + 1, x + 10.0, y + 10.0, 200.0, 130.0)
+    if a == 2 {
+        h.Y = math.Clamp((k.X - x - 10.0) / 200.0, 0.001, 1.0)
+        h.Z = math.Clamp(1.0 - (k.Y - y - 10.0) / 130.0, 0.001, 1.0)
+        changed = true
+    }
+    const b = sense(&k, id + 2, x + 10.0, y + 148.0, 200.0, 16.0)
+    if b == 2 {
+        h.X = math.Clamp((k.X - x - 10.0) / 200.0, 0.0, 0.999)
+        changed = true
+    }
+    const hue = h.X
+    k.Fades[slot] = hue
+    web.Hues(&k.Paper, x + 10.0, y + 10.0, 200.0, 130.0, hue)
+    web.Hues(&k.Paper, x + 10.0, y + 148.0, 200.0, 16.0, -1.0)
+    web.Frame(&k.Paper, x + 4.0 + 200.0 * h.Y, y + 4.0 + 130.0 * (1.0 - h.Z), 12.0, 12.0, 6.0, 2.0, grey(8))
+    web.Frame(&k.Paper, x + 6.0 + 200.0 * hue, y + 145.0, 8.0, 22.0, 2.0, 2.0, grey(8))
+    if changed { now = rgbOf(h) }
+    var i i32 = 0
+    while i < 3 {
+        const part = (now.X if i == 0 else (now.Y if i == 1 else now.Z)) * 255.0
+        if numberBox(&k, id + 3 + i, x + 10.0 + 68.0 * f64.From(i), y + 172.0, 64.0, part, 1.0, 0, web.Hex(0xe0503c if i == 0 else (0x6cbf4a if i == 1 else 0x4c8dff), 1.0)) {
+            const v = math.Clamp(k.Number / 255.0, 0.0, 1.0)
+            if i == 0 { now.X = v }
+            if i == 1 { now.Y = v }
+            if i == 2 { now.Z = v }
+            changed = true
+        }
+        i += 1
+    }
+    k.Inside = false
+    k.Color = now
+    changed
+}
+
+/// A name with an arrow that opens a list of `many` choices. The caller draws the list with `choices`.
+fn chooser(&k Kit, id i32, x f64, y f64, wide f64, label String, sign i32, many i32) void {
+    const s = sense(&k, id, x, y, wide, 26.0)
+    if s > 0 { k.Cursor = 1 }
+    web.Fill(&k.Paper, x, y, wide, 26.0, 3.0, grey(1) if s == 0 else grey(2))
+    var pen = x + 8.0
+    if sign >= 0 {
+        mark(&k, pen, y + 5.0, 16.0, sign, grey(7))
+        pen += 22.0
+    }
+    discard write(&k, pen, y + 17.6, 13.0, label, grey(8))
+    mark(&k, x + wide - 22.0, y + 5.0, 16.0, 0, grey(7))
+    if s == 3 {
+        k.Popup = 0 if k.Popup == id else id
+        const high = f64.From(many) * 28.0 + 8.0
+        const py = y + 32.0 if y + 40.0 + high < k.High else math.Most(10.0, y - high - 6.0)
+        k.PopupBox = [x, py, wide, high]
+    }
+}
+
+/// Starts the open list, and ends it with `endMenu`.
+fn beginMenu(&k Kit) void {
+    k.Inside = true
+    const b = k.PopupBox
+    slab(&k, b[0], b[1], b[2], b[3])
+}
+
+/// One line of the open list. Returns true when it was chosen, and closes the list.
+fn choice(&k Kit, row i32, label String, sign i32, on bool) bool {
+    const b = k.PopupBox
+    const y = b[1] + 4.0 + 28.0 * f64.From(row)
+    const s = sense(&k, 90000 + row, b[0], y, b[2], 28.0)
+    if s > 0 {
+        k.Cursor = 1
+        web.Fill(&k.Paper, b[0] + 4.0, y, b[2] - 8.0, 28.0, 3.0, orange())
+    }
+    const ink = dark() if s > 0 else (orange() if on else grey(8))
+    var pen = b[0] + 12.0
+    if sign >= 0 {
+        mark(&k, pen, y + 6.0, 16.0, sign, ink)
+        pen += 24.0
+    }
+    discard write(&k, pen, y + 18.6, 13.0, label, ink)
+    if s == 3 { k.Popup = 0 }
+    s == 3
+}
+
+fn endMenu(&k Kit) void { k.Inside = false }
+
+/// Lets the wheel, or a finger, move a list that is higher than its box. Returns how far it is scrolled.
+fn scroll(&k Kit, id i32, x f64, y f64, wide f64, high f64, content f64, from f64) f64 {
+    var at = from
+    const most = math.Most(0.0, content - high)
+    if reach(&k, x, y, wide, high) && k.Held == 0 || k.Held == id { at -= k.Wheel * 60.0 }
+    if k.Touch && k.Down && k.Held != 0 && k.Dragged && within(k.X, k.Y, x, y, wide, high) && math.Magnitude(k.Y - k.FromY) > math.Magnitude(k.X - k.FromX) { at -= k.MoveY }
+    if most > 0.0 {
+        const long = math.Most(24.0, high * high / content)
+        const s = sense(&k, id, x + wide - 9.0, y, 9.0, high)
+        if s == 2 { at += k.MoveY * content / high }
+        at = math.Clamp(at, 0.0, most)
+        const top = y + (high - long) * at / most
+        web.Fill(&k.Paper, x + wide - 6.0, top + 2.0, 4.0, long - 4.0, 2.0, grey(5) if s == 0 else grey(6))
+    }
+    math.Clamp(at, 0.0, most)
+}
+
+/// Shows what a control is for, when the hand stays on it.
+fn showTip(&k Kit) void {
+    if k.Tip.Count == 0 || k.Touch || k.Down || k.Clock - k.TipSince < 0.5 {
+        k.Tip.Count = 0
+        return
+    }
+    const words = k.Tip
+    const long = span(&k.Paper, 0, 12.5, words, 40) + 18.0
+    const x = math.Clamp(k.X - long * 0.5, 8.0, k.Wide - long - 12.0)
+    const y = k.Y + 22.0 if k.Y + 60.0 < k.High else k.Y - 40.0
+    web.Faces(&k.Paper, x, y, long, 26.0, 4.0, web.Hex(0xffffff, 1.0), web.Hex(0xa8968a, 1.0))
+    web.Fill(&k.Paper, x, y, long, 26.0, 0.0, web.Hex(0xf3ece6, 1.0))
+    discard put(&k.Paper, x + 9.0, y + 17.5, 0, 12.5, words, dark())
+    k.Tip.Count = 0
+}

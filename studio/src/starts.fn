@@ -1,0 +1,160 @@
+package strata.studio
+
+import strata.math
+
+fn emptyScene(&d Project) void {
+    fresh(&d)
+    discard insert(&d, part(1, 6, 2, v(0.0, 0.0, 0.0), v(24.0, 1.0, 24.0), v(1.0, 1.0, 1.0), "Floor"))
+    discard insert(&d, part(4, 0, 0, v(0.0, 0.0, 6.0), v(1.0, 1.0, 1.0), v(1.0, 1.0, 1.0), "Player start"))
+}
+
+/// A small game: take the stars, mind the hammer and reach the gate.
+fn gameScene(&d Project) void {
+    fresh(&d)
+    d.Name = say("Star islands")
+    d.High = 34.0
+    d.Around = 228.0
+    d.Bright = 8.0
+    d.Fog = 0.0015
+    const white = v(1.0, 1.0, 1.0)
+    const hot = v(0.95, 0.35, 0.08)
+    const dim = v(0.20, 0.21, 0.24)
+    discard insert(&d, part(4, 0, 0, v(0.0, 0.0, 8.0), white, white, "Player start"))
+    var one = part(1, 6, 5, v(0.0, 0.0, 6.0), v(12.0, 12.0, 12.0), white, "First island")
+    discard insert(&d, one)
+    plant(&d, -4.0, 0.0, 4.0, 12, 5.0, 20.0)
+    plant(&d, -3.2, 0.0, 9.6, 14, 4.2, 70.0)
+    plant(&d, 4.6, 0.0, 9.8, 14, 5.4, 140.0)
+    one = part(1, 11, 17, v(4.4, -0.1, 3.4), v(2.2, 1.8, 2.0), white, "Rock")
+    discard insert(&d, one)
+    star(&d, -2.6, 0.7, 5.0)
+    one = part(1, 0, 13, v(3.0, 0.0, 6.6), v(1.0, 1.0, 1.0), white, "Crate")
+    one.Role = 1
+    discard insert(&d, one)
+    one.At = v(3.1, 1.02, 6.5)
+    one.Turn = v(0.0, 24.0, 0.0)
+    discard insert(&d, one)
+    one.At = v(1.9, 0.0, 7.2)
+    one.Turn = v(0.0, -12.0, 0.0)
+    discard insert(&d, one)
+    // The way over the gap.
+    one = part(1, 0, 14, v(0.0, -0.4, -1.8), v(2.4, 0.4, 2.4), hot, "Ferry")
+    one.Role = 3
+    one.Way = v(0.0, 0.0, -5.2)
+    one.Pace = 0.35
+    discard insert(&d, one)
+    star(&d, 0.0, 1.1, -4.2)
+    one = part(1, 6, 7, v(0.0, 0.0, -14.0), v(12.0, 12.0, 12.0), v(0.9, 0.86, 0.78), "Second island")
+    discard insert(&d, one)
+    var i i32 = 0
+    while i < 4 {
+        const side = -1.0 if i % 2 == 0 else 1.0
+        const z = -10.4 if i < 2 else -17.6
+        discard insert(&d, part(1, 10, 8, v(side * 4.6, 0.0, z), v(3.0, 3.6, 3.0), white, "Pillar"))
+        var lamp = part(2, 0, 0, v(side * 4.6, 4.0, z), white, v(1.0, 0.62, 0.28), "Lamp")
+        lamp.Strong = 18.0
+        lamp.Reach = 9.0
+        discard insert(&d, lamp)
+        i += 1
+    }
+    const hub = insert(&d, part(0, 0, 0, v(0.0, 0.0, -14.0), white, white, "Hammer"))
+    d.Things[hub].Role = 2
+    d.Things[hub].Pace = 0.17
+    d.Things[hub].Way = v(0.0, 1.0, 0.0)
+    const carry = d.Things[hub].Id
+    one = part(1, 2, 1, v(0.0, 0.0, 0.0), v(0.7, 1.2, 0.7), dim, "Axle")
+    one.Parent = carry
+    discard insert(&d, one)
+    one = part(1, 0, 14, v(0.0, 0.3, 0.0), v(7.6, 0.3, 0.3), hot, "Arm")
+    one.Parent = carry
+    one.Role = 7
+    discard insert(&d, one)
+    star(&d, -3.4, 0.7, -14.0)
+    star(&d, 3.4, 0.7, -14.0)
+    one = part(1, 7, 3, v(0.0, 0.0, -20.8), v(3.0, 1.8, 2.6), white, "Stairs")
+    discard insert(&d, one)
+    one = part(1, 0, 3, v(0.0, 0.0, -24.6), v(5.0, 1.8, 5.0), white, "Terrace")
+    discard insert(&d, one)
+    one = part(1, 9, 8, v(0.0, 1.8, -25.4), v(3.4, 3.4, 2.4), white, "Gate")
+    discard insert(&d, one)
+    one = part(1, 0, 14, v(0.0, 1.8, -25.4), v(2.1, 2.4, 0.08), v(0.25, 0.7, 1.0), "Way out")
+    one.Role = 8
+    one.Glow = 1.5
+    discard insert(&d, one)
+}
+
+fn plant(&d Project, x f64, y f64, z f64, shape i32, size f64, turn f64) void {
+    var t = part(1, shape, -1, v(x, y, z), v(size, size, size), v(1.0, 1.0, 1.0), shapeName(shape))
+    t.Turn = v(0.0, turn, 0.0)
+    discard insert(&d, t)
+}
+
+fn star(&d Project, x f64, y f64, z f64) void {
+    var t = part(1, 13, 14, v(x, y, z), v(0.6, 0.6, 0.6), v(1.0, 0.62, 0.12), "Star")
+    t.Role = 4
+    t.Glow = 0.5
+    discard insert(&d, t)
+}
+
+/// A short film: three shots of a still life at dusk.
+fn filmScene(&d Project) void {
+    fresh(&d)
+    d.Name = say("Dusk")
+    d.Long = 12.0
+    d.High = 7.0
+    d.Around = 250.0
+    d.Fog = 0.012
+    d.FogColor = v(0.95, 0.62, 0.42)
+    d.Bright = 3.6
+    const white = v(1.0, 1.0, 1.0)
+    discard insert(&d, part(1, 6, 6, v(0.0, 0.0, 0.0), v(80.0, 1.0, 80.0), white, "Sand"))
+    var i i32 = 0
+    while i < 5 {
+        const far = f64.From(i)
+        discard insert(&d, part(1, 9, 3, v(0.0, 0.0, -4.0 - 5.0 * far), v(5.0, 5.0 + 0.6 * far, 3.0), white, "Arch"))
+        i += 1
+    }
+    var one = part(1, 1, 14, v(0.0, 1.0, -1.0), v(1.6, 1.6, 1.6), v(0.95, 0.36, 0.08), "Ball")
+    const ball = insert(&d, one)
+    const id = d.Things[ball].Id
+    keep(&d, id, 0, 0.0, v(0.0, 0.6, 5.0))
+    keep(&d, id, 0, 3.5, v(0.4, 2.2, -1.0))
+    keep(&d, id, 0, 7.0, v(-0.4, 1.4, -10.0))
+    keep(&d, id, 0, 11.5, v(0.0, 3.2, -26.0))
+    one = part(1, 11, 17, v(-5.0, -0.2, -1.0), v(3.4, 2.6, 3.0), white, "Rock")
+    discard insert(&d, one)
+    one = part(1, 11, 17, v(6.4, -0.3, -7.0), v(5.0, 4.0, 4.4), white, "Rock")
+    one.Turn = v(0.0, 130.0, 0.0)
+    discard insert(&d, one)
+    plant(&d, -7.0, 0.0, -9.0, 12, 6.5, 40.0)
+    one = part(2, 0, 0, v(0.0, 3.4, -6.4), white, v(1.0, 0.55, 0.25), "Lamp")
+    one.Strong = 26.0
+    one.Reach = 12.0
+    discard insert(&d, one)
+    const a = camera(&d, "Wide shot", 38.0)
+    keep(&d, a, 0, 0.0, v(9.0, 2.2, 11.0))
+    keep(&d, a, 0, 4.2, v(6.0, 1.4, 8.0))
+    keep(&d, a, 1, 0.0, v(3.0, 40.0, 0.0))
+    keep(&d, a, 1, 4.2, v(6.0, 34.0, 0.0))
+    const b = camera(&d, "Under the arches", 55.0)
+    keep(&d, b, 0, 4.2, v(-1.5, 0.7, 1.5))
+    keep(&d, b, 0, 8.0, v(1.3, 1.1, -5.0))
+    keep(&d, b, 1, 4.2, v(8.0, -8.0, 0.0))
+    keep(&d, b, 1, 8.0, v(5.0, 6.0, 0.0))
+    const c = camera(&d, "The end", 30.0)
+    keep(&d, c, 0, 8.0, v(-12.0, 7.5, 6.0))
+    keep(&d, c, 0, 12.0, v(-9.0, 10.0, 9.0))
+    keep(&d, c, 1, 8.0, v(-12.0, -30.0, 0.0))
+    keep(&d, c, 1, 12.0, v(-15.0, -24.0, 0.0))
+    keep(&d, a, 5, 0.0, white)
+    keep(&d, b, 5, 4.2, white)
+    keep(&d, c, 5, 8.0, white)
+    discard insert(&d, part(4, 0, 0, v(0.0, 0.0, 9.0), white, white, "Player start"))
+}
+
+fn camera(&d Project, name String, view_ f64) i32 {
+    var t = part(3, 0, 0, v(0.0, 2.0, 8.0), v(1.0, 1.0, 1.0), v(1.0, 1.0, 1.0), name)
+    t.Strong = view_
+    const at = insert(&d, t)
+    d.Things[at].Id
+}

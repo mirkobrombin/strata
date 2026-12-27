@@ -1,0 +1,290 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// Where the eye of the editor looks. Yaw 0 looks along -z, as a camera without a turn does.
+fn aheadOf(yaw f64, pitch f64) math.Vec3 { v(-math.Sine(yaw) * math.Cosine(pitch), math.Sine(pitch), -math.Cosine(yaw) * math.Cosine(pitch)) }
+
+fn lensOf(degrees_ f64) f64 {
+    const a = radians(degrees_) * 0.5
+    math.Cosine(a) / math.Sine(a)
+}
+
+/// Sets the eye for this frame: the editor's own, a camera of the scene, or the one of the film.
+fn aim(&st Studio, &s web.Scene) void {
+    var camera = st.Through
+    if st.Mode == 2 {
+        const time = st.Time
+        camera = cameraAt(&st.Doc, time)
+    }
+    if camera == -1 {
+        const time = st.Time
+        camera = cameraAt(&st.Doc, time)
+        const on = indexOf(&st.Shown, camera)
+        if on != 400 {
+            // The free view goes on from here.
+            const m = upright(worldOf(&st.Shown, on))
+            st.Eye = m.T
+            st.Pitch = math.Clamp(math.Angle(-m.C.Y, math.Root(math.Most(0.0, 1.0 - m.C.Y * m.C.Y))), -1.55, 1.55)
+            st.Yaw = math.Angle(m.C.X, m.C.Z)
+            st.Far = 4.0
+        }
+    }
+    const at = indexOf(&st.Shown, camera)
+    if at != 400 {
+        const m = upright(worldOf(&st.Shown, at))
+        s.Eye = m.T
+        s.Frame = math.Axes { Side = m.A Up = m.B Ahead = math.Scale(m.C, -1.0) }
+        s.Lens = lensOf(math.Clamp(st.Shown.Things[at].Strong, 5.0, 140.0))
+        return
+    }
+    s.Eye = st.Eye
+    s.Frame = math.LookAlong(aheadOf(st.Yaw, st.Pitch))
+    s.Lens = 2.1445
+}
+
+/// The way from the eye through a place of the window.
+fn wayAt(&st Studio, &s web.Scene, x f64, y f64) math.Vec3 {
+    const px = (x - st.View[0]) / st.View[2] * 2.0 - 1.0
+    const py = 1.0 - (y - st.View[1]) / st.View[3] * 2.0
+    const aspect = st.View[2] / st.View[3]
+    math.Unit(math.Add(s.Frame.Ahead, math.Add(math.Scale(s.Frame.Side, px * aspect / s.Lens), math.Scale(s.Frame.Up, py / s.Lens))))
+}
+
+/// Where a place of the world is in the window, and how far ahead of the eye.
+fn spotOf(&st Studio, &s web.Scene, at math.Vec3) [3]f64 {
+    const d = math.Subtract(at, s.Eye)
+    const deep = math.Dot(d, s.Frame.Ahead)
+    const k = s.Lens * st.View[3] * 0.5 / math.Most(deep, 0.001)
+    [st.View[0] + st.View[2] * 0.5 + math.Dot(d, s.Frame.Side) * k, st.View[1] + st.View[3] * 0.5 - math.Dot(d, s.Frame.Up) * k, deep]
+}
+
+fn sky(&st Studio, &s web.Scene) void {
+    s.Clock = st.Kit.Clock
+    s.Outside = 1
+    s.Power = 1.0
+    const high = radians(st.Shown.High)
+    const around = radians(st.Shown.Around)
+    s.Sun = v(math.Sine(around) * math.Cosine(high), math.Sine(high), math.Cosine(around) * math.Cosine(high))
+    s.Sunlight = st.Shown.Sun
+    s.Exposure = -st.Shown.Bright
+    // Fog is as bright as the day that lights it.
+    const day = 0.02 + 0.16 * st.Shown.Sun * math.Smooth(-0.1, 0.5, math.Sine(high))
+    s.Mist = math.Scale(softened(st.Shown.FogColor), day)
+    s.Thick = st.Shown.Fog
+    s.Halo = 0.004
+}
+
+/// Hands every thing that is shown to the engine.
+fn present(&st Studio, &s web.Scene) void {
+    web.Renew(&s)
+    const edits = st.Mode == 0
+    if st.Reel == 0 { sky(&st, &s) }
+    s.Grid = 1.0 if edits && st.Grid && st.Through == 0 else 0.0
+    s.Edge = v(1.0, 0.48, 0.10)
+    var i usize = 0
+    while i < st.Shown.Count {
+        const seen = !hiddenAt(&st.Shown, i)
+        st.Seen[i] = 1 if seen else 0
+        i += 1
+    }
+    if st.Reel == 1 { unreel(&st, &s) }
+    var shape i32 = 0
+    while shape < shapeCount() {
+        i = 0
+        while i < st.Shown.Count {
+            if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 1 && st.Shown.Things[i].Shape == shape { stand(&st, &s, i) }
+            i += 1
+        }
+        shape += 1
+    }
+    i = 0
+    while i < st.Shown.Count {
+        if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 5 { smoke(&st, &s, i) }
+        i += 1
+    }
+    lights(&st, &s)
+}
+
+fn stand(&st Studio, &s web.Scene, i usize) void {
+    const now = worldOf(&st.Shown, i)
+    const t = st.Shown.Things[i]
+    const slot = usize.From(t.Shape) else { return }
+    var before = st.Last[i]
+    if st.LastId[i] != t.Id { before = now }
+    st.Last[i] = now
+    st.LastId[i] = t.Id
+    const gain = gainOf(t.Material)
+    const marked i32 = 1 if st.Mode == 0 && isMarked(&st, t.Id) else 0
+    web.Stand(&s, web.Solid {
+        Mesh = st.Moulds.Mesh[slot] Material = -1 if t.Material < 0 else inked(t.Material) Now = now Before = before
+        Tint = math.Scale(softened(t.Color), gain) Glow = math.Scale(softened(t.Color), t.Glow)
+        Rough = t.Rough Coat = t.Coat Metal = t.Metal if t.Metal > 0.0 else -1.0 Marked = marked Reach = 0.0 Quiet = 0
+    })
+}
+
+/// The colors of the picker are the ones of a page, and light adds up in another scale.
+fn softened(c math.Vec3) math.Vec3 { v(linear(c.X), linear(c.Y), linear(c.Z)) }
+
+fn linear(x f64) f64 { x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878) }
+
+/// The lamps that matter most from here. The engine has room for twelve.
+fn lights(&st Studio, &s web.Scene) void {
+    var taken i32 = 0
+    var last = 1000000000.0
+    var lastAt usize = 400
+    while taken < 12 {
+        var best = -1.0
+        var found usize = 400
+        var i usize = 0
+        while i < st.Shown.Count {
+            if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 2 {
+                const m = worldOf(&st.Shown, i)
+                const far = math.Length(math.Subtract(m.T, s.Eye))
+                const worth = st.Shown.Things[i].Strong / (4.0 + far * far)
+                if (worth < last || worth == last && i > lastAt) && worth > best {
+                    best = worth
+                    found = i
+                }
+            }
+            i += 1
+        }
+        if found == 400 return
+        last = best
+        lastAt = found
+        const m = worldOf(&st.Shown, found)
+        const lamp = st.Shown.Things[found]
+        web.Shine(&s, m.T, math.Scale(softened(lamp.Color), lamp.Strong), lamp.Reach)
+        taken += 1
+    }
+}
+
+/// Smoke that rises, or fire when it glows.
+fn smoke(&st Studio, &s web.Scene, i usize) void {
+    const m = worldOf(&st.Shown, i)
+    const t = st.Shown.Things[i]
+    const clock = st.Kit.Clock if st.Mode != 0 || !st.Rolling else st.Time
+    const seed = t.Id * 131
+    const wide = math.Length(m.A)
+    const long = math.Length(m.B)
+    var n i32 = 0
+    while n < 22 {
+        const a = web.Hash(n, seed)
+        const life = clock * t.Pace * (0.16 + 0.10 * a) + web.Hash(n, seed + 7)
+        const age = life - math.Floor(life)
+        const turn = 6.2831853 * web.Hash(n, seed + 3)
+        const reach_ = wide * (0.10 + 0.35 * age)
+        const local = v(math.Sine(turn + age * 2.0) * reach_, age * 2.4 * long, math.Cosine(turn + age * 2.0) * reach_)
+        const at = math.Add(m.T, math.Add(math.Scale(math.Unit(m.A), local.X), math.Add(math.Scale(math.Unit(m.B), local.Y), math.Scale(math.Unit(m.C), local.Z))))
+        const fade_ = math.Smooth(0.0, 0.15, age) * (1.0 - math.Smooth(0.45, 1.0, age))
+        if t.Glow > 0.0 && age < 0.55 { web.Blow(&s, at, math.Scale(v(4.0, 1.3, 0.25), t.Glow * (1.0 - age * 1.6)), 0.7 * fade_, wide * 0.09 * (1.0 - age), 1, 0.0) }
+        web.Blow(&s, at, softened(t.Color), 0.30 * t.Strong * fade_, wide * (0.16 + 0.42 * age), 0, turn)
+        n += 1
+    }
+}
+
+/// The nearest shape along a way. Returns its place in the list, and how far it is.
+fn pick(&st Studio, from math.Vec3, way math.Vec3) [2]f64 {
+    var best = -1.0
+    var found = -1.0
+    var i usize = 0
+    while i < st.Shown.Count {
+        const figure = meets(&st, i, from, way) if st.Seen[i] == 1 && st.Shown.Things[i].Kind == reelKind() else -1.0
+        if figure > 0.0 && (best < 0.0 || figure < best) {
+            best = figure
+            found = web.Count(i)
+        }
+        if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 1 {
+            const back = undone(worldOf(&st.Shown, i))
+            const slot = usize.From(st.Shown.Things[i].Shape) else { return [-1.0, 0.0] }
+            const t = strike(&st.Moulds, slot, web.Apply(back, from), web.Aim(back, way))
+            if t > 0.0 && (best < 0.0 || t < best) {
+                best = t
+                found = web.Count(i)
+            }
+        }
+        i += 1
+    }
+    [found, best]
+}
+
+/// Where a new thing lands when it is let go over the picture.
+fn landing(&st Studio, &s web.Scene, x f64, y f64) math.Vec3 {
+    const way = wayAt(&st, &s, x, y)
+    const eye = s.Eye
+    const hit = pick(&st, eye, way)
+    var far = hit[1]
+    if hit[0] < 0.0 {
+        far = -eye.Y / way.Y if way.Y < -0.02 else 8.0
+        far = math.Least(far, 40.0)
+    }
+    const at = math.Add(eye, math.Scale(way, far))
+    if st.Snap return v(snapped(at.X, 0.25), tidy(at.Y), snapped(at.Z, 0.25))
+    at
+}
+
+fn snapped(a f64, step f64) f64 { math.Floor(a / step + 0.5) * step }
+
+/// Moves the eye so that what is marked fills the picture.
+fn focus(&st Studio) void {
+    var low = v(1000000.0, 1000000.0, 1000000.0)
+    var high = math.Scale(low, -1.0)
+    var i usize = 0
+    while i < st.Shown.Count {
+        const id = st.Shown.Things[i].Id
+        if st.MarkCount == 0 || isMarked(&st, id) || carried(&st, id) {
+            const m = worldOf(&st.Shown, i)
+            var r = 0.5
+            var o = placeOf(&st, i)
+            if st.Shown.Things[i].Kind == 1 {
+                const slot = usize.From(st.Shown.Things[i].Shape) else { return }
+                o = web.Apply(m, math.Between(st.Moulds.Low[slot], st.Moulds.High[slot], 0.5))
+                r = 0.5 * math.Most(math.Length(m.A), math.Most(math.Length(m.B), math.Length(m.C)))
+            }
+            low = v(math.Least(low.X, o.X - r), math.Least(low.Y, o.Y - r), math.Least(low.Z, o.Z - r))
+            high = v(math.Most(high.X, o.X + r), math.Most(high.Y, o.Y + r), math.Most(high.Z, o.Z + r))
+        }
+        i += 1
+    }
+    if low.X > high.X return
+    const middle = math.Between(low, high, 0.5)
+    const size = math.Length(math.Subtract(high, low)) * 0.5
+    st.Far = math.Most(1.5, size * 2.3)
+    const back = math.Scale(aheadOf(st.Yaw, st.Pitch), -st.Far)
+    st.Eye = math.Add(middle, back)
+    st.Through = 0
+}
+
+fn swing(&st Studio, dx f64, dy f64) void {
+    const aim_ = math.Add(st.Eye, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far))
+    st.Yaw = st.Yaw - dx * 0.006
+    st.Pitch = math.Clamp(st.Pitch - dy * 0.006, -1.55, 1.55)
+    st.Eye = math.Subtract(aim_, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far))
+}
+
+fn shift(&st Studio, &s web.Scene, dx f64, dy f64) void {
+    const k = 2.0 * st.Far / (s.Lens * st.View[3])
+    st.Eye = math.Add(st.Eye, math.Add(math.Scale(s.Frame.Side, -dx * k), math.Scale(s.Frame.Up, dy * k)))
+}
+
+fn nearer(&st Studio, by f64) void {
+    const next = math.Clamp(st.Far * math.Exponential(-by), 0.3, 400.0)
+    st.Eye = math.Add(st.Eye, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far - next))
+    st.Far = next
+}
+
+/// Lets the keys carry the eye while the right button is held.
+fn fly(&st Studio) void {
+    const ahead = aheadOf(st.Yaw, st.Pitch)
+    const frame = math.LookAlong(ahead)
+    var go = v(0.0, 0.0, 0.0)
+    if st.Keys[0] { go = math.Add(go, ahead) }
+    if st.Keys[1] { go = math.Subtract(go, ahead) }
+    if st.Keys[2] { go = math.Subtract(go, frame.Side) }
+    if st.Keys[3] { go = math.Add(go, frame.Side) }
+    if st.Keys[4] { go = math.Add(go, v(0.0, 1.0, 0.0)) }
+    if st.Keys[5] { go = math.Subtract(go, v(0.0, 1.0, 0.0)) }
+    const speed = (20.0 if st.Kit.Shift else 7.0) * st.Kit.Seconds
+    st.Eye = math.Add(st.Eye, math.Scale(go, speed))
+}

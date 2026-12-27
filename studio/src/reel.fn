@@ -1,0 +1,188 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// A film that is written in code, when the editor was built with one. It shows a moment of itself in the scene, and tells when each of its
+/// shots starts and what its shots, parts and materials are called.
+extern c fn reelPlay(s *web.Scene, time f64) void as studio_reel_play
+extern c fn reelShot(which i32) f64 as studio_reel_shot
+extern c fn reelReach(which i32) f64 as studio_reel_reach
+extern c fn reelLetter(kind i32, which i32, at i32) i32 as studio_reel_letter
+
+/// Shapes, lamps and cameras are kinds 1 to 3. This is a part of the film in code.
+fn reelKind() i32 { 6 }
+
+fn reelName(kind i32, which i32) Words {
+    var w = noWords()
+    var at i32 = 0
+    while at < 40 {
+        // SAFETY: Only numbers cross.
+        const code = unsafeLetter(kind, which, at)
+        if code == 0 return w
+        add(&w, code)
+        at += 1
+    }
+    w
+}
+
+fn unsafeLetter(kind i32, which i32, at i32) i32 {
+    // SAFETY: Only numbers cross, and the host looks for the end of the name.
+    unsafe { return reelLetter(kind, which, at) }
+}
+
+/// Opens the film in code: a camera for each of its shots, and a thing for each part that can be moved.
+extern c fn Shoot(st *Studio, s *web.Scene) void as studio_shoot {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        shoot(&(*st).Doc, &*s)
+        opened(&*st)
+        (*st).FilmOpen = true
+        (*st).Through = -1
+        touch(&*st)
+    }
+}
+
+fn shoot(&d Project, &s web.Scene) void {
+    fresh(&d)
+    d.Name = reelName(3, 0)
+    d.High = 0.0
+    d.Around = 0.0
+    d.Bright = 0.0
+    d.FogColor = v(0.75, 0.82, 0.92)
+    const white = v(1.0, 1.0, 1.0)
+    var i i32 = 0
+    while i < 40 {
+        const name = reelName(1, i)
+        if name.Count == 0 { break }
+        var one = part(reelKind(), i, 0, v(0.0, 0.0, 0.0), white, white, "")
+        one.Name = name
+        discard insert(&d, one)
+        i += 1
+    }
+    const group = insert(&d, part(0, 0, 0, v(0.0, 0.0, 0.0), white, white, "Cameras"))
+    d.Things[group].Folded = 1
+    const carry = d.Things[group].Id
+    i = 0
+    while i < 60 {
+        const name = reelName(0, i)
+        if name.Count == 0 { break }
+        // SAFETY: Only numbers cross.
+        const from = shotTime(i)
+        const to = shotTime(i + 1)
+        var one = part(3, 0, 0, v(0.0, 0.0, 0.0), white, white, "")
+        one.Name = name
+        one.Parent = carry
+        const at = insert(&d, one)
+        const id = d.Things[at].Id
+        const steps = math.Whole((to - from) / 0.5) + 1
+        var last = v(0.0, 0.0, 0.0)
+        var angle = 0.0
+        var k i32 = 0
+        while k <= steps {
+            const time = from + (to - from - 0.03) * f64.From(k) / f64.From(steps)
+            web.Renew(&s)
+            // SAFETY: The scene lives for the whole program.
+            unsafe { reelPlay(addressOf(s), time) }
+            const m = web.Rigid { A = s.Frame.Side B = s.Frame.Up C = math.Scale(s.Frame.Ahead, -1.0) T = s.Eye }
+            var turn = anglesOf(m)
+            // The short way from one moment to the next.
+            if k > 0 { turn = v(closer(turn.X, last.X), closer(turn.Y, last.Y), closer(turn.Z, last.Z)) }
+            last = turn
+            const view_ = degrees(math.Angle(1.0, s.Lens)) * 2.0
+            keep(&d, id, 0, time, s.Eye)
+            keep(&d, id, 1, time, turn)
+            if k == 0 {
+                d.Things[at].At = s.Eye
+                d.Things[at].Turn = turn
+                d.Things[at].Strong = view_
+                keep(&d, id, 5, from, v(0.0, 0.0, 0.0))
+            }
+            if math.Magnitude(view_ - angle) > 0.4 && (k > 0 || to - from > 0.0) {
+                if k > 0 { keep(&d, id, 4, time, v(view_, 0.0, 0.0)) }
+                angle = view_
+            }
+            k += 1
+        }
+        if hasTrack(&d, id, 4) {
+            const first = d.Things[at].Strong
+            keep(&d, id, 4, from, v(first, 0.0, 0.0))
+        }
+        i += 1
+    }
+    d.Long = shotTime(i)
+}
+
+fn shotTime(which i32) f64 {
+    // SAFETY: Only numbers cross.
+    unsafe { return reelShot(which) }
+}
+
+/// How far a part reaches from its middle, or zero for one that has no body.
+fn reachOf(which i32) f64 {
+    // SAFETY: Only numbers cross.
+    unsafe { return reelReach(which) }
+}
+
+fn closer(a f64, to f64) f64 { a - 360.0 * math.Floor((a - to) / 360.0 + 0.5) }
+
+/// Shows the film at the time of the editor, with what the project changes in it: the light, and the parts that were moved.
+fn unreel(&st Studio, &s web.Scene) void {
+    const eye = s.Eye
+    const frame_ = s.Frame
+    const lens = s.Lens
+    const time = math.Least(st.Time, st.Doc.Long - 0.03)
+    // SAFETY: The scene lives for the whole program.
+    unsafe { reelPlay(addressOf(s), time) }
+    s.Eye = eye
+    s.Frame = frame_
+    s.Lens = lens
+    // Someone who looks around wants to see everything sharp.
+    if st.Mode != 2 && st.Through != -1 { s.Blur = 0.0 }
+    s.Sunlight = s.Sunlight * st.Shown.Sun
+    s.Exposure = s.Exposure - st.Shown.Bright
+    s.Thick = s.Thick + st.Shown.Fog
+    const sun = web.Aim(web.TurnY(radians(st.Shown.Around)), s.Sun)
+    s.Sun = math.Unit(math.Add(sun, v(0.0, math.Sine(radians(st.Shown.High)), 0.0)))
+    var i usize = 0
+    while i < st.Shown.Count {
+        const at = i
+        i += 1
+        if st.Shown.Things[at].Kind != reelKind() { continue }
+        const t = st.Shown.Things[at]
+        const group = t.Shape + 1
+        const found = web.Middle(&s, group)
+        const middle = v(found[0], found[1], found[2])
+        st.Mid[at] = middle
+        if found[3] == 0.0 {
+            st.Seen[at] = 0
+            if !hiddenAt(&st.Shown, at) { continue }
+        }
+        const m = worldOf(&st.Shown, at)
+        const hidden = hiddenAt(&st.Shown, at)
+        const by = web.Join(web.Moved(math.Add(middle, m.T)), web.Join(web.Rigid { A = m.A B = m.B C = m.C T = v(0.0, 0.0, 0.0) }, web.Moved(math.Scale(middle, -1.0))))
+        const plain = t.Color.X == 1.0 && t.Color.Y == 1.0 && t.Color.Z == 1.0
+        web.Shift(&s, group, by, v(1.0, 1.0, 1.0) if plain else softened(t.Color), hidden)
+        if st.Mode == 0 && isMarked(&st, t.Id) && !st.Rolling && t.Shape < 4 { web.Note(&s, group) }
+    }
+}
+
+/// Where a thing is seen. A part of the film in code is where the film shows it.
+fn placeOf(&st Studio, i usize) math.Vec3 {
+    const m = worldOf(&st.Shown, i)
+    if st.Shown.Things[i].Kind != reelKind() return m.T
+    const middle = st.Mid[i]
+    math.Add(m.T, middle)
+}
+
+/// How far a way goes until it meets a figure of the film, or below zero.
+fn meets(&st Studio, i usize, from math.Vec3, way math.Vec3) f64 {
+    const reach = reachOf(st.Shown.Things[i].Shape)
+    if reach == 0.0 return -1.0
+    const r = reach * st.Shown.Things[i].Size.Y
+    const gap = math.Subtract(placeOf(&st, i), from)
+    const along = math.Dot(gap, way)
+    const off = math.Dot(gap, gap) - along * along
+    if along < 0.0 || off > r * r return -1.0
+    along - math.Root(r * r - off)
+}

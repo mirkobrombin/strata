@@ -1,0 +1,150 @@
+package strata.studio
+
+import std.text
+import strata.math
+import strata.web
+
+/// A short text that can be edited: the numbers of its letters.
+@layout(c)
+struct Words {
+    Codes [40]i32
+    Count usize
+}
+
+fn noWords() Words {
+    Words { Codes = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] Count = 0 }
+}
+
+fn add(&w Words, code i32) void {
+    if w.Count >= 40 return
+    w.Codes[w.Count] = code
+    w.Count += 1
+}
+
+/// The letters of a text.
+fn say(value String) Words {
+    var w = noWords()
+    var at u64 = 0
+    const end = text.ByteLen(value)
+    while at < end {
+        const code = web.CodeAt(value, at)
+        add(&w, code[0])
+        const took = u64.From(code[1]) else { return w }
+        at += took
+    }
+    w
+}
+
+fn join(&w Words, more Words) void {
+    var i usize = 0
+    while i < more.Count {
+        add(&w, more.Codes[i])
+        i += 1
+    }
+}
+
+fn whole(v i32) Words {
+    var w = noWords()
+    var rest = v
+    if rest < 0 {
+        add(&w, 45)
+        rest = -rest
+    }
+    var size i32 = 1
+    while size <= rest / 10 { size *= 10 }
+    while size > 0 {
+        add(&w, 48 + rest / size % 10)
+        size /= 10
+    }
+    w
+}
+
+/// A number with some digits after the point, without zeros at its end.
+fn digits(v f64, places i32) Words {
+    var scale = 1.0
+    var i i32 = 0
+    while i < places {
+        scale *= 10.0
+        i += 1
+    }
+    const all = math.Floor(math.Magnitude(v) * scale + 0.5)
+    if all > 2000000000.0 return whole(math.Whole(math.Clamp(v, -2000000000.0, 2000000000.0)))
+    const front = math.Floor(all / scale)
+    var after = all - front * scale
+    var w = noWords()
+    if v < 0.0 && all > 0.0 { add(&w, 45) }
+    join(&w, whole(math.Whole(front)))
+    if after > 0.0 {
+        add(&w, 46)
+        while after > 0.0 && scale > 1.0 {
+            scale /= 10.0
+            const digit = math.Floor(after / scale)
+            add(&w, 48 + math.Whole(digit))
+            after -= digit * scale
+        }
+    }
+    w
+}
+
+/// The number that a text writes. The second value is 0 when it is none.
+fn numberIn(w Words) [2]f64 {
+    var v = 0.0
+    var sign = 1.0
+    var part = 0.0
+    var any = 0.0
+    var i usize = 0
+    while i < w.Count {
+        const c = w.Codes[i]
+        i += 1
+        if c == 32 { continue }
+        if c == 45 && any == 0.0 {
+            sign = -1.0
+            continue
+        }
+        if (c == 46 || c == 44) && part == 0.0 {
+            part = 1.0
+            continue
+        }
+        if c < 48 || c > 57 return [0.0, 0.0]
+        any = 1.0
+        if part > 0.0 {
+            part *= 0.1
+            v += f64.From(c - 48) * part
+        } else { v = v * 10.0 + f64.From(c - 48) }
+    }
+    [v * sign, any]
+}
+
+fn alike(a Words, b Words) bool {
+    if a.Count != b.Count return false
+    var i usize = 0
+    while i < a.Count {
+        if a.Codes[i] != b.Codes[i] return false
+        i += 1
+    }
+    true
+}
+
+/// Writes words with their foot at `y` and returns where they end.
+fn put(&p web.Paper, x f64, y f64, font i32, size f64, w Words, color web.Tone) f64 {
+    var pen = x
+    var i usize = 0
+    while i < w.Count {
+        const from = pen
+        pen = from + web.Glyph(&p, from, y, font, size, w.Codes[i], color)
+        i += 1
+    }
+    pen
+}
+
+/// How wide the first letters of some words are.
+fn span(&p web.Paper, font i32, size f64, w Words, many usize) f64 {
+    const clear = web.Hex(0, 0.0)
+    var wide = 0.0
+    var i usize = 0
+    while i < w.Count && i < many {
+        wide += web.Glyph(&p, -1000.0, -1000.0, font, size, w.Codes[i], clear)
+        i += 1
+    }
+    wide
+}

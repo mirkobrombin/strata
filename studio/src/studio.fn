@@ -1,0 +1,469 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+extern c fn copyProject(to *Project, from *const Project) void as studio_copy
+
+/// The whole program. The host owns one, and the rooms that it points to.
+@layout(c)
+struct Studio {
+    Kit Kit
+    Doc Project
+    /// The project at the moment of the film that is seen, or in the game that runs.
+    Shown Project
+    Moulds Moulds
+    /// Room for 40 projects: the ones that undo and redo go back to.
+    Past *Project
+    PastCount usize
+    PastAt usize
+    Changed bool
+    /// Goes up with every change, so that the page knows when to save.
+    Version i32
+    Marks [400]i32
+    MarkCount usize
+    Main i32
+    /// 0 selects, 1 moves, 2 turns and 3 sizes.
+    Tool i32
+    Snap bool
+    Local bool
+    Grid bool
+    Eye math.Vec3
+    Yaw f64
+    Pitch f64
+    Far f64
+    /// The camera of the scene that is looked through, 0 for the free view, or -1 for the camera that is on in the film.
+    Through i32
+    /// The box of the picture in the window: left, top, width and height.
+    View [4]f64
+    ViewWide i32
+    ViewHigh i32
+    Share f64
+    Last [400]web.Rigid
+    LastId [400]i32
+    /// What the hand pulls in the picture: 0 nothing, 1 to 3 an axis, 4 to 6 a plane, 7 the middle and 8 a box around things.
+    Grip i32
+    GripOver i32
+    GripStart math.Vec3
+    GripValue f64
+    Pulled Project
+    Orbit i32
+    Keys [6]bool
+    Time f64
+    Rolling bool
+    Loop bool
+    Moment i32
+    FilmOpen bool
+    FilmTop f64
+    LeftTab i32
+    LeftTop f64
+    TreeTop f64
+    SideTop f64
+    SideLong f64
+    Rename i32
+    /// What is pulled out of the library: a kind times 100 with its shape, or 1000 and a material.
+    Bring i32
+    /// The thing whose row is pulled in the list.
+    Moving i32
+    PhoneTab i32
+    Small bool
+    Toast Words
+    ToastAt f64
+    Rows [400]i32
+    Depths [400]i32
+    RowCount usize
+    /// What the page should do: 1 new, 2 open, 3 save to a file, 4 export the game, 5 record the film, 6 full window, 7 take the hand
+    /// and 8 let it go.
+    Wish i32
+    /// 0 edits, 1 plays the game and 2 shows the film alone.
+    Mode i32
+    /// 1 for a page that has only the game.
+    Alone i32
+    Play Play
+    Seen [400]i32
+    /// 1 when the editor was built with a film in code, and where its parts are now.
+    Reel i32
+    Mid [400]math.Vec3
+}
+
+/// Copies the project into the one that is shown, or that one into the one that is pulled.
+fn show(&st Studio) void {
+    // SAFETY: Both live for the whole program, and the host copies their bytes.
+    unsafe { copyProject(addressOf(st.Shown), addressOf(st.Doc)) }
+}
+
+fn hang(&st Studio) void {
+    // SAFETY: Both live for the whole program, and the host copies their bytes.
+    unsafe { copyProject(addressOf(st.Pulled), addressOf(st.Shown)) }
+}
+
+fn told(&st Studio, value String) void {
+    st.Toast = say(value)
+    const now = st.Kit.Clock
+    st.ToastAt = now
+}
+
+/// Every change goes through here, so that it can be undone.
+fn touch(&st Studio) void { st.Changed = true }
+
+/// Keeps what the project is now, once the hand has let go.
+fn settle(&st Studio) void {
+    if !st.Changed || st.Kit.Down || st.Kit.Focus != 0 return
+    st.Changed = false
+    st.Version += 1
+    if st.PastAt + 1 < st.PastCount { st.PastCount = st.PastAt + 1 }
+    if st.PastCount == 40 {
+        var i usize = 0
+        while i < 39 {
+            // SAFETY: The host owns room for 40 projects.
+            unsafe { copyProject(st.Past + i, st.Past + i + 1) }
+            i += 1
+        }
+        st.PastCount = 39
+    }
+    const at = st.PastCount
+    // SAFETY: As above, and at is below 40.
+    unsafe { copyProject(st.Past + at, addressOf(st.Doc)) }
+    st.PastAt = at
+    st.PastCount = at + 1
+}
+
+/// Goes one step back, or forward again.
+fn travel(&st Studio, steps i32) void {
+    if steps < 0 && st.PastAt == 0 return
+    if steps > 0 && st.PastAt + 1 >= st.PastCount return
+    if steps < 0 { st.PastAt = st.PastAt - 1 } else { st.PastAt = st.PastAt + 1 }
+    const at = st.PastAt
+    // SAFETY: The host owns room for 40 projects, and at is below their number.
+    unsafe { copyProject(addressOf(st.Doc), st.Past + at) }
+    st.Changed = false
+    st.Version += 1
+    st.Moment = -1
+    tidyMarks(&st)
+}
+
+/// Forgets marks of things that are gone.
+fn tidyMarks(&st Studio) void {
+    var i usize = 0
+    var kept usize = 0
+    while i < st.MarkCount {
+        const id = st.Marks[i]
+        i += 1
+        if indexOf(&st.Doc, id) == 400 { continue }
+        st.Marks[kept] = id
+        kept += 1
+    }
+    st.MarkCount = kept
+    st.Main = 0
+    if kept > 0 {
+        const last = st.Marks[kept - 1]
+        st.Main = last
+    }
+    const through = st.Through
+    if through > 0 && indexOf(&st.Doc, through) == 400 { st.Through = 0 }
+}
+
+fn isMarked(&st Studio, id i32) bool {
+    var i usize = 0
+    while i < st.MarkCount {
+        if st.Marks[i] == id return true
+        i += 1
+    }
+    false
+}
+
+/// Marks one thing. With `more` it joins the others, or leaves them.
+fn choose(&st Studio, id i32, more bool) void {
+    if !more { st.MarkCount = 0 }
+    if id == 0 {
+        if !more { st.Main = 0 }
+        return
+    }
+    if more && isMarked(&st, id) {
+        var i usize = 0
+        while st.Marks[i] != id { i += 1 }
+        while i + 1 < st.MarkCount {
+            const next = st.Marks[i + 1]
+            st.Marks[i] = next
+            i += 1
+        }
+        st.MarkCount = st.MarkCount - 1
+        tidyMarks(&st)
+        return
+    }
+    if st.MarkCount >= 400 return
+    const at = st.MarkCount
+    st.Marks[at] = id
+    st.MarkCount = at + 1
+    st.Main = id
+}
+
+/// Adds a thing of a kind at a place and marks it.
+fn bring(&st Studio, kind i32, shape i32, at math.Vec3) void {
+    if st.Doc.Count >= 400 {
+        told(&st, "A scene holds 400 things")
+        return
+    }
+    var thing = blank(kind)
+    thing.Shape = shape
+    thing.At = at
+    if kind == 0 { thing.Name = say("Group") }
+    if kind == 1 {
+        thing.Name = say(shapeName(shape))
+        if shape == 12 || shape == 14 {
+            thing.Material = -1
+            thing.Size = v(4.0, 4.0, 4.0)
+        }
+        if shape == 6 { thing.Size = v(4.0, 1.0, 4.0) }
+        if shape == 7 { thing.Size = v(2.0, 1.0, 1.8) }
+        if shape == 8 { thing.Size = v(2.0, 1.0, 2.5) }
+        if shape == 9 || shape == 10 { thing.Size = v(3.0, 3.0, 3.0) }
+        if shape == 11 { thing.Material = 17 }
+        if shape == 13 || shape == 15 {
+            thing.Material = 1
+            thing.Color = v(1.0, 0.72, 0.25) if shape == 13 else v(0.3, 0.8, 1.0)
+            thing.Rough = 0.6
+            thing.Role = 4
+            thing.Size = v(0.5, 0.5, 0.5)
+            thing.At = math.Add(at, v(0.0, 0.5, 0.0))
+        }
+    }
+    if kind == 2 {
+        thing.Name = say("Lamp")
+        thing.Color = v(1.0, 0.75, 0.45)
+        thing.Strong = 20.0
+        thing.At = math.Add(at, v(0.0, 2.0, 0.0))
+    }
+    if kind == 3 {
+        thing.Name = say("Camera")
+        thing.Strong = 45.0
+        const eye = st.Eye
+        const yaw = st.Yaw
+        const pitch = st.Pitch
+        thing.At = eye
+        thing.Turn = v(tidy(degrees(pitch)), tidy(degrees(yaw)), 0.0)
+    }
+    if kind == 4 {
+        thing.Name = say("Player start")
+        var i usize = 0
+        while i < st.Doc.Count {
+            const old = st.Doc.Things[i].Id
+            if st.Doc.Things[i].Kind == 4 { erase(&st.Doc, old) } else { i += 1 }
+        }
+    }
+    if kind == 5 {
+        thing.Name = say("Smoke")
+        thing.Color = v(0.6, 0.6, 0.62)
+        thing.Strong = 1.0
+    }
+    if kind != 3 { thing.At = v(tidy(thing.At.X), tidy(thing.At.Y), tidy(thing.At.Z)) }
+    const i = insert(&st.Doc, thing)
+    const id = st.Doc.Things[i].Id
+    choose(&st, id, false)
+    if st.Tool == 0 { st.Tool = 1 }
+    touch(&st)
+}
+
+fn deleteMarked(&st Studio) void {
+    if st.MarkCount == 0 return
+    var i usize = 0
+    while i < st.MarkCount {
+        const id = st.Marks[i]
+        erase(&st.Doc, id)
+        i += 1
+    }
+    st.Moment = -1
+    tidyMarks(&st)
+    touch(&st)
+}
+
+/// Copies a thing with everything that it carries. Returns the number of the copy.
+fn copyThing(&d Project, id i32, parent i32) i32 {
+    const from = indexOf(&d, id)
+    if from == 400 || d.Count >= 400 return 0
+    var one = d.Things[from]
+    one.Parent = parent
+    const at = insert(&d, one)
+    const made = d.Things[at].Id
+    var i usize = 0
+    const many = d.Count
+    while i < many {
+        if d.Things[i].Parent == id && d.Things[i].Id != made {
+            const child = d.Things[i].Id
+            discard copyThing(&d, child, made)
+        }
+        i += 1
+    }
+    i = 0
+    const moments = d.MomentCount
+    while i < moments && d.MomentCount < 1200 {
+        if d.Moments[i].Thing == id && d.Moments[i].Track != 5 {
+            var m = d.Moments[i]
+            m.Thing = made
+            const end = d.MomentCount
+            d.Moments[end] = m
+            d.MomentCount = end + 1
+        }
+        i += 1
+    }
+    sortMoments(&d)
+    made
+}
+
+/// Whether something that carries a thing is marked too, so that it moves along anyway.
+fn carried(&st Studio, id i32) bool {
+    const at = indexOf(&st.Doc, id)
+    if at == 400 return false
+    var up = st.Doc.Things[at].Parent
+    while up != 0 {
+        if isMarked(&st, up) return true
+        const i = indexOf(&st.Doc, up)
+        if i == 400 return false
+        up = st.Doc.Things[i].Parent
+    }
+    false
+}
+
+fn duplicateMarked(&st Studio) void {
+    var made [400]i32 = st.Marks
+    var count usize = 0
+    var i usize = 0
+    while i < st.MarkCount {
+        const id = st.Marks[i]
+        i += 1
+        if carried(&st, id) { continue }
+        const at = indexOf(&st.Doc, id)
+        if at == 400 || st.Doc.Things[at].Kind == 4 { continue }
+        const parent = st.Doc.Things[at].Parent
+        const one = copyThing(&st.Doc, id, parent)
+        if one != 0 {
+            made[count] = one
+            count += 1
+        }
+    }
+    if count == 0 return
+    st.Marks = made
+    st.MarkCount = count
+    st.Main = made[count - 1]
+    touch(&st)
+}
+
+/// Puts what is marked into a new group that stands in their middle.
+fn groupMarked(&st Studio) void {
+    if st.MarkCount == 0 || st.Doc.Count >= 400 return
+    var middle = v(0.0, 0.0, 0.0)
+    var many = 0.0
+    var i usize = 0
+    while i < st.MarkCount {
+        const id = st.Marks[i]
+        i += 1
+        if carried(&st, id) { continue }
+        const at = indexOf(&st.Doc, id)
+        if at == 400 { continue }
+        const m = worldOf(&st.Doc, at)
+        middle = math.Add(middle, m.T)
+        many += 1.0
+    }
+    if many == 0.0 return
+    middle = math.Scale(middle, 1.0 / many)
+    var box = blank(0)
+    box.Name = say("Group")
+    box.At = v(tidy(middle.X), tidy(middle.Y), tidy(middle.Z))
+    const place = insert(&st.Doc, box)
+    const id = st.Doc.Things[place].Id
+    i = 0
+    while i < st.MarkCount {
+        const child = st.Marks[i]
+        i += 1
+        if carried(&st, child) { continue }
+        adopt(&st, child, id)
+    }
+    choose(&st, id, false)
+    touch(&st)
+}
+
+/// Lets a thing be carried by another one, or by nothing, and keeps it where it stands.
+fn adopt(&st Studio, id i32, parent i32) void {
+    if parent != 0 && inside(&st.Doc, parent, id) return
+    const at = indexOf(&st.Doc, id)
+    if at == 400 return
+    const world = worldOf(&st.Doc, at)
+    st.Doc.Things[at].Parent = parent
+    rest(&st, at, world, true)
+}
+
+/// Writes a place in the world into a thing, whatever carries it.
+fn rest(&st Studio, at usize, world web.Rigid, sized bool) void {
+    const up = carrier(&st.Doc, at)
+    const local = web.Join(undone(up), world)
+    st.Doc.Things[at].At = v(tidy(local.T.X), tidy(local.T.Y), tidy(local.T.Z))
+    st.Doc.Things[at].Turn = anglesOf(upright(local))
+    if sized { st.Doc.Things[at].Size = v(tidy(math.Length(local.A)), tidy(math.Length(local.B)), tidy(math.Length(local.C))) }
+}
+
+fn ungroupMarked(&st Studio) void {
+    const id = st.Main
+    const at = indexOf(&st.Doc, id)
+    if at == 400 return
+    const up = st.Doc.Things[at].Parent
+    st.MarkCount = 0
+    var i usize = 0
+    while i < st.Doc.Count {
+        if st.Doc.Things[i].Parent == id {
+            const child = st.Doc.Things[i].Id
+            adopt(&st, child, up)
+            choose(&st, child, true)
+        }
+        i += 1
+    }
+    if st.Doc.Things[at].Kind == 0 { erase(&st.Doc, id) }
+    tidyMarks(&st)
+    touch(&st)
+}
+
+/// Gives a value to a thing. When the film has moments for it, the value is for the time that is seen.
+fn change(&st Studio, id i32, track i32, value math.Vec3) void {
+    const at = indexOf(&st.Doc, id)
+    if at == 400 return
+    if hasTrack(&st.Doc, id, track) {
+        const time = st.Time
+        keep(&st.Doc, id, track, time, value)
+    } else { setTrack(&st.Doc.Things[at], track, value) }
+    touch(&st)
+}
+
+/// Fills `Shown` with the project at the time that is seen.
+fn look(&st Studio) void {
+    show(&st)
+    const time = st.Time
+    if st.Doc.MomentCount > 0 { pose(&st.Shown, time) }
+}
+
+/// A new project: a floor and a place to start from.
+fn fresh(&d Project) void {
+    d.Count = 0
+    d.Next = 0
+    d.MomentCount = 0
+    d.Name = say("Untitled")
+    d.Long = 10.0
+    d.High = 48.0
+    d.Around = 215.0
+    d.Sun = 1.0
+    d.Fog = 0.0
+    d.FogColor = v(0.75, 0.82, 0.92)
+    d.Bright = 7.5
+    d.Behind = 1
+    d.Speed = 5.0
+    d.Leap = 1.2
+}
+
+fn part(kind i32, shape i32, material i32, at math.Vec3, size math.Vec3, color math.Vec3, name String) Thing {
+    var t = blank(kind)
+    t.Shape = shape
+    t.Material = material
+    t.At = at
+    t.Size = size
+    t.Color = color
+    t.Name = say(name)
+    t
+}

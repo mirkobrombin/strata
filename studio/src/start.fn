@@ -1,0 +1,383 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// Prepares the engine, the shapes and the first scene.
+extern c fn Start(st *Studio, s *web.Scene, t *web.Stage, c *web.Clay, size i32) void as studio_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        // A film in code has prepared the engine and brought its own materials.
+        if (*st).Reel == 0 {
+            web.Open(&*t)
+            web.Paintings(&*t, paintText(), cutText(), size, materialCount())
+            web.Cards(&*t, &*c)
+            measures(&*s)
+        }
+        moulds(&*st, &*c)
+        web.Sort(&*s)
+        ready(&*st)
+    }
+}
+
+fn moulds(&st Studio, &c web.Clay) void {
+    var i i32 = 0
+    while i < shapeCount() {
+        cast(&c, &st.Moulds, i)
+        i += 1
+    }
+}
+
+fn ready(&st Studio) void {
+    st.Tool = 1
+    st.Snap = true
+    st.Grid = true
+    st.Loop = true
+    st.LeftTab = 0
+    st.ToastAt = -10.0
+    gameScene(&st.Doc)
+    opened(&st)
+    touch(&st)
+    settle(&st)
+    st.Version = 0
+}
+
+/// The size of the window in units, how many pixels are in one, and the share of them that is drawn.
+extern c fn Size(st *Studio, w f64, h f64, scale f64, share f64) void as studio_size {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Kit.Wide = w
+        (*st).Kit.High = h
+        (*st).Kit.Paper.Scale = scale
+        (*st).Share = share
+        (*st).ViewWide = 0
+    }
+}
+
+extern c fn Hand(st *Studio, x f64, y f64) void as studio_hand {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { hand(&*st, x, y) }
+}
+
+fn hand(&st Studio, x f64, y f64) void {
+    st.Kit.MoveX = st.Kit.MoveX + x - st.Kit.X
+    st.Kit.MoveY = st.Kit.MoveY + y - st.Kit.Y
+    st.Kit.X = x
+    st.Kit.Y = y
+}
+
+/// The hand comes to a place without a way from the last one.
+extern c fn Land(st *Studio, x f64, y f64, touch_ i32) void as studio_land {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Kit.X = x
+        (*st).Kit.Y = y
+        (*st).Kit.MoveX = 0.0
+        (*st).Kit.MoveY = 0.0
+        (*st).Kit.Touch = touch_ == 1
+    }
+}
+
+/// Buttons: 0 left or a finger, 1 middle and 2 right.
+extern c fn Press(st *Studio, which i32, down i32, twice i32) void as studio_press {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { press(&*st, which, down == 1, twice == 1) }
+}
+
+fn press(&st Studio, which i32, down bool, twice bool) void {
+    if which == 0 {
+        if down { st.Kit.Press = true } else { st.Kit.Release = true }
+        st.Kit.Down = down
+        if twice { st.Kit.Twice = true }
+        return
+    }
+    const x = st.Kit.X
+    const y = st.Kit.Y
+    const over = within(x, y, st.View[0], st.View[1], st.View[2], st.View[3])
+    if down && over && st.Mode == 0 {
+        st.Orbit = 1 if which == 2 else 2
+        if st.Kit.Alt { st.Orbit = 3 }
+        st.Through = 0
+    }
+    if !down { st.Orbit = 0 }
+}
+
+extern c fn Wheel(st *Studio, by f64) void as studio_wheel {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { (*st).Kit.Wheel = (*st).Kit.Wheel + by }
+}
+
+/// Two fingers move the picture and pull it closer.
+extern c fn Pinch(st *Studio, s *web.Scene, dx f64, dy f64, closer f64) void as studio_pinch {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        if (*st).Mode == 0 {
+            shift(&*st, &*s, dx, dy)
+            nearer(&*st, closer)
+        }
+    }
+}
+
+extern c fn Letter(st *Studio, code i32) void as studio_letter {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        const at = (*st).Kit.TypedCount
+        if at < 32 && code >= 32 {
+            (*st).Kit.Typed[at] = code
+            (*st).Kit.TypedCount = at + 1
+        }
+    }
+}
+
+extern c fn Held(st *Studio, shift_ i32, command i32, alt i32) void as studio_held {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Kit.Shift = shift_ == 1
+        (*st).Kit.Command = command == 1
+        (*st).Kit.Alt = alt == 1
+    }
+}
+
+/// Keys that fly: forward, back, left, right, up and down.
+extern c fn Fly(st *Studio, which i32, down i32) void as studio_fly {
+    const at = usize.From(which) else { return }
+    if at > 5 return
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { (*st).Keys[at] = down == 1 }
+}
+
+/// Keys that do something at once. See the page for their numbers.
+extern c fn Key(st *Studio, which i32) void as studio_key {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { key(&*st, which) }
+}
+
+fn key(&st Studio, which i32) void {
+    if which == 1 { st.Kit.Enter = true }
+    if which == 2 {
+        st.Kit.Escape = true
+        if st.Mode != 0 && st.Alone == 0 { stop(&st) } else { if st.Kit.Focus == 0 && st.Kit.Popup == 0 { choose(&st, 0, false) } }
+    }
+    if which == 3 { st.Kit.Back = true }
+    if which == 5 { st.Kit.Left = true }
+    if which == 6 { st.Kit.Right = true }
+    if st.Mode != 0 || st.Kit.Focus != 0 return
+    if which == 10 { travel(&st, -1) }
+    if which == 11 { travel(&st, 1) }
+    if which == 12 {
+        const moment = st.Moment
+        const at = usize.From(moment) else { 1200 }
+        if at < st.Doc.MomentCount && st.FilmOpen {
+            forget(&st.Doc, at)
+            st.Moment = -1
+            touch(&st)
+        } else { deleteMarked(&st) }
+    }
+    if which == 13 { duplicateMarked(&st) }
+    if which == 14 { groupMarked(&st) }
+    if which == 15 { ungroupMarked(&st) }
+    if which == 16 { all(&st) }
+    if which == 17 { focus(&st) }
+    if which >= 18 && which < 22 { st.Tool = which - 18 }
+    if which == 22 { play(&st) }
+    if which == 23 { roll(&st) }
+    if which == 24 { st.Grid = !st.Grid }
+    if which == 25 { st.FilmOpen = !st.FilmOpen }
+}
+
+fn all(&st Studio) void {
+    st.MarkCount = 0
+    var i usize = 0
+    while i < st.Doc.Count {
+        const id = st.Doc.Things[i].Id
+        if st.Doc.Things[i].Locked == 0 { choose(&st, id, true) }
+        i += 1
+    }
+}
+
+/// What moves the player: a way from -1 to 1, how far the hand turned the view, and whether to jump.
+extern c fn Move(st *Studio, x f64, y f64, turn f64, lift f64, jump i32) void as studio_move {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Play.MoveX = x
+        (*st).Play.MoveY = y
+        (*st).Play.Yaw = (*st).Play.Yaw - turn
+        (*st).Play.Pitch = math.Clamp((*st).Play.Pitch - lift, -1.4, 1.2)
+        if jump == 1 { (*st).Play.Jump = true }
+    }
+}
+
+extern c fn Frame(st *Studio, s *web.Scene, t *web.Stage, seconds f64) void as studio_frame {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { frame(&*st, &*s, &*t, seconds) }
+}
+
+fn frame(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
+    st.Kit.Seconds = seconds
+    st.Kit.Clock = st.Kit.Clock + seconds
+    layout(&st)
+    const scale = st.Kit.Paper.Scale
+    const pixelsW = math.Whole(math.Floor(st.Kit.Wide * scale + 0.5))
+    const pixelsH = math.Whole(math.Floor(st.Kit.High * scale + 0.5))
+    const w = math.Whole(math.Floor(st.View[2] * scale + 0.5))
+    const h = math.Whole(math.Floor(st.View[3] * scale + 0.5))
+    if w != st.ViewWide || h != st.ViewHigh {
+        st.ViewWide = w
+        st.ViewHigh = h
+        web.Fit(&t, w, h, st.Share)
+    }
+    t.OutX = math.Whole(math.Floor(st.View[0] * scale + 0.5))
+    t.OutY = math.Whole(math.Floor(st.View[1] * scale + 0.5))
+    begin(&st.Kit)
+    web.Blank(&st.Kit.Paper, pixelsW, pixelsH, scale)
+    if st.Rolling || st.Mode == 2 { run(&st, seconds) }
+    if st.Mode == 1 {
+        step(&st, seconds)
+        s.Eye = st.Play.Eye
+        s.Frame = math.LookAlong(aheadOf(st.Play.Yaw, st.Play.Pitch))
+        s.Lens = 1.55
+        present(&st, &s)
+        actor(&st, &s)
+        web.Show(&t, &s)
+        hud(&st)
+    } else {
+        drive(&st, &s)
+        look(&st)
+        aim(&st, &s)
+        landed(&st, &s)
+        present(&st, &s)
+        web.Show(&t, &s)
+        if st.Mode == 0 { desk(&st, &s) }
+    }
+    web.Print(&t, &st.Kit.Paper)
+    finish(&st.Kit)
+    settle(&st)
+}
+
+/// The right button looks around, the middle one moves the picture.
+fn drive(&st Studio, &s web.Scene) void {
+    const dx = st.Kit.MoveX
+    const dy = st.Kit.MoveY
+    if st.Orbit == 1 {
+        st.Yaw = st.Yaw - dx * 0.0035
+        st.Pitch = math.Clamp(st.Pitch - dy * 0.0035, -1.55, 1.55)
+        fly(&st)
+    }
+    if st.Orbit == 2 { shift(&st, &s, dx, dy) }
+    if st.Orbit == 3 && !st.Kit.Down { swing(&st, dx, dy) }
+}
+
+/// Lets the film go on.
+fn run(&st Studio, seconds f64) void {
+    const long = st.Doc.Long
+    st.Time = st.Time + seconds
+    if st.Time < long return
+    if st.Mode == 2 {
+        st.Mode = 0
+        st.Time = 0.0
+        st.Wish = 10
+        return
+    }
+    if st.Loop { st.Time = st.Time - long } else {
+        st.Time = long
+        st.Rolling = false
+    }
+}
+
+/// Shows the film alone in the whole window from its start.
+extern c fn Film(st *Studio) void as studio_film {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Mode = 2
+        (*st).Rolling = false
+        (*st).Time = 0.0
+    }
+}
+
+/// Runs the game alone, as in a page that was exported.
+extern c fn Alone(st *Studio) void as studio_alone {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        (*st).Alone = 1
+        play(&*st)
+    }
+}
+
+/// What the page should do now, once.
+extern c fn Wish(st *Studio) i32 as studio_wish {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        const now = (*st).Wish
+        (*st).Wish = 0
+        return now
+    }
+}
+
+/// 0 the version of the project, 1 the pointer to show, 2 whether a text is typed, 3 what runs, 4 how many things there are, 5 how many
+/// are marked, 6 the last one that was marked, 7 steps that undo has, 8 whether the player has won, 9 what they took, 10 falls, 11 to 13
+/// where they are, 14 the time of the film, 15 its moments, 16 whether there is smoke, 17 whether the film runs
+/// and 18 how long the game has run.
+extern c fn Tell(st *Studio, what i32) f64 as studio_tell {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { return tell(&*st, what) }
+}
+
+fn tell(&st Studio, what i32) f64 {
+    if what == 0 return f64.From(st.Version)
+    if what == 1 return f64.From(st.Kit.Cursor)
+    if what == 2 return f64.From(st.Kit.Focus)
+    if what == 3 return f64.From(st.Mode)
+    if what == 4 return web.Count(st.Doc.Count)
+    if what == 5 return web.Count(st.MarkCount)
+    if what == 6 return f64.From(st.Main)
+    if what == 7 return web.Count(st.PastAt)
+    if what == 8 return f64.From(st.Play.Won)
+    if what == 9 return f64.From(st.Play.Taken)
+    if what == 10 return f64.From(st.Play.Falls)
+    if what == 11 return st.Play.At.X
+    if what == 12 return st.Play.At.Y
+    if what == 13 return st.Play.At.Z
+    if what == 14 return st.Time
+    if what == 15 return web.Count(st.Doc.MomentCount)
+    if what == 16 {
+        var i usize = 0
+        while i < st.Doc.Count {
+            if st.Doc.Things[i].Kind == 5 return 1.0
+            i += 1
+        }
+    }
+    if what == 18 return st.Play.Clock
+    if what == 17 return 1.0 if st.Rolling else 0.0
+    0.0
+}
+
+/// Writes the project into the text of the host.
+extern c fn Save(st *Studio) void as studio_save {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { writeProject(&(*st).Doc) }
+}
+
+/// Reads the project from the text of the host. Returns 0 when it is none, and then nothing has changed.
+extern c fn Load(st *Studio, l *Line) i32 as studio_load {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        if !readProject(&(*st).Pulled, &*l) return 0
+        copyProject(addressOf((*st).Doc), addressOf((*st).Pulled))
+        opened(&*st)
+        (*st).FilmOpen = (*st).Doc.MomentCount > 0
+        touch(&*st)
+    }
+    1
+}
+
+extern c fn Told(st *Studio, which i32) void as studio_told {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        if which == 0 { told(&*st, "Saved") }
+        if which == 1 { told(&*st, "This file is not a scene") }
+        if which == 2 { told(&*st, "The game is in your downloads") }
+        if which == 3 { told(&*st, "The film is in your downloads") }
+        if which == 4 { told(&*st, "This browser cannot record a film") }
+        if which == 5 { told(&*st, "The film has no camera yet") }
+    }
+}

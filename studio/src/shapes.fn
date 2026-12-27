@@ -1,0 +1,454 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// The shapes that can be put into a scene, with their corners for the hand to find them.
+@layout(c)
+struct Moulds {
+    Mesh [32]i32
+    Low [32]math.Vec3
+    High [32]math.Vec3
+    First [32]usize
+    From [32]usize
+    Used [32]usize
+    /// Room for 120000 corners of three numbers and for 400000 numbers of corners. The host owns both.
+    Points *f64
+    Order *u32
+    PointCount usize
+    OrderCount usize
+}
+
+fn shapeCount() i32 { 16 }
+
+fn shapeName(which i32) String {
+    if which == 1 return "Ball"
+    if which == 2 return "Cylinder"
+    if which == 3 return "Cone"
+    if which == 4 return "Ring"
+    if which == 5 return "Pill"
+    if which == 6 return "Plate"
+    if which == 7 return "Stairs"
+    if which == 8 return "Ramp"
+    if which == 9 return "Arch"
+    if which == 10 return "Pillar"
+    if which == 11 return "Rock"
+    if which == 12 return "Tree"
+    if which == 13 return "Star"
+    if which == 14 return "Pine"
+    if which == 15 return "Gem"
+    "Box"
+}
+
+fn shapeSign(which i32) i32 {
+    if which == 13 return 42
+    if which == 14 return 24
+    if which == 15 return 35
+    12 + which
+}
+
+fn skin(material i32) u32 { web.Paint(1.0, 1.0, 1.0, inked(material)) }
+
+/// The number that a point carries for a material.
+fn inked(material i32) i32 { material if material < 16 else material + 17 }
+
+/// A flat face with its front towards `out`.
+fn side(&c web.Clay, a math.Vec3, b math.Vec3, e math.Vec3, f math.Vec3, out math.Vec3) void {
+    if math.Dot(math.Cross(math.Subtract(b, a), math.Subtract(e, a)), out) > 0.0 { web.Face(&c, a, b, e, f, skin(0), 1.0, 1.0) } else { web.Face(&c, f, e, b, a, skin(0), 1.0, 1.0) }
+}
+
+/// A box from corner to corner whose edges are cut, so that they catch the light.
+fn cut(&c web.Clay, low math.Vec3, high math.Vec3, r f64) void {
+    const o = math.Between(low, high, 0.5)
+    const h = math.Subtract(high, o)
+    const k = v(h.X - r, h.Y - r, h.Z - r)
+    for s in [-1.0, 1.0] {
+        side(&c, off(o, s * h.X, -k.Y, -k.Z), off(o, s * h.X, k.Y, -k.Z), off(o, s * h.X, k.Y, k.Z), off(o, s * h.X, -k.Y, k.Z), v(s, 0.0, 0.0))
+        side(&c, off(o, -k.X, s * h.Y, -k.Z), off(o, k.X, s * h.Y, -k.Z), off(o, k.X, s * h.Y, k.Z), off(o, -k.X, s * h.Y, k.Z), v(0.0, s, 0.0))
+        side(&c, off(o, -k.X, -k.Y, s * h.Z), off(o, k.X, -k.Y, s * h.Z), off(o, k.X, k.Y, s * h.Z), off(o, -k.X, k.Y, s * h.Z), v(0.0, 0.0, s))
+        for t in [-1.0, 1.0] {
+            side(&c, off(o, -k.X, s * h.Y, t * k.Z), off(o, k.X, s * h.Y, t * k.Z), off(o, k.X, s * k.Y, t * h.Z), off(o, -k.X, s * k.Y, t * h.Z), v(0.0, s, t))
+            side(&c, off(o, s * h.X, -k.Y, t * k.Z), off(o, s * h.X, k.Y, t * k.Z), off(o, s * k.X, k.Y, t * h.Z), off(o, s * k.X, -k.Y, t * h.Z), v(s, 0.0, t))
+            side(&c, off(o, s * h.X, t * k.Y, -k.Z), off(o, s * h.X, t * k.Y, k.Z), off(o, s * k.X, t * h.Y, k.Z), off(o, s * k.X, t * h.Y, -k.Z), v(s, t, 0.0))
+            for q in [-1.0, 1.0] { side(&c, off(o, s * h.X, t * k.Y, q * k.Z), off(o, s * k.X, t * h.Y, q * k.Z), off(o, s * k.X, t * k.Y, q * h.Z), off(o, s * k.X, t * k.Y, q * h.Z), v(s, t, q)) }
+        }
+    }
+}
+
+fn off(o math.Vec3, x f64, y f64, z f64) math.Vec3 { v(o.X + x, o.Y + y, o.Z + z) }
+
+/// Turns an outline around the vertical axis. Each row has how far it is from the axis, its height and where its surface looks.
+fn lathe(&c web.Clay, rows [40] [4]f64, many usize, sides i32) void {
+    var i usize = 0
+    while i + 1 < many {
+        const a = rows[i]
+        const b = rows[i + 1]
+        // Two rows in one place are a corner.
+        if math.Magnitude(a[0] - b[0]) + math.Magnitude(a[1] - b[1]) > 0.00001 {
+            var j i32 = 0
+            var before usize = 0
+            var under usize = 0
+            while j <= sides {
+                const t = 6.283185307179586 * f64.From(j) / f64.From(sides)
+                const s = math.Sine(t)
+                const o = math.Cosine(t)
+                const one = web.Spot(&c, v(s * a[0], a[1], o * a[0]), v(s * a[2], a[3], o * a[2]), 1.0, skin(0), 0)
+                const two = web.Spot(&c, v(s * b[0], b[1], o * b[0]), v(s * b[2], b[3], o * b[2]), 1.0, skin(0), 0)
+                if j > 0 { web.Quad(&c, under, two, one, before, false) }
+                before = one
+                under = two
+                j += 1
+            }
+        }
+        i += 1
+    }
+}
+
+/// An outline for `lathe` that starts empty.
+fn outline() [40] [4]f64 { [[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]] }
+
+fn ring(&c web.Clay, r f64, thick f64) void {
+    var i i32 = 0
+    while i < 48 {
+        var j i32 = 0
+        while j < 20 {
+            var at [4]usize = [0, 0, 0, 0]
+            var q usize = 0
+            while q < 4 {
+                const ii = i + (1 if q == 1 || q == 2 else 0)
+                const jj = j + (1 if q > 1 else 0)
+                const a = 6.283185307179586 * f64.From(ii) / 48.0
+                const b = 6.283185307179586 * f64.From(jj) / 20.0
+                const out = v(math.Sine(a) * math.Cosine(b), math.Sine(b), math.Cosine(a) * math.Cosine(b))
+                at[q] = web.Spot(&c, v(math.Sine(a) * r + out.X * thick, thick + out.Y * thick, math.Cosine(a) * r + out.Z * thick), out, 1.0, skin(0), 0)
+                q += 1
+            }
+            web.Quad(&c, at[0], at[1], at[2], at[3], false)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+/// A body between two outlines that lie on two planes, as an arch or a star.
+fn slabOf(&c web.Clay, line [48] [2]f64, many usize, back f64, front f64, middle [2]f64, fan bool) void {
+    var i usize = 0
+    while i < many {
+        const a = line[i]
+        const b = line[(i + 1) % many]
+        const out = v(b[1] - a[1], a[0] - b[0], 0.0)
+        side(&c, v(a[0], a[1], back), v(b[0], b[1], back), v(b[0], b[1], front), v(a[0], a[1], front), out)
+        if fan {
+            side(&c, v(middle[0], middle[1], front), v(a[0], a[1], front), v(b[0], b[1], front), v(b[0], b[1], front), v(0.0, 0.0, 1.0))
+            side(&c, v(middle[0], middle[1], back), v(a[0], a[1], back), v(b[0], b[1], back), v(b[0], b[1], back), v(0.0, 0.0, -1.0))
+        }
+        i += 1
+    }
+}
+
+/// Every shape stands on the ground and fits a cube of one meter, or is close to it.
+fn mould(&c web.Clay, which i32) void {
+    if which == 0 { cut(&c, v(-0.5, 0.0, -0.5), v(0.5, 1.0, 0.5), 0.02) }
+    if which == 1 {
+        var o = outline()
+        var i usize = 0
+        var a = 0.0
+        while i < 25 {
+            o[i] = [0.5 * math.Sine(a), 0.5 + 0.5 * math.Cosine(a), math.Sine(a), math.Cosine(a)]
+            a += 3.141592653589793 / 24.0
+            i += 1
+        }
+        lathe(&c, o, 25, 48)
+    }
+    if which == 2 {
+        var o = outline()
+        o[0] = [0.0, 1.0, 0.0, 1.0]
+        o[1] = [0.48, 1.0, 0.0, 1.0]
+        o[2] = [0.48, 1.0, 0.7, 0.7]
+        o[3] = [0.5, 0.98, 0.7, 0.7]
+        o[4] = [0.5, 0.98, 1.0, 0.0]
+        o[5] = [0.5, 0.02, 1.0, 0.0]
+        o[6] = [0.5, 0.02, 0.7, -0.7]
+        o[7] = [0.48, 0.0, 0.7, -0.7]
+        o[8] = [0.48, 0.0, 0.0, -1.0]
+        o[9] = [0.0, 0.0, 0.0, -1.0]
+        lathe(&c, o, 10, 48)
+    }
+    if which == 3 {
+        var o = outline()
+        o[0] = [0.0, 1.0, 0.894, 0.447]
+        o[1] = [0.5, 0.0, 0.894, 0.447]
+        o[2] = [0.5, 0.0, 0.0, -1.0]
+        o[3] = [0.0, 0.0, 0.0, -1.0]
+        lathe(&c, o, 4, 48)
+    }
+    if which == 4 { ring(&c, 0.36, 0.14) }
+    if which == 5 {
+        var o = outline()
+        var i usize = 0
+        while i < 26 {
+            const half = i > 12
+            const n = web.Count(i - (1 if half else 0))
+            const a = 3.141592653589793 * n / 24.0
+            o[i] = [0.25 * math.Sine(a), (0.25 if half else 0.75) + 0.25 * math.Cosine(a), math.Sine(a), math.Cosine(a)]
+            i += 1
+        }
+        lathe(&c, o, 26, 40)
+    }
+    if which == 6 { cut(&c, v(-0.5, -0.1, -0.5), v(0.5, 0.0, 0.5), 0.01) }
+    if which == 7 {
+        var i i32 = 0
+        while i < 6 {
+            const t = f64.From(i) / 6.0
+            cut(&c, v(-0.5, 0.0, 0.5 - t - 1.0 / 6.0), v(0.5, t + 1.0 / 6.0, 0.5 - t), 0.008)
+            i += 1
+        }
+    }
+    if which == 8 {
+        side(&c, v(-0.5, 0.0, 0.5), v(0.5, 0.0, 0.5), v(0.5, 1.0, -0.5), v(-0.5, 1.0, -0.5), v(0.0, 1.0, 1.0))
+        side(&c, v(-0.5, 0.0, -0.5), v(0.5, 0.0, -0.5), v(0.5, 1.0, -0.5), v(-0.5, 1.0, -0.5), v(0.0, 0.0, -1.0))
+        side(&c, v(-0.5, 0.0, -0.5), v(0.5, 0.0, -0.5), v(0.5, 0.0, 0.5), v(-0.5, 0.0, 0.5), v(0.0, -1.0, 0.0))
+        side(&c, v(-0.5, 0.0, 0.5), v(-0.5, 0.0, -0.5), v(-0.5, 1.0, -0.5), v(-0.5, 1.0, -0.5), v(-1.0, 0.0, 0.0))
+        side(&c, v(0.5, 0.0, 0.5), v(0.5, 0.0, -0.5), v(0.5, 1.0, -0.5), v(0.5, 1.0, -0.5), v(1.0, 0.0, 0.0))
+    }
+    if which == 9 { arch(&c) }
+    if which == 10 {
+        cut(&c, v(-0.25, 0.0, -0.25), v(0.25, 0.08, 0.25), 0.01)
+        cut(&c, v(-0.25, 0.92, -0.25), v(0.25, 1.0, 0.25), 0.01)
+        var o = outline()
+        o[0] = [0.24, 0.92, 1.0, -0.4]
+        o[1] = [0.17, 0.86, 1.0, -0.4]
+        o[2] = [0.17, 0.86, 1.0, 0.0]
+        o[3] = [0.19, 0.14, 1.0, 0.0]
+        o[4] = [0.19, 0.14, 1.0, 0.5]
+        o[5] = [0.24, 0.08, 1.0, 0.5]
+        lathe(&c, o, 6, 32)
+    }
+    if which == 11 {
+        c.Fray = 0.0
+        web.Grain(&c, 0, 5, 0.045)
+        web.Egg(&c, 0, skin(0), v(0.0, 0.32, 0.0), v(0.46, 0.34, 0.40), 0.0)
+        web.Egg(&c, 0, skin(0), v(0.22, 0.24, 0.12), v(0.28, 0.26, 0.30), 0.12)
+        web.Egg(&c, 0, skin(0), v(-0.20, 0.46, -0.08), v(0.26, 0.24, 0.24), 0.14)
+        web.Brick(&c, 0, skin(0), v(0.05, 0.30, -0.10), v(0.32, 0.26, 0.26), 0.04, 0.5, 0.10)
+        web.Sculpt(&c, v(-0.6, -0.05, -0.6), v(0.6, 0.85, 0.6), 0.026)
+        web.Grain(&c, 0, 0, 0.0)
+    }
+    if which == 12 { tree(&c) }
+    if which == 13 {
+        var line [48] [2]f64 = [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+        var i usize = 0
+        while i < 10 {
+            const a = 3.141592653589793 * web.Count(i) / 5.0
+            const r = 0.5 if i % 2 == 0 else 0.22
+            line[i] = [-math.Sine(a) * r, 0.5 + math.Cosine(a) * r]
+            i += 1
+        }
+        slabOf(&c, line, 10, -0.08, 0.08, [0.0, 0.5], true)
+    }
+    if which == 14 { pine(&c) }
+    if which == 15 {
+        var o = outline()
+        o[0] = [0.0, 1.0, 0.0, 1.0]
+        o[1] = [0.24, 1.0, 0.0, 1.0]
+        o[2] = [0.24, 1.0, 0.75, 0.66]
+        o[3] = [0.42, 0.72, 0.75, 0.66]
+        o[4] = [0.42, 0.72, 0.86, -0.5]
+        o[5] = [0.0, 0.0, 0.86, -0.5]
+        lathe(&c, o, 6, 8)
+    }
+}
+
+fn arch(&c web.Clay) void {
+    var i i32 = 0
+    while i < 16 {
+        const a = 3.141592653589793 * f64.From(i) / 16.0
+        const b = 3.141592653589793 * f64.From(i + 1) / 16.0
+        const p = v(math.Cosine(a), math.Sine(a), 0.0)
+        const q = v(math.Cosine(b), math.Sine(b), 0.0)
+        const m = math.Unit(math.Add(p, q))
+        const ground = v(0.0, 0.5, 0.0)
+        const in1 = math.Add(ground, math.Scale(p, 0.32))
+        const in2 = math.Add(ground, math.Scale(q, 0.32))
+        const out1 = math.Add(ground, math.Scale(p, 0.5))
+        const out2 = math.Add(ground, math.Scale(q, 0.5))
+        const f = v(0.0, 0.0, 0.15)
+        side(&c, math.Add(in1, f), math.Add(out1, f), math.Add(out2, f), math.Add(in2, f), v(0.0, 0.0, 1.0))
+        side(&c, math.Subtract(in1, f), math.Subtract(out1, f), math.Subtract(out2, f), math.Subtract(in2, f), v(0.0, 0.0, -1.0))
+        side(&c, math.Add(out1, f), math.Subtract(out1, f), math.Subtract(out2, f), math.Add(out2, f), m)
+        side(&c, math.Add(in1, f), math.Subtract(in1, f), math.Subtract(in2, f), math.Add(in2, f), math.Scale(m, -1.0))
+        i += 1
+    }
+    cut(&c, v(-0.5, 0.0, -0.15), v(-0.32, 0.5, 0.15), 0.004)
+    cut(&c, v(0.32, 0.0, -0.15), v(0.5, 0.5, 0.15), 0.004)
+}
+
+/// A tree keeps its own colors: material 5 is grass and 18 is bark.
+fn tree(&c web.Clay) void {
+    const bark = web.Paint(1.0, 0.9, 0.8, inked(18))
+    const leaf = web.Paint(0.55, 0.85, 0.30, 4)
+    c.Fray = 0.0
+    web.Limb(&c, 0, bark, v(0.0, -0.05, 0.0), v(0.02, 0.55, 0.01), 0.055, 0.032, 0.02)
+    web.Limb(&c, 0, bark, v(0.01, 0.38, 0.0), v(0.17, 0.62, 0.05), 0.024, 0.012, 0.02)
+    web.Limb(&c, 0, bark, v(0.01, 0.42, 0.0), v(-0.15, 0.64, -0.06), 0.022, 0.012, 0.02)
+    var i i32 = 0
+    while i < 4 {
+        const a = 1.5707963 * f64.From(i) + 0.4
+        web.Limb(&c, 0, bark, v(0.0, 0.03, 0.0), v(0.11 * math.Sine(a), -0.03, 0.11 * math.Cosine(a)), 0.028, 0.012, 0.03)
+        i += 1
+    }
+    web.Sculpt(&c, v(-0.25, -0.03, -0.2), v(0.25, 0.7, 0.2), 0.011)
+    web.Grain(&c, 4, 4, 0.030)
+    i = 0
+    while i < 13 {
+        const a = 2.399963 * f64.From(i)
+        const t = f64.From(i) / 12.0
+        const r = 0.25 * math.Root(math.Most(0.0, 1.0 - (t * 1.7 - 0.7) * (t * 1.7 - 0.7)))
+        web.Egg(&c, 0, leaf, v(r * math.Sine(a), 0.52 + 0.40 * t, r * math.Cosine(a)), v(0.17, 0.125, 0.17), 0.03)
+        i += 1
+    }
+    web.Sculpt(&c, v(-0.55, 0.3, -0.55), v(0.55, 1.12, 0.55), 0.020)
+    web.Grain(&c, 4, 0, 0.0)
+}
+
+fn pine(&c web.Clay) void {
+    const bark = web.Paint(0.8, 0.7, 0.6, inked(18))
+    web.Bar(&c, v(0.0, 0.0, 0.0), v(0.0, 0.95, 0.0), 0.035, 0.008, 9, bark, 1.0)
+    var i i32 = 0
+    while i < 9 {
+        const t = f64.From(i) / 9.0
+        const y = 0.17 + 0.80 * t
+        const long = 0.30 * (1.0 - t) + 0.035
+        var j i32 = 0
+        const many i32 = 13 - i
+        while j < many {
+            const a = 6.2831853 * (f64.From(j) + 0.5 * f64.From(i % 2)) / f64.From(many) + 0.3 * web.Hash(i, j)
+            const reach_ = long * (0.8 + 0.35 * web.Hash(j, i))
+            const tone = 0.8 + 0.5 * web.Hash(i * 7, j)
+            const needle = web.Paint(0.22 * tone, 0.42 * tone, 0.20 * tone, 4)
+            const s = math.Sine(a)
+            const o = math.Cosine(a)
+            const from = v(0.0, y + 0.05, 0.0)
+            const end = v(s * reach_, y - 0.10 * (1.0 - t) - 0.02, o * reach_)
+            const wide = v(o * reach_ * 0.24, -0.012, -s * reach_ * 0.24)
+            const middle = math.Add(math.Between(from, end, 0.55), v(0.0, 0.022, 0.0))
+            const up = math.Unit(v(s * 0.4, 1.0, o * 0.4))
+            branch(&c, from, middle, math.Add(middle, wide), end, up, needle)
+            branch(&c, from, middle, math.Subtract(middle, wide), end, up, needle)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+/// Half of a branch, seen from both sides.
+fn branch(&c web.Clay, from math.Vec3, middle math.Vec3, edge math.Vec3, end math.Vec3, up math.Vec3, paint u32) void {
+    for s in [1.0, -1.0] {
+        const n = math.Scale(up, s)
+        const a = web.Spot(&c, from, n, 0.35, paint, 0)
+        const b = web.Spot(&c, middle, n, 0.8, paint, 0)
+        const e = web.Spot(&c, edge, n, 1.0, paint, 0)
+        const f = web.Spot(&c, end, n, 1.0, paint, 0)
+        const flip = math.Dot(math.Cross(math.Subtract(middle, from), math.Subtract(edge, from)), n) < 0.0
+        if flip {
+            web.Trace(&c, a, e, b)
+            web.Trace(&c, b, e, f)
+        } else {
+            web.Trace(&c, a, b, e)
+            web.Trace(&c, b, f, e)
+        }
+    }
+}
+
+/// Makes a shape and keeps its corners.
+fn cast(&c web.Clay, &m Moulds, which i32) void {
+    const at = usize.From(which) else { return }
+    c.Count = 0
+    c.Used = 0
+    mould(&c, which)
+    m.First[at] = m.PointCount
+    m.From[at] = m.OrderCount
+    m.Used[at] = c.Used
+    var low = v(1000.0, 1000.0, 1000.0)
+    var high = v(-1000.0, -1000.0, -1000.0)
+    var i usize = 0
+    while i < c.Count && m.PointCount < 120000 {
+        // SAFETY: The host owns room for 400000 points on the table and for 120000 corners here.
+        unsafe {
+            const q = *(c.Points + i)
+            const p = v(web.Widen(q.X), web.Widen(q.Y), web.Widen(q.Z))
+            *(m.Points + m.PointCount * 3) = p.X
+            *(m.Points + m.PointCount * 3 + 1) = p.Y
+            *(m.Points + m.PointCount * 3 + 2) = p.Z
+            low = v(math.Least(low.X, p.X), math.Least(low.Y, p.Y), math.Least(low.Z, p.Z))
+            high = v(math.Most(high.X, p.X), math.Most(high.Y, p.Y), math.Most(high.Z, p.Z))
+        }
+        m.PointCount += 1
+        i += 1
+    }
+    i = 0
+    while i < c.Used && m.OrderCount < 400000 {
+        // SAFETY: The host owns room for 400000 numbers.
+        unsafe { *(m.Order + m.OrderCount) = *(c.Order + i) }
+        m.OrderCount += 1
+        i += 1
+    }
+    m.Low[at] = low
+    m.High[at] = high
+    m.Mesh[at] = web.Bake(&c)
+}
+
+fn cornerOf(&m Moulds, which usize, at usize) math.Vec3 {
+    // SAFETY: The corners of a shape stay inside the room that it took.
+    unsafe {
+        const i = (m.First[which] + web.Wide(*(m.Order + m.From[which] + at))) * 3
+        return v(*(m.Points + i), *(m.Points + i + 1), *(m.Points + i + 2))
+    }
+}
+
+/// How far along a ray, given in the space of the shape, its surface is, or -1.
+fn strike(&m Moulds, which usize, from math.Vec3, way math.Vec3) f64 {
+    if !crosses(m.Low[which], m.High[which], from, way) return -1.0
+    var best = -1.0
+    var i usize = 0
+    while i + 2 < m.Used[which] {
+        const a = cornerOf(&m, which, i)
+        const e = math.Subtract(cornerOf(&m, which, i + 1), a)
+        const f = math.Subtract(cornerOf(&m, which, i + 2), a)
+        i += 3
+        const p = math.Cross(way, f)
+        const size = math.Dot(e, p)
+        if math.Magnitude(size) < 0.0000000001 { continue }
+        const o = math.Subtract(from, a)
+        const u = math.Dot(o, p) / size
+        if u < 0.0 || u > 1.0 { continue }
+        const q = math.Cross(o, e)
+        const w = math.Dot(way, q) / size
+        if w < 0.0 || u + w > 1.0 { continue }
+        const t = math.Dot(f, q) / size
+        if t > 0.0001 && (best < 0.0 || t < best) { best = t }
+    }
+    best
+}
+
+fn crosses(low math.Vec3, high math.Vec3, from math.Vec3, way math.Vec3) bool {
+    var near = 0.0
+    var far = 1000000000.0
+    const a = [from.X, from.Y, from.Z]
+    const b = [way.X, way.Y, way.Z]
+    const l = [low.X, low.Y, low.Z]
+    const h = [high.X, high.Y, high.Z]
+    var i usize = 0
+    while i < 3 {
+        if math.Magnitude(b[i]) < 0.0000000001 {
+            if a[i] < l[i] || a[i] > h[i] return false
+        } else {
+            const s = (l[i] - a[i]) / b[i]
+            const t = (h[i] - a[i]) / b[i]
+            near = math.Most(near, math.Least(s, t))
+            far = math.Least(far, math.Most(s, t))
+        }
+        i += 1
+    }
+    near <= far
+}

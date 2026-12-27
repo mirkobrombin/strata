@@ -1,0 +1,9 @@
+format foundation.lock/v1
+root strata.studio 0.5.0
+target linux
+native c studio - sha256:a8f099032afd6a2f64f45763612e8842f6239fcf5eeb8ae7981b1f00c27c1e3c
+package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../math
+package strata.web 0.5.0 sha256:622bded54b0c71900348aa07e4ed2c8833b0ba87860a67c22516b1bfadcdad27 path ../web
+edge strata.studio strata.math
+edge strata.studio strata.web
+edge strata.web strata.math

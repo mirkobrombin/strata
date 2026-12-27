@@ -1,0 +1,160 @@
+package strata.studio
+
+import strata.web
+
+fn materialCount() i32 { 24 }
+
+/// How many materials one can choose. A film in code brings its own.
+fn materials(&st Studio) i32 {
+    if st.Reel == 0 return materialCount()
+    var n i32 = 0
+    while n < 16 && reelName(2, n).Count > 0 { n += 1 }
+    n
+}
+
+/// The name of a material, and Soft, Meadow and so on when the film in code calls them that.
+fn materialWords(&st Studio, which i32) Words {
+    if st.Reel == 1 && which >= 0 return reelName(2, which)
+    say(materialName(which))
+}
+
+fn materialName(which i32) String {
+    if which == 0 return "Plain"
+    if which == 1 return "Brushed metal"
+    if which == 2 return "Grid"
+    if which == 3 return "Concrete"
+    if which == 4 return "Leaves"
+    if which == 5 return "Grass"
+    if which == 6 return "Sand"
+    if which == 7 return "Tiles"
+    if which == 8 return "Marble"
+    if which == 9 return "Fabric"
+    if which == 10 return "Asphalt"
+    if which == 11 return "Ice"
+    if which == 12 return "Snow"
+    if which == 13 return "Old planks"
+    if which == 14 return "Gloss"
+    if which == 15 return "Wood floor"
+    if which == 16 return "Brick"
+    if which == 17 return "Rock"
+    if which == 18 return "Bark"
+    if which == 19 return "Rust"
+    if which == 20 return "Earth"
+    if which == 21 return "Leather"
+    if which == 22 return "Plaster"
+    if which == 23 return "Linen"
+    "As it is made"
+}
+
+/// The photographs are darker than what people expect of a material, so each one has how much brighter it becomes.
+fn gainOf(which i32) f64 {
+    if which == 13 || which == 15 return 2.2
+    if which == 16 || which == 19 return 1.6
+    if which == 17 return 2.4
+    if which == 18 || which == 20 return 1.8
+    if which == 22 return 1.5
+    1.0
+}
+
+/// How often each material repeats in a meter, its relief, its share of metal and its clear layer.
+fn measures(&s web.Scene) void {
+    const rows = [
+        [1.0, 0.0, 0.0, 0.0], [1.5, 0.5, 1.0, 0.0], [0.5, 0.6, 0.0, 0.0], [0.4, 0.8, 0.0, 0.0],
+        [3.0, 1.0, 0.0, 0.2], [0.8, 1.0, 0.0, 0.0], [0.5, 0.9, 0.0, 0.0], [0.5, 1.0, 0.0, 0.6],
+        [0.4, 0.2, 0.0, 0.8], [2.0, 0.9, 0.0, 0.0], [0.8, 1.0, 0.0, 0.0], [0.4, 0.6, 0.0, 0.9],
+        [0.45, 0.8, 0.0, 0.0], [0.75, 0.9, 0.0, 0.0], [1.0, 0.0, 0.0, 0.9], [0.9, 0.9, 0.0, 0.0],
+        [0.6, 1.0, 0.0, 0.0], [0.4, 1.0, 0.0, 0.0], [1.6, 1.0, 0.0, 0.0], [0.6, 0.9, 0.7, 0.0],
+        [0.5, 1.0, 0.0, 0.0], [2.0, 0.7, 0.0, 0.0], [0.5, 0.7, 0.0, 0.0], [2.5, 0.8, 0.0, 0.0]
+    ]
+    var i usize = 0
+    while i < 24 {
+        var k usize = 0
+        while k < 4 {
+            s.Sizes[i * 4 + k] = rows[i][k]
+            k += 1
+        }
+        i += 1
+    }
+}
+
+/// Paints the materials that have no photograph, and a simple stand-in for the others.
+fn paintText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float sat(float x) { return clamp(x, 0.0, 1.0); }
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p, vec2 per) {
+    vec2 i = floor(p), f = fract(p), a = mod(i, per), b = mod(i + 1.0, per);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+float cloud(vec2 u, vec2 f, int n) { float s = 0.0, k = 0.5, t = 0.0; for (int i = 0; i < n; i++) { s += k * noise(u * f + float(i) * 17.0, f); t += k; k *= 0.5; f *= 2.0; } return s / t; }
+float ridge(vec2 u, vec2 f, int n) { float s = 0.0, k = 0.5, t = 0.0; for (int i = 0; i < n; i++) { s += k * (1.0 - abs(noise(u * f + float(i) * 29.0, f) * 2.0 - 1.0)); t += k; k *= 0.5; f *= 2.0; } return s / t; }
+vec4 cells(vec2 u, vec2 f, float loose) {
+    vec2 p = u * f, i = floor(p), r = p - i, id = vec2(0); float a = 9.0, b = 9.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 g = vec2(x, y), c = mod(i + g, f); float d = length(g + 0.5 + (vec2(hash(c), hash(c + 71.7)) - 0.5) * loose - r);
+        if (d < a) { b = a; a = d; id = c; } else b = min(b, d);
+    }
+    return vec4(a, b, id);
+}
+
+void main() {
+    vec2 u = spot;
+    int m = modes.x;
+    vec3 c = vec3(0.8);
+    float h = 0.5, r = 0.75, big = cloud(u, vec2(3), 5), mid = cloud(u + 0.37, vec2(9), 5), fine = cloud(u + 0.71, vec2(60), 4);
+    if (m == 0) { c = vec3(0.80) * (0.98 + 0.04 * fine); r = 0.62; }
+    else if (m == 1) { float s = cloud(u, vec2(3, 220), 4); c = vec3(0.62, 0.63, 0.65) * (0.8 + 0.35 * s); h = 0.5 + 0.12 * s; r = 0.26 + 0.18 * s; }
+    else if (m == 2) {
+        vec2 a = abs(fract(u * 2.0) - 0.5), b = abs(fract(u * 8.0 + 0.5) - 0.5);
+        float wide = smoothstep(0.486, 0.492, max(a.x, a.y)), thin = smoothstep(0.03, 0.015, min(b.x, b.y)), odd = mod(floor(u.x * 2.0) + floor(u.y * 2.0), 2.0);
+        c = mix(vec3(0.30, 0.31, 0.33), vec3(0.40, 0.41, 0.43), odd); c = mix(c, c * 1.35, thin * 0.6); c = mix(c, vec3(0.78), wide); h = 0.5 - 0.1 * wide; r = 0.7;
+    }
+    else if (m == 3) { vec4 p = cells(u, vec2(40), 0.95); float hole = smoothstep(0.16, 0.05, p.x) * step(0.8, hash(p.zw)); c = vec3(0.42, 0.41, 0.39) * (0.72 + 0.4 * big + 0.16 * fine) * (1.0 - 0.5 * hole); h = 0.6 + 0.10 * mid + 0.06 * fine - 0.4 * hole; r = 0.86; }
+    else if (m == 4) { vec4 p = cells(u, vec2(16), 0.9); float leaf = smoothstep(0.05, 0.3, p.y - p.x); c = mix(vec3(0.05, 0.10, 0.02), vec3(0.42, 0.55, 0.20), leaf * (0.5 + 0.5 * hash(p.zw))) * 1.5; h = 0.2 + 0.6 * leaf; r = 0.62; }
+    else if (m == 5) { float a = ridge(vec2(u.x + mid * 0.05, u.y), vec2(70, 18), 3), b = ridge(vec2(u.x, u.y + mid * 0.06).yx, vec2(60, 14), 3), blade = max(a, b); c = mix(vec3(0.035, 0.06, 0.012), vec3(0.20, 0.33, 0.07), blade * blade) * (0.6 + 0.9 * big); c = mix(c, c * vec3(1.7, 1.25, 0.6), smoothstep(0.55, 0.8, mid) * 0.6); h = 0.2 + 0.7 * blade; r = 0.88; }
+    else if (m == 6) { float w = 0.5 + 0.5 * sin((u.y * 9.0 + mid * 1.1) * 6.28318); c = mix(vec3(0.50, 0.37, 0.22), vec3(0.72, 0.57, 0.37), 0.35 * w + 0.65 * fine); h = 0.35 + 0.3 * w + 0.15 * fine; r = 0.92; }
+    else if (m == 7) { vec2 p = u * 4.0, e = min(fract(p), 1.0 - fract(p)); float in_ = smoothstep(0.012, 0.03, min(e.x, e.y)); c = mix(vec3(0.30, 0.29, 0.27), vec3(0.80, 0.79, 0.76) * (0.94 + 0.08 * hash(mod(floor(p), 4.0))), in_); h = 0.25 + 0.5 * in_; r = mix(0.9, 0.22, in_); }
+    else if (m == 8) { float v = pow(ridge(u + mid * 0.12, vec2(2, 3), 5), 5.0), w = pow(ridge(u + 0.4 + big * 0.1, vec2(5, 4), 4), 9.0); c = mix(vec3(0.83, 0.82, 0.80), vec3(0.28, 0.29, 0.32), sat(v * 0.85 + w * 0.5)) * (0.92 + 0.1 * mid); r = 0.16; }
+    else if (m == 9) { vec2 p = u * 64.0; float a = 0.5 + 0.5 * sin(p.x * 6.28318), b = 0.5 + 0.5 * sin(p.y * 6.28318), o = mod(floor(p.x + 0.25) + floor(p.y + 0.25), 2.0), w = mix(a, b, o); c = vec3(0.80) * (0.55 + 0.45 * w) * (0.85 + 0.25 * mid); h = 0.3 + 0.5 * w; r = 0.95; }
+    else if (m == 10) { vec4 p = cells(u, vec2(56), 0.95); float s = smoothstep(0.5, 0.2, p.x); c = mix(vec3(0.045), vec3(0.17) * (0.5 + hash(p.zw)), s) * (0.75 + 0.5 * big); h = 0.25 + 0.5 * s; r = 0.90; }
+    else if (m == 11) { vec4 p = cells(u + vec2(mid, big) * 0.05, vec2(4), 0.95); float l = smoothstep(0.035, 0.0, p.y - p.x); c = mix(vec3(0.20, 0.42, 0.56), vec3(0.62, 0.80, 0.90), big * big) + 0.3 * l; h = 0.55 - 0.1 * l + 0.05 * mid; r = 0.08 + 0.16 * mid + 0.3 * l; }
+    else if (m == 12) { c = vec3(0.80, 0.84, 0.90) * (0.9 + 0.12 * mid); h = 0.4 + 0.4 * big + 0.1 * fine; r = 0.7; }
+    else if (m == 14) { c = vec3(0.80); r = 0.10; }
+    else {
+        vec3 base = m == 13 ? vec3(0.13, 0.08, 0.05) : m == 15 ? vec3(0.13, 0.075, 0.04) : m == 16 ? vec3(0.24, 0.09, 0.06) : m == 17 ? vec3(0.10) : m == 18 ? vec3(0.09, 0.07, 0.05) : m == 19 ? vec3(0.20, 0.08, 0.03) : m == 20 ? vec3(0.09, 0.065, 0.045) : m == 21 ? vec3(0.4) : m == 22 ? vec3(0.32, 0.30, 0.27) : vec3(0.4);
+        c = base * (0.5 + big + 0.3 * fine); h = 0.4 * mid + 0.3 * big + 0.1 * fine; r = 0.85;
+    }
+    result = vec4(sqrt(clamp(c, 0.0, 1.0)), 1);
+#ifdef HEIGHT
+    result = vec4(h, r, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// Turns heights into slopes.
+fn cutText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float high(vec2 by) { return texture(firstMap, spot + by * pushP.x).r; }
+
+void main() {
+    float here = high(vec2(0)), around = 0.0;
+    for (int i = 0; i < 8; i++) { float a = 0.785398 * float(i); around += high(vec2(cos(a), sin(a)) * 5.0); }
+    vec2 slope = vec2(high(vec2(-1, 0)) - high(vec2(1, 0)), high(vec2(0, -1)) - high(vec2(0, 1))) * 5.0 * pushP.y;
+    result = vec4(slope / sqrt(1.0 + dot(slope, slope)) * 0.5 + 0.5, clamp(1.0 - (around / 8.0 - here) * 2.2, 0.35, 1.0), texture(firstMap, spot).g);
+}
+")
+    }
+}

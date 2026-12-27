@@ -1,0 +1,853 @@
+package strata.studio
+
+import strata.math
+import strata.web
+
+/// A piece of a thing that stops people and bodies. Kind 0 is a box, 1 a ball and 2 a ramp that climbs towards its back.
+@layout(c)
+struct Wall {
+    Thing usize
+    Kind i32
+    /// The three axes without stretch, and the middle.
+    Frame web.Rigid
+    Half math.Vec3
+    /// How it moved since the step before.
+    Before web.Rigid
+    Role i32
+    /// The body that it belongs to, or -1.
+    Body i32
+}
+
+/// Something that falls. It turns around its middle.
+@layout(c)
+struct Body {
+    Thing usize
+    Kind i32
+    Half math.Vec3
+    /// From the origin of the thing to its middle, in its own axes.
+    Middle math.Vec3
+    At math.Vec3
+    Frame web.Rigid
+    Speed math.Vec3
+    Spin math.Vec3
+    Weight f64
+    /// One over how hard it is to turn around each of its axes.
+    Loose math.Vec3
+    Still f64
+}
+
+/// The game while it runs.
+@layout(c)
+struct Play {
+    Walls [700]Wall
+    WallCount usize
+    Old [700]web.Rigid
+    Bodies [64]Body
+    BodyCount usize
+    /// The feet of the player.
+    At math.Vec3
+    Speed math.Vec3
+    Yaw f64
+    Pitch f64
+    /// Where the body of the player looks, and how fast it goes.
+    Facing f64
+    Pace f64
+    Walked f64
+    Ground bool
+    Air f64
+    Wanted f64
+    Clock f64
+    Taken i32
+    Total i32
+    Falls i32
+    /// 0 plays and 1 has won.
+    Won i32
+    Note Words
+    NoteAt f64
+    Hurt f64
+    MoveX f64
+    MoveY f64
+    Jump bool
+    Gone [400]i32
+    Open [400]f64
+    Chase [400]math.Vec3
+    Eye math.Vec3
+    Rest f64
+    Sparks [120]Spark
+    SparkNext usize
+}
+
+@layout(c)
+struct Spark {
+    At math.Vec3
+    Speed math.Vec3
+    Color math.Vec3
+    Life f64
+}
+
+/// What a player hears, for the page: 1 takes something, 2 wins, 3 is hurt, 4 jumps and 5 lands.
+extern c fn playSound(which i32) void as js_studio_sound
+
+fn say2(&p Play, words Words) void {
+    p.Note = words
+    const now = p.Clock
+    p.NoteAt = now
+}
+
+fn startPlay(&st Studio) void {
+    st.Time = 0.0
+    look(&st)
+    st.Play.Clock = 0.0
+    st.Play.Rest = 0.0
+    st.Play.Taken = 0
+    st.Play.Total = 0
+    st.Play.Falls = 0
+    st.Play.Won = 0
+    st.Play.Hurt = 0.0
+    st.Play.BodyCount = 0
+    st.Play.WallCount = 0
+    var i usize = 0
+    while i < 120 {
+        st.Play.Sparks[i].Life = 0.0
+        i += 1
+    }
+    i = 0
+    while i < st.Shown.Count {
+        st.Play.Gone[i] = 0
+        st.Play.Open[i] = 0.0
+        const m = worldOf(&st.Shown, i)
+        st.Play.Chase[i] = m.T
+        const role = st.Shown.Things[i].Role
+        if role == 4 { st.Play.Total += 1 }
+        if role == 1 && st.Shown.Things[i].Kind == 1 { addBody(&st, i, m) }
+        i += 1
+    }
+    place(&st)
+    walls(&st)
+    var note = say("Reach the goal")
+    if st.Play.Total > 0 { note = say("Collect everything and reach the goal") }
+    if !hasRole(&st, 8) { note = say("Collect everything") if st.Play.Total > 0 else say("Look around") }
+    say2(&st.Play, note)
+}
+
+fn hasRole(&st Studio, role i32) bool {
+    var i usize = 0
+    while i < st.Shown.Count {
+        if st.Shown.Things[i].Role == role return true
+        i += 1
+    }
+    false
+}
+
+/// Puts the player where the scene says.
+fn place(&st Studio) void {
+    var at = v(0.0, 0.5, 5.0)
+    var yaw = 0.0
+    var i usize = 0
+    while i < st.Shown.Count {
+        if st.Shown.Things[i].Kind == 4 {
+            const m = worldOf(&st.Shown, i)
+            const f = upright(m)
+            at = m.T
+            yaw = math.Angle(f.C.X, f.C.Z)
+        }
+        i += 1
+    }
+    st.Play.At = math.Add(at, v(0.0, 0.05, 0.0))
+    st.Play.Speed = v(0.0, 0.0, 0.0)
+    st.Play.Yaw = yaw
+    st.Play.Facing = yaw
+    st.Play.Pitch = -0.18 if st.Shown.Behind == 1 else 0.0
+    st.Play.Eye = math.Add(at, v(0.0, 1.6, 0.0))
+}
+
+/// How much of a shape its walls fill, from its corner boxes.
+fn addWalls(&st Studio, i usize) void {
+    const t = st.Shown.Things[i]
+    const slot = usize.From(t.Shape) else { return }
+    const m = worldOf(&st.Shown, i)
+    const low = st.Moulds.Low[slot]
+    const high = st.Moulds.High[slot]
+    if t.Shape == 12 || t.Shape == 14 {
+        // People walk below the leaves.
+        wall(&st, i, m, v(-0.05, 0.0, -0.05), v(0.05, 0.8, 0.05), 0, t.Role)
+        return
+    }
+    if t.Shape == 9 {
+        wall(&st, i, m, v(-0.5, 0.0, -0.15), v(-0.32, 0.62, 0.15), 0, t.Role)
+        wall(&st, i, m, v(0.32, 0.0, -0.15), v(0.5, 0.62, 0.15), 0, t.Role)
+        wall(&st, i, m, v(-0.42, 0.80, -0.15), v(0.42, 1.0, 0.15), 0, t.Role)
+        return
+    }
+    if t.Shape == 10 {
+        wall(&st, i, m, v(-0.2, 0.0, -0.2), v(0.2, 1.0, 0.2), 0, t.Role)
+        return
+    }
+    if t.Shape == 11 {
+        wall(&st, i, m, math.Between(low, high, 0.10), math.Between(low, high, 0.90), 1, t.Role)
+        return
+    }
+    const kind i32 = 1 if t.Shape == 1 else (2 if t.Shape == 7 || t.Shape == 8 else 0)
+    wall(&st, i, m, low, high, kind, t.Role)
+}
+
+fn wall(&st Studio, i usize, m web.Rigid, low math.Vec3, high math.Vec3, kind i32, role i32) void {
+    const n = st.Play.WallCount
+    if n >= 700 return
+    const f = upright(m)
+    const o = math.Between(low, high, 0.5)
+    const h = math.Subtract(high, o)
+    const half = v(h.X * math.Length(m.A), h.Y * math.Length(m.B), h.Z * math.Length(m.C))
+    const at = web.Apply(m, o)
+    st.Play.Walls[n] = Wall { Thing = i Kind = kind Frame = web.Rigid { A = f.A B = f.B C = f.C T = at } Half = half Before = f Role = role Body = -1 }
+    st.Play.WallCount = n + 1
+}
+
+/// Builds every wall from where the things are now.
+fn walls(&st Studio) void {
+    const many = st.Play.WallCount
+    var i usize = 0
+    while i < many {
+        const was = st.Play.Walls[i].Frame
+        st.Play.Old[i] = was
+        i += 1
+    }
+    st.Play.WallCount = 0
+    i = 0
+    while i < st.Shown.Count {
+        if st.Shown.Things[i].Kind == 1 && !hiddenAt(&st.Shown, i) && st.Play.Gone[i] == 0 {
+            const from = st.Play.WallCount
+            addWalls(&st, i)
+            var b i32 = 0
+            var k usize = 0
+            while k < st.Play.BodyCount {
+                if st.Play.Bodies[k].Thing == i && from < st.Play.WallCount { st.Play.Walls[from].Body = b }
+                b += 1
+                k += 1
+            }
+        }
+        i += 1
+    }
+    i = 0
+    // The same things give the same walls, unless one of them has gone.
+    while i < st.Play.WallCount {
+        const now = st.Play.Walls[i].Frame
+        const was = st.Play.Old[i]
+        st.Play.Walls[i].Before = was if many == st.Play.WallCount else now
+        i += 1
+    }
+}
+
+/// How far a place is from a wall, and the way out of it. Below zero is inside.
+fn away(w Wall, at math.Vec3) [4]f64 {
+    const d = math.Subtract(at, w.Frame.T)
+    const q = v(math.Dot(d, w.Frame.A), math.Dot(d, w.Frame.B), math.Dot(d, w.Frame.C))
+    if w.Kind == 1 {
+        const r = math.Least(w.Half.X, math.Least(w.Half.Y, w.Half.Z))
+        // An egg is close to a ball that is stretched.
+        const s = v(q.X / w.Half.X, q.Y / w.Half.Y, q.Z / w.Half.Z)
+        const long = math.Length(s)
+        const n = math.Unit(v(s.X / w.Half.X, s.Y / w.Half.Y, s.Z / w.Half.Z)) if long > 0.0001 else v(0.0, 1.0, 0.0)
+        const out = web.Aim(w.Frame, n)
+        const reach_ = math.Length(q) * (1.0 - 1.0 / math.Most(long, 0.0001)) if long > 0.0001 else -r
+        return [out.X, out.Y, out.Z, reach_]
+    }
+    const gx = math.Magnitude(q.X) - w.Half.X
+    const gy = math.Magnitude(q.Y) - w.Half.Y
+    const gz = math.Magnitude(q.Z) - w.Half.Z
+    if w.Kind == 2 {
+        const n = math.Unit(v(0.0, w.Half.Z, w.Half.Y))
+        const up = math.Dot(q, n)
+        const most = math.Most(gx, math.Most(gy, gz))
+        if up > most - 0.02 && gx < 0.3 && gz < 0.3 && q.Y > -w.Half.Y - 0.05 {
+            const out = web.Aim(w.Frame, n)
+            return [out.X, out.Y, out.Z, math.Most(up, most)]
+        }
+    }
+    if gx > 0.0 || gy > 0.0 || gz > 0.0 {
+        const o = v(math.Most(gx, 0.0) * signOf(q.X), math.Most(gy, 0.0) * signOf(q.Y), math.Most(gz, 0.0) * signOf(q.Z))
+        const far = math.Length(o)
+        const out = web.Aim(w.Frame, math.Scale(o, 1.0 / math.Most(far, 0.000001)))
+        return [out.X, out.Y, out.Z, far]
+    }
+    var n = v(signOf(q.X), 0.0, 0.0)
+    if gy >= gx && gy >= gz { n = v(0.0, signOf(q.Y), 0.0) }
+    if gz > gx && gz > gy { n = v(0.0, 0.0, signOf(q.Z)) }
+    const out = web.Aim(w.Frame, n)
+    [out.X, out.Y, out.Z, math.Most(gx, math.Most(gy, gz))]
+}
+
+fn signOf(x f64) f64 { -1.0 if x < 0.0 else 1.0 }
+
+/// How far a place on a wall has come since the step before.
+fn drift(w Wall, at math.Vec3) math.Vec3 {
+    const d = math.Subtract(at, w.Frame.T)
+    const q = v(math.Dot(d, w.Frame.A), math.Dot(d, w.Frame.B), math.Dot(d, w.Frame.C))
+    math.Subtract(at, web.Apply(w.Before, q))
+}
+
+fn bounded(w Wall, at math.Vec3, r f64) bool {
+    const d = math.Subtract(at, w.Frame.T)
+    const size = math.Length(w.Half) + r
+    math.Dot(d, d) < size * size
+}
+
+/// One frame of the game, in steps of one part of 120 of a second.
+fn step(&st Studio, seconds f64) void {
+    st.Play.Rest = st.Play.Rest + seconds
+    var many i32 = 0
+    while st.Play.Rest > 0.008333 && many < 8 {
+        st.Play.Rest = st.Play.Rest - 0.008333333333333333
+        tick(&st, 0.008333333333333333)
+        many += 1
+    }
+    if many == 8 { st.Play.Rest = 0.0 }
+    watch(&st, seconds)
+}
+
+fn tick(&st Studio, dt f64) void {
+    st.Play.Clock = st.Play.Clock + dt
+    st.Play.Hurt = math.Most(0.0, st.Play.Hurt - dt * 1.6)
+    acts(&st, dt)
+    walls(&st)
+    fall(&st, dt)
+    walk(&st, dt)
+    var i usize = 0
+    while i < 120 {
+        const s = st.Play.Sparks[i]
+        if s.Life > 0.0 {
+            st.Play.Sparks[i].Life = s.Life - dt
+            st.Play.Sparks[i].At = math.Add(s.At, math.Scale(s.Speed, dt))
+            st.Play.Sparks[i].Speed = math.Add(math.Scale(s.Speed, 1.0 - dt * 1.5), v(0.0, -4.0 * dt, 0.0))
+        }
+        i += 1
+    }
+}
+
+/// Everything that moves by its role.
+fn acts(&st Studio, dt f64) void {
+    const clock = st.Play.Clock
+    if st.Doc.MomentCount > 0 {
+        const long = math.Most(st.Doc.Long, 0.1)
+        st.Time = clock - long * math.Floor(clock / long)
+        const time = st.Time
+        pose(&st.Shown, time)
+    }
+    const player = math.Add(st.Play.At, v(0.0, 0.9, 0.0))
+    var i usize = 0
+    while i < st.Shown.Count {
+        const role = st.Shown.Things[i].Role
+        const base = st.Doc.Things[i]
+        if role == 2 {
+            const turn = web.Join(turnOf(base.Turn), turnAround(math.Unit(base.Way), 6.283185307179586 * base.Pace * clock))
+            st.Shown.Things[i].Turn = anglesOf(turn)
+        }
+        if role == 3 {
+            const t = 0.5 - 0.5 * math.Cosine(clock * base.Pace * 3.141592653589793)
+            st.Shown.Things[i].At = math.Add(base.At, math.Scale(base.Way, t))
+        }
+        if role == 4 {
+            st.Shown.Things[i].Turn = math.Add(base.Turn, v(0.0, clock * 90.0, 0.0))
+            st.Shown.Things[i].At = math.Add(base.At, v(0.0, 0.08 * math.Sine(clock * 2.4 + web.Count(i)), 0.0))
+        }
+        if role == 5 {
+            const m = worldOf(&st.Doc, i)
+            const near = math.Length(math.Subtract(m.T, player)) < base.Reach
+            const open_ = st.Play.Open[i]
+            st.Play.Open[i] = math.Clamp(open_ + (dt if near else -dt) * base.Pace, 0.0, 1.0)
+            const t = math.Smooth(0.0, 1.0, st.Play.Open[i])
+            st.Shown.Things[i].At = math.Add(base.At, math.Scale(base.Way, t))
+        }
+        if role == 6 && st.Play.Won == 0 { chase(&st, i, dt) }
+        i += 1
+    }
+}
+
+/// Runs after the player while they are near, and stays on the ground.
+fn chase(&st Studio, i usize, dt f64) void {
+    const base = st.Doc.Things[i]
+    var at = st.Play.Chase[i]
+    const to = math.Subtract(st.Play.At, at)
+    const flat = v(to.X, 0.0, to.Z)
+    const far = math.Length(flat)
+    const r = 0.5 * math.Most(0.2, math.Least(base.Size.X, base.Size.Z))
+    if far < base.Reach && far > 0.05 {
+        at = math.Add(at, math.Scale(flat, dt * base.Pace / far))
+        st.Shown.Things[i].Turn = v(base.Turn.X, degrees(math.Angle(flat.X, flat.Z)), base.Turn.Z)
+    }
+    at = v(at.X, at.Y - 3.0 * dt, at.Z)
+    const middle = v(0.0, r, 0.0)
+    var k usize = 0
+    while k < st.Play.WallCount {
+        const w = st.Play.Walls[k]
+        k += 1
+        if w.Thing == i || w.Role == 9 || w.Role == 4 { continue }
+        const o = math.Add(at, middle)
+        if !bounded(w, o, r) { continue }
+        const gap = away(w, o)
+        if gap[3] < r { at = math.Add(at, math.Scale(v(gap[0], gap[1], gap[2]), r - gap[3])) }
+    }
+    if at.Y < -40.0 { at = base.At }
+    st.Play.Chase[i] = at
+    if st.Shown.Things[i].Parent == 0 { st.Shown.Things[i].At = at }
+}
+
+/// Moves the player and lets the scene act on them.
+fn walk(&st Studio, dt f64) void {
+    const won = st.Play.Won != 0
+    const mx = 0.0 if won else st.Play.MoveX
+    const my = 0.0 if won else st.Play.MoveY
+    const yaw = st.Play.Yaw
+    const s = math.Sine(yaw)
+    const c = math.Cosine(yaw)
+    const size = math.Most(1.0, math.Root(mx * mx + my * my))
+    const wish = math.Scale(v(-s * my + c * mx, 0.0, -c * my - s * mx), st.Doc.Speed / size)
+    const rate = 14.0 if st.Play.Ground else 4.0
+    const old = st.Play.Speed
+    const ease = math.Ease(rate, dt)
+    st.Play.Speed = v(old.X + (wish.X - old.X) * ease, old.Y - 19.6 * dt, old.Z + (wish.Z - old.Z) * ease)
+    if st.Play.Ground { st.Play.Air = 0.0 } else { st.Play.Air = st.Play.Air + dt }
+    // A jump counts a little before the ground, and a little after its edge.
+    if st.Play.Jump { st.Play.Wanted = 0.14 }
+    st.Play.Jump = false
+    st.Play.Wanted = st.Play.Wanted - dt
+    if st.Play.Wanted > 0.0 && st.Play.Air < 0.12 && !won {
+        st.Play.Speed.Y = math.Root(2.0 * 19.6 * st.Doc.Leap)
+        st.Play.Wanted = 0.0
+        st.Play.Air = 1.0
+        // SAFETY: Only a number crosses.
+        unsafe { playSound(4) }
+    }
+    const before = st.Play.Ground
+    const drop = old.Y
+    var at = math.Add(st.Play.At, math.Scale(st.Play.Speed, dt))
+    const r = 0.32
+    const highs = [0.32, 0.88, 1.44]
+    st.Play.Ground = false
+    var hurt = false
+    var won_ = false
+    var i usize = 0
+    while i < st.Play.WallCount {
+        const w = st.Play.Walls[i]
+        i += 1
+        if w.Role == 9 { continue }
+        if !bounded(w, math.Add(at, v(0.0, 0.88, 0.0)), 1.0) { continue }
+        for h in highs {
+            const o = math.Add(at, v(0.0, h, 0.0))
+            const gap = away(w, o)
+            if w.Role == 4 {
+                if gap[3] < 0.75 && st.Play.Gone[w.Thing] == 0 { take(&st, w.Thing, w.Frame.T) }
+                continue
+            }
+            if w.Role == 8 {
+                if gap[3] < r + 0.05 { won_ = true }
+                continue
+            }
+            if gap[3] >= r { continue }
+            if w.Role == 7 || w.Role == 6 { hurt = true }
+            const n = v(gap[0], gap[1], gap[2])
+            at = math.Add(at, math.Scale(n, r - gap[3]))
+            const move = drift(w, math.Subtract(o, math.Scale(n, r)))
+            if w.Body >= 0 { shove(&st, w.Body, o, math.Scale(n, -1.0), dt) }
+            const into = math.Dot(st.Play.Speed, n) - math.Dot(move, n) / dt
+            if into < 0.0 { st.Play.Speed = math.Subtract(st.Play.Speed, math.Scale(n, into)) }
+            if n.Y > 0.6 && h < 0.5 {
+                st.Play.Ground = true
+                // What moves carries who stands on it.
+                at = math.Add(at, v(move.X, 0.0, move.Z))
+            }
+        }
+    }
+    st.Play.At = at
+    if st.Play.Ground && !before && drop < -5.0 {
+        // SAFETY: Only a number crosses.
+        unsafe { playSound(5) }
+    }
+    const pace = math.Root(st.Play.Speed.X * st.Play.Speed.X + st.Play.Speed.Z * st.Play.Speed.Z)
+    st.Play.Pace = st.Play.Pace + (pace - st.Play.Pace) * math.Ease(12.0, dt)
+    st.Play.Walked = st.Play.Walked + pace * dt
+    if math.Magnitude(mx) + math.Magnitude(my) > 0.05 {
+        const goal = math.Angle(-wish.X, -wish.Z)
+        st.Play.Facing = st.Play.Facing + math.Wrap(goal - st.Play.Facing) * math.Ease(12.0, dt)
+    }
+    if at.Y < lowest(&st) - 12.0 { hurt = true }
+    if hurt && !won {
+        st.Play.Falls += 1
+        st.Play.Hurt = 1.0
+        const yaw_ = st.Play.Yaw
+        place(&st)
+        st.Play.Yaw = yaw_ if st.Shown.Behind == 0 else st.Play.Yaw
+        // SAFETY: Only a number crosses.
+        unsafe { playSound(3) }
+        return
+    }
+    if won_ && !won {
+        if st.Play.Taken >= st.Play.Total { win(&st) } else { if st.Play.Clock - st.Play.NoteAt > 2.0 { say2(&st.Play, say("Something is still missing")) } }
+    }
+}
+
+fn lowest(&st Studio) f64 {
+    var low = 0.0
+    var i usize = 0
+    while i < st.Play.WallCount {
+        low = math.Least(low, st.Play.Walls[i].Frame.T.Y)
+        i += 1
+    }
+    low
+}
+
+fn win(&st Studio) void {
+    st.Play.Won = 1
+    say2(&st.Play, say("You made it"))
+    const at = math.Add(st.Play.At, v(0.0, 1.2, 0.0))
+    burst(&st, at, v(5.0, 2.2, 0.4), 60)
+    // SAFETY: Only a number crosses.
+    unsafe { playSound(2) }
+}
+
+fn take(&st Studio, i usize, at math.Vec3) void {
+    st.Play.Gone[i] = 1
+    st.Shown.Things[i].Hidden = 1
+    st.Play.Taken += 1
+    const color = math.Scale(softened(st.Shown.Things[i].Color), 5.0)
+    burst(&st, at, color, 24)
+    // SAFETY: Only a number crosses.
+    unsafe { playSound(1) }
+    if st.Play.Taken == st.Play.Total {
+        if hasRole(&st, 8) { say2(&st.Play, say("That was the last one. Go!")) } else { win(&st) }
+    }
+}
+
+fn burst(&st Studio, at math.Vec3, color math.Vec3, many i32) void {
+    var i i32 = 0
+    while i < many {
+        const k = st.Play.SparkNext
+        const a = 6.2831853 * web.Hash(i, 5)
+        const u = web.Hash(i, 6) * 2.0 - 0.6
+        const f = 1.2 + 2.4 * web.Hash(i, 7)
+        st.Play.Sparks[k] = Spark { At = at Speed = v(math.Sine(a) * f, u * 2.4 + 1.0, math.Cosine(a) * f) Color = color Life = 0.5 + 0.6 * web.Hash(i, 8) }
+        st.Play.SparkNext = (k + 1) % 120
+        i += 1
+    }
+}
+
+fn addBody(&st Studio, i usize, m web.Rigid) void {
+    const n = st.Play.BodyCount
+    if n >= 64 return
+    const t = st.Shown.Things[i]
+    const slot = usize.From(t.Shape) else { return }
+    const low = st.Moulds.Low[slot]
+    const high = st.Moulds.High[slot]
+    const o = math.Between(low, high, 0.5)
+    const h = math.Subtract(high, o)
+    const size = v(math.Length(m.A), math.Length(m.B), math.Length(m.C))
+    const half = v(h.X * size.X, h.Y * size.Y, h.Z * size.Z)
+    const f = upright(m)
+    const weight = math.Most(0.05, 8.0 * half.X * half.Y * half.Z * 300.0)
+    const kind i32 = 1 if t.Shape == 1 else 0
+    const k = 3.0 / weight if kind == 0 else 2.5 / weight
+    const xx = half.X * half.X
+    const yy = half.Y * half.Y
+    const zz = half.Z * half.Z
+    var loose = v(k / (yy + zz), k / (xx + zz), k / (xx + yy))
+    if kind == 1 { loose = v(k / xx, k / xx, k / xx) }
+    st.Play.Bodies[n] = Body {
+        Thing = i Kind = kind Half = half Middle = v(o.X * size.X, o.Y * size.Y, o.Z * size.Z) At = web.Apply(m, o) Frame = web.Rigid { A = f.A B = f.B C = f.C T = v(0.0, 0.0, 0.0) }
+        Speed = v(0.0, 0.0, 0.0) Spin = v(0.0, 0.0, 0.0) Weight = weight Loose = loose Still = 0.0
+    }
+    st.Play.BodyCount = n + 1
+}
+
+/// What a push at a place does to how something turns.
+fn twist(b Body, arm math.Vec3, push math.Vec3) math.Vec3 {
+    const t = math.Cross(arm, push)
+    const q = v(math.Dot(t, b.Frame.A) * b.Loose.X, math.Dot(t, b.Frame.B) * b.Loose.Y, math.Dot(t, b.Frame.C) * b.Loose.Z)
+    web.Aim(b.Frame, q)
+}
+
+fn pushAt(&st Studio, n usize, at math.Vec3, push math.Vec3) void {
+    const b = st.Play.Bodies[n]
+    const arm = math.Subtract(at, b.At)
+    st.Play.Bodies[n].Speed = math.Add(b.Speed, math.Scale(push, 1.0 / b.Weight))
+    st.Play.Bodies[n].Spin = math.Add(b.Spin, twist(b, arm, push))
+    st.Play.Bodies[n].Still = 0.0
+}
+
+/// The player leans on a body.
+fn shove(&st Studio, which i32, at math.Vec3, way math.Vec3, dt f64) void {
+    const n = usize.From(which) else { return }
+    const b = st.Play.Bodies[n]
+    const going = math.Dot(st.Play.Speed, way)
+    const slower = going - math.Dot(b.Speed, way)
+    if way.Y < -0.6 {
+        pushAt(&st, n, at, v(0.0, -70.0 * 9.8 * dt, 0.0))
+        return
+    }
+    if slower > 0.0 { pushAt(&st, n, at, math.Scale(way, math.Least(slower * 40.0, slower * b.Weight * 0.6))) }
+}
+
+/// Lets bodies fall, and keeps them out of the walls and of each other. Points of one body are tried against the other one.
+fn fall(&st Studio, dt f64) void {
+    var n usize = 0
+    while n < st.Play.BodyCount {
+        const b = st.Play.Bodies[n]
+        if b.Still < 0.6 { st.Play.Bodies[n].Speed = math.Add(math.Scale(b.Speed, 1.0 - 0.1 * dt), v(0.0, -9.8 * dt, 0.0)) }
+        n += 1
+    }
+    var round i32 = 0
+    while round < 4 {
+        n = 0
+        while n < st.Play.BodyCount {
+            if st.Play.Bodies[n].Still < 0.6 { hold(&st, n, dt) }
+            n += 1
+        }
+        round += 1
+    }
+    n = 0
+    while n < st.Play.BodyCount {
+        var b = st.Play.Bodies[n]
+        const quick = math.Dot(b.Speed, b.Speed) + 0.3 * math.Dot(b.Spin, b.Spin) * math.Dot(b.Half, b.Half)
+        b.Still = b.Still + dt if quick < 0.006 else 0.0
+        if b.Still < 0.6 {
+            b.At = math.Add(b.At, math.Scale(b.Speed, dt))
+            const size = math.Length(b.Spin)
+            if size > 0.0001 { b.Frame = upright(web.Join(turnAround(math.Scale(b.Spin, 1.0 / size), size * dt), b.Frame)) }
+            b.Frame.T = v(0.0, 0.0, 0.0)
+        } else {
+            b.Speed = v(0.0, 0.0, 0.0)
+            b.Spin = v(0.0, 0.0, 0.0)
+        }
+        if b.At.Y < -60.0 { b.Still = 1.0 }
+        st.Play.Bodies[n] = b
+        const at = b.Thing
+        const scale = st.Shown.Things[at].Size
+        const world = web.Rigid { A = b.Frame.A B = b.Frame.B C = b.Frame.C T = math.Subtract(b.At, web.Aim(b.Frame, b.Middle)) }
+        const up = carrier(&st.Shown, at)
+        const local = web.Join(undone(upright(up)), world)
+        const place_ = web.Apply(undone(up), world.T)
+        st.Shown.Things[at].At = place_
+        st.Shown.Things[at].Turn = anglesOf(upright(local))
+        st.Shown.Things[at].Size = scale
+        n += 1
+    }
+}
+
+fn hold(&st Studio, n usize, dt f64) void {
+    const r = math.Length(st.Play.Bodies[n].Half)
+    var i usize = 0
+    while i < st.Play.WallCount {
+        const w = st.Play.Walls[i]
+        i += 1
+        if w.Thing == st.Play.Bodies[n].Thing || w.Role == 9 || w.Role == 4 || w.Role == 8 { continue }
+        const middle = st.Play.Bodies[n].At
+        if !bounded(w, middle, r + 0.05) { continue }
+        const kind = st.Play.Bodies[n].Kind
+        if kind == 1 {
+            const gap = away(w, middle)
+            const size = st.Play.Bodies[n].Half.X
+            const out = v(gap[0], gap[1], gap[2])
+            touchAt(&st, n, w, math.Subtract(middle, math.Scale(out, size)), out, gap[3] - size, dt)
+            continue
+        }
+        var p i32 = 0
+        while p < 20 {
+            const b = st.Play.Bodies[n]
+            const at = math.Add(b.At, web.Aim(b.Frame, cornerAt(b.Half, p)))
+            p += 1
+            const gap = away(w, at)
+            if gap[3] < 0.02 { touchAt(&st, n, w, at, v(gap[0], gap[1], gap[2]), gap[3], dt) }
+        }
+        if w.Body < 0 { edgesOf(&st, n, w, dt) }
+    }
+}
+
+/// The eight corners of a box, and the middles of its twelve edges.
+fn cornerAt(h math.Vec3, i i32) math.Vec3 {
+    if i < 8 return v(h.X if i % 2 == 0 else -h.X, h.Y if i / 2 % 2 == 0 else -h.Y, h.Z if i / 4 == 0 else -h.Z)
+    const k = i - 8
+    const a = 1.0 if k % 2 == 0 else -1.0
+    const b = 1.0 if k / 2 % 2 == 0 else -1.0
+    if k / 4 == 0 return v(0.0, a * h.Y, b * h.Z)
+    if k / 4 == 1 return v(a * h.X, 0.0, b * h.Z)
+    v(a * h.X, b * h.Y, 0.0)
+}
+
+/// The corners of a wall against the body, for a body that is larger than the wall.
+fn edgesOf(&st Studio, n usize, w Wall, dt f64) void {
+    if w.Kind != 0 return
+    const b = st.Play.Bodies[n]
+    if math.Length(b.Half) < math.Least(w.Half.X, math.Least(w.Half.Y, w.Half.Z)) return
+    const box = Wall { Thing = b.Thing Kind = 0 Frame = web.Rigid { A = b.Frame.A B = b.Frame.B C = b.Frame.C T = b.At } Half = b.Half Before = b.Frame Role = 0 Body = -1 }
+    var p i32 = 0
+    while p < 20 {
+        const at = math.Add(w.Frame.T, web.Aim(w.Frame, cornerAt(w.Half, p)))
+        p += 1
+        const gap = away(box, at)
+        if gap[3] < 0.0 { touchAt(&st, n, w, at, v(-gap[0], -gap[1], -gap[2]), gap[3], dt) }
+    }
+}
+
+/// Stops a body at one place, with friction, and pushes back on the other body.
+fn touchAt(&st Studio, n usize, w Wall, at math.Vec3, out math.Vec3, gap f64, dt f64) void {
+    if gap > 0.02 return
+    const b = st.Play.Bodies[n]
+    const arm = math.Subtract(at, b.At)
+    var other = math.Scale(drift(w, at), 1.0 / dt)
+    var mass = 1.0 / b.Weight + math.Dot(math.Cross(twist(b, arm, out), arm), out)
+    const second = usize.From(w.Body) else { 64 }
+    if second < 64 {
+        const o = st.Play.Bodies[second]
+        const reach_ = math.Subtract(at, o.At)
+        other = math.Add(o.Speed, math.Cross(o.Spin, reach_))
+        mass += 1.0 / o.Weight + math.Dot(math.Cross(twist(o, reach_, out), reach_), out)
+    }
+    const speed = math.Subtract(math.Add(b.Speed, math.Cross(b.Spin, arm)), other)
+    const into = math.Dot(speed, out)
+    // What is still apart may come as close as it is, and what is inside goes out softly.
+    const deeper = math.Clamp((-gap - 0.004) * 12.0, 0.0, 1.5)
+    const bounce = -0.18 * into if into < -1.2 else 0.0
+    const want = -gap / dt if gap > 0.0 else math.Most(deeper, bounce)
+    const push = (want - into) / mass
+    if push <= 0.0 return
+    const side_ = math.Subtract(speed, math.Scale(out, into))
+    const slide = math.Length(side_)
+    var all = math.Scale(out, push)
+    if slide > 0.0001 {
+        const t = math.Scale(side_, 1.0 / slide)
+        const heavy = 1.0 / b.Weight + math.Dot(math.Cross(twist(b, arm, t), arm), t)
+        all = math.Subtract(all, math.Scale(t, math.Least(0.6 * push, slide / heavy * 0.7)))
+    }
+    const still = st.Play.Bodies[n].Still
+    pushAt(&st, n, at, all)
+    st.Play.Bodies[n].Still = still
+    if second < 64 && st.Play.Bodies[second].Still < 0.6 {
+        const rested = st.Play.Bodies[second].Still
+        pushAt(&st, second, at, math.Scale(all, -1.0))
+        st.Play.Bodies[second].Still = rested
+    } else {
+        // A hard knock wakes who sleeps.
+        if second < 64 && math.Length(speed) > 0.4 { st.Play.Bodies[second].Still = 0.0 }
+    }
+}
+
+/// Moves the eye: in the head, or behind the player and in front of every wall.
+fn watch(&st Studio, seconds f64) void {
+    const head = math.Add(st.Play.At, v(0.0, 1.62, 0.0))
+    if st.Doc.Behind == 0 {
+        const bob = 0.03 * math.Sine(st.Play.Walked * 4.2) * math.Clamp(st.Play.Pace / 4.0, 0.0, 1.0) if st.Play.Ground else 0.0
+        const now = math.Add(head, v(0.0, bob, 0.0))
+        const y = st.Play.Eye.Y + (now.Y - st.Play.Eye.Y) * math.Ease(30.0, seconds)
+        st.Play.Eye = v(now.X, y, now.Z)
+        return
+    }
+    const back = math.Scale(aheadOf(st.Play.Yaw, st.Play.Pitch), -1.0)
+    var far = 0.3
+    var clear = true
+    while far < 4.6 && clear {
+        const at = math.Add(head, math.Scale(back, far + 0.1))
+        var i usize = 0
+        while i < st.Play.WallCount && clear {
+            const w = st.Play.Walls[i]
+            i += 1
+            if w.Role == 9 || w.Role == 4 || w.Body >= 0 || !bounded(w, at, 0.25) { continue }
+            const gap = away(w, at)
+            if gap[3] < 0.22 { clear = false }
+        }
+        if clear { far += 0.1 }
+    }
+    const goal = math.Add(head, math.Scale(back, far))
+    st.Play.Eye = math.Between(st.Play.Eye, goal, math.Ease(18.0, seconds))
+}
+
+/// Shows the player, made of blocks, and the sparks.
+fn actor(&st Studio, &s web.Scene) void {
+    var i usize = 0
+    while i < 120 {
+        const k = st.Play.Sparks[i]
+        if k.Life > 0.0 { web.Blow(&s, k.At, k.Color, math.Least(1.0, k.Life * 3.0), 0.035, 1, 0.0) }
+        i += 1
+    }
+    if st.Doc.Behind == 0 return
+    const body = web.Join(web.Moved(st.Play.At), web.TurnY(st.Play.Facing + 3.141592653589793))
+    const go = math.Clamp(st.Play.Pace / 4.0, 0.0, 1.0)
+    const a = st.Play.Walked * 3.4
+    const swing_ = math.Sine(a) * 0.75 * go if st.Play.Ground else 0.5
+    const hop = math.Magnitude(math.Cosine(a)) * 0.05 * go
+    const hot = v(1.0, 0.46, 0.12)
+    const coal = v(0.30, 0.31, 0.35)
+    const pale = v(0.85, 0.87, 0.92)
+    const up = web.Join(body, web.Moved(v(0.0, hop, 0.0)))
+    block(&st, &s, 0, up, v(0.0, 0.74, 0.0), v(0.50, 0.54, 0.30), hot, 0.0)
+    block(&st, &s, 1, up, v(0.0, 1.31, 0.0), v(0.44, 0.40, 0.40), coal, 0.0)
+    block(&st, &s, 2, up, v(0.0, 1.45, 0.17), v(0.32, 0.12, 0.08), pale, 1.6)
+    block(&st, &s, 3, up, v(0.0, 0.80, -0.19), v(0.30, 0.36, 0.14), coal, 0.0)
+    for side_ in [-1.0, 1.0] {
+        const leg = web.Join(up, web.Hinge(v(0.13 * side_, 0.74, 0.0), swing_ * side_, 0.0, 0.0))
+        const arm = web.Join(up, web.Hinge(v(0.33 * side_, 1.22, 0.0), -swing_ * side_, 0.0, 0.10 * side_))
+        const n i32 = 4 if side_ < 0.0 else 6
+        block(&st, &s, n, leg, v(0.13 * side_, 0.0, 0.0), v(0.20, 0.72, 0.24), coal, 0.0)
+        block(&st, &s, n + 1, arm, v(0.33 * side_, 0.72, 0.0), v(0.14, 0.54, 0.18), hot, 0.0)
+    }
+}
+
+fn block(&st Studio, &s web.Scene, which i32, body web.Rigid, at math.Vec3, size math.Vec3, color math.Vec3, glow f64) void {
+    const now = web.Join(body, web.Rigid { A = v(size.X, 0.0, 0.0) B = v(0.0, size.Y, 0.0) C = v(0.0, 0.0, size.Z) T = at })
+    const slot = web.Place(390.0 + f64.From(which))
+    var before = st.Last[slot]
+    if st.LastId[slot] != -1 { before = now }
+    st.Last[slot] = now
+    st.LastId[slot] = -1
+    web.Stand(&s, web.Solid { Mesh = st.Moulds.Mesh[0] Material = 0 Now = now Before = before Tint = softened(color) Glow = math.Scale(color, glow) Rough = 0.8 Coat = 0.4 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0 })
+}
+
+/// What the player sees over the picture.
+fn hud(&st Studio) void {
+    const w = st.Kit.Wide
+    const h = st.Kit.High
+    const total = st.Play.Total
+    if total > 0 {
+        var words = whole(st.Play.Taken)
+        join(&words, say(" of "))
+        join(&words, whole(total))
+        const long = span(&st.Kit.Paper, 1, 20.0, words, 40) + 58.0
+        slab(&st.Kit, 20.0, 24.0, long, 44.0)
+        mark(&st.Kit, 32.0, 35.0, 22.0, 42, orange())
+        discard put(&st.Kit.Paper, 62.0, 53.0, 1, 20.0, words, grey(8))
+    }
+    const age = st.Play.Clock - st.Play.NoteAt
+    const won = st.Play.Won == 1
+    if age < 3.6 || won {
+        const a = math.Smooth(0.0, 0.25, age) * (1.0 if won else 1.0 - math.Smooth(3.1, 3.6, age))
+        const note = st.Play.Note
+        const size = 34.0 if won else (20.0 if w > 600.0 else 16.0)
+        const long = span(&st.Kit.Paper, 1, size, note, 40)
+        const x = (w - long) * 0.5
+        const y = h * (0.40 if won else 0.16) + (1.0 - a) * 12.0
+        web.Fill(&st.Kit.Paper, x - 24.0, y - size * 1.2, long + 48.0, size * 1.9, 0.0, web.Faint(grey(3), 0.92 * a))
+        web.Faces(&st.Kit.Paper, x - 24.0, y - size * 1.2, long + 48.0, size * 1.9, 6.0, web.Faint(grey(6), a), web.Faint(grey(0), a))
+        discard put(&st.Kit.Paper, x, y, 1, size, note, web.Faint(orange() if won else grey(8), a))
+        if won {
+            var time = digits(st.Play.Clock, 1)
+            join(&time, say(" seconds"))
+            const wide = span(&st.Kit.Paper, 0, 16.0, time, 40)
+            discard put(&st.Kit.Paper, (w - wide) * 0.5, y + size * 1.4 + 6.0, 0, 16.0, time, grey(8))
+            if button(&st.Kit, 80001, w * 0.5 - 70.0, y + size * 1.4 + 34.0, 140.0, 38.0, "Play again", 7, 1, false) { startPlay(&st) }
+        }
+    }
+    if st.Doc.Behind == 0 && !won { web.Fill(&st.Kit.Paper, w * 0.5 - 2.0, h * 0.5 - 2.0, 4.0, 4.0, 2.0, web.Faint(grey(8), 0.8)) }
+    if st.Alone == 0 && st.Kit.Touch {
+        if button(&st.Kit, 80002, w - 56.0, 20.0, 40.0, 38.0, "", 47, 0, false) { stop(&st) }
+    }
+    if st.Alone == 0 && !st.Kit.Touch && age < 3.6 { discard write(&st.Kit, 24.0, h - 20.0, 12.5, "W A S D and the mouse, Space jumps, Esc goes back", web.Faint(grey(8), 0.8)) }
+    if st.Kit.Touch && !won {
+        // The page reads the fingers at the same two places.
+        web.Frame(&st.Kit.Paper, 30.0, h - 170.0, 120.0, 120.0, 60.0, 2.0, web.Faint(grey(8), 0.5))
+        const px = 90.0 + st.Play.MoveX * 40.0
+        const py = h - 110.0 - st.Play.MoveY * 40.0
+        web.Fill(&st.Kit.Paper, px - 26.0, py - 26.0, 52.0, 52.0, 26.0, web.Faint(orange(), 0.85))
+        web.Fill(&st.Kit.Paper, w - 120.0, h - 140.0, 80.0, 80.0, 40.0, web.Faint(grey(3), 0.75))
+        mark(&st.Kit, w - 94.0, h - 114.0, 28.0, 51, grey(8))
+    }
+    const hurt = st.Play.Hurt
+    if hurt > 0.0 { web.Fill(&st.Kit.Paper, 0.0, 0.0, w, h, 0.0, web.Hex(0xf47a20, 0.35 * hurt)) }
+}
