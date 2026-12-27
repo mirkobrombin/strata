@@ -1,0 +1,35 @@
+package strata.blocks
+
+/// Paints the matte skin of the blocks and the floor.
+fn paintText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+void main() {
+    float grain = hash(floor(spot * 512.0));
+    result = vec4(sqrt(vec3(0.5) * (0.97 + 0.06 * grain)), 1);
+#ifdef HEIGHT
+    result = vec4(0.5, modes.x == 0 ? 0.92 : 0.5, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// The skin is flat, so its slopes are too.
+fn cutText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+void main() { result = vec4(0.5, 0.5, 1, texture(firstMap, spot).g); }
+")
+    }
+}

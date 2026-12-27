@@ -27,7 +27,7 @@ jobs:
           sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
       - name: Check packages
         run: |
-          for package in math catalog gpu runtime graph screen render game play web demos/nightrun demos/player demos/valley demos/launch demos/headless demos/room; do
+          for package in math catalog gpu runtime graph screen render game play web demos/nightrun demos/player demos/valley demos/launch demos/headless demos/room demos/blocks; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
@@ -51,8 +51,10 @@ jobs:
           mkdir build/zig
           tar -xf build/zig.tar.xz -C build/zig --strip-components 1
           echo "$PWD/build/zig" >> "$GITHUB_PATH"
-      - name: Build the page
-        run: tools/web demos/room build/room
+      - name: Build the pages
+        run: |
+          tools/web demos/room build/room
+          tools/web demos/blocks build/blocks
       - name: Build the Windows player
         run: |
           curl -fsSLo build/sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip

@@ -6,6 +6,7 @@
 | Player | `tools/game demos/player projects/valley` | Opens a project with its graph and the editor, made with `strata.play` |
 | Valley | `tools/valley` | Free drive through the valley, made with `strata.render` |
 | Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
+| Blocks | `tools/web demos/blocks build/blocks` | Blocks that build seven figures, the scene of the [Strata page](https://lang.foundation/strata/) |
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
 

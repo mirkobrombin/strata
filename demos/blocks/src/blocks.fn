@@ -1,0 +1,262 @@
+package strata.blocks
+
+import strata.math
+import strata.web
+
+/// One block of a figure.
+@layout(c)
+struct Block {
+    At math.Vec3
+    Size f64
+    Yaw f64
+    Tint math.Vec3
+    Glow math.Vec3
+    /// What the block does in its figure: 0 lies on the floor, the others are up to the figure.
+    Role i32
+    Phase f64
+}
+
+/// Seven figures made of the same 440 blocks, and where the page is between them.
+@layout(c)
+struct Model {
+    Mesh i32
+    /// Room for the blocks of every figure, 440 for each. The host owns it.
+    Blocks *Block
+    Used [7]usize
+    Shown f64
+    Clock f64
+    Intro f64
+    PointerX f64
+    PointerY f64
+    Held [10]f64
+}
+
+fn blockCount() usize { 440 }
+
+fn figureCount() usize { 7 }
+
+/// Half of the side of a block. A cell of a figure is as wide as a block.
+fn half() f64 { 0.25 }
+
+fn at(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn none() math.Vec3 { at(0.0, 0.0, 0.0) }
+
+fn grey(k f64) math.Vec3 { at(0.92 * k, 0.96 * k, 1.08 * k) }
+
+fn orange() math.Vec3 { at(2.0, 0.29, 0.0) }
+
+/// The place of a cell of a figure. The lowest cells stand on the floor.
+fn cell(x f64, y f64, z f64) math.Vec3 { at(x * 0.5, y * 0.5 + 0.25, z * 0.5) }
+
+/// Prepares the block, the floor and the figures.
+extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) void as blocks_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Open(&*t)
+        web.Materials(&*t, paintText(), cutText(), 64)
+        web.Cards(&*t, &*c)
+        chamfered(&*c, half(), 0.02)
+        (*model).Mesh = web.Bake(&*c)
+        ground(&*s, &*c)
+        figures(&*model)
+    }
+}
+
+/// A box whose edges are cut, so that they catch the light.
+fn chamfered(&c web.Clay, h f64, cut f64) void {
+    const k = h - cut
+    for s in [-1.0, 1.0] {
+        side(&c, at(s * h, -k, -k), at(s * h, k, -k), at(s * h, k, k), at(s * h, -k, k), at(s, 0.0, 0.0))
+        side(&c, at(-k, s * h, -k), at(k, s * h, -k), at(k, s * h, k), at(-k, s * h, k), at(0.0, s, 0.0))
+        side(&c, at(-k, -k, s * h), at(k, -k, s * h), at(k, k, s * h), at(-k, k, s * h), at(0.0, 0.0, s))
+        for r in [-1.0, 1.0] {
+            side(&c, at(-k, s * h, r * k), at(k, s * h, r * k), at(k, s * k, r * h), at(-k, s * k, r * h), at(0.0, s, r))
+            side(&c, at(s * h, -k, r * k), at(s * h, k, r * k), at(s * k, k, r * h), at(s * k, -k, r * h), at(s, 0.0, r))
+            side(&c, at(s * h, r * k, -k), at(s * h, r * k, k), at(s * k, r * h, k), at(s * k, r * h, -k), at(s, r, 0.0))
+            for q in [-1.0, 1.0] {
+                side(&c, at(s * h, r * k, q * k), at(s * k, r * h, q * k), at(s * k, r * k, q * h), at(s * k, r * k, q * h), at(s, r, q))
+            }
+        }
+    }
+}
+
+/// A flat face with its front towards `out`.
+fn side(&c web.Clay, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, out math.Vec3) void {
+    const skin = web.Paint(1.0, 1.0, 1.0, 1)
+    if math.Dot(math.Cross(math.Subtract(b, a), math.Subtract(d, a)), out) > 0.0 {
+        web.Face(&c, a, b, d, e, skin, 1.0, 1.0)
+    } else {
+        web.Face(&c, e, d, b, a, skin, 1.0, 1.0)
+    }
+}
+
+fn ground(&s web.Scene, &c web.Clay) void {
+    web.Panel(&c, at(-150.0, 0.0, 150.0), at(150.0, 0.0, 150.0), at(150.0, 0.0, -150.0), at(-150.0, 0.0, -150.0), web.Paint(2.0, 0.29, 0.0, 0), 10.0)
+    web.Seal(&s, &c)
+    web.Sort(&s)
+    web.Ship(&s, &c)
+    s.Outside = 1
+    s.Lens = 3.4
+    s.Power = 1.0
+    s.Fine = 1
+    var i usize = 0
+    while i < 16 {
+        s.Sizes[i * 4] = 0.5
+        i += 1
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as blocks_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// One frame. `wanted` is the figure that the page shows, with a fraction between two of them. The pointer goes from -1 to 1,
+/// and `aside` and `raise` tell where the middle of the figure is in the picture.
+extern c fn Frame(s *web.Scene, t *web.Stage, model *Model, seconds f64, wanted f64, x f64, y f64, held i32, aside f64, raise f64) void as blocks_frame {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        step(&*model, seconds, wanted, x, y, held)
+        const aspect = f64.From((*t).W) / f64.From((*t).H)
+        look(&*s, *model, aspect, aside, raise)
+        show(&*s, *model, aspect)
+        web.Show(&*t, &*s)
+    }
+}
+
+fn step(&m Model, seconds f64, wanted f64, x f64, y f64, held i32) void {
+    m.Clock = m.Clock + seconds
+    m.Intro = math.Least(1.0, m.Intro + seconds / 2.4)
+    m.Shown = m.Shown + (math.Clamp(wanted, 0.0, 6.0) - m.Shown) * math.Ease(6.0, seconds)
+    m.PointerX = m.PointerX + (x - m.PointerX) * math.Ease(12.0, seconds)
+    m.PointerY = m.PointerY + (y - m.PointerY) * math.Ease(12.0, seconds)
+    var i usize = 0
+    var layer i32 = 0
+    while i < 10 {
+        const goal = 1.0 if layer == held else 0.0
+        m.Held[i] = m.Held[i] + (goal - m.Held[i]) * math.Ease(9.0, seconds)
+        i += 1
+        layer += 1
+    }
+}
+
+/// The figure below the shown one, and how far the next one has come.
+fn between(shown f64) usize { web.Place(math.Clamp(math.Floor(shown), 0.0, 5.0)) }
+
+/// How much of the night figure is there.
+fn night(m Model) f64 { math.Clamp(1.0 - math.Magnitude(m.Shown - 5.0) * 1.5, 0.0, 1.0) }
+
+/// Where the camera looks: the height of the middle, the radius of the figure, and the turn and the tilt of the view.
+fn views(figure usize) [4]f64 {
+    const all = [
+        [2.5, 3.5, 0.785, 0.615], [0.6, 5.7, 0.62, 0.60], [1.0, 4.6, 0.95, 0.42], [0.6, 5.7, 0.70, 0.80],
+        [3.4, 5.9, 0.42, 0.36], [3.3, 4.5, 0.45, 0.32], [4.9, 5.6, 0.785, 0.42]
+    ]
+    all[figure]
+}
+
+/// How much the pointer turns the view. A pointer far outside of the picture does nothing.
+fn lean(v f64) f64 { v * (1.0 - math.Smooth(1.0, 2.5, math.Magnitude(v))) }
+
+fn look(&s web.Scene, m Model, aspect f64, aside f64, raise f64) void {
+    const low = between(m.Shown)
+    const part = math.Smooth(0.0, 1.0, m.Shown - web.Count(low))
+    const a = views(low)
+    const b = views(low + 1)
+    const height = web.Mix(a[0], b[0], part)
+    const radius = web.Mix(a[1], b[1], part)
+    const yaw = web.Mix(a[2], b[2], part) + 0.05 * math.Sine(m.Clock * 0.35) + lean(m.PointerX) * 0.05
+    const tilt = web.Mix(a[3], b[3], part) + 0.02 * math.Sine(m.Clock * 0.27) + lean(m.PointerY) * 0.03
+    const flat = math.Cosine(tilt)
+    const back = at(math.Sine(yaw) * flat, math.Sine(tilt), math.Cosine(yaw) * flat)
+    const room = math.Least(aspect * (1.0 - math.Magnitude(aside)), 1.0 - math.Magnitude(raise))
+    const far = s.Lens * radius / math.Most(room, 0.2)
+    s.Frame = math.LookAlong(math.Scale(back, -1.0))
+    const shift = math.Add(math.Scale(s.Frame.Side, -aside * aspect * far / s.Lens), math.Scale(s.Frame.Up, -raise * far / s.Lens))
+    s.Eye = math.Add(math.Add(at(0.0, height, 0.0), math.Scale(back, far)), shift)
+    s.Clock = m.Clock
+    const dark = night(m)
+    s.Sun = math.Unit(at(-0.55, web.Mix(0.95, 0.75, dark), 0.42))
+    s.Sunlight = web.Mix(1.0, 0.02, dark)
+    s.Exposure = -web.Mix(7.2, 2.2, dark)
+}
+
+fn show(&s web.Scene, m Model, aspect f64) void {
+    web.Renew(&s)
+    const low = between(m.Shown)
+    const part = m.Shown - web.Count(low)
+    const reach = math.Unit(math.Add(s.Frame.Ahead, math.Add(math.Scale(s.Frame.Side, m.PointerX * aspect / s.Lens), math.Scale(s.Frame.Up, m.PointerY / s.Lens))))
+    var i usize = 0
+    var n i32 = 0
+    while i < blockCount() {
+        var now = alive(m, low, i)
+        const chance = web.Hash(n, 71)
+        if part > 0.001 {
+            const next = alive(m, low + 1, i)
+            now = between2(now, next, math.Smooth(0.0, 1.0, math.Clamp((part - 0.45 * chance) / 0.55, 0.0, 1.0)), chance)
+        }
+        if m.Intro < 1.0 { now = falling(now, m.Intro, chance) }
+        now = touched(now, s.Eye, reach)
+        if now.Size > 0.01 { web.Put(&s, m.Mesh, now.At, now.Size, now.Yaw, now.Tint, now.Glow) }
+        i += 1
+        n += 1
+    }
+    const dark = night(m)
+    if dark > 0.0 { winter(&s, m, dark) }
+}
+
+/// A block on its way from one figure to the next. It hops and turns.
+fn between2(a Block, b Block, t f64, chance f64) Block {
+    if t <= 0.0 return a
+    if t >= 1.0 return b
+    var r = b
+    const hop = 4.0 * t * (1.0 - t)
+    r.At = math.Add(math.Between(a.At, b.At, t), at((chance - 0.5) * hop * 2.0, hop * (0.8 + 1.8 * chance), 0.0))
+    r.Size = web.Mix(a.Size, b.Size, t) * (1.0 - 0.25 * hop)
+    r.Yaw = web.Mix(a.Yaw, b.Yaw, t) + (1.5707963 if chance > 0.5 else -1.5707963) * t
+    r.Tint = math.Between(a.Tint, b.Tint, t)
+    r.Glow = math.Between(a.Glow, b.Glow, t)
+    r
+}
+
+/// The first blocks fall from above and bounce once.
+fn falling(b Block, intro f64, chance f64) Block {
+    var r = b
+    const t = math.Clamp((intro - 0.045 * b.At.Y - 0.35 * chance) / 0.38, 0.0, 1.0)
+    const drop = 1.0 - math.Clamp(t / 0.72, 0.0, 1.0) * math.Clamp(t / 0.72, 0.0, 1.0)
+    const after = math.Clamp((t - 0.72) / 0.28, 0.0, 1.0)
+    r.At = math.Add(b.At, at(0.0, drop * 15.0 + 0.45 * 4.0 * after * (1.0 - after), 0.0))
+    r.Yaw = b.Yaw + drop * (chance - 0.5) * 3.0
+    r
+}
+
+/// Blocks give way to the pointer and take its color.
+fn touched(b Block, eye math.Vec3, reach math.Vec3) Block {
+    const to = math.Subtract(b.At, eye)
+    const away = math.Subtract(to, math.Scale(reach, math.Dot(to, reach)))
+    const gap = math.Length(away)
+    if gap > 1.1 return b
+    const push = (1.0 - gap / 1.1) * (1.0 - gap / 1.1)
+    var r = b
+    r.At = math.Add(b.At, math.Add(math.Scale(math.Unit(math.Add(away, at(0.0, 0.05, 0.0))), push * 0.45), math.Scale(reach, -push * 0.7)))
+    r.Yaw = b.Yaw + push * 0.6
+    if b.Role > 0 { r.Tint = math.Between(b.Tint, orange(), math.Least(1.0, push * 1.6)) }
+    r
+}
+
+/// Snow and the light of two eyes.
+fn winter(&s web.Scene, m Model, dark f64) void {
+    var i i32 = 0
+    while i < 220 {
+        const fall = web.Hash(i, 5) * 9.0 - m.Clock * (0.5 + 0.5 * web.Hash(i, 9))
+        const y = fall - 9.0 * math.Floor(fall / 9.0)
+        const x = (web.Hash(i, 11) - 0.5) * 16.0 + 0.4 * math.Sine(m.Clock * 0.7 + web.Hash(i, 3) * 6.3)
+        const z = (web.Hash(i, 13) - 0.5) * 16.0
+        web.Blow(&s, at(x, y, z), at(1.2, 1.25, 1.4), 0.8 * dark, 0.022 + 0.02 * web.Hash(i, 17), 1, 0.0)
+        i += 1
+    }
+    const beat = 0.8 + 0.2 * math.Sine(m.Clock * 3.1) * math.Sine(m.Clock * 1.7)
+    web.Shine(&s, at(1.0, 2.6, 4.6), math.Scale(at(16.0, 1.2, 0.6), dark * beat), 9.0)
+    web.Shine(&s, at(4.6, 1.6, 1.0), math.Scale(at(9.0, 3.6, 1.0), dark), 9.0)
+}
