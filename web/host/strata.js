@@ -101,7 +101,8 @@ export function browser(gl, shaders, memory) {
     js_state(depth, write, blend, cull) {
       for (const [on, what] of [[depth, gl.DEPTH_TEST], [blend, gl.BLEND], [cull, gl.CULL_FACE]]) on ? gl.enable(what) : gl.disable(what)
       gl.depthFunc(gl.GEQUAL); gl.depthMask(!!write)
-      if (blend) gl.blendFunc(gl.ONE, blend === 1 ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE)
+      /* The third way of blending leaves the fourth value of the target as it was. */
+      if (blend === 3) gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); else if (blend) gl.blendFunc(gl.ONE, blend === 1 ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE)
     },
     js_mips(which) { const image = images[which]; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(image.kind, image.texture); gl.generateMipmap(image.kind) },
     js_mesh(points, count, order, used) {

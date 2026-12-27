@@ -18,6 +18,7 @@ void main() {
     float wanted = 0.2 / exp2(sum / total);
     if (frame.before.w > 0.0) wanted = min(wanted, frame.before.w);
 #ifdef WEB
+    if (frame.before.w < 0.0) wanted = -frame.before.w;
     float old = texelFetch(exposureMap, ivec2(0), 0).x;
     result = clean(vec4(frame.weather.z > 0.0 && old > 0.0 ? mix(old, wanted, 0.04) : wanted));
 #else

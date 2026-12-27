@@ -42,7 +42,7 @@ fn wideImage() i32 { 8 }
 /// Draws a Scene with the passes of the renderer. The host owns one next to the scene.
 @layout(c)
 struct Stage {
-    Programs [20]i32
+    Programs [24]i32
     /// Albedo, normal, surface, baked, depth, occlusion, light, two of history and the finished picture.
     Images [10]i32
     Glow [6]i32
@@ -50,6 +50,9 @@ struct Stage {
     GlowTo [6]i32
     WidenTo [6]i32
     Card i32
+    Cube i32
+    /// Colors, slopes and surfaces without their depth, for stains.
+    MarkTo i32
     Metered [2]i32
     MeteredTo [2]i32
     Sky [3]i32
@@ -64,6 +67,8 @@ struct Stage {
     /// Surfaces, occlusion, light, two of history and the finished picture.
     Targets [6]i32
     Words [320]f32
+    /// How many materials there are.
+    Many i32
     W i32
     H i32
     OutW i32
@@ -164,7 +169,7 @@ fn Open(&t Stage) void {
             jsProgram(cString("screen"), cString("noise")), jsProgram(cString("scene+COPIES"), cString("scene+COPIES")),
             jsProgram(cString("scene+BONES"), cString("scene+BONES")), jsProgram(cString("shade+COPIES"), cString("shade")),
             jsProgram(cString("shade+BONES"), cString("shade")), jsProgram(cString("screen"), cString("mist")),
-            jsProgram(cString("puff"), cString("puff")), 0
+            jsProgram(cString("puff"), cString("puff")), jsProgram(cString("mark"), cString("mark")), 0, 0, 0, 0
         ]
         t.Sky = [image(0, wideImage(), 256, 64, 1), image(0, wideImage(), 256, 144, 1), image(0, halfImage(), 9, 1, 1)]
         var i usize = 0
@@ -201,7 +206,11 @@ fn Open(&t Stage) void {
 
 /// Paints the sixteen materials of a game. The first text gives colors, and heights when HEIGHT is defined. The second turns heights
 /// into slopes.
-fn Materials(&t Stage, paint *const u8, cut *const u8, size i32) void {
+fn Materials(&t Stage, paint *const u8, cut *const u8, size i32) void { Paintings(&t, paint, cut, size, 16) }
+
+/// As Materials, for up to 24 of them. Paint names the ones after the sixteenth with 33 and up.
+fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void {
+    t.Many = many
     // SAFETY: The texts come from cString.
     unsafe {
         jsSource(cString("paint"), paint)
@@ -209,14 +218,14 @@ fn Materials(&t Stage, paint *const u8, cut *const u8, size i32) void {
         const colors = jsProgram(cString("screen"), cString("paint"))
         const heights = jsProgram(cString("screen"), cString("paint+HEIGHT"))
         const slopes = jsProgram(cString("screen"), cString("cut"))
-        t.Layers = image(t.Layers, layerImage(), size, size, 16)
-        t.Reliefs = image(t.Reliefs, layerImage(), size, size, 16)
+        t.Layers = image(t.Layers, layerImage(), size, size, many)
+        t.Reliefs = image(t.Reliefs, layerImage(), size, size, many)
         const height = image(0, wideImage(), size, size, 1)
         const rise = single(0, height)
         state(0, 0, 0, 0)
         var target i32 = 0
         var i i32 = 0
-        while i < 16 {
+        while i < many {
             jsUse(colors)
             jsModes(i, 0, 0, 0)
             target = jsTarget(target, t.Layers, 0, 0, 0, 0, i)
@@ -266,7 +275,10 @@ fn Fit(&t Stage, w i32, h i32, share f64) void {
         i += 1
     }
     // SAFETY: Only numbers cross.
-    unsafe { t.Targets[0] = jsTarget(t.Targets[0], t.Images[0], t.Images[1], t.Images[2], t.Images[3], t.Images[4], 0) }
+    unsafe {
+        t.Targets[0] = jsTarget(t.Targets[0], t.Images[0], t.Images[1], t.Images[2], t.Images[3], t.Images[4], 0)
+        t.MarkTo = jsTarget(t.MarkTo, t.Images[0], t.Images[1], t.Images[2], 0, 0, 0)
+    }
     i = 1
     while i < 6 {
         t.Targets[i] = single(t.Targets[i], t.Images[i + 4])
@@ -292,13 +304,15 @@ fn Cards(&t Stage, &c Clay) void {
     const paint = Paint(1.0, 1.0, 1.0, 0)
     Face(&c, math.Vector(-1.0, -1.0, 0.0), math.Vector(1.0, -1.0, 0.0), math.Vector(1.0, 1.0, 0.0), math.Vector(-1.0, 1.0, 0.0), paint, 1.0, 1.0)
     t.Card = Bake(&c)
+    Crate(&c, Still(), math.Vector(1.0, 1.0, 1.0), paint, 1.0, 1.0)
+    t.Cube = Bake(&c)
 }
 
 /// Forgets earlier frames, so that the next one can show another place.
 fn Cut(&t Stage) void { t.Count = 0 }
 
-/// Draws every shape that a cone sees, either with its colors or as a shadow through `view_`.
-fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool) void {
+/// Draws every shape that a cone sees, either with its colors or as a shadow through `view_`. Copies further than `far` are left out.
+fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, far f64) void {
     const world usize = 0 if shaded else 1
     const many usize = 13 if shaded else 15
     const body usize = 14 if shaded else 16
@@ -313,7 +327,7 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool) vo
     }
     if s.CopyCount > 0 {
         wear(&t, &s, many, view_, shaded)
-        copies(&t, &s, shaded)
+        copies(&t, &s, shaded, far)
     }
     if s.ActorCount > 0 { wear(&t, &s, body, view_, shaded) }
     i = 0
@@ -374,11 +388,10 @@ fn draw(mesh i32, copies i32) void {
 }
 
 /// Draws the copies of each shape together. The light around the first one serves all of its group.
-fn copies(&t Stage, &s Scene, shaded bool) void {
+fn copies(&t Stage, &s Scene, shaded bool, far f64) void {
     var i usize = 0
     while i < s.CopyCount {
-        // The torch does not reach far, so what is far casts no shadow.
-        if !shaded && math.Length(math.Subtract(s.Copies[i].At, s.Eye)) > 18.0 {
+        if math.Length(math.Subtract(s.Copies[i].At, s.Eye)) > far {
             i += 1
             continue
         }
@@ -417,16 +430,80 @@ fn lamps(&t Stage, &s Scene) void {
     putFour(&t, &at, 70.0 * s.Torch, 61.0 * s.Torch, 46.0 * s.Torch, 0.03)
     putFour(&t, &at, s.TorchWay.X, s.TorchWay.Y, s.TorchWay.Z, 0.55)
     var i usize = 0
-    while i < s.LightCount {
+    while i < s.LightCount && i < 12 {
         const k = i * 4
         putFour(&t, &at, s.LightAt[k], s.LightAt[k + 1], s.LightAt[k + 2], s.LightAt[k + 3])
         putFour(&t, &at, s.LightColor[k], s.LightColor[k + 1], s.LightColor[k + 2], 0.05)
         putFour(&t, &at, 0.0, -1.0, 0.0, -1.0)
         i += 1
     }
+    // The lamps that stand still show in what mirrors, when the eye can see them.
+    var more = 0.0
+    i = 0
+    while i < s.LampCount && at < 300 {
+        const l = s.Lamps[i]
+        i += 1
+        if l.Seen < 0.02 || s.Power < 0.01 continue
+        const k = l.Seen * s.Power
+        putFour(&t, &at, l.At.X, l.At.Y, l.At.Z, l.Reach)
+        putFour(&t, &at, l.Color.X * k, l.Color.Y * k, l.Color.Z * k, -0.05)
+        putFour(&t, &at, 0.0, -1.0, 0.0, -1.0)
+        more += 1.0
+    }
+    t.Words[0] = Narrow(1.0 + Count(s.LightCount) + more)
     const floats = math.Whole(Count(at))
-    // SAFETY: Eight lamps and the torch take 112 of the 320 numbers.
+    // SAFETY: The loops stop before the 320 numbers are full.
     unsafe { jsBlock(1, addressOf(t.Words[0]), floats) }
+}
+
+/// Finds out which lamps the eye sees, a few in every frame, and lets them come and go softly.
+fn lookout(&t Stage, &s Scene) void {
+    var i usize = 0
+    const eye = s.Eye
+    const turn = t.Count % 4
+    while i < s.LampCount {
+        const l = s.Lamps[i]
+        if math.Whole(Count(i % 4)) == turn {
+            const d = math.Subtract(l.At, eye)
+            const far = math.Length(d)
+            var goal = 0.0
+            if far < 26.0 && Sees(&s, eye, math.Add(l.At, math.Scale(math.Unit(d), -0.12))) { goal = 1.0 - math.Smooth(18.0, 26.0, far) }
+            s.Lamps[i].Seen = l.Seen + (goal - l.Seen) * (1.0 if t.Count < 4 else 0.35)
+        }
+        i += 1
+    }
+}
+
+/// Lays the stains over the colors, the slopes and the surfaces before the light falls on them.
+fn stains(&t Stage, &s Scene) void {
+    if s.MarkCount == 0 return
+    state(0, 0, 3, 1)
+    bind(t.MarkTo, t.W, t.H, 0)
+    use(&t, 19)
+    var i usize = 0
+    while i < s.MarkCount {
+        var n usize = 0
+        while i < s.MarkCount && n < 200 {
+            const m = s.Marks[i]
+            i += 1
+            const d = math.Subtract(m.At, s.Eye)
+            if math.Dot(d, d) > 900.0 || math.Dot(d, s.Frame.Ahead) < -m.Size - 0.2 continue
+            const row = [m.At.X, m.At.Y, m.At.Z, m.Size, m.Out.X, m.Out.Y, m.Out.Z, m.Seed, m.Turn, f64.From(m.Kind), m.Age, m.Alpha]
+            var k usize = 0
+            while k < 12 {
+                // SAFETY: The host owns room for 200 copies of twelve numbers.
+                unsafe { *(s.Batch + n * 12 + k) = Narrow(row[k]) }
+                k += 1
+            }
+            n += 1
+        }
+        const many = math.Whole(Count(n))
+        if many > 0 {
+            // SAFETY: The loop wrote n copies of twelve numbers.
+            unsafe { jsCopies(s.Batch, many * 12) }
+            draw(t.Cube, many)
+        }
+    }
 }
 
 /// Turns the view of a sun shadow around for the host, whose rows start at the bottom and whose depth starts at minus one.
@@ -495,6 +572,7 @@ fn Show(&t Stage, &s Scene) void {
     putFour(&t, &at, 0.0, 0.0, frame, beat)
     // SAFETY: Seven matrices and eight rows are 144 numbers.
     unsafe { jsBlock(0, addressOf(t.Words[0]), 144) }
+    lookout(&t, &s)
     lamps(&t, &s)
     heavens(&t, &s)
 
@@ -502,7 +580,7 @@ fn Show(&t Stage, &s Scene) void {
     i = 0
     while i < 4 && sunny {
         bind(t.CascadeTo[i], 2048, 2048, 1)
-        shapes(&t, &s, cones[i], turned(suns[i]), false)
+        shapes(&t, &s, cones[i], turned(suns[i]), false, 300.0)
         i += 1
     }
     const lamp = math.LookAlong(s.TorchWay)
@@ -511,7 +589,8 @@ fn Show(&t Stage, &s Scene) void {
     if s.Torch > 0.0 {
         bind(t.TorchTo, 1024, 1024, 1)
         const lit = math.ViewCone(lamp, s.TorchAt, 1.1, 1.0)
-        shapes(&t, &s, lit, torch, false)
+        // The torch does not reach far, so what is far casts no shadow.
+        shapes(&t, &s, lit, torch, false, 18.0)
     }
 
     // SAFETY: Names come from cString.
@@ -522,8 +601,10 @@ fn Show(&t Stage, &s Scene) void {
         bind(t.Targets[0], t.W, t.H, 1)
         state(1, 1, 0, 1)
         const seen = math.ViewCone(s.Frame, s.Eye, s.Lens, aspect)
-        shapes(&t, &s, seen, clip, true)
+        shapes(&t, &s, seen, clip, true, 100000.0)
 
+        give(cString("depthMap"), t.Images[4])
+        stains(&t, &s)
         state(0, 0, 0, 0)
         give(cString("albedoMap"), t.Images[0])
         give(cString("normalMap"), t.Images[1])
@@ -570,7 +651,7 @@ fn Show(&t Stage, &s Scene) void {
 
 /// Lays the air over the light, then everything that floats in it.
 fn air(&t Stage, &s Scene, torch math.Matrix) void {
-    if s.Thick > 0.0 || s.Beam > 0.0 {
+    if s.Thick > 0.0 || s.Beam > 0.0 || s.Halo > 0.0 {
         state(0, 0, 1, 0)
         use(&t, 17)
         matrixOf(&t, torchName(), torch)
@@ -580,7 +661,7 @@ fn air(&t Stage, &s Scene, torch math.Matrix) void {
         // SAFETY: Names come from cString.
         unsafe {
             list(&t, cString("pushP"), m.X, m.Y, m.Z, thick)
-            list(&t, cString("pushQ"), beam, 0.0, 0.0, 0.0)
+            list(&t, cString("pushQ"), beam, s.Halo, 0.0, 0.0)
         }
         cover()
     }
@@ -613,7 +694,8 @@ fn puffs(&t Stage, &s Scene, torch math.Matrix) void {
         var n usize = 0
         while i < s.PuffCount && n < 200 {
             const p = s.Puffs[i]
-            const row = [p.At.X, p.At.Y, p.At.Z, p.Size, p.Color.X, p.Color.Y, p.Color.Z, p.Alpha, f64.From(p.Kind), p.Turn, 0.0, 0.0]
+            const long = math.Dot(p.Way, p.Way) > 0.0
+            const row = [p.At.X, p.At.Y, p.At.Z, p.Size, p.Color.X, p.Color.Y, p.Color.Z, p.Alpha, f64.From(p.Kind) + (8.0 if long else 0.0), p.Way.X if long else p.Turn, p.Way.Y, p.Way.Z]
             var k usize = 0
             while k < 12 {
                 // SAFETY: The host owns room for 200 copies of twelve numbers.
@@ -637,12 +719,12 @@ fn through(&t Stage, m math.Matrix) void {
 
 fn sizes(&t Stage, &s Scene) void {
     var i usize = 0
-    while i < 64 {
+    while i < 96 {
         t.Words[i] = Narrow(s.Sizes[i])
         i += 1
     }
-    // SAFETY: The loop wrote sixteen rows of four numbers.
-    unsafe { jsList(cString("sizes"), addressOf(t.Words[0]), 16) }
+    // SAFETY: The loop wrote 24 rows of four numbers.
+    unsafe { jsList(cString("sizes"), addressOf(t.Words[0]), 24) }
 }
 
 /// Computes the sky and its light again when the sun has changed.

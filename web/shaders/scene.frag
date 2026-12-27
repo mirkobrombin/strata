@@ -1,7 +1,10 @@
 #include "common.glsl"
 in vec3 seen, local, normal, light, glow;
 in vec4 now, past;
-flat in vec4 paint;
+in vec3 tint;
+in float wet;
+flat in float stuff;
+flat in vec3 bright;
 in float open;
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
@@ -10,7 +13,7 @@ layout(location = 3) out vec4 outBaked;
 
 /* Colors with roughness, and slopes with openness and height, one layer for each material. */
 uniform highp sampler2DArray layerMaps, reliefMaps;
-uniform vec4 sizes[16];
+uniform vec4 sizes[24];
 
 void side(vec2 uv, vec3 u, vec3 v, float layer, float weight, bool turned, inout vec4 color, inout vec4 relief, inout vec3 bump) {
     if (turned) { uv = uv.yx; vec3 t = u; u = v; v = t; }
@@ -36,10 +39,12 @@ void main() {
 #else
     const bool body = false;
 #endif
-    bool turned = paint.a > 15.5;
-    /* Material 32 is light itself: its color is how bright it is. */
-    bool lit = paint.a > 31.5;
-    float kind = lit ? 14.0 : turned ? paint.a - 16.0 : paint.a;
+    vec4 paint = vec4(tint, stuff);
+    /* Material 32 is light itself: its color is how bright it is. From 33 on come the materials after the sixteenth. */
+    bool lit = stuff > 31.5 && stuff < 32.5, more = stuff > 32.5;
+    if (lit) paint.rgb = bright;
+    bool turned = stuff > 15.5 && stuff < 31.5;
+    float kind = lit ? 14.0 : more ? stuff - 17.0 : turned ? stuff - 16.0 : stuff;
     turned = turned && !lit;
     vec3 n = normalize(normal), at = body ? local : seen + frame.eye.xyz;
     vec3 flat_ = body ? n : normalize(cross(dFdx(seen), dFdy(seen)));
@@ -56,6 +61,9 @@ void main() {
     vec3 m = normalize(n + (bump - n * dot(bump, n)) * strength);
     if (dot(m, seen) > 0.0) m = normalize(m - seen * dot(m, seen) / dot(seen, seen) * 1.01);
     float rough = clamp(relief.w, 0.05, 1.0), shut = relief.z, metal = sizes[int(kind)].z * smoothstep(0.75, 0.35, rough);
+    /* What is wet is darker, and it mirrors. */
+    albedo *= 1.0 - 0.45 * wet;
+    rough = mix(rough, 0.13 + 0.25 * rough, wet);
     /* Slopes too small to see make a surface rougher instead of making it sparkle. */
     vec3 spread = fwidth(m);
     rough = sqrt(clamp(rough * rough + min(dot(spread, spread) * 0.5, 0.18), 0.0025, 1.0));

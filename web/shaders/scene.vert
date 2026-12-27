@@ -3,24 +3,31 @@
 /* COPIES draws many of one shape, BONES a body. Without them it is the world that stands still. */
 out vec3 seen, local, normal, light, glow;
 out vec4 now, past;
-flat out vec4 paint;
+out vec3 tint;
+out float wet;
+flat out float stuff;
+flat out vec3 bright;
 out float open;
 
 void main() {
     vec3 at = placed(vec4(place, 1)), old = at, n = slope.xyz;
-    paint = vec4(ink.rgb * ink.rgb * 4.0, floor(ink.a * 255.0 + 0.5));
+    tint = ink.rgb * ink.rgb * 4.0;
+    bright = tint;
+    stuff = floor(ink.a * 255.0 + 0.5);
+    wet = 0.0;
     glow = vec3(0);
     open = slope.w;
     local = place;
 #if defined(COPIES)
     n = turned(n);
-    paint.rgb *= copyLook.rgb;
+    tint *= copyLook.rgb;
     light = pushP.yzw;
     glow = copyGlow.rgb;
     local *= copyPlace.w;
 #elif defined(BONES)
     n = placed(vec4(n, 0));
     old = placedBefore(vec4(place, 1));
+    wet = rig.w / 255.0;
     light = pushP.yzw;
     glow = pushQ.rgb;
 #else

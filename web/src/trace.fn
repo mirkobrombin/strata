@@ -307,6 +307,28 @@ fn Feel(&s Scene, at math.Vec3) math.Vec3 {
     math.Add(math.Scale(sum, 0.25), around)
 }
 
+/// What the steps sound like on the ground under a place: the number of the floor, or `lane` on the ground of a tunnel.
+fn Footing(&s Scene, at math.Vec3, lane i32) i32 {
+    var best f64 = -999.0
+    var sound = lane
+    var i usize = 0
+    while i < s.FloorCount {
+        const f = s.Floors[i]
+        const dx = at.X - f.X
+        const dz = at.Z - f.Z
+        if math.Magnitude(dx) <= f.HalfX && math.Magnitude(dz) <= f.HalfZ {
+            const t = if f.Along == 1 { dx / f.HalfX * 0.5 + 0.5 } else { dz / f.HalfZ * 0.5 + 0.5 }
+            const y = Mix(f.Low, f.High, t) if f.Along > 0 else f.Low
+            if y > best && y < at.Y + 0.55 {
+                best = y
+                sound = f.Sound
+            }
+        }
+        i += 1
+    }
+    sound
+}
+
 /// Height of the ground under a place, or -999 when there is none. Ground far above the feet does not count.
 fn High(&s Scene, at math.Vec3) f64 {
     var best f64 = -999.0

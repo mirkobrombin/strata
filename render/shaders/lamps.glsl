@@ -65,6 +65,11 @@ void gather(ivec2 pixel) {
 #define NEARBY(i) lampLists[LAMPS].v[first + tileLamps[i]]
 #endif
 
+#ifdef WEB
+/* How much of the light goes into a surface and comes out next to where it fell, as in skin. */
+float flesh = 0.0;
+#endif
+
 /* Sum of direct light from the lamps, for one surface. Call gather first. */
 vec3 lamplight(vec3 point, vec3 n, vec3 v, vec3 diffuse, vec3 f0, float alpha, float clear) {
     vec3 sum = vec3(0);
@@ -77,14 +82,30 @@ vec3 lamplight(vec3 point, vec3 n, vec3 v, vec3 diffuse, vec3 f0, float alpha, f
         float d = sqrt(far);
         vec3 w = to / max(d, 1e-3);
         float nl = dot(n, w);
+#ifdef WEB
+        if (nl <= -0.35 * flesh) continue;
+#else
         if (nl <= 0.0) continue;
+#endif
         float spot = l.aim.w > -1.0 ? smoothstep(l.aim.w, mix(l.aim.w, 1.0, 0.55), dot(-w, l.aim.xyz)) : 1.0;
         if (spot <= 0.0) continue;
 #ifdef WEB
         if (i == 0u) spot *= torchlight(point, n);
 #endif
         float fade = square(sat(1.0 - square(far / range))) / (far + 0.12);
+#ifdef WEB
+        /* A lamp of negative size stands still: its soft light was computed before, so only its mirror image is missing. */
+        bool still = l.color.w < 0.0;
+        vec3 soft = still ? vec3(0) : diffuse;
+        if (nl > 0.0) sum += reflected(n, v, w, d, nl, soft, f0, alpha, clear, abs(l.color.w)) * l.color.rgb * (nl * fade * spot);
+        if (flesh > 0.0) {
+            /* Red goes further under the skin than green and blue, so it reaches past the edge of the shadow. */
+            vec3 wide = vec3(0.35, 0.14, 0.09), round = clamp((nl + wide) / (1.0 + wide), 0.0, 1.0);
+            sum += soft / PI * max(round * round - max(nl, 0.0), 0.0) * vec3(1.0, 0.45, 0.32) * l.color.rgb * (flesh * fade * spot);
+        }
+#else
         sum += reflected(n, v, w, d, nl, diffuse, f0, alpha, clear, l.color.w) * l.color.rgb * (nl * fade * spot);
+#endif
     }
     return sum;
 }

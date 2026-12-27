@@ -24,7 +24,7 @@ fn near(a f64, b f64, slack f64) bool { math.Magnitude(a - b) < slack }
 fn sceneOf() *Scene {
     // SAFETY: The room is larger than a scene, and zero is an empty one.
     unsafe {
-        const s = newScene(1, 2000000)
+        const s = newScene(1, 3000000)
         (*s).Cells = newCells(131072, 4)
         (*s).Batch = newReals(2400, 4)
         return s
@@ -34,7 +34,7 @@ fn sceneOf() *Scene {
 fn clayOf() *Clay {
     // SAFETY: The room is larger than the table, and every list has the size that the package asks for.
     unsafe {
-        const c = newClay(1, 100000)
+        const c = newClay(1, 200000)
         (*c).Points = newPoints(100000, 24)
         (*c).Order = newWords(600000, 4)
         (*c).Field = newReals(4194304, 4)
@@ -187,7 +187,63 @@ test "the tables do not overflow" {
         expect((*s).BoxCount == 1500)
         expect((*s).CopyCount == 600)
         expect((*s).PuffCount == 700)
-        expect((*s).LightCount == 8)
+        expect((*s).LightCount == 12)
+    }
+}
+
+test "stains make room for new ones but the first stay" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        Stamp(&*s, 5, at(1.0, 0.0, 0.0), at(0.0, 1.0, 0.0), 0.5, 0.0, 0.0, 1.0)
+        Stamp(&*s, 5, at(2.0, 0.0, 0.0), at(0.0, 1.0, 0.0), 0.5, 0.0, 0.0, 1.0)
+        Keep(&*s)
+        var i usize = 0
+        while i < 500 {
+            Stamp(&*s, 0, at(9.0, 0.0, 0.0), at(0.0, 1.0, 0.0), 0.5, 0.0, 0.0, 1.0)
+            i += 1
+        }
+        expect((*s).MarkCount == 220)
+        expect((*s).Marks[0].Kind == 5 && (*s).Marks[1].Kind == 5)
+        expect((*s).Marks[2].Kind == 0)
+        Dry(&*s, 0.5)
+        expect(near((*s).Marks[219].Age, 0.5, 0.0001))
+        Clear(&*s)
+        expect((*s).MarkCount == 0 && (*s).MarkKept == 0)
+    }
+}
+
+test "steps sound like the highest floor under the feet" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const s = sceneOf()
+        AddFloor(&*s, 0.0, 0.0, 4.0, 4.0, 0.0, 0.0, 0, 2)
+        AddFloor(&*s, 0.0, 0.0, 1.0, 1.0, 0.4, 0.4, 0, 3)
+        expect(Footing(&*s, at(3.0, 0.0, 0.0), 7) == 2)
+        expect(Footing(&*s, at(0.0, 0.4, 0.0), 7) == 3)
+        expect(Footing(&*s, at(9.0, 0.0, 0.0), 7) == 7)
+    }
+}
+
+test "relief moves the skin by no more than its depth" {
+    // SAFETY: The tables live as long as the tests, and the loop stays below the number of points.
+    unsafe {
+        const c = clayOf()
+        Grain(&*c, 0, 1, 0.01)
+        Ball(&*c, 0, Paint(1.0, 1.0, 1.0, 0), at(0.0, 0.0, 0.0), 0.5, 0.0)
+        Sculpt(&*c, at(-0.6, -0.6, -0.6), at(0.6, 0.6, 0.6), 0.05)
+        var least = 1.0
+        var most = 0.0
+        var i usize = 0
+        while i < (*c).Count {
+            const far = math.Length(placeOf(*((*c).Points + i)))
+            if far < least { least = far }
+            if far > most { most = far }
+            i += 1
+        }
+        expect((*c).Count > 100)
+        expect(least > 0.46 && most < 0.54)
+        expect(most - least > 0.002)
     }
 }
 

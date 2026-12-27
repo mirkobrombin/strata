@@ -14,7 +14,12 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #define beyond(r, pixel) around(r)
 #endif
 
+#ifdef WEB
+/* The lake belongs to the valley. Scenes in a browser have none. */
+const float WATER = -100000.0;
+#else
 const float WATER = 11.5;
+#endif
 
 vec3 sunDisk(vec3 d) {
     float c = dot(d, frame.sun.xyz), edge = cos(0.0065);
@@ -138,6 +143,9 @@ void main() {
         float room = 0.25 * (mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, -1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(1, -1), 0.0).r +
             mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, 1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_, 0.0).r);
         float open = min(a.a, room);
+#ifdef WEB
+        flesh = coat > 0.1 && coat < 0.4 ? coat * 2.5 : 0.0;
+#endif
         color += lamplight(point, n, v, diffuse, f0, alpha, layer);
         color += diffuse * ambient(n, pixel) * (open + albedo * (1.0 - open) * 0.4);
         vec3 r = reflect(d, n);

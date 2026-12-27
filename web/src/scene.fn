@@ -42,6 +42,8 @@ struct Lamp {
     At math.Vec3
     Color math.Vec3
     Reach f64
+    /// How well the eye sees it, from zero to one.
+    Seen f64
 }
 
 /// One draw of the world that does not move.
@@ -80,9 +82,24 @@ struct Copy {
     Glow math.Vec3
 }
 
-/// Smoke, sparks and drops. Kind 0 is smoke, 1 shines and 2 is a crumb.
+/// A stain or a print on what stands still. Kinds: 0 blood that hit, 1 blood that runs down a wall, 2 a pool that grows, 3 a boot in
+/// snow, 4 snow that stuck, 5 soot, 6 blood that was dragged and 7 a boot in blood.
+@layout(c)
+struct Mark {
+    At math.Vec3
+    Out math.Vec3
+    Size f64
+    Turn f64
+    Kind i32
+    Seed f64
+    Age f64
+    Alpha f64
+}
+
+/// Smoke, sparks and drops. Kind 0 is smoke, 1 shines, 2 is a crumb, 3 a wet drop and 4 a shaft of light. A way draws it out.
 @layout(c)
 struct Puff {
+    Way math.Vec3
     At math.Vec3
     Color math.Vec3
     Alpha f64
@@ -112,6 +129,13 @@ struct Scene {
     CopyCount usize
     Puffs [700]Puff
     PuffCount usize
+    /// The oldest stain makes room for a new one, but the first ones that the world was built with stay.
+    Marks [220]Mark
+    MarkCount usize
+    MarkKept usize
+    MarkNext usize
+    /// How much light the lamps leave in the air.
+    Halo f64
     Batch *f32
     /// The air: its color with how thick it is for a meter, and how much of the torch it shows.
     Mist math.Vec3
@@ -120,8 +144,8 @@ struct Scene {
     /// Light on smoke and dust that no torch reaches.
     Air math.Vec3
     /// Lights without shadows that can move. Four numbers for the place and the reach, four for the color.
-    LightAt [32]f64
-    LightColor [32]f64
+    LightAt [80]f64
+    LightColor [80]f64
     LightCount usize
     Eye math.Vec3
     Frame math.Axes
@@ -138,12 +162,12 @@ struct Scene {
     Sky math.Vec3
     Sun math.Vec3
     Sunlight f64
-    /// Highest exposure, so that the dark stays dark. Zero leaves it free.
+    /// Highest exposure, so that the dark stays dark. Zero leaves it free, and below zero it is always that much.
     Exposure f64
     /// Whether the sky lights the scene. Rooms take only the light that was computed for them.
     Outside i32
     /// Each material: how often it repeats in a meter, its relief, its share of metal and its clear layer.
-    Sizes [64]f64
+    Sizes [96]f64
     /// Work for each point while the light is computed: 1 is quick, 2 is fine.
     Fine i32
     Baked usize
@@ -169,6 +193,9 @@ fn Clear(&s Scene) void {
     s.LampCount = 0
     s.PieceCount = 0
     s.Baked = 0
+    s.MarkCount = 0
+    s.MarkKept = 0
+    s.MarkNext = 0
 }
 
 extern c fn jsDrop(mesh i32) void as js_drop
@@ -195,7 +222,7 @@ fn AddLane(&s Scene, a math.Vec3, b math.Vec3, radius f64) void {
 
 fn AddLamp(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
     if s.LampCount >= 64 return
-    s.Lamps[s.LampCount] = Lamp { At = at Color = color Reach = reach }
+    s.Lamps[s.LampCount] = Lamp { At = at Color = color Reach = reach Seen = 0.0 }
     s.LampCount += 1
 }
 
@@ -226,13 +253,42 @@ fn Put(&s Scene, mesh i32, at math.Vec3, scale f64, yaw f64, tint math.Vec3, glo
 /// Shows smoke, a spark or a crumb in this frame.
 fn Blow(&s Scene, at math.Vec3, color math.Vec3, alpha f64, size f64, kind i32, turn f64) void {
     if s.PuffCount >= 700 return
-    s.Puffs[s.PuffCount] = Puff { At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn }
+    s.Puffs[s.PuffCount] = Puff { Way = math.Vector(0.0, 0.0, 0.0) At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn }
     s.PuffCount += 1
+}
+
+/// Shows something that is drawn out along a way, as a drop that falls. The way is half of its length.
+fn Streak(&s Scene, at math.Vec3, way math.Vec3, color math.Vec3, alpha f64, size f64, kind i32) void {
+    if s.PuffCount >= 700 return
+    s.Puffs[s.PuffCount] = Puff { Way = way At = at Color = color Alpha = alpha Size = size Kind = kind Turn = 0.0 }
+    s.PuffCount += 1
+}
+
+/// Leaves a stain that stays. Out points away from the surface.
+fn Stamp(&s Scene, kind i32, at math.Vec3, out math.Vec3, size f64, turn f64, seed f64, alpha f64) void {
+    var i = s.MarkCount
+    if i >= 220 {
+        i = s.MarkKept + s.MarkNext % (220 - s.MarkKept)
+        s.MarkNext += 1
+    } else { s.MarkCount += 1 }
+    s.Marks[i] = Mark { At = at Out = out Size = size Turn = turn Kind = kind Seed = seed Age = 0.0 Alpha = alpha }
+}
+
+/// The stains so far belong to the world.
+fn Keep(&s Scene) void { s.MarkKept = s.MarkCount if s.MarkCount < 200 else 200 }
+
+/// Lets time pass for the stains: pools grow, drops run and blood dries.
+fn Dry(&s Scene, dt f64) void {
+    var i usize = 0
+    while i < s.MarkCount {
+        s.Marks[i].Age = s.Marks[i].Age + dt
+        i += 1
+    }
 }
 
 /// Adds a light for this frame. It has no shadow, so it should stay in the open.
 fn Shine(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
-    if s.LightCount >= 8 return
+    if s.LightCount >= 12 return
     const k = s.LightCount * 4
     s.LightAt[k] = at.X
     s.LightAt[k + 1] = at.Y

@@ -3,6 +3,7 @@
 #include "torch.glsl"
 /* Air that is not clear: it hides what is far and shows the beam of the torch with the shadows in it. */
 out vec4 result;
+vec3 air;
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -20,5 +21,18 @@ void main() {
             sum += torchlight(p, vec3(0)) / (d + 0.12) * 2.0 * sqrt(max(t, 0.0) * reach) / 7.0;
         }
     }
-    result = clean(vec4(pushP.rgb * hidden + l.color.rgb * sum * pushQ.x * 0.05, hidden));
+    /* What each lamp leaves in the air between the eye and the surface, as if the air were even. */
+    vec3 halo = vec3(0);
+    if (pushQ.y > 0.0) {
+        int many = int(lampList.count.x);
+        for (int i = 1; i < many; ++i) {
+            vec3 to = lampList.v[i].place.xyz - frame.eye.xyz;
+            float along = dot(to, way), gap = sqrt(max(dot(to, to) - along * along, 0.0) + 0.05), reach = lampList.v[i].place.w;
+            if (gap > reach) continue;
+            float sum_ = (atan((min(far, along + reach) - along) / gap) + atan(min(along, reach) / gap)) / gap;
+            halo += lampList.v[i].color.rgb * max(sum_, 0.0) * square(1.0 - gap / reach);
+        }
+    }
+    air = halo * pushQ.y;
+    result = clean(vec4(pushP.rgb * hidden + l.color.rgb * sum * pushQ.x * 0.05 + air, hidden));
 }

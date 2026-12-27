@@ -27,7 +27,7 @@ target="--target freestanding --triple wasm32-unknown-unknown"
 sed -i '/call void @fdn_frame_\(enter\|leave\)/d' "$work/game.ll"
 flags="-target wasm32-freestanding -mcpu=generic+bulk_memory+simd128+nontrapping_fptoint -O3 -g0 -w -flto"
 zig cc $flags -c "$work/game.ll" -o "$work/game.o"
-zig cc $flags -nostdlib -Wl,--no-entry -Wl,--import-symbols -Wl,-z,stack-size=1048576 -I"$runtime/include" \
+zig cc $flags -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--import-symbols -Wl,-z,stack-size=1048576 -I"$runtime/include" \
     -I"$work/library/include" -I"$work/web/host" "$work/game.o" "$work/$game/host.c" "$work"/library/lib/*.a -o "$output/game.wasm"
 "$root/tools/webshaders" "$output/shaders.js"
 cp "$root/web/host/strata.js" "$root/$game"/page/* "$output"
