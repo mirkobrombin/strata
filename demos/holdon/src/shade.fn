@@ -1,0 +1,269 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// The shadow, in one moment.
+@layout(c)
+struct Gloom {
+    /// The place under it, how much of it has come out of the ground from zero to one, and its size.
+    At math.Vec3
+    Out f64
+    Size f64
+    Yaw f64
+    /// How far it leans over, and how far it tilts its head to a side.
+    Lean f64
+    Tilt f64
+    /// How wide each eye is open, and how angry they look.
+    EyeL f64
+    EyeR f64
+    Squint f64
+    /// How fast it flies. Its body becomes a long veil.
+    Speed f64
+}
+
+/// A tall thing that was soft and round once. It still has two long ears.
+fn sculptGloom(&c web.Clay) i32 {
+    const ink = made(0.030, 0.022, 0.055, 3)
+    // Seven rings from the hem over the shoulders to the neck: one smooth cloak.
+    const wide = [1.10, 0.96, 0.82, 0.70, 0.60, 0.52, 0.44]
+    c.Fray = 0.0
+    var i i32 = 0
+    while i < 6 {
+        const y = 0.10 + f64.From(i) * 0.42
+        const n = web.Place(f64.From(i))
+        web.Limb(&c, i, ink, at(0.0, y, 0.0), at(0.0, y + 0.42, 0.0), wide[n], wide[n + 1], 0.05)
+        i += 1
+    }
+    web.Brick(&c, 0, ink, at(0.0, -0.75, 0.0), at(2.0, 0.72, 2.0), 0.0, 0.0, 0.16)
+    web.Carve(&c)
+    web.Egg(&c, 5, ink, at(0.0, 2.74, 0.03), at(0.66, 0.54, 0.60), 0.16)
+    for k in [-1.0, 1.0] {
+        const ear = 6 if k > 0.0 else 8
+        web.Limb(&c, ear, ink, at(k * 0.27, 3.08, -0.04), at(k * 0.44, 3.62, -0.14), 0.15, 0.14, 0.10)
+        web.Limb(&c, ear + 1, ink, at(k * 0.44, 3.62, -0.14), at(k * 0.80, 4.16 if k > 0.0 else 3.70, -0.46), 0.14, 0.015, 0.08)
+    }
+    // The hem is torn into tails.
+    i = 0
+    while i < 6 {
+        const a = f64.From(i) * 1.0472 + 0.4
+        const x = math.Sine(a)
+        const z = math.Cosine(a)
+        web.Limb(&c, 14 + i, ink, at(x * 0.70, 0.22, z * 0.58), at(x * 1.22, -0.52, z * 1.05), 0.34, 0.02, 0.22)
+        i += 1
+    }
+    web.Sculpt(&c, at(-1.35, -0.62, -1.22), at(1.35, 4.24, 1.18), 0.0275)
+    web.Bake(&c)
+}
+
+/// Bends the shadow, and returns where its face is.
+fn loom(&s web.Scene, m Model, g Gloom, now f64) math.Vec3 {
+    s.Group = 3
+    if g.Out <= 0.01 return g.At
+    var a = s.Actors[2]
+    const rise = web.Mix(-4.2, 0.35, g.Out)
+    const lift = 0.07 * math.Sine(now * 1.7)
+    // It swells while it comes out, and grows thin when it flies.
+    const tall = 1.0 + 0.16 * bump(0.25, 0.98, g.Out) - 0.10 * g.Speed
+    const thin = 1.0 / math.Root(tall)
+    var spine = web.Join(web.Moved(math.Add(g.At, at(0.0, (rise + lift) * g.Size, 0.0))), web.Join(web.Turned(g.Lean * 0.30 + g.Speed * 0.42, g.Yaw, 0.0), spread(g.Size * thin, g.Size * tall, g.Size * thin)))
+    var i usize = 0
+    while i < 6 {
+        const n = web.Count(i)
+        const wave = (0.045 + 0.05 * g.Speed) * math.Sine(now * 2.3 - n * 0.9)
+        const lean = g.Lean * (0.06 + 0.055 * n) + 0.03 * math.Sine(now * 1.3 - n * 0.7)
+        spine = web.Join(spine, web.Hinge(at(0.0, 0.25 + n * 0.42, 0.0), lean, 0.0, wave + (g.Tilt if i > 3 else 0.0) * 0.5))
+        web.Bend(&a, i, spine)
+        if i == 0 {
+            var t usize = 0
+            while t < 6 {
+                const turn = web.Count(t) * 1.0472 + 0.4
+                const x = math.Sine(turn)
+                const z = math.Cosine(turn)
+                const flap = 0.34 * math.Sine(now * 3.7 + web.Count(t) * 2.1)
+                web.Bend(&a, 14 + t, web.Join(spine, web.Hinge(at(x * 0.70, 0.25, z * 0.58), g.Speed * 0.9 + flap * z, 0.0, -flap * x)))
+                t += 1
+            }
+        }
+        i += 1
+    }
+    i = 0
+    while i < 2 {
+        const k = 1.0 if i == 0 else -1.0
+        const ear usize = 6 if i == 0 else 8
+        const swing = -0.10 - 0.55 * g.Speed - 0.25 * g.Squint + 0.09 * math.Sine(now * 2.0 + k)
+        const low = web.Join(spine, web.Hinge(at(k * 0.27, 3.08, -0.04), swing, 0.0, 0.10 * k * math.Sine(now * 1.6)))
+        web.Bend(&a, ear, low)
+        web.Bend(&a, ear + 1, web.Join(low, web.Hinge(at(k * 0.44, 3.62, -0.14), swing * 1.3 + 0.14 * math.Sine(now * 2.9 + k * 2.0), 0.0, 0.0)))
+        i += 1
+    }
+    a.Mesh = m.Dark
+    a.At = math.Add(g.At, at(0.0, 2.6, 0.0))
+    a.Radius = 9.0 * g.Size
+    a.Held = 0.0
+    a.Glow = none()
+    a.Group = 3
+    if !m.Warm { a.Before = a.Bones }
+    s.Actors[2] = a
+    // Two pale eyes burn in its face, and light hangs around them.
+    i = 0
+    while i < 2 {
+        const k = 1.0 if i == 0 else -1.0
+        const open = math.Clamp(g.EyeL if i == 0 else g.EyeR, 0.0, 1.3)
+        if open > 0.02 {
+            const high = 1.45 * open * (1.0 - 0.55 * g.Squint)
+            const eye = web.Join(spine, web.Join(web.Moved(at(k * 0.235, 2.72, 0.600)), web.Join(web.Turned(-0.08, k * 0.38, k * (0.10 + 0.42 * g.Squint)), spread(1.35, high, 0.45))))
+            cast(&s, m, m.Shapes[6], eye, at(1.0, 0.95, 0.80), math.Scale(at(3.4, 2.9, 1.9), math.Clamp(open, 0.0, 1.0)))
+            web.Blow(&s, web.Apply(spine, at(k * 0.235, 2.74, 0.615)), at(0.50, 0.42, 0.26), 0.16 * math.Clamp(open, 0.0, 1.0), 0.34 * g.Size, 1, 0.0)
+        }
+        i += 1
+    }
+    smoke(&s, g, now)
+    // The moon draws its edge: two cold lights stand behind it, seen from the camera.
+    const from = math.Subtract(g.At, s.Eye)
+    const behind = math.Unit(at(from.X, 0.0, from.Z))
+    const across_ = at(behind.Z, 0.0, -behind.X)
+    for k in [-1.0, 1.0] {
+        const lamp = math.Add(g.At, math.Add(math.Scale(behind, 1.5 * g.Size), math.Add(math.Scale(across_, k * 1.9 * g.Size), at(0.0, (2.9 + 0.5 * k) * g.Size * g.Out, 0.0))))
+        web.Shine(&s, lamp, math.Scale(at(0.42, 0.55, 1.25), 15.0 * g.Size * g.Size * g.Out), 6.0 * g.Size)
+    }
+    web.Apply(spine, at(0.0, 2.62, 0.45))
+}
+
+/// Smoke boils around it, so that nobody can say where it ends.
+fn smoke(&s web.Scene, g Gloom, now f64) void {
+    s.Group = 3
+    var n i32 = 0
+    while n < 120 {
+        const age = now / 1.9 + web.Hash(n, 91)
+        const u = age - math.Floor(age)
+        const turn = web.Hash(n, 92) * 6.28 + now * (0.5 if n % 2 == 0 else -0.35)
+        // Its head and shoulders stay clear, so that one can read its shape.
+        const high = web.Hash(n, 93) * web.Mix(0.34, 0.80, g.Speed)
+        const wide = (1.12 - 0.62 * high + 0.35 * u) * g.Size
+        const back = web.Aim(web.TurnY(g.Yaw), at(0.0, 0.0, -g.Speed * (1.0 + 3.6 * u) * high * g.Size * 0.6))
+        const place = math.Add(math.Add(g.At, at(math.Sine(turn) * wide, (high * 3.1 * g.Out + u * 0.45) * g.Size, math.Cosine(turn) * wide * 0.8)), back)
+        web.Blow(&s, place, at(0.012, 0.008, 0.024), 0.42 * math.Sine(u * 3.14159) * g.Out, (0.30 + u * 0.50) * g.Size, 0, turn)
+        n += 1
+    }
+}
+
+/// A living ribbon of ink through places that a curve gives. Share is how much of it is there already.
+struct Ribbon {
+    From math.Vec3
+    /// The middle of what it holds, with the way that this looks to.
+    Around math.Vec3
+    Yaw f64
+    Share f64
+    /// How close it lies: zero is loose and one is tight.
+    Tight f64
+    Thick f64
+    Seed f64
+}
+
+/// A place on a ribbon, from zero at its root to one at its tip.
+fn alongRibbon(r Ribbon, t f64, now f64) math.Vec3 {
+    const turn = r.Yaw + 3.14159265
+    const loose = web.Mix(0.78, 0.475, r.Tight)
+    if t < 0.42 {
+        // It swings from the shadow to the back of what it holds.
+        const u = t / 0.42
+        const end = math.Add(r.Around, at(math.Sine(turn) * loose, -0.10, math.Cosine(turn) * loose))
+        const gap = math.Length(math.Subtract(end, r.From))
+        const one = math.Add(math.Between(r.From, end, 0.10), at(0.0, 0.62 * gap, 0.0))
+        const two = math.Add(end, at(math.Sine(turn) * 0.50 * gap - math.Cosine(turn) * 0.30, -0.34 * gap, math.Cosine(turn) * 0.50 * gap + math.Sine(turn) * 0.30))
+        const v = 1.0 - u
+        var place = math.Add(math.Add(math.Scale(r.From, v * v * v), math.Scale(one, 3.0 * v * v * u)), math.Add(math.Scale(two, 3.0 * v * u * u), math.Scale(end, u * u * u)))
+        const sway = 0.10 * gap * u * v
+        place = math.Add(place, at(sway * math.Sine(now * 2.7 - u * 6.0 + r.Seed), sway * math.Cosine(now * 2.2 - u * 5.0 + r.Seed), sway * math.Sine(now * 1.9 - u * 4.0)))
+        return place
+    }
+    // And then around it, below the face.
+    const u = (t - 0.42) / 0.58
+    const a = turn + u * 10.4
+    const wide = loose + 0.030 * math.Sine(now * 3.1 - u * 9.0 + r.Seed) + 0.10 * math.Smooth(0.86, 1.0, u)
+    math.Add(r.Around, at(math.Sine(a) * wide, web.Mix(-0.10, -0.315, u) + 0.05 * math.Smooth(0.90, 1.0, u), math.Cosine(a) * wide))
+}
+
+fn ribbon(&s web.Scene, m Model, r Ribbon, now f64) void {
+    s.Group = 3
+    if r.Share <= 0.02 return
+    var i i32 = 0
+    const many = 96
+    var old = alongRibbon(r, 0.0, now)
+    while i < many {
+        const t = f64.From(i + 1) / f64.From(many) * r.Share
+        const next = alongRibbon(r, t, now)
+        const line = math.Subtract(next, old)
+        const long = math.Most(math.Length(line), 0.001)
+        const f = math.LookAlong(math.Scale(line, 1.0 / long))
+        const tip = math.Clamp((r.Share - t) / 0.16, 0.04, 1.0)
+        const thick = r.Thick * web.Mix(3.6, 0.80, math.Root(math.Smooth(0.0, 0.46, t))) * math.Root(tip)
+        const lay = web.Rigid { A = math.Scale(f.Side, -thick) B = math.Scale(f.Up, thick) C = math.Scale(f.Ahead, long * 1.7 + thick * 0.7) T = math.Between(old, next, 0.5) }
+        cast(&s, m, m.Pieces[15], lay, at(1.0, 1.0, 1.0), none())
+        if i % 3 == 0 {
+            const u = now * 0.8 + web.Hash(i, 95)
+            const age = u - math.Floor(u)
+            web.Blow(&s, math.Add(next, at((web.Hash(i, 96) - 0.5) * 0.3, 0.10 + 0.25 * age, (web.Hash(i, 97) - 0.5) * 0.3)), at(0.012, 0.008, 0.024), 0.40 * math.Sine(age * 3.14159) * tip, thick * 2.2 + 0.22 * age, 0, u * 6.0)
+        }
+        old = next
+        i += 1
+    }
+}
+
+/// Ribbons that come out of the ground and feel their way.
+fn feelers(&s web.Scene, m Model, middle math.Vec3, wide f64, high f64, now f64) void {
+    s.Group = 3
+    if high <= 0.02 return
+    var n i32 = 0
+    while n < 7 {
+        const a = f64.From(n) * 0.8976 + 0.3
+        const root = math.Add(middle, at(math.Sine(a) * wide, 0.0, math.Cosine(a) * wide))
+        const tall = high * (0.7 + 0.5 * web.Hash(n, 98))
+        var i i32 = 0
+        var old = at(root.X, land(root.X, root.Z) - 0.10, root.Z)
+        while i < 18 {
+            const u = f64.From(i + 1) / 18.0
+            // It bends over the middle like a finger.
+            const bend = u * u * (0.62 * wide)
+            const swing = 0.20 * u * math.Sine(now * 2.6 - u * 3.0 + f64.From(n) * 1.7)
+            const next = at(root.X - math.Sine(a) * bend + math.Cosine(a) * swing, land(root.X, root.Z) - 0.10 + tall * math.Sine(u * 1.75) * 1.02, root.Z - math.Cosine(a) * bend - math.Sine(a) * swing)
+            const line = math.Subtract(next, old)
+            const long = math.Most(math.Length(line), 0.001)
+            const f = math.LookAlong(math.Scale(line, 1.0 / long))
+            const thick = 0.095 * (1.05 - u)
+            cast(&s, m, m.Pieces[15], web.Rigid { A = math.Scale(f.Side, -thick) B = math.Scale(f.Up, thick) C = math.Scale(f.Ahead, long * 1.7 + thick * 0.7) T = math.Between(old, next, 0.5) }, at(1.0, 1.0, 1.0), none())
+            old = next
+            i += 1
+        }
+        n += 1
+    }
+}
+
+/// The dark that runs over the grass before the shadow rises.
+fn puddle(&s web.Scene, m Model, middle math.Vec3, wide f64, now f64) void {
+    s.Group = 3
+    if wide <= 0.01 return
+    var i i32 = 0
+    while i < 13 {
+        const a = f64.From(i) * 0.5236
+        const r = wide * (0.0 if i == 12 else 0.62 + 0.10 * math.Sine(now * 2.3 + f64.From(i) * 1.9))
+        const x = middle.X + math.Sine(a) * r
+        const z = middle.Z + math.Cosine(a) * r
+        const size = wide * (7.2 if i == 12 else 3.9 + 0.7 * math.Sine(now * 1.9 + f64.From(i) * 2.4))
+        polish(&s, m, m.Shapes[6], web.Join(web.Moved(at(x, land(x, z) + 0.015, z)), spread(size, 0.62, size)), at(0.012, 0.009, 0.020), none(), 0.5, 0.7)
+        i += 1
+    }
+    // Smoke creeps over its edge.
+    var n i32 = 0
+    while n < 60 {
+        const u = now * 0.6 + web.Hash(n, 85)
+        const age = u - math.Floor(u)
+        const a = web.Hash(n, 86) * 6.28 + now * 0.3
+        const r = wide * (0.55 + 0.50 * age)
+        const x = middle.X + math.Sine(a) * r
+        const z = middle.Z + math.Cosine(a) * r
+        web.Blow(&s, at(x, land(x, z) + 0.15 + 0.35 * age, z), at(0.012, 0.008, 0.024), 0.42 * math.Sine(age * 3.14159), 0.35 + 0.55 * age, 0, a)
+        n += 1
+    }
+}

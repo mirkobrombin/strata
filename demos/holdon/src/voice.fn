@@ -1,0 +1,146 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The voices of small creatures. They have no words: a tone that slides, a tiny mouth that opens and shuts, some breath, and a purr.
+
+/// One call. The tone, the mouth and the loudness go through six places that lie evenly in time.
+struct Call {
+    Seconds f64
+    Tone [6]f64
+    Open [6]f64
+    Loud [6]f64
+    /// How many small pushes it has, how much each one falls, and how far they leap apart.
+    Beats f64
+    Fall f64
+    Leap f64
+    Purr f64
+    Shake f64
+    Breath f64
+    Rough f64
+}
+
+/// A smooth way through six places.
+fn through(v [6]f64, u f64) f64 {
+    const x = math.Clamp(u, 0.0, 0.9999) * 5.0
+    const n = web.Place(math.Floor(x))
+    const f = x - math.Floor(x)
+    v[n] + (v[n + 1] - v[n]) * f * f * (3.0 - 2.0 * f)
+}
+
+/// How far a resonance moves in one sample.
+fn stepOf(f f64) f64 { 2.0 * turnOf(math.Least(f, 7000.0) / rate() * 0.5) }
+
+fn bend(v f64) f64 { v / (1.0 + math.Magnitude(v)) }
+
+fn voiced(&w Tape, which i32, c Call) void {
+    var top f64 = 0.0
+    for v in c.Tone { top = math.Most(top, v) }
+    draw(&w, 0, top * 1.15, 1.10, 5200.0, 0.0, 0.0, 0.0, 0.0)
+    var low = [0.0, 0.0, 0.0]
+    var mid = [0.0, 0.0, 0.0]
+    var way = [0.0, 0.0, 0.0]
+    const narrow = [0.22, 0.16, 0.18]
+    const share = [1.0, 0.75, 0.32]
+    var x f64 = 0.0
+    var tone f64 = 0.0
+    var loud f64 = 0.0
+    var soft f64 = 0.0
+    var air_ f64 = 0.0
+    var i usize = 0
+    const many = web.Place(c.Seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const u = t / c.Seconds
+        if i % 16 == 0 {
+            const open = through(c.Open, u)
+            const beats = u * c.Beats
+            const beat = beats - math.Floor(beats)
+            const n = math.Whole(math.Floor(beats))
+            const purr = turnOf(t * 27.0)
+            tone = through(c.Tone, u) * (1.0 + c.Shake * (turnOf(t * 6.7) + 0.5 * wander(t * 9.0, 0.3)) + 0.035 * c.Purr * purr)
+            loud = through(c.Loud, u) * (1.0 - c.Purr * (0.5 + 0.5 * purr))
+            air_ = c.Breath
+            if c.Beats > 0.0 {
+                tone = tone * (1.0 + c.Fall * (0.5 - beat) + c.Leap * (web.Hash(n, 700 + which) * 2.0 - 1.0))
+                loud = loud * math.Smooth(0.0, 0.10, beat) * math.Smooth(0.92, 0.30, beat)
+                air_ = air_ * (0.6 + 0.8 * beat)
+            }
+            // The mouth is a third as long as the one of a child, so all of its places lie high.
+            way[0] = stepOf(web.Mix(760.0, 1750.0, open) + 0.25 * tone)
+            way[1] = stepOf(web.Mix(2100.0, 3500.0, open))
+            way[2] = stepOf(web.Mix(4700.0, 5900.0, open))
+        }
+        x += tone / rate()
+        const h = hiss(i, 41 + which)
+        soft = soft + (h - soft) * 0.6
+        var source = wave(&w, 0, x) + air_ * soft
+        if c.Rough > 0.0 { source = source * (1.0 - c.Rough * (0.5 + 0.5 * turnOf(x * 0.5 + 0.3 * turnOf(t * 61.0)))) }
+        var sum = 0.24 * source
+        var k usize = 0
+        while k < 3 {
+            low[k] = low[k] + way[k] * mid[k]
+            const high = source - low[k] - narrow[k] * mid[k]
+            mid[k] = mid[k] + way[k] * high
+            sum += share[k] * narrow[k] * 1.6 * mid[k]
+            k += 1
+        }
+        lay(&w, i, bend(1.5 * sum * loud) * math.Smooth(0.0, 0.006, t) * math.Smooth(c.Seconds, c.Seconds - 0.03, t))
+        i += 1
+    }
+    keep(&w, which, c.Seconds)
+}
+
+/// One of them hums a tone of the song. It slides into it, and the tone starts to swing late.
+fn hum(&w Tape, which i32, key f64, open f64) void {
+    const tone = toneOf(key)
+    voiced(&w, which, Call { Seconds = 3.2 Tone = [tone, tone, tone, tone, tone, tone * 0.985] Open = [open * 0.2, open, open, open * 0.9, open * 0.7, open * 0.3] Loud = [0.75, 0.9, 0.85, 0.75, 0.6, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.0065 Breath = 0.10 Rough = 0.0 })
+}
+
+fn pip(&w Tape, which i32, from f64, to f64, long f64) void {
+    voiced(&w, which, Call { Seconds = long Tone = [from, web.Mix(from, to, 0.25), web.Mix(from, to, 0.7), to, to * 1.04, to * 0.95] Open = [0.0, 0.2, 0.5, 0.6, 0.4, 0.1] Loud = [0.0, 0.8, 1.0, 0.8, 0.35, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.0 Breath = 0.12 Rough = 0.0 })
+}
+
+/// All voices: 37 to 54, and 75 and 76.
+fn voices(&w Tape, which i32) void {
+    // Two places in his range, and two in hers.
+    if which == 37 { hum(&w, 37, 67.0, 0.16) }
+    if which == 38 { hum(&w, 38, 74.0, 0.24) }
+    if which == 75 { hum(&w, 75, 79.0, 0.26) }
+    if which == 76 { hum(&w, 76, 86.0, 0.34) }
+    if which == 39 { pip(&w, 39, 560.0, 1080.0, 0.13) }
+    if which == 40 { pip(&w, 40, 640.0, 1260.0, 0.11) }
+    if which == 41 { pip(&w, 41, 500.0, 930.0, 0.15) }
+    // Two giggles, and two small talks that end like a question and like an answer.
+    if which == 42 { voiced(&w, 42, Call { Seconds = 0.95 Tone = [1050.0, 1420.0, 1500.0, 1380.0, 1200.0, 980.0] Open = [0.3, 0.8, 0.9, 0.8, 0.6, 0.3] Loud = [0.6, 1.0, 1.0, 0.8, 0.55, 0.15] Beats = 7.0 Fall = 0.34 Leap = 0.05 Purr = 0.0 Shake = 0.004 Breath = 0.35 Rough = 0.0 }) }
+    if which == 43 { voiced(&w, 43, Call { Seconds = 0.70 Tone = [900.0, 1150.0, 1380.0, 1500.0, 1560.0, 1500.0] Open = [0.2, 0.6, 0.8, 0.9, 0.8, 0.5] Loud = [0.5, 0.9, 1.0, 1.0, 0.8, 0.3] Beats = 5.0 Fall = 0.30 Leap = 0.07 Purr = 0.0 Shake = 0.004 Breath = 0.30 Rough = 0.0 }) }
+    if which == 44 { voiced(&w, 44, Call { Seconds = 0.62 Tone = [620.0, 760.0, 700.0, 820.0, 1060.0, 1320.0] Open = [0.0, 0.5, 0.2, 0.5, 0.7, 0.5] Loud = [0.4, 0.9, 0.8, 0.9, 1.0, 0.3] Beats = 3.0 Fall = -0.18 Leap = 0.10 Purr = 0.35 Shake = 0.004 Breath = 0.10 Rough = 0.0 }) }
+    if which == 45 { voiced(&w, 45, Call { Seconds = 0.70 Tone = [1100.0, 980.0, 860.0, 900.0, 760.0, 620.0] Open = [0.4, 0.6, 0.3, 0.6, 0.3, 0.0] Loud = [0.7, 1.0, 0.8, 0.9, 0.7, 0.2] Beats = 3.0 Fall = 0.16 Leap = 0.09 Purr = 0.45 Shake = 0.004 Breath = 0.10 Rough = 0.0 }) }
+    if which == 46 { smack(&w, 46) }
+    if which == 47 { voiced(&w, 47, Call { Seconds = 0.52 Tone = [520.0, 560.0, 900.0, 1380.0, 1300.0, 1080.0] Open = [0.6, 0.4, 0.3, 0.5, 0.3, 0.1] Loud = [0.15, 0.3, 0.9, 1.0, 0.6, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.005 Breath = 0.45 Rough = 0.0 }) }
+    if which == 48 { voiced(&w, 48, Call { Seconds = 1.45 Tone = [780.0, 1380.0, 1520.0, 1420.0, 1120.0, 760.0] Open = [0.1, 0.9, 1.0, 0.9, 0.5, 0.1] Loud = [0.5, 1.0, 1.0, 0.95, 0.7, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.022 Breath = 0.22 Rough = 0.30 }) }
+    if which == 49 { voiced(&w, 49, Call { Seconds = 1.10 Tone = [900.0, 1250.0, 1180.0, 1330.0, 1050.0, 700.0] Open = [0.2, 0.9, 0.7, 0.9, 0.5, 0.0] Loud = [0.6, 1.0, 0.8, 1.0, 0.6, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.028 Breath = 0.25 Rough = 0.22 }) }
+    if which == 50 { voiced(&w, 50, Call { Seconds = 1.05 Tone = [980.0, 940.0, 860.0, 800.0, 700.0, 600.0] Open = [0.2, 0.4, 0.3, 0.3, 0.15, 0.0] Loud = [0.7, 1.0, 0.85, 0.75, 0.5, 0.1] Beats = 3.0 Fall = 0.20 Leap = 0.03 Purr = 0.0 Shake = 0.018 Breath = 0.45 Rough = 0.10 }) }
+    if which == 51 { voiced(&w, 51, Call { Seconds = 0.85 Tone = [760.0, 1010.0, 960.0, 840.0, 760.0, 640.0] Open = [0.0, 0.3, 0.35, 0.2, 0.1, 0.0] Loud = [0.4, 1.0, 0.9, 0.7, 0.4, 0.0] Beats = 2.0 Fall = 0.16 Leap = 0.03 Purr = 0.0 Shake = 0.020 Breath = 0.50 Rough = 0.08 }) }
+    if which == 52 { air(&w, 52, 0.30, 0.35, 0.80, 0.04, 0.10, 0.0, 141) }
+    if which == 53 { voiced(&w, 53, Call { Seconds = 1.0 Tone = [820.0, 860.0, 760.0, 660.0, 560.0, 480.0] Open = [0.2, 0.5, 0.4, 0.3, 0.2, 0.1] Loud = [0.3, 0.8, 0.7, 0.5, 0.25, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.006 Breath = 0.85 Rough = 0.0 }) }
+    if which == 54 { voiced(&w, 54, Call { Seconds = 1.30 Tone = [780.0, 960.0, 1000.0, 900.0, 800.0, 690.0] Open = [0.0, 0.10, 0.15, 0.10, 0.05, 0.0] Loud = [0.3, 0.8, 0.9, 0.75, 0.5, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.022 Breath = 0.22 Rough = 0.0 }) }
+}
+
+/// A kiss: lips that part, and a tiny drop of tone.
+fn smack(&w Tape, which i32) void {
+    var i usize = 0
+    var x f64 = 0.0
+    var a f64 = 0.0
+    const many = web.Place(0.22 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        a = a + (hiss(i, 61) - a) * 0.5
+        x += (700.0 + 1900.0 * math.Smooth(0.02, 0.10, t)) / rate()
+        const suck = a * math.Smooth(0.0, 0.06, t) * math.Smooth(0.09, 0.065, t)
+        lay(&w, i, 0.35 * suck + 0.75 * turnOf(x) * math.Smooth(0.055, 0.075, t) * fade(math.Most(0.0, t - 0.075), 38.0) + 0.5 * a * math.Smooth(0.070, 0.074, t) * fade(math.Most(0.0, t - 0.074), 130.0))
+        i += 1
+    }
+    keep(&w, which, 0.22)
+}

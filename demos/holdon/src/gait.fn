@@ -1,0 +1,144 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// The direction of the path at a distance.
+fn pathYaw(d f64) f64 { math.Angle(pathX(d + 0.1) - pathX(d - 0.1), 0.2) }
+
+/// A place beside the path. A positive side is to the left of somebody who goes away from the house.
+fn trail(d f64, side f64) math.Vec3 {
+    const yaw = pathYaw(d)
+    onLand(pathX(d) + math.Cosine(yaw) * side, d - math.Sine(yaw) * side)
+}
+
+/// One moment of a hop.
+struct Hop {
+    /// How many hops lie behind, with the part of this one.
+    Along f64
+    High f64
+    Tall f64
+    Tilt f64
+    /// Ears and tail stay behind: they go down when the body rises and up when it falls.
+    Flap f64
+}
+
+/// Hops one after the other. The body gives in when it lands, pushes off, and stretches on its way up and down.
+fn hopping(c f64, high f64, soft f64) Hop {
+    const n = math.Floor(c)
+    const f = c - n
+    const rest = 0.34
+    if f < rest {
+        const u = f / rest
+        const give = math.Sine(u * 3.14159265)
+        return Hop { Along = n High = 0.0 Tall = 1.0 + soft * (0.35 - 0.86 * give) Tilt = 0.10 * soft * (2.0 * u - 1.0) * 3.0 Flap = 0.45 * soft * math.Cosine(u * 3.14159265) * -2.0 }
+    }
+    const u = (f - rest) / (1.0 - rest)
+    Hop { Along = n + u High = high * 4.0 * u * (1.0 - u) Tall = 1.0 + soft * 0.35 * math.Magnitude(1.0 - 2.0 * u) Tilt = soft * 0.30 * (1.0 - 2.0 * u) Flap = 0.9 * soft * (1.0 - 2.0 * u) }
+}
+
+/// Somebody who hops along the path from a distance. Each hop goes `stride` meters far.
+fn along(from f64, c f64, side f64, stride f64, high f64, soft f64) Pose {
+    const h = hopping(c, high, soft)
+    const d = from + h.Along * stride
+    var p = resting(trail(d, side), pathYaw(d))
+    p.At.Y += h.High
+    p.Tall = h.Tall
+    p.Lean.X = h.Tilt
+    p.Flap = h.Flap
+    // The head comes a little later than the body.
+    p.Head.X = 0.13 * h.Flap
+    p
+}
+
+/// Breath and small shifts, so that nobody ever stands still like a stone.
+fn breathe(&p Pose, now f64, seed f64) void {
+    p.Tall += 0.014 * math.Sine(now * 2.4 + seed * 6.0)
+    p.Lean.Z += 0.014 * math.Sine(now * 1.1 + seed * 4.0)
+    p.Head.X += 0.020 * math.Sine(now * 2.4 + seed * 6.0 - 0.8)
+    p.Head.Z += 0.030 * math.Sine(now * 0.9 + seed * 9.0)
+}
+
+/// Goes from zero to one, a little too far, and settles.
+fn spring(low f64, high f64, t f64) f64 {
+    const x = (t - low) / (high - low)
+    if x <= 0.0 return 0.0
+    1.0 - math.Exponential(-5.0 * x) * (math.Cosine(6.6 * x) + 0.75 * math.Sine(6.6 * x))
+}
+
+/// Somebody looks to a side and up: first the eyes jump there, and then the head follows. Calls add up, so a second one leads on.
+fn glance(&p Pose, x f64, y f64, when f64, now f64) void {
+    const eyes = math.Smooth(when, when + 0.13, now)
+    const head = spring(when + 0.12, when + 0.60, now)
+    // When the head has arrived, the eyes need to turn less.
+    p.Face.LookX += x * (eyes - 0.40 * math.Clamp(head, 0.0, 1.0))
+    p.Face.LookY += y * (eyes - 0.40 * math.Clamp(head, 0.0, 1.0))
+    p.Head.Y += 0.52 * x * head
+    p.Head.X -= 0.36 * y * head
+}
+
+/// A body without feet cannot turn on the spot: it sinks, hops and lands in another direction.
+fn hopTurn(&p Pose, way f64, when f64, now f64) void {
+    const v = math.Clamp((now - when) / 0.40, 0.0, 1.0)
+    p.At.Y += 0.13 * 4.0 * v * (1.0 - v)
+    p.Yaw += way * math.Smooth(0.0, 1.0, v)
+    p.Tall += 0.13 * bump(when, when + 0.40, now) - 0.17 * bump(when - 0.20, when + 0.06, now) - 0.17 * bump(when + 0.38, when + 0.62, now)
+    p.Flap += 0.5 * math.Sine(v * 6.2832)
+    // The head arrives before the rest of the body.
+    p.Head.Y += 0.30 * way * bump(when - 0.05, when + 0.45, now)
+    p.Lean.Z -= 0.16 * way * bump(when, when + 0.40, now)
+}
+
+/// Where the paws of both meet.
+fn knotOf(he Pose, she Pose, up f64) math.Vec3 {
+    math.Add(math.Between(shoulder(he, 1.0), shoulder(she, -1.0), 0.5), web.Aim(web.TurnY(he.Yaw), at(0.0, up, 0.05)))
+}
+
+/// Both hold paws at a place.
+fn holdPaws(&he Pose, &she Pose, knot math.Vec3) void {
+    he.GoalL = knot
+    she.GoalR = knot
+    he.ReachL = 1.0
+    she.ReachR = 1.0
+}
+
+/// Somebody in the grip of a ribbon. The place is the middle of the body.
+fn captive(place math.Vec3, yaw f64, now f64, kick f64) Pose {
+    var p = resting(math.Subtract(place, at(0.0, 0.42, 0.0)), yaw)
+    p.Tall = 1.06 + 0.05 * math.Sine(now * 9.0) * kick
+    p.Lean = at(0.12 + 0.08 * math.Sine(now * 4.3) * kick, 0.0, 0.14 * math.Sine(now * 6.1) * kick)
+    p.Droop = 0.70
+    p.Flap = 0.15 * math.Sine(now * 7.0)
+    p.Face = crying(1.0)
+    p.ReachL = 1.0
+    p.ReachR = 1.0
+    p.GoalL = beside(p, 0.42, 0.62 + 0.06 * math.Sine(now * 7.0), 1.2)
+    p.GoalR = beside(p, -0.42, 0.58 + 0.06 * math.Sine(now * 7.6 + 1.0), 1.2)
+    p.Head = at(0.10 * math.Sine(now * 4.3 - 0.9) * kick, 0.26 * math.Sine(now * 3.1) * kick, 0.12 * math.Sine(now * 5.3 + 0.6) * kick)
+    p
+}
+
+/// The shadow with what it carries.
+fn carry(&s web.Scene, m Model, g Gloom, hold math.Vec3, yaw f64, now f64) math.Vec3 {
+    const face = loom(&s, m, g, now)
+    const root = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(0.0, (1.5 * g.Out) * g.Size, -0.35 * g.Size * g.Speed)))
+    ribbon(&s, m, Ribbon { From = root Around = hold Yaw = yaw Share = 1.0 Tight = 1.0 Thick = 0.085 Seed = 1.0 }, now)
+    face
+}
+
+fn happy() Face { Face { Lid = 0.0 Joy = 0.0 Brow = 0.0 Sad = 0.0 LookX = 0.0 LookY = 0.0 Mouth = 0 Wet = 0.0 Blush = 0.50 } }
+
+fn laughing() Face { Face { Lid = 0.0 Joy = 1.0 Brow = 0.0 Sad = 0.0 LookX = 0.0 LookY = 0.0 Mouth = 1 Wet = 0.0 Blush = 0.75 } }
+
+fn afraid() Face { Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.8 LookX = 0.0 LookY = 0.8 Mouth = 4 Wet = 0.15 Blush = 0.15 Pupil = -1.0 } }
+
+fn crying(open f64) Face { Face { Lid = 0.0 Joy = 0.0 Brow = 0.4 Sad = 1.0 LookX = 0.0 LookY = 0.1 Mouth = 3 if open > 0.5 else 2 Wet = 1.0 Blush = 0.70 } }
+
+fn firm() Face { Face { Lid = 0.10 Joy = 0.0 Brow = -0.4 Sad = -0.75 LookX = 0.0 LookY = 0.1 Mouth = 5 Wet = 0.45 Blush = 0.50 } }
+
+/// Shuts the eyes for a moment every few seconds.
+fn blink(&f Face, now f64, seed f64) void {
+    const c = now / 3.1 + seed
+    const u = (c - math.Floor(c)) * 3.1
+    if u < 0.20 { f.Lid = math.Most(f.Lid, bump(0.0, 0.20, u)) }
+}

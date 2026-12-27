@@ -1,0 +1,345 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The shadow, the weather, the meadow and all that is touched.
+
+/// Air that moves. Open and shut are how much of the high parts comes through at the start and at the end.
+fn air(&w Tape, which i32, seconds f64, open f64, shut f64, rise f64, fall f64, gusts f64, seed i32) void {
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    var wide f64 = open
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const u = t / seconds
+        if i % 32 == 0 { wide = web.Mix(open, shut, u) * (1.0 + gusts * wander(t * 0.55, 0.3)) }
+        a = a + (hiss(i, seed) - a) * math.Clamp(wide, 0.002, 0.95)
+        b = b + (a - b) * math.Clamp(wide * 0.16, 0.0005, 0.5)
+        lay(&w, i, (a - b) * 1.5 * math.Smooth(0.0, rise, t) * math.Smooth(seconds, seconds - fall, t) * (1.0 + 0.6 * gusts * wander(t * 0.4, 0.8)))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Wind that sings around something: noise in two narrow bands that wander.
+fn howl(&w Tape, which i32, seconds f64) void {
+    var low = [0.0, 0.0, 0.0]
+    var mid = [0.0, 0.0, 0.0]
+    var way = [0.0, 0.0, 0.0]
+    var i usize = 0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        if i % 32 == 0 {
+            way[0] = stepOf(330.0 + 120.0 * wander(t * 0.35, 0.1))
+            way[1] = stepOf(560.0 + 210.0 * wander(t * 0.42, 0.5))
+            way[2] = stepOf(1150.0 + 420.0 * wander(t * 0.51, 0.8))
+        }
+        const h = hiss(i, 149)
+        var sum f64 = 0.0
+        var k usize = 0
+        while k < 3 {
+            low[k] = low[k] + way[k] * mid[k]
+            mid[k] = mid[k] + way[k] * (h - low[k] - 0.055 * mid[k])
+            sum += [0.050, 0.034, 0.016][k] * mid[k]
+            k += 1
+        }
+        lay(&w, i, 1.6 * sum * (0.65 + 0.35 * wander(t * 0.5, 0.2)) * math.Smooth(0.0, 2.0, t) * math.Smooth(seconds, seconds - 2.5, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// The throat of the shadow. Its folds are so large that one hears each time they open, and three deep rooms answer.
+struct Beast {
+    Seconds f64
+    Tone f64
+    Rise f64
+    Breath f64
+    Open f64
+    Attack f64
+    Release f64
+}
+
+fn beast(&w Tape, which i32, b Beast) void {
+    var low = [0.0, 0.0, 0.0, 0.0]
+    var mid = [0.0, 0.0, 0.0, 0.0]
+    var way = [0.0, 0.0, 0.0, 0.0]
+    const share = [0.55, 0.42, 0.26, 0.10]
+    var x f64 = 0.0
+    var tone f64 = b.Tone
+    var soft f64 = 0.0
+    var i usize = 0
+    const many = web.Place(b.Seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const u = t / b.Seconds
+        if i % 32 == 0 {
+            const arch = math.Sine(3.14159 * math.Clamp(u * 1.15, 0.0, 1.0))
+            tone = b.Tone * (1.0 + b.Rise * arch + 0.10 * wander(t * 2.3, 0.2) + 0.06 * wander(t * 7.0, 0.6))
+            way[0] = stepOf(105.0 + 60.0 * b.Open * arch)
+            way[1] = stepOf(240.0 + 260.0 * b.Open * arch)
+            way[2] = stepOf(620.0 + 620.0 * b.Open * arch)
+            way[3] = stepOf(1900.0 + 700.0 * b.Open * arch)
+        }
+        x += tone / rate()
+        const p = x - math.Floor(x)
+        soft = soft + (hiss(i, 71 + which) - soft) * 0.30
+        // The folds clap shut, and air tears through while they are open.
+        const folds = 1.4 * fade(p, 7.0) - 0.20 + 0.30 * turnOf(x * 0.5)
+        const source = folds + b.Breath * soft * (0.4 + 1.2 * fade(p, 3.0))
+        var sum = 0.50 * turnOf(x) + 0.35 * turnOf(x * 0.5)
+        var k usize = 0
+        while k < 4 {
+            low[k] = low[k] + way[k] * mid[k]
+            mid[k] = mid[k] + way[k] * (source - low[k] - 0.20 * mid[k])
+            sum += share[k] * mid[k]
+            k += 1
+        }
+        lay(&w, i, 0.95 * bend(1.7 * sum) * math.Smooth(0.0, b.Attack, t) * math.Smooth(b.Seconds, b.Seconds - b.Release, t))
+        i += 1
+    }
+    keep(&w, which, b.Seconds)
+}
+
+/// Something soft lands: a deep give, and the small wet sound of dough.
+fn plop(&w Tape, which i32, seconds f64, tone f64, wet f64, grass f64) void {
+    var i usize = 0
+    var x f64 = 0.0
+    var y f64 = 0.0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        x += tone * (1.0 + 1.1 * fade(t, 32.0)) / rate()
+        y += (210.0 + 520.0 * math.Smooth(0.03, 0.13, t)) / rate()
+        const h = hiss(i, 91 + which)
+        a = a + (h - a) * 0.32
+        b = b + (a - b) * 0.07
+        const give = 0.9 * turnOf(x) * fade(t, 19.0) + 0.9 * b * fade(t, 40.0)
+        const dough_ = wet * turnOf(y + 0.15 * turnOf(t * 71.0)) * math.Smooth(0.015, 0.045, t) * fade(math.Most(0.0, t - 0.04), 34.0)
+        const blades = grass * (a - b) * math.Smooth(0.0, 0.01, t) * fade(t, 21.0) * (0.6 + 0.4 * hiss(i / 90, 97))
+        lay(&w, i, (give + dough_ + blades) * math.Smooth(0.0, 0.002, t) * math.Smooth(seconds, seconds - 0.03, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Many small sounds: drops on leaves, or blades and leaves that touch.
+fn crackle(&w Tape, which i32, seconds f64, often f64, low f64, high f64, short f64, bed f64) void {
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    var x f64 = 0.0
+    var y f64 = 0.0
+    var knock f64 = 0.0
+    var other f64 = 0.0
+    var tone f64 = low
+    var second f64 = low
+    const less = loss(short)
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const h = hiss(i, 83 + which)
+        a = a + (h - a) * 0.55
+        b = b + (a - b) * 0.10
+        if hiss(i, 184 + which) > often {
+            const n = math.Whole(web.Count(i % 9973))
+            const size = web.Hash(n, 85) * web.Hash(n, 88)
+            if web.Hash(n, 87) < 0.5 {
+                knock = 0.2 + 0.9 * size
+                tone = web.Mix(low, high, web.Hash(n, 86))
+            } else {
+                other = 0.2 + 0.9 * size
+                second = web.Mix(low, high, web.Hash(n, 89))
+            }
+        }
+        knock *= less
+        other *= less
+        x += tone * (1.0 + 0.25 * knock) / rate()
+        y += second * (1.0 + 0.25 * other) / rate()
+        lay(&w, i, bed * (a - b) + 0.24 * (knock * turnOf(x) + other * turnOf(y)))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Thunder tears first, and then it rolls away over the hills.
+fn thunder(&w Tape, which i32, seconds f64) void {
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    var c f64 = 0.0
+    var roll f64 = 0.0
+    var to f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const h = hiss(i, 144)
+        if i % 3300 == 0 { to = web.Hash(math.Whole(web.Count(i / 3300)), 146) }
+        roll = roll + (to - roll) * 0.0006
+        a = a + (h - a) * 0.35
+        b = b + (h - b) * 0.018
+        c = c + (b - c) * 0.030
+        const tear = a * (1.0 if hiss(i / 700, 147) > 0.1 else 0.15) * fade(t, 7.0)
+        lay(&w, i, bend(0.9 * tear + 9.0 * c * (0.25 + 1.3 * roll) * fade(t, 0.55) + 2.0 * b * roll * fade(t, 1.3)) * math.Smooth(0.0, 0.02, t) * math.Smooth(seconds, seconds - 1.5, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// One bird. Each kind has its own small tune of notes that slide.
+fn bird(&w Tape, which i32, seconds f64, notes f64, tone f64, leap f64, slide f64, trill f64, seed i32) void {
+    var i usize = 0
+    var x f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const c = t / seconds * notes
+        const n = math.Whole(math.Floor(c))
+        const u = c - math.Floor(c)
+        const on = 1.0 if web.Hash(n, seed) > 0.22 else 0.0
+        const f = tone * (1.0 + leap * (web.Hash(n, seed + 1) - 0.5) + slide * (web.Hash(n, seed + 2) - 0.4) * u * u + trill * turnOf(t * 31.0))
+        x += f / rate()
+        lay(&w, i, 0.42 * on * (turnOf(x) + 0.10 * turnOf(x * 2.0)) * math.Smooth(0.0, 0.14, u) * math.Smooth(0.86, 0.40, u))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Small things in the grass that sing all day, near and far.
+fn insects(&w Tape, which i32, seconds f64) void {
+    var i usize = 0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        for k in [0.0, 1.0, 2.0, 3.0] {
+            const pace = t * (1.15 + 0.23 * k) + k * 0.37
+            const u = pace - math.Floor(pace)
+            const wings = t * (43.0 + 5.0 * k)
+            const beat = wings - math.Floor(wings)
+            v += (0.30 - 0.05 * k) * turnOf(t * (4150.0 + 390.0 * k)) * math.Smooth(0.0, 0.25, beat) * math.Smooth(0.9, 0.4, beat) * math.Smooth(0.0, 0.06, u) * math.Smooth(0.48, 0.38, u)
+        }
+        lay(&w, i, 0.5 * v * math.Smooth(0.0, 1.5, t) * math.Smooth(seconds, seconds - 1.5, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// The echo of a wide place, one for each ear: a few early answers from the hills, and then a cloud that grows dark.
+fn hall(&w Tape, which i32, seconds f64) void {
+    var i usize = 0
+    var a f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        a = a + (hiss(i, 300 + which) - a) * web.Mix(0.70, 0.07, math.Smooth(0.0, seconds * 0.6, t))
+        lay(&w, i, a * (0.55 * fade(t, 9.0) + 0.45 * fade(t, 6.4 / seconds)) * math.Smooth(0.0, 0.022, t) * math.Smooth(seconds, seconds - 0.5, t))
+        i += 1
+    }
+    for k in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+        const at_ = web.Place((0.013 + 0.017 * k + 0.012 * web.Hash(which, math.Whole(k))) * rate())
+        const sound_ = heard(&w, at_) + 1.6 / k * (1.0 if web.Hash(which, math.Whole(k) + 40) > 0.5 else -1.0)
+        lay(&w, at_, sound_)
+    }
+    keep(&w, which, seconds)
+}
+
+/// The key that each recording of a player was made on. The list starts with the first recording.
+fn keyOf(which i32) f64 {
+    const keys = [
+        38.0, 50.0, 62.0, 74.0, 86.0, 77.0, 89.0, 38.0, 45.0, 53.0, 60.0, 67.0, 74.0, 81.0, 43.0, 55.0, 67.0, 79.0, 72.0, 81.0, 48.0, 58.0, 50.0, 62.0, 57.0, 69.0, 38.0, 50.0, 62.0,
+        74.0
+    ]
+    keys[web.Place(f64.From(which))]
+}
+
+/// Makes one of the sounds. Returns how many are left. The last two are the hall.
+extern c fn Sound(into *f32, which i32) i32 as holdon_sound {
+    var w = Tape { Sound = into }
+    if which < 30 {
+        const key = keyOf(which)
+        if which < 5 { struck(&w, which, 6.0 - 0.6 * f64.From(which), key, false) }
+        if which > 4 && which < 7 { struck(&w, which, 3.2, key, true) }
+        if which > 6 && which < 14 { strings(&w, which, key, f64.From(which) * 13.0) }
+        if which > 13 && which < 18 { harp(&w, which, 2.6, key) }
+        if which > 17 && which < 20 { flute(&w, which, key) }
+        if which > 19 && which < 22 { horn(&w, which, key) }
+        if which > 21 && which < 24 { solo(&w, which, key) }
+        if which > 23 && which < 26 { choir(&w, which, key, f64.From(which) * 17.0) }
+        if which > 25 { shortBow(&w, which, key) }
+    }
+    // Drums and metal.
+    if which == 30 { skin(&w, 30, 2.4, 58.0, 0.7, 0.9) }
+    if which == 31 { skin(&w, 31, 1.1, 118.0, 0.5, 1.0) }
+    if which == 32 { skin(&w, 32, 3.8, 33.0, 1.7, 1.3) }
+    if which == 33 { skin(&w, 33, 0.8, 52.0, 0.5, 0.25) }
+    if which == 34 { plate(&w, 34, 3.4, true) }
+    if which == 35 { plate(&w, 35, 3.2, false) }
+    if which == 36 { shaker(&w, 36) }
+    if which > 36 && which < 55 { voices(&w, which) }
+    if which == 55 { plop(&w, 55, 0.30, 92.0, 0.34, 0.35) }
+    if which == 56 { plop(&w, 56, 0.28, 108.0, 0.26, 0.45) }
+    if which == 57 { beast(&w, 57, Beast { Seconds = 6.5 Tone = 34.0 Rise = 0.15 Breath = 0.9 Open = 0.25 Attack = 1.6 Release = 2.4 }) }
+    if which == 58 { beast(&w, 58, Beast { Seconds = 3.8 Tone = 47.0 Rise = 0.85 Breath = 1.5 Open = 1.0 Attack = 0.35 Release = 1.8 }) }
+    if which == 59 { air(&w, 59, 1.3, 0.03, 0.30, 0.70, 0.45, 0.0, 143) }
+    if which == 60 { snap(&w, 60) }
+    if which == 61 { air(&w, 61, 1.8, 0.10, 0.24, 0.5, 0.9, 0.9, 148) }
+    if which == 62 { air(&w, 62, 9.0, 0.022, 0.022, 2.0, 2.5, 0.55, 142) }
+    if which == 63 { howl(&w, 63, 9.0) }
+    if which == 64 { crackle(&w, 64, 5.0, 0.9930, 2400.0, 7200.0, 420.0, 0.05) }
+    if which == 65 { crackle(&w, 65, 8.0, 0.9935, 700.0, 4200.0, 210.0, 0.20) }
+    if which == 66 { thunder(&w, 66, 7.0) }
+    if which == 67 { bird(&w, 67, 1.3, 6.0, 3100.0, 0.50, 0.35, 0.0, 151) }
+    if which == 68 { bird(&w, 68, 0.9, 3.0, 2300.0, 0.18, -0.30, 0.02, 157) }
+    if which == 69 { bird(&w, 69, 1.6, 13.0, 4100.0, 0.10, 0.45, 0.0, 163) }
+    if which == 70 { bird(&w, 70, 1.7, 2.0, 780.0, 0.16, -0.12, 0.012, 171) }
+    if which == 71 { insects(&w, 71, 9.0) }
+    if which == 72 { plop(&w, 72, 0.34, 70.0, 0.0, 0.9) }
+    if which == 73 { plop(&w, 73, 0.55, 58.0, 0.45, 0.8) }
+    if which == 74 { sparkle(&w, 74) }
+    if which == 75 || which == 76 { voices(&w, which) }
+    if which > 76 { hall(&w, which, 3.6) }
+    78 - which
+}
+
+/// Something thick wraps around something soft: a crack, and a tight wet pull.
+fn snap(&w Tape, which i32) void {
+    var i usize = 0
+    var x f64 = 0.0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(0.75 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const h = hiss(i, 191)
+        a = a + (h - a) * web.Mix(0.75, 0.08, math.Smooth(0.0, 0.30, t))
+        b = b + (a - b) * 0.05
+        x += (95.0 + 190.0 * fade(t, 14.0)) / rate()
+        const pull = turnOf(t * 330.0 + 2.2 * turnOf(t * 37.0)) * math.Smooth(0.10, 0.22, t) * fade(math.Most(0.0, t - 0.22), 9.0)
+        lay(&w, i, bend(1.6 * (a - b) * fade(t, 11.0) + 1.1 * turnOf(x) * fade(t, 9.0) + 0.16 * pull) * math.Smooth(0.0, 0.001, t) * math.Smooth(0.75, 0.68, t))
+        i += 1
+    }
+    keep(&w, which, 0.75)
+}
+
+/// Light that rings: many small bells in one rising breath.
+fn sparkle(&w Tape, which i32) void {
+    var i usize = 0
+    const many = web.Place(2.2 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] {
+            const from = k * 0.055
+            if t > from { v += (0.20 - 0.012 * k) * turnOf(t * toneOf([89.0, 93.0, 96.0, 101.0, 105.0, 108.0, 105.0, 113.0][web.Place(k)])) * fade(t - from, 4.2) * math.Smooth(from, from + 0.004, t) }
+        }
+        lay(&w, i, v * math.Smooth(2.2, 1.9, t))
+        i += 1
+    }
+    keep(&w, which, 2.2)
+}

@@ -1,0 +1,43 @@
+package strata.holdon.edit
+
+import strata.holdon
+import strata.studio
+import strata.web
+
+/// The host calls the functions of the editor and of the film by their names in C. A program keeps only what its package uses, so this
+/// one names them all. Nobody runs it.
+extern c fn Together(st *studio.Studio, l *studio.Line, m *holdon.Model, s *web.Scene, t *web.Stage, c *web.Clay, field *f32) void as edit_together {
+    // SAFETY: The host never calls this function.
+    unsafe {
+        studio.Shoot(st, s)
+        studio.Start(st, s, t, c, 0)
+        studio.Size(st, 0.0, 0.0, 0.0, 0.0)
+        studio.Hand(st, 0.0, 0.0)
+        studio.Land(st, 0.0, 0.0, 0)
+        studio.Press(st, 0, 0, 0)
+        studio.Wheel(st, 0.0)
+        studio.Pinch(st, s, 0.0, 0.0, 0.0)
+        studio.Letter(st, 0)
+        studio.Held(st, 0, 0, 0)
+        studio.Fly(st, 0, 0)
+        studio.Key(st, 0)
+        studio.Move(st, 0.0, 0.0, 0.0, 0.0, 0)
+        studio.Frame(st, s, t, 0.0)
+        studio.Film(st)
+        studio.Alone(st)
+        discard studio.Wish(st)
+        discard studio.Tell(st, 0)
+        studio.Save(st)
+        discard studio.Load(st, l)
+        studio.Told(st, 0)
+        holdon.Play(s, t, m, 0.0)
+        discard holdon.Shot(0)
+        discard holdon.Name(0, 0)
+        discard holdon.Long()
+        holdon.Score()
+        discard holdon.Make(s, t, c, m)
+        holdon.Fit(t, 0, 0, 0.0)
+        holdon.Frame(s, t, m, 0.0)
+        discard holdon.Sound(field, 0)
+    }
+}

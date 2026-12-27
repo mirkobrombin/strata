@@ -1,0 +1,116 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+fn shotStart(n usize) f64 {
+    const starts = [
+        0.0, 7.5, 13.0, 17.0, 26.0, 32.0, 38.5, 42.5, 51.0, 54.0, 61.62, 66.38, 73.53, 76.44, 80.6, 90.1, 96.1, 102.1, 112.1, 121.6, 129.04, 152.0
+    ]
+    starts[n]
+}
+
+/// How long the film is.
+extern c fn Long() f64 as holdon_long { 152.0 }
+
+/// One beat of the chase. The cuts, the hops and the drums share it.
+fn pulse() f64 { 0.47636 }
+
+fn shotAt(time f64) i32 {
+    var n usize = 0
+    var shot i32 = 0
+    while n < 20 && time >= shotStart(n + 1) {
+        n += 1
+        shot += 1
+    }
+    shot
+}
+
+/// Where he falls: the meadow ends right there, and behind it is the valley with the mountain.
+fn fallen() math.Vec3 { onLand(pathX(62.6), 62.6) }
+
+/// The middle of what the shadow carries away over the valley, some seconds after the fall.
+fn gone(age f64) math.Vec3 { math.Add(fallen(), at(0.5 + 0.10 * age, 2.0 + 0.42 * age, 3.4 + 1.5 * age + 0.16 * age * age)) }
+
+struct Lens {
+    Eye math.Vec3
+    To math.Vec3
+    Zoom f64
+    Roll f64
+}
+
+fn aimAt(&s web.Scene, l Lens, now f64, shake f64) void {
+    // A hand holds the camera.
+    const x = shake * (web.Fog(now * 0.9, 1.0, 5.0) - 0.5)
+    const y = shake * (web.Fog(now * 1.1, 9.0, 2.0) - 0.5)
+    const ahead = math.Unit(math.Add(math.Subtract(l.To, l.Eye), at(x, y, 0.0)))
+    const f = math.LookAlong(ahead)
+    const c = math.Cosine(l.Roll)
+    const d = math.Sine(l.Roll)
+    s.Eye = l.Eye
+    s.Lens = l.Zoom
+    // The lens is sharp where it looks. A long lens has a softer background.
+    s.Focus = math.Length(math.Subtract(l.To, l.Eye))
+    s.Blur = 0.20 * l.Zoom
+    // A soft light beside the camera opens the faces, as a white board does on a set.
+    const dark = gloomAt(now) if now < 1000.0 else 0.0
+    const gap = math.Clamp(s.Focus, 1.0, 4.5)
+    const fill = math.Scale(math.Between(at(1.0, 0.78, 0.58), at(0.36, 0.50, 0.85), dark), web.Mix(1.10, 0.16, dark) * gap * gap)
+    const lamp = math.Add(l.Eye, math.Add(math.Scale(s.Frame.Up, 0.7), math.Scale(s.Frame.Side, 0.9)))
+    web.Shine(&s, lamp, fill, gap * 3.0)
+    s.Frame = f
+    s.Frame.Side = math.Add(math.Scale(f.Side, c), math.Scale(f.Up, d))
+    s.Frame.Up = math.Subtract(math.Scale(f.Up, c), math.Scale(f.Side, d))
+}
+
+/// How dark it is at a moment, from zero to one.
+fn gloomAt(t f64) f64 { math.Smooth(33.0, 41.0, t) }
+
+/// How hard it rains.
+fn rainAt(t f64) f64 { math.Smooth(98.1, 102.6, t) * (1.0 - math.Smooth(121.0, 127.0, t)) }
+
+/// Where the moon stands. It shows the faces best in each shot.
+fn moon(shot i32) math.Vec3 {
+    if shot == 7 || shot == 8 return at(-0.75, 0.60, -0.25)
+    if shot == 9 return at(-0.80, 0.55, 0.15)
+    if shot == 10 return at(-0.75, 0.55, -0.30)
+    if shot == 11 return at(-0.75, 0.55, 0.10)
+    if shot == 13 return at(-0.70, 0.55, 0.35)
+    if shot == 15 || shot == 16 return at(-0.55, 0.60, -0.50)
+    if shot == 17 || shot == 18 return at(0.30, 0.55, 0.75)
+    if shot == 20 return at(-0.62, 0.80, 0.42)
+    if shot > 18 return at(-0.75, 0.45, -0.40)
+    at(-0.60, 0.60, 0.50)
+}
+
+fn weather(&s web.Scene, t f64) void {
+    const dark = gloomAt(t)
+    const hope = math.Smooth(121.0, 129.0, t) * (1.0 - 0.8 * math.Smooth(143.0, 148.0, t))
+    const dawn = 1.0 - math.Smooth(0.0, 16.0, t)
+    s.Clock = t
+    s.Sun = math.Unit(math.Between(math.Between(at(-0.55, 0.50, -0.60), at(-0.62, 0.30, -0.66), dawn), moon(shotAt(t)), dark))
+    s.Sunlight = web.Mix(1.0, 0.50, dark) + 0.15 * hope
+    s.Exposure = -web.Mix(5.3, 4.35, dark) * math.Smooth(-0.6, 0.5, t) * (1.0 - 0.999 * math.Smooth(151.0, 151.8, t) * (1.0 if t < 1000.0 else 0.0))
+    s.Mist = math.Between(math.Between(at(0.70, 0.66, 0.62), at(1.00, 0.68, 0.42), dawn), at(0.040, 0.050, 0.090), dark)
+    s.Thick = web.Mix(web.Mix(0.0020, 0.0045, dawn), 0.0060, dark)
+    s.Shafts = web.Mix(web.Mix(0.55, 0.9, dawn), 1.2, dark)
+    s.Vivid = web.Mix(0.30, 0.18, dark)
+    s.Contrast = web.Mix(0.45, 0.62, dark)
+    s.Shade = math.Between(at(-0.02, 0.01, 0.09), at(-0.10, 0.0, 0.16), dark)
+    s.Glare = math.Between(at(0.06, 0.02, -0.07), at(0.0, 0.03, 0.05), dark)
+    s.Wind = math.Between(at(0.35, 0.0, 0.18), at(1.25, 0.0, -0.55), dark)
+    s.Air = math.Between(at(0.5, 0.5, 0.5), at(0.03, 0.035, 0.05), dark)
+    // The sky tears open where the shadow comes from, and light falls through the hole.
+    const flash = flashAt(t)
+    s.Rift = riftAt(t)
+    s.RiftWay = riftWay()
+    s.RiftWide = 820.0
+    s.Shafts *= 1.0 - 0.75 * riftAt(t)
+    s.RiftTurn = t * 0.55
+    s.RiftGlow = math.Scale(at(0.050, 0.070, 0.185), 1.0 + 9.0 * flash)
+    s.Sunlight = math.Least(s.Sunlight + 0.42 * flash, 0.97) if flash > 0.0 else s.Sunlight
+    s.Exposure *= 1.0 + 0.030 * riftAt(t) - 0.12 * flash
+    s.Mist = math.Scale(s.Mist, 1.0 - 0.45 * riftAt(t))
+    s.Air = math.Add(s.Air, math.Scale(at(0.10, 0.12, 0.20), flash))
+}
+

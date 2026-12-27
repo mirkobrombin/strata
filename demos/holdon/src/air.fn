@@ -1,0 +1,254 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+fn rain(&s web.Scene, t f64, heavy f64) void {
+    s.Group = 12
+    if heavy <= 0.0 return
+    const many = math.Whole(330.0 * heavy)
+    var i i32 = 0
+    while i < many {
+        const fall = 9.0 + 3.0 * web.Hash(i, 201)
+        const c = t * fall / 9.0 + web.Hash(i, 202)
+        const n = math.Whole(c)
+        const f = c - math.Floor(c)
+        // Each drop falls somewhere else the next time, in front of the eye.
+        const far = 0.8 + 11.0 * web.Hash(i, 203 + n % 50)
+        const wide = (web.Hash(i, 260 + n % 50) - 0.5) * far * 1.7
+        const ahead = math.Unit(at(s.Frame.Ahead.X, 0.0, s.Frame.Ahead.Z))
+        const side = math.Cross(at(0.0, 1.0, 0.0), ahead)
+        const spot = math.Add(s.Eye, math.Add(math.Scale(ahead, far), math.Scale(side, wide)))
+        const y = land(spot.X, spot.Z) + 9.0 * (1.0 - f)
+        web.Streak(&s, at(spot.X + (1.0 - f) * 0.7, y, spot.Z), at(-0.012, 0.16, 0.0), at(0.075, 0.095, 0.13), 0.55, 0.0045, 1)
+        i += 1
+    }
+    // Drops jump up where they hit the ground.
+    i = 0
+    while i < many / 4 {
+        const c = t * 2.4 + web.Hash(i, 301)
+        const n = math.Whole(c)
+        const f = c - math.Floor(c)
+        const x = s.Eye.X + s.Frame.Ahead.X * 4.0 + (web.Hash(i, 302 + n % 40) - 0.5) * 9.0
+        const z = s.Eye.Z + s.Frame.Ahead.Z * 4.0 + (web.Hash(i, 350 + n % 40) - 0.5) * 9.0
+        web.Blow(&s, at(x, land(x, z) + 0.02 + 0.22 * f * (1.0 - f), z), at(0.10, 0.13, 0.18), 0.7 * (1.0 - f), 0.016, 3, 0.0)
+        i += 1
+    }
+}
+
+/// Clay hearts that rise and shrink.
+fn hearts(&s web.Scene, m Model, from math.Vec3, age f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 5 {
+        const a = age - f64.From(i) * 0.28
+        if a > 0.0 && a < 2.2 {
+            const size = math.Smooth(0.0, 0.25, a) * (1.0 - math.Smooth(1.5, 2.2, a)) * (0.55 + 0.35 * web.Hash(i, 401))
+            const place = math.Add(from, at((web.Hash(i, 402) - 0.5) * 0.7 + 0.05 * math.Sine(a * 4.0 + f64.From(i)), a * 0.24, (web.Hash(i, 403) - 0.5) * 0.3))
+            cast(&s, m, m.Heart, web.Join(web.Moved(place), web.Join(web.Turned(0.0, 0.5 * math.Sine(a * 3.0), 0.2 * math.Sine(a * 4.0)), web.Grown(size))), at(1.0, 0.16, 0.22), none())
+        }
+        i += 1
+    }
+}
+
+fn butterflies(&s web.Scene, m Model, t f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 7 {
+        const seed = web.Hash(i, 501) * 20.0
+        const d = 3.0 + f64.From(i) * 3.6 + 1.6 * math.Sine(t * 0.5 + seed)
+        // They leave before the dark comes.
+        const flee = math.Smooth(33.0, 36.0, t) * 6.0
+        const c = trail(d, 1.5 * math.Sine(t * 0.6 + seed) + (1.3 if i % 2 == 0 else -1.3))
+        const place = math.Add(c, at(0.0, 0.85 + 0.35 * math.Sine(t * 1.7 + seed) + flee, -flee))
+        i += 1
+        // One that flies right before the lens would hide a face.
+        const size = math.Smooth(2.6, 3.8, math.Length(math.Subtract(place, s.Eye)))
+        if size < 0.02 { continue }
+        const tint = at(0.98, 0.72, 0.16) if i % 3 == 1 else at(0.50, 0.62, 0.98) if i % 3 == 2 else at(0.98, 0.55, 0.70)
+        const flap = 0.35 + 0.95 * math.Magnitude(math.Sine(t * 11.0 + seed))
+        const base = web.Join(web.Moved(place), web.Join(web.Turned(-0.3, t * 0.5 + seed, 0.0), web.Grown(size)))
+        cast(&s, m, m.Shapes[5], web.Join(base, web.TurnZ(flap)), tint, none())
+        cast(&s, m, m.Shapes[5], web.Join(base, web.Join(web.TurnZ(3.14159265 - flap), web.TurnX(3.14159265))), tint, none())
+    }
+}
+
+/// Bits of clay that feet tear out of the ground.
+fn crumbs(&s web.Scene, m Model, from math.Vec3, t f64, strong f64) void {
+    s.Group = 14
+    var i i32 = 0
+    while i < 14 {
+        const c = t * 1.9 + web.Hash(i, 601)
+        const f = c - math.Floor(c)
+        const place = math.Add(from, at((web.Hash(i, 602) - 0.5) * (0.3 + f), 0.05 + 1.3 * f * (1.0 - f) * web.Hash(i, 603), 0.3 + 0.7 * f * web.Hash(i, 604)))
+        cast(&s, m, m.Shapes[6], web.Join(web.Moved(place), web.Grown(0.30 * strong * (1.0 - f * 0.6))), at(0.42, 0.28, 0.17), none())
+        i += 1
+    }
+}
+
+/// What his feet leave behind when he runs.
+fn dash(&s web.Scene, from math.Vec3, d f64, t f64) void {
+    s.Group = 14
+    discard from
+    var i i32 = 0
+    while i < 16 {
+        const n = math.Floor(d / 0.62) - f64.From(i % 8)
+        const p = trail(n * 0.62, 0.1 if math.Whole(n) % 2 == 0 else -0.1)
+        const age = (d - n * 0.62) / 4.55
+        const k = math.Clamp(1.0 - age / 1.1, 0.0, 1.0)
+        web.Blow(&s, math.Add(p, at((web.Hash(i, 611) - 0.5) * 0.4, 0.08 + 0.35 * age, (web.Hash(i, 612) - 0.5) * 0.3)), at(0.16, 0.12, 0.09), 0.30 * k * k, 0.12 + 0.35 * age, 0, web.Hash(i, 613) * 6.0 + t * 0.2)
+        i += 1
+    }
+}
+
+/// The dust of a fall, `age` seconds after it.
+fn dust(&s web.Scene, m Model, at_ math.Vec3, age f64) void {
+    s.Group = 14
+    if age <= 0.0 || age > 3.0 return
+    var i i32 = 0
+    while i < 26 {
+        const a = f64.From(i) * 0.2417
+        const go = 1.0 - math.Exponential(-age * (2.2 + web.Hash(i, 621)))
+        const place = math.Add(onLand(at_.X, at_.Z), at(math.Sine(a) * go * (1.1 + web.Hash(i, 622)), 0.12 + 0.45 * go * web.Hash(i, 623), math.Cosine(a) * go * (1.1 + web.Hash(i, 624))))
+        web.Blow(&s, place, at(0.115, 0.120, 0.150), 0.34 * math.Clamp(1.0 - age / 2.2, 0.0, 1.0), 0.25 + 0.55 * go, 0, a * 3.0)
+        if i < 12 {
+            const h = 2.6 * web.Hash(i, 625)
+            const y = math.Most(0.03, h * age - 4.0 * age * age)
+            const far_ = math.Least(age, 0.7) * (0.8 + 1.4 * web.Hash(i, 626))
+            const bit = math.Add(onLand(at_.X, at_.Z), at(math.Sine(a * 2.1) * far_, y, math.Cosine(a * 2.1) * far_))
+            cast(&s, m, m.Shapes[6], web.Join(web.Moved(bit), web.Grown(0.25 + 0.4 * web.Hash(i, 627))), at(0.15, 0.17, 0.17), none())
+        }
+        i += 1
+    }
+}
+
+/// Pollen in the sun, and ash when it is dark.
+fn drift(&s web.Scene, t f64, dark f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 110 {
+        const far = 1.2 + 9.0 * web.Hash(i, 701)
+        const x = s.Eye.X + s.Frame.Ahead.X * far + (web.Hash(i, 702) - 0.5) * far * 1.6 + 0.4 * math.Sine(t * 0.5 + f64.From(i))
+        const z = s.Eye.Z + s.Frame.Ahead.Z * far + (web.Hash(i, 703) - 0.5) * far * 1.6 + 0.3 * math.Cosine(t * 0.4 + f64.From(i) * 1.7)
+        const up = web.Hash(i, 704) + t * 0.02 * (1.0 + web.Hash(i, 705))
+        const y = land(x, z) + 0.1 + 2.6 * (up - math.Floor(up))
+        const glow = 0.5 + 0.5 * math.Sine(t * 1.7 + f64.From(i) * 2.1)
+        const tint = math.Between(at(1.6, 1.05, 0.42), at(0.10, 0.13, 0.22), dark)
+        web.Blow(&s, at(x, y, z), tint, web.Mix(0.55, 0.25, dark) * (0.35 + 0.65 * glow), 0.008 + 0.010 * web.Hash(i, 706), 1, 0.0)
+        i += 1
+    }
+}
+
+/// Dust and bits of grass where somebody lands.
+fn puffsOf(&s web.Scene, p Pose, c f64) void {
+    s.Group = 14
+    const n = math.Floor(c)
+    const age = (c - n) * 0.68
+    if age > 0.5 return
+    var i i32 = 0
+    while i < 7 {
+        const a = f64.From(i) * 0.9 + n
+        const r = 0.36 + age * 0.7
+        const place = math.Add(onLand(p.At.X, p.At.Z), at(math.Sine(a) * r, 0.05 + age * 0.25, math.Cosine(a) * r))
+        web.Blow(&s, place, at(0.55, 0.40, 0.24), 0.28 * (1.0 - age * 2.0), 0.10 + age * 0.25, 0, a)
+        i += 1
+    }
+}
+
+/// When the light strikes, how strong it is, and where: 0 far away over the hills, 1 the place of the shadow and 2 behind it.
+struct Strike {
+    When f64
+    Loud f64
+    Where i32
+}
+
+fn strikes() [9]Strike {
+    [
+        Strike { When = 40.60 Loud = 0.45 Where = 0 }, Strike { When = 42.95 Loud = 1.00 Where = 1 }, Strike { When = 44.35 Loud = 0.80 Where = 1 }, Strike { When = 45.90 Loud = 0.75 Where = 2 },
+        Strike { When = 47.05 Loud = 0.60 Where = 2 }, Strike { When = 49.35 Loud = 0.70 Where = 2 }, Strike { When = 52.20 Loud = 0.70 Where = 2 }, Strike { When = 55.90 Loud = 0.65 Where = 0 },
+        Strike { When = 59.70 Loud = 0.45 Where = 0 }
+    ]
+}
+
+/// How bright one strike is some time after it. It flares twice and no more, so that it never flickers fast.
+fn flare(age f64) f64 {
+    if age < 0.0 || age > 1.2 return 0.0
+    math.Smooth(0.0, 0.03, age) * (0.80 * math.Exponential(-age * 11.0) + 0.55 * math.Smooth(0.17, 0.21, age) * math.Exponential(-math.Most(0.0, age - 0.19) * 5.5))
+}
+
+/// How much light the storm gives at a moment.
+fn flashAt(t f64) f64 {
+    if t < 40.0 || t > 62.0 return 0.0
+    var sum f64 = 0.0
+    for one in strikes() { sum += one.Loud * flare(t - one.When) }
+    math.Clamp(sum, 0.0, 1.0)
+}
+
+/// How far the sky is open.
+fn riftAt(t f64) f64 { math.Smooth(42.45, 44.4, t) * (1.0 - math.Smooth(56.0, 64.0, t)) }
+
+/// The way from the two to the middle of the hole.
+fn riftWay() math.Vec3 {
+    const d = meetD() + 6.6
+    const from = trail(meetD() - 3.0, 0.0)
+    const to = trail(d, 0.0)
+    math.Unit(at(to.X - from.X, 8.2, to.Z - from.Z))
+}
+
+/// A bolt goes down in many small steps. Each step wanders, and some of them send out an arm.
+fn bolt(&s web.Scene, from math.Vec3, to math.Vec3, many i32, thick f64, wild f64, seed i32, light f64, arms bool) void {
+    const line = math.Subtract(to, from)
+    const long = math.Length(line)
+    const way = math.Scale(line, 1.0 / long)
+    const side = across(at(0.0, 0.0, 1.0), way)
+    const other = math.Cross(way, side)
+    var old = from
+    var i i32 = 1
+    while i <= many {
+        const u = f64.From(i) / f64.From(many)
+        const loose = wild * long * (math.Smooth(0.0, 0.40, u) * (1.0 - math.Smooth(0.90, 1.0, u)) if arms else math.Root(u))
+        const row = f64.From(seed) * 3.7
+        const x = loose * (1.10 * (web.Fog(u * 5.0, row, 1.5) - 0.5) + 0.42 * (web.Fog(u * 13.0, row, 8.5) - 0.5) + 0.13 * (web.Hash(i, seed + 1) - 0.5))
+        const y = loose * (1.10 * (web.Fog(u * 5.0, row, 21.5) - 0.5) + 0.42 * (web.Fog(u * 13.0, row, 28.5) - 0.5) + 0.13 * (web.Hash(i, seed + 3) - 0.5))
+        const next = math.Add(math.Add(from, math.Scale(line, u)), math.Add(math.Scale(side, x), math.Scale(other, y)))
+        const half = math.Scale(math.Subtract(next, old), 0.95)
+        const middle = math.Between(old, next, 0.5)
+        const thin = thick if arms else thick * (1.1 - u)
+        web.Streak(&s, middle, half, math.Scale(at(1.0, 1.05, 1.25), 20.0 * light), 1.0, thin, 1)
+        web.Streak(&s, middle, half, math.Scale(at(0.30, 0.42, 1.10), 2.6 * light), 0.9, thin * 7.0, 1)
+        if arms && i % 7 == 4 && i < many - 5 {
+            const out = math.Add(math.Scale(side, (web.Hash(i, seed + 4) - 0.5) * 1.7), math.Add(math.Scale(other, (web.Hash(i, seed + 5) - 0.5) * 1.7), way))
+            bolt(&s, next, math.Add(next, math.Scale(math.Unit(out), long * (0.13 + 0.17 * web.Hash(i, seed + 6)))), 7, thick * 0.55, 0.22, seed + 11 * i, light * 0.6, false)
+        }
+        old = next
+        i += 1
+    }
+}
+
+fn lightning(&s web.Scene, t f64) void {
+    if t < 40.0 || t > 62.0 return
+    s.Group = 12
+    const home = trail(meetD() + 6.6, 0.0)
+    const way = riftWay()
+    const flat_ = math.Unit(at(way.X, 0.0, way.Z))
+    const side = at(flat_.Z, 0.0, -flat_.X)
+    var seed i32 = 820
+    for one in strikes() {
+        const light = one.Loud * flare(t - one.When)
+        seed += 40
+        if light < 0.012 { continue }
+        if one.Where == 1 {
+            // Out of the hole, down to the place where the shadow comes out.
+            const top = math.Add(home, math.Add(math.Scale(flat_, 34.0), at(0.0, 44.0, 0.0)))
+            bolt(&s, top, home, 40, 0.050, 0.30, seed, light, true)
+            web.Blow(&s, math.Add(home, at(0.0, 0.25, 0.0)), math.Scale(at(0.45, 0.60, 1.30), 5.0 * light), 0.8, 2.6, 1, 0.0)
+            web.Shine(&s, math.Add(home, at(0.0, 2.2, 0.0)), math.Scale(at(0.55, 0.70, 1.30), 260.0 * light), 26.0)
+        }
+        if one.Where == 2 {
+            const k = 1.0 if seed % 80 == 20 else -1.0
+            const foot = math.Add(home, math.Add(math.Scale(flat_, 62.0), math.Scale(side, k * (17.0 + 9.0 * web.Hash(seed, 3)))))
+            const top = math.Add(home, math.Add(math.Scale(flat_, 60.0), math.Add(math.Scale(side, k * 7.0), at(0.0, 62.0, 0.0))))
+            bolt(&s, top, at(foot.X, foot.Y + 1.0, foot.Z), 40, 0.115, 0.34, seed, light, true)
+        }
+    }
+}

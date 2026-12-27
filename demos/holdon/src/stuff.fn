@@ -1,0 +1,141 @@
+package strata.holdon
+
+/// Paints the clay: 0 was pressed by fingers, 1 is grass made with a brush, 2 is polished, 3 is the shadow and 4 is earth.
+fn paintText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float cloud(vec2 p, vec2 per) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 a = mod(i, per), b = mod(i + 1.0, per);
+    return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+float clouds(vec2 u, float n) { return 0.5 * cloud(u * n, vec2(n)) + 0.3 * cloud(u * n * 2.0, vec2(n * 2.0)) + 0.2 * cloud(u * n * 4.0, vec2(n * 4.0)); }
+
+/* The print of a finger: fine arches in a soft hollow. */
+vec2 prints(vec2 u, float n) {
+    vec2 cell = floor(u * n), best = vec2(0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 g = cell + vec2(x, y), id = mod(g, vec2(n));
+        if (hash(id + 5.0) < 0.45) continue;
+        vec2 p = u * n - g - 0.5 - (vec2(hash(id), hash(id + 9.0)) - 0.5) * 0.7;
+        float a = hash(id + 3.0) * 6.283;
+        p = mat2(cos(a), sin(a), -sin(a), cos(a)) * p;
+        float d = length(p * vec2(1.5, 1.05));
+        if (d > 0.62) continue;
+        float inside = smoothstep(0.62, 0.36, d), arch = length(p * vec2(1.0, 0.62) + vec2(0, 0.22));
+        best = max(best, vec2(inside, inside * (0.5 + 0.5 * sin(arch * 88.0))));
+    }
+    return best;
+}
+
+void main() {
+    vec2 u = spot;
+    int m = modes.x;
+    float big = clouds(u, 4.0), fine = clouds(u + 0.37, 24.0), grain = hash(floor(u * 512.0));
+    float tone = 0.97 + 0.06 * big, high = 0.5, rough = 0.6;
+    vec2 p = prints(u, 5.0);
+    if (m == 6 || m == 10) {
+        high = 0.5 + 0.2 * (fine - 0.5);
+        rough = 0.72;
+        tone = 0.94 + 0.12 * big;
+    } else if (m == 7) {
+        high = 0.5 + 0.2 * (fine - 0.5);
+        rough = 0.50 + 0.15 * big;
+        tone = 0.92 + 0.16 * fine;
+    } else if (m == 9) {
+        high = 0.5;
+        rough = 0.55;
+        tone = 0.95 + 0.1 * fine;
+    } else if (m == 8) {
+        /* Threads go over and under each other. */
+        vec2 q = u * 48.0, c = floor(q), f = fract(q) - 0.5;
+        bool over = mod(c.x + c.y, 2.0) < 1.0;
+        float a = over ? f.x : f.y, b = over ? f.y : f.x;
+        high = 0.30 + 0.45 * sqrt(max(0.25 - a * a, 0.0)) * 2.0 * (1.0 - 0.5 * abs(b)) + 0.08 * (fine - 0.5);
+        rough = 0.86;
+        tone = 0.86 + 0.16 * high + 0.06 * (big - 0.5);
+    } else if (m == 0) {
+        high = 0.55 + 0.30 * (big - 0.5) - 0.13 * p.x + 0.055 * p.y + 0.06 * fine;
+        rough = 0.52 + 0.12 * fine;
+        tone *= 0.97 + 0.03 * p.y;
+    } else if (m == 1) {
+        /* Short strokes in all directions. */
+        float s = 0.0;
+        for (int i = 0; i < 3; i++) {
+            float n = 13.0 + float(i) * 6.0;
+            vec2 q = u * n, c = floor(q);
+            float a = hash(mod(c, vec2(n)) + float(i) * 7.0) * 3.14;
+            vec2 f = fract(q) - 0.5;
+            f = mat2(cos(a), sin(a), -sin(a), cos(a)) * f;
+            s = max(s, smoothstep(0.17, 0.02, abs(f.x)) * smoothstep(0.5, 0.25, abs(f.y)) * (0.6 + 0.4 * hash(mod(c, vec2(n)) + 1.0)));
+        }
+        high = 0.32 + 0.42 * s + 0.2 * (big - 0.5) + 0.05 * fine;
+        rough = 0.78;
+        tone = 0.84 + 0.16 * big + 0.14 * s;
+    } else if (m == 2) {
+        high = 0.5 + 0.02 * big;
+        rough = 0.24;
+    } else if (m == 5) {
+        /* Clay that was smoothed with a wet finger. */
+        vec2 q = prints(u + 0.31, 3.0);
+        high = 0.5 + 0.16 * (big - 0.5) + 0.05 * (fine - 0.5) - 0.05 * q.x + 0.006 * q.y;
+        rough = 0.50 + 0.10 * fine;
+        tone = 0.985 + 0.03 * big;
+    } else if (m == 3) {
+        high = 0.5 + 0.5 * (big - 0.5) + 0.12 * fine;
+        rough = 0.42 + 0.3 * big;
+        tone = 0.8 + 0.4 * big;
+    } else {
+        /* Earth that many feet have pressed, with small round stones in it. */
+        float stone = 0.0, shade = 0.0;
+        for (int i = 0; i < 2; i++) {
+            float n = 9.0 + float(i) * 12.0;
+            vec2 q = u * n, c = floor(q);
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+                vec2 id = mod(c + vec2(x, y), vec2(n)) + float(i) * 31.0;
+                if (hash(id + 2.0) < 0.62) continue;
+                vec2 d = q - c - vec2(x, y) - 0.5 - 0.6 * (vec2(hash(id), hash(id + 7.0)) - 0.5);
+                float a = hash(id + 4.0) * 3.14, size = 0.16 + 0.24 * hash(id + 6.0);
+                d = mat2(cos(a), sin(a), -sin(a), cos(a)) * d;
+                float r = length(d * vec2(1.0, 1.35)) / size, h = sqrt(max(1.0 - r * r, 0.0)) * (0.55 + 0.45 * hash(id + 8.0));
+                if (h > stone) { stone = h; shade = hash(id + 11.0); }
+            }
+        }
+        high = 0.36 + 0.30 * (big - 0.5) + 0.22 * (fine - 0.5) + 0.05 * grain + 0.30 * stone;
+        rough = 0.86 - 0.18 * stone;
+        tone = mix(0.80 + 0.22 * big + 0.10 * fine, 0.92 + 0.45 * shade, smoothstep(0.05, 0.35, stone));
+    }
+    result = vec4(sqrt(vec3(0.5) * tone * (0.985 + 0.03 * grain)), 1);
+#ifdef HEIGHT
+    result = vec4(high, rough, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// Turns the heights into slopes.
+fn cutText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+void main() {
+    vec2 e = 1.0 / vec2(textureSize(firstMap, 0));
+    float a = texture(firstMap, spot + vec2(e.x, 0)).r - texture(firstMap, spot - vec2(e.x, 0)).r;
+    float b = texture(firstMap, spot + vec2(0, e.y)).r - texture(firstMap, spot - vec2(0, e.y)).r;
+    vec2 slope = -vec2(a, b) * 7.0;
+    vec4 here = texture(firstMap, spot);
+    result = vec4(clamp(slope, -1.0, 1.0) * 0.5 + 0.5, 0.82 + 0.18 * smoothstep(0.2, 0.55, here.r), here.g);
+}
+")
+    }
+}

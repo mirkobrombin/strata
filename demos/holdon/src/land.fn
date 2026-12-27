@@ -1,0 +1,437 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// Something that stands on the ground.
+@layout(c)
+struct Thing {
+    /// 0 to 2 are trees, 3 a flower, 4 grass, 5 a rock and 6 a mushroom.
+    Kind i32
+    At math.Vec3
+    Size f64
+    Yaw f64
+    Tint math.Vec3
+    Seed f64
+}
+
+/// The middle of the path at a distance from the house.
+fn pathX(z f64) f64 { 1.5 * math.Sine(z * 0.13) + 0.7 * math.Sine(z * 0.31 + 1.0) }
+
+/// Where the meadow ends.
+fn cliff() f64 { 66.0 }
+
+/// The height of the ground.
+fn land(x f64, z f64) f64 {
+    const side = math.Magnitude(x - pathX(math.Clamp(z, -20.0, 70.0)))
+    const hills = 1.5 * math.Sine(x * 0.11 + 1.3) * math.Sine(z * 0.09 + 0.5) + 0.55 * math.Sine(x * 0.27 + z * 0.21)
+    const rise = math.Smooth(5.0, 26.0, side)
+    var y = hills * rise + 1.8 * rise * rise + 0.10 * math.Sine(z * 0.35) * (1.0 - rise)
+    const edge = cliff() + 1.2 * math.Sine(x * 0.45) + 0.6 * math.Sine(x * 1.1)
+    const fall = math.Smooth(edge, edge + 2.6, z)
+    const low = -8.5 + 0.35 * math.Sine(x * 0.3) * math.Sine(z * 0.27) + 5.0 * math.Smooth(10.0, 40.0, math.Magnitude(x + 2.0))
+    y = web.Mix(y, low, fall)
+    y
+}
+
+fn onLand(x f64, z f64) math.Vec3 { at(x, land(x, z), z) }
+
+fn landOut(x f64, z f64) math.Vec3 {
+    const e = 0.15
+    math.Unit(at(land(x - e, z) - land(x + e, z), 2.0 * e, land(x, z - e) - land(x, z + e)))
+}
+
+fn landPaint(x f64, z f64, out math.Vec3) u32 {
+    const n = web.Fog(x * 0.35, 3.0, z * 0.35)
+    const far = math.Smooth(cliff() - 1.0, cliff() + 3.0, z)
+    const near = math.Magnitude(x - pathX(z)) + (n - 0.5) * 0.7
+    // Beyond the cliff the color has gone.
+    var green = math.Between(at(0.10, 0.22, 0.030), at(0.17, 0.29, 0.045), n)
+    green = math.Between(green, at(0.10, 0.12, 0.11), far)
+    if out.Y < 0.72 return made(0.50 - 0.28 * far, 0.30 - 0.10 * far, 0.20, 4)
+    if near < 0.85 return made(0.58 - 0.20 * far, 0.38 - 0.04 * far, 0.20 + 0.14 * far, 4)
+    made(green.X, green.Y, green.Z, 1)
+}
+
+/// The ground, finer near the path.
+fn sculptLand(&s web.Scene, &c web.Clay) void {
+    var strip i32 = 0
+    while strip < 7 {
+        const z0 = -28.0 + f64.From(strip) * 28.0
+        const first = c.Count
+        var j i32 = 0
+        while j <= 70 {
+            const z = z0 + f64.From(j) * 0.4
+            var i i32 = 0
+            while i <= 130 {
+                const u = f64.From(i) / 65.0 - 1.0
+                const x = pathX(math.Clamp(z, -20.0, 70.0)) + u * 9.0 + u * u * u * 62.0
+                const p = onLand(x, z)
+                const out = landOut(x, z)
+                // Fingers have pressed the clay everywhere.
+                const dent = (web.Fog(x * 1.7, 1.0, z * 1.7) - 0.5) * 0.10
+                discard web.Spot(&c, math.Add(p, at(0.0, dent, 0.0)), out, 1.0, landPaint(x, z, out), 0)
+                i += 1
+            }
+            j += 1
+        }
+        j = 0
+        while j < 70 {
+            var i i32 = 0
+            while i < 130 {
+                const a = first + web.Place(f64.From(j * 131 + i))
+                web.Quad(&c, a, a + 131, a + 132, a + 1, false)
+                i += 1
+            }
+            j += 1
+        }
+        web.Seal(&s, &c)
+        strip += 1
+    }
+}
+
+/// Trees with leaves. The ones for far away have fewer and larger leaves.
+fn sculptTree(&c web.Clay, kind i32, away bool) i32 {
+    const bark = made(0.46, 0.34, 0.26, 4)
+    const leaf = made(1.0, 1.0, 1.0, 7)
+    c.Fray = 0.0
+    if kind == 0 {
+        web.Limb(&c, 0, bark, at(0.0, -0.2, 0.0), at(0.06, 1.3, 0.0), 0.20, 0.13, 0.05)
+        for a in [0.3, 2.3, 4.4] {
+            web.Limb(&c, 0, bark, at(0.0, 0.12, 0.0), at(math.Sine(a) * 0.42, -0.10, math.Cosine(a) * 0.42), 0.12, 0.04, 0.12)
+            web.Limb(&c, 0, bark, at(0.05, 1.15, 0.0), at(math.Sine(a) * 0.62, 1.85, math.Cosine(a) * 0.62), 0.09, 0.05, 0.08)
+        }
+        web.Ball(&c, 0, leaf, at(0.0, 2.30, 0.0), 0.72, 0.05)
+        var i i32 = 0
+        while i < 8 {
+            const a = f64.From(i) * 2.399
+            const y = 1.78 + 0.13 * f64.From(i)
+            const r = 0.68 - 0.055 * f64.From(i)
+            web.Ball(&c, 0, leaf, at(math.Sine(a) * r, y, math.Cosine(a) * r), 0.46 - 0.015 * f64.From(i), 0.08)
+            i += 1
+        }
+        web.Ball(&c, 0, leaf, at(0.05, 2.95, -0.05), 0.42, 0.10)
+    }
+    if kind == 1 {
+        web.Limb(&c, 0, bark, at(0.0, -0.2, 0.0), at(0.0, 1.2, 0.0), 0.14, 0.09, 0.05)
+        var i i32 = 0
+        while i < 6 {
+            const t_ = f64.From(i)
+            const y = 0.55 + t_ * 0.46
+            const r = 0.92 - t_ * 0.135
+            web.Limb(&c, 0, leaf, at(0.0, y, 0.0), at(0.0, y + 0.62, 0.0), r * 0.66, 0.05, 0.02)
+            var j i32 = 0
+            while j < 7 {
+                const a = f64.From(j) * 0.8976 + t_ * 0.6
+                web.Limb(&c, 0, leaf, at(0.0, y + 0.18, 0.0), at(math.Sine(a) * r, y - 0.14, math.Cosine(a) * r), 0.16, 0.05, 0.08)
+                j += 1
+            }
+            i += 1
+        }
+    }
+    if kind == 2 {
+        web.Limb(&c, 0, bark, at(0.0, -0.2, 0.0), at(-0.04, 2.2, 0.0), 0.12, 0.07, 0.05)
+        var i i32 = 0
+        while i < 9 {
+            const a = f64.From(i) * 2.399
+            const y = 1.75 + 0.24 * f64.From(i)
+            const r = 0.36 * math.Sine(3.0 * (f64.From(i) + 0.8) / 9.6)
+            web.Egg(&c, 0, leaf, at(math.Sine(a) * r - 0.04, y, math.Cosine(a) * r), at(0.17 + 0.62 * r, 0.40, 0.17 + 0.62 * r), 0.12)
+            i += 1
+        }
+    }
+    web.Sculpt(&c, at(-1.35, -0.1, -1.35), at(1.35, 4.3, 1.35), 0.105 if away else 0.052)
+    if away {
+        web.Leaves(&c, 0, 7, 1.0, 0.30 if kind != 1 else 0.24, 0.10, 81)
+    } else {
+        web.Leaves(&c, 0, 7, 1.0, 0.155 if kind != 1 else 0.125, 0.14, 91)
+        web.Leaves(&c, 0, 7, 0.5, 0.125 if kind != 1 else 0.105, 0.16, 97)
+    }
+    web.Bake(&c)
+}
+
+/// One blade: two bars and a tip that bends away.
+fn blade(&c web.Clay, root math.Vec3, turn f64, high f64, wide f64, bend f64, tone f64) void {
+    const side = at(math.Cosine(turn), 0.0, -math.Sine(turn))
+    const out = at(math.Sine(turn), 0.0, math.Cosine(turn))
+    const n = math.Unit(math.Add(at(0.0, 1.0, 0.0), math.Scale(out, 0.55)))
+    const low = math.Between(at(0.040, 0.125, 0.018), at(0.075, 0.165, 0.022), tone)
+    const top = math.Between(at(0.27, 0.56, 0.070), at(0.62, 0.72, 0.13), tone * tone)
+    const middle = math.Add(root, math.Add(at(0.0, high * 0.55, 0.0), math.Scale(out, bend * 0.32)))
+    const tip = math.Add(root, math.Add(at(0.0, high * 0.96, 0.0), math.Scale(out, bend)))
+    const half = math.Between(low, top, 0.55)
+    const swing = high / 0.26
+    const a = web.Spot(&c, math.Subtract(root, math.Scale(side, wide)), n, 0.35, made(low.X, low.Y, low.Z, 9), 0)
+    discard web.Spot(&c, math.Add(root, math.Scale(side, wide)), n, 0.35, made(low.X, low.Y, low.Z, 9), 0)
+    const rig = web.PackBytes(0.0, 0.0, 1.0, math.Clamp(0.10 * swing, 0.0, 1.0))
+    discard web.Spot(&c, math.Add(middle, math.Scale(side, wide * 0.72)), n, 0.8, made(half.X, half.Y, half.Z, 9), rig)
+    discard web.Spot(&c, math.Subtract(middle, math.Scale(side, wide * 0.72)), n, 0.8, made(half.X, half.Y, half.Z, 9), rig)
+    const e = web.Spot(&c, tip, n, 1.0, made(top.X, top.Y, top.Z, 9), web.PackBytes(0.0, 0.0, 1.0, math.Clamp(0.30 * swing, 0.0, 1.0)))
+    for back in [false, true] {
+        web.Quad(&c, a, a + 1, a + 2, a + 3, back)
+        if back { web.Trace(&c, a + 3, e, a + 2) } else { web.Trace(&c, a + 3, a + 2, e) }
+    }
+}
+
+/// A square of meadow with its middle in the origin.
+fn sculptGrass(&c web.Clay, size f64, many i32, wide f64, seed i32) i32 {
+    var i i32 = 0
+    while i < many {
+        const x = (web.Hash(i, seed) - 0.5) * size
+        const z = (web.Hash(i, seed + 1) - 0.5) * size
+        // Blades stand in clumps of one height and one color.
+        const clump = web.Fog(x * 3.1 + 7.0, f64.From(seed), z * 3.1 + 3.0)
+        const high = 0.075 + 0.15 * clump + 0.07 * web.Hash(i, seed + 2)
+        blade(&c, at(x, -0.015, z), web.Hash(i, seed + 3) * 6.2832, high, wide * (0.7 + 0.6 * web.Hash(i, seed + 4)), high * (0.25 + 0.75 * web.Hash(i, seed + 5)), 0.35 * web.Hash(i, seed + 6) + 0.65 * clump)
+        i += 1
+    }
+    web.Bake(&c)
+}
+
+/// 0 is a tuft of grass, 1 a rock, 2 a mushroom, 3 a square of meadow, 4 a log, 5 a wing, 6 a pebble of clay and 7 a mountain.
+fn sculptThing(&c web.Clay, which i32) i32 {
+    const plain = clay(1.0, 1.0, 1.0)
+    c.Fray = 0.0
+    if which == 0 return sculptGrass(&c, 0.42, 70, 0.0055, 131)
+    if which == 1 {
+        web.Egg(&c, 0, plain, at(0.0, 0.18, 0.0), at(0.45, 0.32, 0.36), 0.0)
+        web.Egg(&c, 0, plain, at(0.26, 0.10, 0.18), at(0.26, 0.20, 0.24), 0.08)
+        web.Sculpt(&c, at(-0.52, -0.16, -0.45), at(0.60, 0.56, 0.50), 0.030)
+    }
+    if which == 2 {
+        web.Limb(&c, 0, clay(0.96, 0.90, 0.78), at(0.0, -0.02, 0.0), at(0.0, 0.15, 0.0), 0.040, 0.030, 0.0)
+        web.Egg(&c, 0, plain, at(0.0, 0.17, 0.0), at(0.115, 0.080, 0.115), 0.005)
+        for a in [0.4, 1.9, 3.3, 4.9] { web.Stain(&c, clay(1.0, 0.95, 0.88), at(math.Sine(a) * 0.075, 0.215, math.Cosine(a) * 0.075), 0.026, 0.004, 0.0) }
+        web.Sculpt(&c, at(-0.13, -0.03, -0.13), at(0.13, 0.27, 0.13), 0.0085)
+    }
+    if which == 3 return sculptGrass(&c, 1.12, 560, 0.0062, 141)
+    if which == 4 {
+        web.Drum(&c, 0, made(0.42, 0.24, 0.14, 4), at(-1.25, 0.26, 0.0), at(1.25, 0.26, 0.0), 0.27, 0.05, 0.0)
+        web.Limb(&c, 0, made(0.42, 0.24, 0.14, 4), at(0.5, 0.42, 0.0), at(0.7, 0.72, 0.10), 0.08, 0.06, 0.05)
+        for k in [-1.0, 1.0] { web.Stain(&c, clay(0.86, 0.64, 0.40), at(k * 1.32, 0.26, 0.0), 0.22, 0.02, 0.0) }
+        web.Sculpt(&c, at(-1.4, -0.05, -0.35), at(1.4, 0.85, 0.35), 0.027)
+    }
+    if which == 5 {
+        web.Egg(&c, 0, plain, at(0.050, 0.0, 0.025), at(0.050, 0.006, 0.042), 0.004)
+        web.Egg(&c, 0, plain, at(0.036, 0.0, -0.035), at(0.034, 0.006, 0.030), 0.004)
+        web.Sculpt(&c, at(-0.01, -0.012, -0.075), at(0.11, 0.012, 0.08), 0.0034)
+    }
+    if which == 6 {
+        web.Ball(&c, 0, plain, none(), 0.10, 0.0)
+        web.Sculpt(&c, at(-0.12, -0.12, -0.12), at(0.12, 0.12, 0.12), 0.012)
+    }
+    if which == 7 {
+        web.Limb(&c, 0, plain, at(0.0, -0.1, 0.0), at(0.04, 1.0, 0.0), 0.62, 0.05, 0.0)
+        web.Limb(&c, 0, plain, at(0.45, -0.1, 0.1), at(0.40, 0.62, 0.05), 0.42, 0.04, 0.06)
+        web.Limb(&c, 0, plain, at(-0.48, -0.1, 0.0), at(-0.42, 0.50, 0.05), 0.44, 0.05, 0.06)
+        web.Limb(&c, 0, plain, at(-0.1, -0.1, 0.4), at(-0.12, 0.34, 0.36), 0.34, 0.05, 0.06)
+        web.Sculpt(&c, at(-1.1, -0.05, -0.8), at(1.1, 1.12, 0.95), 0.024)
+    }
+    web.Bake(&c)
+}
+
+/// The house where the two live.
+fn sculptHouse(&c web.Clay) i32 {
+    const wall = clay(0.98, 0.86, 0.66)
+    const roof = clay(0.80, 0.24, 0.16)
+    c.Fray = 0.002
+    web.Brick(&c, 0, wall, at(0.0, 0.85, 0.0), at(1.10, 0.86, 0.90), 0.18, 0.0, 0.0)
+    web.Limb(&c, 0, roof, at(0.0, 1.75, 0.0), at(0.10, 2.95, 0.0), 1.30, 0.10, 0.03)
+    web.Brick(&c, 0, roof, at(0.0, 0.70, 0.0), at(2.0, 1.02, 2.0), 0.0, 0.0, 0.02)
+    web.Carve(&c)
+    web.Brick(&c, 0, wall, at(0.0, 0.85, 0.0), at(1.10, 0.86, 0.90), 0.18, 0.0, 0.0)
+    web.Limb(&c, 0, clay(0.55, 0.40, 0.36), at(0.62, 2.0, -0.2), at(0.64, 2.95, -0.2), 0.16, 0.15, 0.02)
+    web.Brick(&c, 0, clay(0.22, 0.50, 0.58), at(-0.32, 0.55, 0.93), at(0.30, 0.60, 0.07), 0.06, 0.0, 0.0)
+    web.Ball(&c, 0, clay(1.0, 0.75, 0.2), at(-0.12, 0.55, 1.02), 0.045, 0.0)
+    web.Ring(&c, 0, clay(0.62, 0.34, 0.18), at(0.52, 0.98, 0.95), at(0.0, 0.0, 1.0), 0.24, 0.05, 0.0)
+    web.Stain(&c, clay(1.0, 0.80, 0.30), at(0.52, 0.98, 0.98), 0.20, 0.01, 0.0)
+    web.Sculpt(&c, at(-1.6, -0.12, -1.6), at(1.6, 3.2, 1.6), 0.030)
+    web.Bake(&c)
+}
+
+fn put(&m Model, kind i32, x f64, z f64, size f64, yaw f64, tint math.Vec3, seed f64) void {
+    if m.ThingCount >= 1500 return
+    // SAFETY: The host owns room for 1500 things.
+    unsafe { *(m.Things + m.ThingCount) = Thing { Kind = kind At = onLand(x, z) Size = size Yaw = yaw Tint = tint Seed = seed } }
+    m.ThingCount += 1
+}
+
+fn thingAt(m Model, i usize) Thing {
+    // SAFETY: Callers stay below the number of things.
+    unsafe { return *(m.Things + i) }
+}
+
+/// The squares of grass around the eye: fine ones close by, coarse ones further away.
+fn lawn(&s web.Scene, m Model, gloom f64) void {
+    s.Group = 5
+    var pass i32 = 0
+    while pass < 3 {
+        const cell = 1.0 if pass == 0 else 2.6 if pass == 1 else 5.2
+        const reach = 13.0 if pass == 0 else 27.0 if pass == 1 else 62.0
+        const mesh = m.Shapes[3] if pass == 0 else m.Heart + pass
+        const n = math.Whole(reach / cell)
+        const cx = math.Whole(math.Floor((s.Eye.X + s.Frame.Ahead.X * reach * 0.45) / cell))
+        const cz = math.Whole(math.Floor((s.Eye.Z + s.Frame.Ahead.Z * reach * 0.45) / cell))
+        var j = -n
+        while j <= n {
+            var i = -n
+            while i <= n {
+                const a = cx + i
+                const b = cz + j
+                i += 1
+                const x = (f64.From(a) + 0.5) * cell
+                const z = (f64.From(b) + 0.5) * cell
+                const dx = x - s.Eye.X
+                const dz = z - s.Eye.Z
+                const gap = math.Root(dx * dx + dz * dz)
+                if gap > reach || pass == 1 && gap < 10.5 || pass == 2 && gap < 24.0 { continue }
+                if dx * s.Frame.Ahead.X + dz * s.Frame.Ahead.Z < -cell { continue }
+                if math.Magnitude(z - cliff() - 1.6) < 1.0 + cell * 0.6 { continue }
+                const off = math.Magnitude(x - pathX(z))
+                if off < 0.86 + cell * 0.5 { continue }
+                const here = land(x, z)
+                const e = cell * 0.4
+                // No blades on the steep side of the cliff: they would stand in the air.
+                if math.Magnitude(land(x + e, z) - here) + math.Magnitude(land(x, z + e) - here) > 0.8 * e || math.Magnitude(land(x, z - e) - here) > 0.8 * e { continue }
+                const k = web.Hash(a + 500, b + 500)
+                // The square leans with the ground, and turns so that no two look the same.
+                const lay = web.Rigid { A = at(1.0, (land(x + e, z) - here) / e, 0.0) B = at(0.0, 0.8 + 0.45 * k, 0.0) C = at(0.0, (land(x, z + e) - here) / e, 1.0) T = at(x, here, z) }
+                const turn = web.TurnY(math.Floor(k * 3.99) * 1.5707963)
+                const dead = math.Smooth(cliff() - 2.0, cliff() + 3.0, z)
+                const tint = math.Between(math.Between(at(0.86, 0.94, 0.80), at(1.16, 1.06, 0.94), web.Fog(x * 0.16, 2.0, z * 0.16)), at(0.50, 0.42, 0.60), dead)
+                field_(&s, m, mesh, web.Join(lay, turn), math.Between(tint, math.Scale(tint, 0.75), gloom), cell * 0.9)
+            }
+            j += 1
+        }
+        pass += 1
+    }
+}
+
+/// Shows a solid that is part of the ground: it casts no shadow, and nobody draws it when no one sees it.
+fn field_(&s web.Scene, m Model, mesh i32, now web.Rigid, tint math.Vec3, reach f64) void {
+    discard m
+    web.Stand(&s, web.Solid {
+        Mesh = mesh Material = -1 Now = now Before = now Tint = tint Glow = none() Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = reach Quiet = 1
+    })
+}
+
+fn flowerTint(k f64) math.Vec3 {
+    if k < 0.30 return at(0.98, 0.95, 0.90)
+    if k < 0.55 return at(0.98, 0.42, 0.55)
+    if k < 0.78 return at(0.55, 0.45, 0.95)
+    at(1.0, 0.66, 0.12)
+}
+
+/// Chooses where everything stands.
+fn plant(&m Model) void {
+    var i i32 = 0
+    while i < 230 {
+        const z = -24.0 + web.Hash(i, 1) * 88.0
+        const side = -1.0 if web.Hash(i, 2) < 0.5 else 1.0
+        const off = 3.6 + web.Hash(i, 3) * web.Hash(i, 3) * 34.0
+        const kind i32 = 0 if web.Hash(i, 4) < 0.42 else 1 if web.Hash(i, 4) < 0.72 else 2
+        const k = web.Hash(i, 5)
+        const tint = math.Between(at(0.13, 0.34, 0.055), at(0.42, 0.52, 0.075), k) if web.Hash(i, 6) < 0.80 else math.Between(at(0.90, 0.36, 0.040), at(0.95, 0.42, 0.50), k)
+        const x = pathX(z) + side * off
+        i += 1
+        // The shadow needs room.
+        if z > 20.0 && z < 42.0 && off < 9.5 || off < 5.5 && z > 42.0 { continue }
+        put(&m, kind, x, z, web.Mix(0.75, 1.45, web.Hash(i, 7)), web.Hash(i, 8) * 6.28, tint, web.Hash(i, 9))
+    }
+    i = 0
+    while i < 620 {
+        const z = -10.0 + web.Hash(i, 11) * 75.0
+        const side = -1.0 if web.Hash(i, 12) < 0.5 else 1.0
+        const x = pathX(z) + side * (0.78 + web.Hash(i, 13) * 0.55)
+        put(&m, 4, x, z, web.Mix(0.8, 1.5, web.Hash(i, 14)), web.Hash(i, 15) * 6.28, math.Between(at(0.90, 0.95, 0.85), at(1.15, 1.05, 0.95), web.Hash(i, 16)), web.Hash(i, 17))
+        i += 1
+    }
+    i = 0
+    while i < 260 {
+        const z = -8.0 + web.Hash(i, 21) * 72.0
+        const side = -1.0 if web.Hash(i, 22) < 0.5 else 1.0
+        const x = pathX(z) + side * (1.0 + web.Hash(i, 23) * web.Hash(i, 23) * 7.0)
+        put(&m, 3, x, z, web.Mix(0.95, 1.6, web.Hash(i, 24)), web.Hash(i, 25) * 1.6 - 0.8 + 3.14, flowerTint(web.Hash(i, 26)), web.Hash(i, 27))
+        i += 1
+    }
+    i = 0
+    while i < 70 {
+        const z = -10.0 + web.Hash(i, 31) * 118.0
+        const side = -1.0 if web.Hash(i, 32) < 0.5 else 1.0
+        const x = pathX(math.Least(z, 70.0)) + side * (1.7 + web.Hash(i, 33) * 9.0)
+        const gone = z > cliff()
+        i += 1
+        if math.Magnitude(z - cliff() - 1.5) < 3.0 || side < 0.0 && z > 27.0 && z < 66.0 { continue }
+        const kind i32 = 5 if web.Hash(i, 34) < 0.7 || gone else 6
+        const tint = at(0.25, 0.24, 0.28) if gone else at(0.62, 0.58, 0.55) if kind == 5 else at(0.90, 0.20, 0.14)
+        put(&m, kind, x, z, web.Mix(0.6, 1.5, web.Hash(i, 35)), web.Hash(i, 36) * 6.28, tint, web.Hash(i, 37))
+    }
+    // Dead trees stand in the valley.
+    i = 0
+    while i < 26 {
+        const z = 80.0 + web.Hash(i, 41) * 60.0
+        const side = -1.0 if web.Hash(i, 42) < 0.5 else 1.0
+        put(&m, 1, pathX(z) + side * (6.5 + web.Hash(i, 43) * 20.0), z, web.Mix(0.6, 1.15, web.Hash(i, 44)), web.Hash(i, 45) * 6.28, at(0.11, 0.13, 0.19), web.Hash(i, 46))
+        i += 1
+    }
+}
+
+/// Shows what stands on the ground. Gloom bends the flowers.
+fn meadow(&s web.Scene, m Model, now f64, gloom f64, gust f64) void {
+    lawn(&s, m, gloom)
+    var kind i32 = 0
+    while kind < 10 {
+        // Kinds 7 to 9 are the trees that are far away.
+        const real = kind - 7 if kind > 6 else kind
+        s.Group = 6 if real < 3 else 7 if real == 3 else 8
+        const mesh = m.Trees[web.Place(f64.From(kind))] if kind < 3 else m.Trees[web.Place(f64.From(kind - 4))] if kind > 6 else m.Flower if kind == 3 else m.Shapes[web.Place(f64.From(kind - 4))]
+        var i usize = 0
+        while i < m.ThingCount {
+            const t = thingAt(m, i)
+            i += 1
+            if t.Kind != real { continue }
+            const gap = math.Subtract(t.At, s.Eye)
+            const away = math.Length(gap)
+            // A tree that is close shows every leaf, and the coarser one gives its shadow.
+            if real < 3 && kind < 7 && away > 13.0 { continue }
+            const dim = kind > 6 && away <= 13.0
+            // Small things far away, and all that lies behind the eye, stay out.
+            if away > 30.0 && real > 2 && real < 5 { continue }
+            if math.Dot(gap, s.Frame.Ahead) < -12.0 { continue }
+            var wake = web.TurnY(t.Yaw)
+            if real == 3 {
+                const sway = (0.05 + 0.20 * gust) * math.Sine(now * (1.4 + 3.0 * gust) - t.At.X * 0.31 - t.At.Z * 0.23 + t.Seed)
+                wake = web.Turned(sway + gloom * (0.4 + 0.6 * t.Seed), t.Yaw, sway + 0.25 * gust)
+            }
+            const place = web.Join(web.Moved(t.At), web.Join(wake, web.Grown(t.Size)))
+            const reach = (4.6 if real < 3 else 0.7) * t.Size
+            web.Stand(&s, web.Solid {
+                Mesh = mesh Material = -1 Now = place Before = place Tint = math.Between(t.Tint, math.Scale(t.Tint, 0.7), gloom) Glow = none()
+                Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = reach Quiet = 2 if dim else 1 if real == 4 || kind < 3 else 0
+            })
+        }
+        kind += 1
+    }
+}
+
+/// The house, the log, the mountains and the clouds.
+fn far(&s web.Scene, m Model, now f64, gloom f64) void {
+    s.Group = 9
+    const h = onLand(pathX(-9.0) - 2.4, -9.0)
+    cast(&s, m, m.House, web.Join(web.Moved(h), web.TurnY(0.5)), at(1.0, 1.0, 1.0), none())
+    s.Group = 10
+    cast(&s, m, m.Shapes[4], web.Join(web.Moved(onLand(pathX(44.0), 44.0)), web.TurnY(0.12)), at(1.0, 1.0, 1.0), none())
+    s.Group = 11
+    // The mountain of the shadow stands behind the valley, with gentle ones at the sides.
+    cast(&s, m, m.Shapes[7], web.Join(web.Moved(at(4.0, -12.0, 232.0)), web.Join(web.TurnY(0.4), spread(62.0, 92.0, 62.0))), at(0.055, 0.045, 0.085), none())
+    var i i32 = 0
+    while i < 9 {
+        const a = -1.9 + f64.From(i) * 0.47
+        const r = 205.0 + 40.0 * web.Hash(i, 71)
+        const size = 38.0 + 26.0 * web.Hash(i, 72)
+        if i != 4 {
+            cast(&s, m, m.Shapes[7], web.Join(web.Moved(at(math.Sine(a) * r, -10.0, 20.0 + math.Cosine(a) * r)), web.Join(web.TurnY(f64.From(i) * 1.7), spread(size * 1.3, size, size * 1.3))), math.Between(at(0.36, 0.50, 0.46), at(0.42, 0.44, 0.58), web.Hash(i, 73)), none())
+        }
+        i += 1
+    }
+}

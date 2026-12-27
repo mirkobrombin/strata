@@ -1,0 +1,713 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// Puts a sound on the tape of the film: when, how loud, from which side, how fast, for how long, how far away and how slowly it comes in.
+extern c fn jsNote(which i32, when f64, loud f64, side f64, speed f64, long f64, far f64, rise f64) void as js_note
+
+fn mark(which i32, when f64, loud f64, side f64, speed f64, long f64, far f64, rise f64) void {
+    // SAFETY: The page only writes these numbers down.
+    unsafe { jsNote(which, when, loud * desk(which), side, speed, long, far, rise) }
+}
+
+/// The mixing desk: how much of each kind of sound goes on the tape.
+fn desk(which i32) f64 {
+    if which > 6 && which < 14 return 1.45
+    if which > 25 && which < 30 return 2.5
+    if which == 5 || which == 6 return 1.5
+    if which > 19 && which < 22 return 1.25
+    if which == 24 || which == 25 return 1.45
+    if which > 29 && which < 34 return 0.62
+    if which == 57 || which == 58 return 0.60
+    if which == 55 || which == 56 return 0.78
+    if which > 13 && which < 18 return 0.85
+    1.0
+}
+
+fn hit(which i32, when f64, loud f64, side f64, speed f64, far f64) void { mark(which, when, loud, side, speed, 0.0, far, 0.0) }
+
+/// The players of the orchestra: 0 piano, 1 music box, 2 strings, 3 harp, 4 flute, 5 horns, 6 one player alone, 7 choir, 8 short bows, 9 him and 10 her.
+fn note(who i32, when f64, key f64, loud f64, long f64, side f64) void { slow(who, when, key, loud, long, side, 0.0) }
+
+/// A note that takes some time to come in.
+fn slow(who i32, when f64, key f64, loud f64, long f64, side f64, rise f64) void {
+    const n = web.Place(f64.From(who))
+    const first = [0, 5, 7, 14, 18, 20, 22, 24, 26, 37, 75][n]
+    const count = [5, 2, 7, 4, 2, 2, 2, 2, 4, 2, 2][n]
+    const far = [0.26, 0.40, 0.34, 0.30, 0.45, 0.50, 0.32, 0.62, 0.24, 0.24, 0.26][n]
+    // The recording that is nearest to the key.
+    var best = first
+    var gap f64 = 99.0
+    var i = first
+    while i < first + count {
+        const base = voiceKey(i)
+        if math.Magnitude(key - base) < gap {
+            gap = math.Magnitude(key - base)
+            best = i
+        }
+        i += 1
+    }
+    const speed = math.Exponential(0.057762265 * (key - voiceKey(best)))
+    if who == 2 || who == 7 {
+        // A section sits on both sides of the stage.
+        mark(best, when, loud * 0.75, side - 0.75, speed * 1.0013, long, far, rise)
+        mark(best, when + 0.013, loud * 0.75, side + 0.75, speed * 0.9986, long, far, rise)
+        return
+    }
+    mark(best, when, loud, side, speed, long, far, rise)
+}
+
+fn voiceKey(which i32) f64 {
+    if which < 30 return keyOf(which)
+    if which == 37 return 67.0
+    if which == 38 return 74.0
+    if which == 75 return 79.0
+    86.0
+}
+
+/// The song of the two has eight bars of four beats. Zero is a rest.
+fn songAt(i usize) f64 {
+    const tune = [
+        69.0, 72.0, 77.0, 0.0, 76.0, 74.0, 72.0, 0.0, 70.0, 74.0, 72.0, 69.0, 67.0, 0.0, 0.0, 0.0, 69.0, 72.0, 77.0, 0.0, 79.0, 77.0, 74.0, 0.0, 72.0, 69.0, 70.0,
+        67.0, 65.0, 0.0, 0.0, 0.0
+    ]
+    tune[i]
+}
+
+/// Plays bars of the song. A note sounds until the next one.
+fn song(who i32, when f64, beat f64, first usize, last usize, up f64, loud f64, side f64) void {
+    var i = first * 4
+    while i < last * 4 {
+        const key = songAt(i)
+        if key > 0.0 {
+            var long f64 = 1.0
+            var k = i + 1
+            while k < 32 && songAt(k) == 0.0 {
+                long += 1.0
+                k += 1
+            }
+            const push = 1.0 if i % 4 == 0 else 0.84
+            // Whoever breathes ends a note a little before the next one.
+            const rest = 0.40 if who < 4 else 0.06
+            note(who, when + web.Count(i - first * 4) * beat, key + up, loud * push, long * beat + rest, side)
+        }
+        i += 1
+    }
+}
+
+/// Three notes and a bass for each bar: with joy, or with the same song in sorrow.
+fn chordAt(bar usize, sad bool, n usize) f64 {
+    const joy = [41.0, 60.0, 65.0, 69.0, 40.0, 60.0, 64.0, 67.0, 46.0, 58.0, 62.0, 65.0, 36.0, 58.0, 60.0, 64.0, 41.0, 60.0, 65.0, 69.0, 46.0, 58.0, 62.0, 65.0, 36.0, 58.0, 60.0, 64.0, 41.0, 57.0, 60.0, 65.0]
+    const pain = [38.0, 57.0, 62.0, 65.0, 45.0, 57.0, 60.0, 64.0, 43.0, 58.0, 62.0, 67.0, 45.0, 57.0, 61.0, 64.0, 38.0, 57.0, 62.0, 65.0, 43.0, 58.0, 62.0, 67.0, 45.0, 57.0, 61.0, 64.0, 38.0, 57.0, 62.0, 65.0]
+    if sad return pain[bar * 4 + n]
+    joy[bar * 4 + n]
+}
+
+/// The strings hold each chord, with the basses below. The loudness goes from `loud` to `end`.
+fn pads(when f64, bar f64, first usize, last usize, sad bool, loud f64, end f64) void {
+    var b = first
+    while b < last {
+        const at_ = when + web.Count(b - first) * bar
+        const now = web.Mix(loud, end, web.Count(b - first) / math.Most(1.0, web.Count(last - first) - 1.0))
+        for n in [1.0, 2.0, 3.0] { slow(2, at_ - 0.10, chordAt(b, sad, web.Place(n)), now, bar + 0.65, (n - 2.0) * 0.25, 0.22) }
+        const low = chordAt(b, sad, 0)
+        slow(2, at_ - 0.05, low, now * 1.35, bar + 0.40, 0.0, 0.12)
+        slow(2, at_ - 0.05, low + 12.0, now * 0.65, bar + 0.40, 0.2, 0.18)
+        b += 1
+    }
+}
+
+/// The harp runs up and down through each chord.
+fn harps(when f64, beat f64, first usize, last usize, sad bool, loud f64, up f64) void {
+    var b = first
+    while b < last {
+        var k usize = 0
+        while k < 8 {
+            const n = [0.0, 1.0, 2.0, 3.0, 1.0, 3.0, 2.0, 1.0]
+            const lift = [12.0, 0.0, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0]
+            note(3, when + (web.Count(b - first) * 4.0 + web.Count(k) * 0.5) * beat, chordAt(b, sad, web.Place(n[k])) + lift[k] + up, loud * (1.0 if k % 4 == 0 else 0.72), 0.0, 0.45 if k % 2 == 0 else -0.35)
+            k += 1
+        }
+        b += 1
+    }
+}
+
+/// A second tune below the song, two notes in each bar.
+fn answer(who i32, when f64, bar f64, first usize, last usize, sad bool, up f64, loud f64, side f64) void {
+    const joy = [57.0, 60.0, 60.0, 55.0, 53.0, 58.0, 55.0, 52.0, 53.0, 57.0, 58.0, 62.0, 60.0, 58.0, 57.0, 53.0]
+    const pain = [53.0, 57.0, 57.0, 52.0, 55.0, 58.0, 57.0, 49.0, 50.0, 53.0, 55.0, 58.0, 57.0, 52.0, 50.0, 50.0]
+    var i = first * 2
+    while i < last * 2 {
+        const key = pain[i] if sad else joy[i]
+        slow(who, when + web.Count(i - first * 2) * bar * 0.5, key + up, loud * (1.0 if i % 2 == 0 else 0.85), bar * 0.5 + 0.12, side, 0.08)
+        i += 1
+    }
+}
+
+/// The hops that one can hear: a push with a small voice, and a soft landing in the grass.
+fn hops(from f64, till f64, pace f64, loud f64, side f64, speed f64, sung f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        const k = web.Hash(n, 431 + math.Whole(speed * 100.0))
+        hit(55 + n % 2, t, loud, side, speed * (0.93 + 0.14 * k), 0.08)
+        if n % 2 == 0 { hit(72, t + 0.02, loud * 0.35, side, 0.9 + 0.3 * k, 0.05) }
+        if sung > 0.0 && k > 0.25 { hit(39 + math.Whole(k * 11.9) % 3, t + pace * 0.26, sung * (0.7 + 0.5 * k), side, speed * (0.95 + 0.1 * k), 0.14) }
+        n += 1
+        t += pace
+    }
+}
+
+fn sobs(from f64, till f64, pace f64, loud f64, side f64, speed f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        const k = web.Hash(n, 401)
+        hit(50 + n % 2, t + 0.20 * k, loud * (0.75 + 0.4 * web.Hash(n, 402)), side, speed * (0.94 + 0.12 * web.Hash(n, 403)), 0.28)
+        if n % 3 == 1 { hit(52, t + pace * 0.74, loud * 0.55, side, 1.0, 0.15) }
+        if n % 3 == 2 { hit(54, t + pace * 0.55, loud * 0.45, side, speed * 0.95, 0.30) }
+        n += 1
+        t += pace
+    }
+}
+
+fn heartbeat(from f64, count i32, pace f64, loud f64, more f64) void {
+    var k i32 = 0
+    while k < count {
+        const t = from + f64.From(k) * pace
+        const now = loud + more * f64.From(k)
+        hit(33, t, now, -0.05, 1.0, 0.08)
+        hit(33, t + 0.23, now * 0.68, 0.05, 0.92, 0.08)
+        k += 1
+    }
+}
+
+/// He calls her with the first three notes of their song.
+fn callHer(who i32, when f64, pace f64, loud f64, side f64, far f64) void {
+    const n = web.Place(f64.From(who))
+    const up = 12.0 if who == 10 else 0.0
+    discard n
+    for k in [0.0, 1.0, 2.0] {
+        const key = [69.0, 72.0, 77.0][web.Place(k)] + up
+        const base = 37 if who == 9 && key < 71.0 else 38 if who == 9 else 75 if key < 83.0 else 76
+        mark(base, when + k * pace, loud * (1.0 + 0.1 * k), side, math.Exponential(0.057762265 * (key - voiceKey(base))), pace * (3.0 if k > 1.5 else 1.04), far, 0.0)
+    }
+}
+
+/// The meadow by day: warm air, insects, and birds near and far.
+fn meadowBed(from f64, till f64, loud f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        slow_(62, t, 0.20 * loud, -0.4 if n % 2 == 0 else 0.4, 1.35, 9.0 / 1.35, 0.15)
+        slow_(71, t + 1.0, 0.050 * loud, 0.7 if n % 2 == 0 else -0.7, 1.0, math.Most(1.0, math.Least(9.0, till - t)), 0.12)
+        slow_(64, t + 0.5, 0.085 * loud, 0.5 if n % 2 == 0 else -0.5, 0.9, 5.0, 0.12)
+        t += 4.6
+        n += 1
+    }
+    t = from + 0.4
+    n = 0
+    while t < till {
+        const k = web.Hash(n, 411)
+        hit(67 + math.Whole(k * 3.99), t, (0.055 + 0.10 * web.Hash(n, 412)) * loud, web.Hash(n, 413) * 1.8 - 0.9, 0.88 + 0.28 * web.Hash(n, 414), 0.35 + 0.45 * web.Hash(n, 415))
+        t += 0.55 + 1.15 * web.Hash(n, 416)
+        n += 1
+    }
+}
+
+fn slow_(which i32, when f64, loud f64, side f64, speed f64, long f64, far f64) void { mark(which, when, loud, side, speed, long, far, 0.6) }
+
+/// The dark wind, in two layers that cross.
+fn storm(from f64, till f64, loud f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        const side = -0.6 if n % 2 == 0 else 0.6
+        mark(63, t, 0.36 * loud, side, 0.82 + 0.12 * web.Hash(n, 441), math.Least(9.0, till - t + 1.0), 0.35, 1.2)
+        mark(62, t + 1.4, 0.42 * loud, -side, 0.75 + 0.15 * web.Hash(n, 442), math.Least(9.0, till - t + 1.0), 0.20, 1.2)
+        t += 4.4
+        n += 1
+    }
+}
+
+/// The whole music and every sound of the film.
+extern c fn Score() void as holdon_score {
+    morning()
+    dusk()
+    theft()
+    loss_()
+    onward()
+}
+
+fn morning() void {
+    const beat = 0.68
+    const bar = beat * 4.0
+    meadowBed(0.0, 33.0, 1.0)
+    // The harp and the strings wake up, and the piano brings the song.
+    harps(0.0, beat, 0, 1, false, 0.17, 0.0)
+    slow(2, 0.0, 77.0, 0.030, 3.2, 0.2, 1.4)
+    slow(2, 0.0, 72.0, 0.035, 3.2, -0.2, 1.4)
+    slow(2, 0.3, 41.0, 0.075, 2.9, 0.0, 1.0)
+    harps(bar, beat, 0, 8, false, 0.20, 0.0)
+    pads(bar, bar, 0, 4, false, 0.042, 0.060)
+    pads(bar * 5.0, bar, 4, 8, false, 0.070, 0.100)
+    song(0, bar, beat, 0, 4, 0.0, 0.42, -0.10)
+    song(0, bar, beat, 0, 4, -12.0, 0.15, -0.10)
+    song(1, bar, beat, 0, 2, 12.0, 0.055, 0.30)
+    // He hums along, she takes over, and then both sing together.
+    song(9, bar * 3.0, beat, 2, 4, 0.0, 0.30, -0.25)
+    song(10, bar * 5.0, beat, 4, 6, 12.0, 0.22, 0.25)
+    song(9, bar * 7.0, beat, 6, 7, 0.0, 0.20, -0.25)
+    song(10, bar * 7.0, beat, 6, 7, 12.0, 0.17, 0.25)
+    song(4, bar * 5.0, beat, 4, 8, 0.0, 0.13, 0.20)
+    song(0, bar * 5.0, beat, 4, 8, 0.0, 0.30, -0.10)
+    song(2, bar * 5.0, beat, 4, 8, 0.0, 0.055, 0.0)
+    answer(6, bar, bar, 2, 4, false, 0.0, 0.0, 0.0)
+    answer(6, bar * 3.0, bar, 2, 4, false, 0.0, 0.12, 0.30)
+    answer(6, bar * 5.0, bar, 4, 8, false, 0.0, 0.16, 0.30)
+    answer(5, bar * 5.0, bar, 4, 8, false, 0.0, 0.055, -0.35)
+    var k f64 = 0.0
+    while k < 32.0 {
+        hit(36, bar + k * beat + beat * 0.5, 0.060, 0.40, 1.0, 0.10)
+        if k > 15.0 { hit(36, bar + k * beat, 0.035, 0.40, 1.15, 0.10) }
+        k += 1.0
+    }
+    // Their hops keep the time.
+    hops(0.68, 18.3, beat, 0.34, -0.25, 1.0, 0.15)
+    hops(0.75, 18.4, beat, 0.27, 0.25, 1.22, 0.13)
+    hit(42, 9.4, 0.22, 0.25, 1.14, 0.18)
+    hit(43, 10.5, 0.20, -0.25, 0.86, 0.18)
+    hit(44, 13.2, 0.20, -0.25, 0.92, 0.18)
+    hit(45, 14.2, 0.17, 0.25, 1.22, 0.18)
+    hit(43, 15.4, 0.19, 0.25, 1.16, 0.18)
+    // The flower.
+    hit(72, 19.3, 0.32, -0.3, 1.2, 0.08)
+    hit(64, 19.3, 0.0, 0.0, 1.0, 0.0)
+    hit(44, 18.6, 0.22, -0.3, 0.88, 0.18)
+    hit(74, 20.2, 0.075, -0.2, 1.0, 0.5)
+    hit(47, 21.6, 0.26, 0.25, 1.18, 0.22)
+    hit(42, 22.7, 0.24, 0.25, 1.18, 0.18)
+    hops(23.2, 24.6, 0.5, 0.24, 0.25, 1.25, 0.16)
+    // The kiss: the time stands still.
+    mark(34, 21.2, 0.10, 0.2, 1.0, 0.0, 0.4, 0.0)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] { note(3, 24.5 + n * 0.075, [53.0, 60.0, 65.0, 69.0, 72.0, 77.0, 81.0, 84.0][web.Place(n)], 0.20, 0.0, n * 0.2 - 0.7) }
+    for n in [0.0, 1.0, 2.0, 3.0] { slow(2, 24.5, [41.0, 65.0, 69.0, 77.0][web.Place(n)], [0.11, 0.070, 0.070, 0.055][web.Place(n)], 4.1, n * 0.2 - 0.3, 0.4) }
+    slow(7, 24.6, 65.0, 0.045, 4.0, 0.0, 0.9)
+    note(6, 25.2, 72.0, 0.16, 1.3, 0.2)
+    note(6, 26.4, 74.0, 0.17, 1.2, 0.2)
+    note(6, 27.5, 77.0, 0.20, 0.9, 0.2)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0] { slow(2, 28.1, [34.0, 46.0, 70.0, 74.0, 81.0][web.Place(n)], [0.10, 0.11, 0.080, 0.080, 0.060][web.Place(n)], 4.6, n * 0.15 - 0.3, 0.12) }
+    slow(7, 28.1, 70.0, 0.060, 4.4, 0.0, 0.5)
+    slow(7, 28.1, 62.0, 0.060, 4.4, 0.0, 0.5)
+    note(6, 28.4, 77.0, 0.20, 1.2, 0.2)
+    note(6, 29.5, 74.0, 0.16, 1.1, 0.2)
+    note(6, 30.5, 72.0, 0.15, 1.8, 0.2)
+    note(5, 28.1, 58.0, 0.08, 4.2, -0.3)
+    hit(46, 28.13, 0.62, 0.0, 1.0, 0.25)
+    hit(74, 28.3, 0.24, 0.0, 1.0, 0.6)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] { note(3, 28.2 + n * 0.09, [46.0, 58.0, 62.0, 65.0, 70.0, 74.0, 77.0, 82.0][web.Place(n)], 0.18, 0.0, 0.7 - n * 0.2) }
+    hit(42, 29.5, 0.22, 0.2, 1.2, 0.2)
+    hit(43, 30.5, 0.18, -0.2, 0.86, 0.2)
+    hit(53, 31.2, 0.13, -0.2, 0.9, 0.2)
+    // On they go, and the song breaks off in the middle.
+    song(1, 32.2, beat, 0, 1, 0.0, 0.17, 0.1)
+    song(10, 32.2, beat, 0, 1, 12.0, 0.17, 0.2)
+    harps(32.2, beat, 0, 1, false, 0.15, 0.0)
+    note(1, 32.2 + bar, 76.0, 0.15, 0.0, 0.1)
+    note(10, 32.2 + bar, 88.0, 0.13, 0.7, 0.2)
+    note(1, 32.2 + bar + beat * 1.4, 74.0, 0.12, 0.0, 0.1)
+    note(1, 32.2 + bar + beat * 3.2, 73.0, 0.11, 0.0, 0.1)
+    hops(32.7, 36.9, beat, 0.30, -0.15, 1.0, 0.10)
+    hops(32.78, 37.0, beat, 0.24, 0.15, 1.22, 0.10)
+}
+
+fn dusk() void {
+    // The light goes, and the birds stop.
+    storm(32.8, 60.0, 0.9)
+    mark(57, 33.8, 0.34, 0.0, 0.80, 0.0, 0.45, 1.5)
+    slow(2, 34.5, 38.0, 0.12, 6.4, 0.0, 2.5)
+    slow(2, 35.5, 57.0, 0.050, 6.0, -0.2, 2.5)
+    slow(2, 36.5, 58.0, 0.055, 6.0, 0.2, 2.5)
+    slow(7, 37.0, 50.0, 0.055, 6.0, 0.0, 2.8)
+    hit(47, 38.8, 0.24, -0.2, 0.85, 0.2)
+    hit(47, 39.1, 0.24, 0.2, 1.08, 0.2)
+    hit(54, 40.4, 0.20, 0.2, 1.15, 0.2)
+    hit(54, 41.3, 0.17, -0.2, 0.90, 0.2)
+    heartbeat(38.9, 5, 0.78, 0.30, 0.05)
+    mark(34, 39.3, 0.30, 0.0, 1.0, 0.0, 0.4, 0.0)
+    // The storm answers each light, the far ones later.
+    hit(66, 41.15, 0.34, 0.4, 0.75, 0.60)
+    hit(59, 42.05, 0.42, 0.0, 0.50, 0.45)
+    hit(60, 42.95, 0.55, 0.0, 0.62, 0.35)
+    hit(66, 42.97, 1.00, 0.0, 1.05, 0.30)
+    hit(66, 44.42, 0.72, -0.35, 1.20, 0.35)
+    hit(66, 46.02, 0.56, 0.35, 0.92, 0.40)
+    hit(66, 47.12, 0.40, 0.45, 1.10, 0.40)
+    hit(66, 49.55, 0.55, -0.45, 0.82, 0.45)
+    hit(66, 52.30, 0.52, 0.30, 1.00, 0.40)
+    hit(66, 56.50, 0.30, -0.50, 0.80, 0.60)
+    hit(66, 60.60, 0.24, 0.50, 0.72, 0.65)
+    // It rises: a wall of strings climbs half a tone at a time, and the choir with it.
+    hit(32, 42.7, 0.95, 0.0, 1.0, 0.45)
+    hit(30, 42.7, 0.70, 0.0, 0.8, 0.40)
+    hit(35, 42.7, 0.14, 0.2, 0.75, 0.5)
+    hit(58, 42.5, 0.62, 0.0, 0.80, 0.40)
+    mark(57, 43.0, 0.60, 0.0, 1.0, 0.0, 0.45, 0.8)
+    hit(61, 43.0, 0.45, -0.5, 0.8, 0.3)
+    hit(61, 44.6, 0.45, 0.5, 0.7, 0.3)
+    hit(59, 43.6, 0.32, -0.4, 0.55, 0.5)
+    hit(59, 45.2, 0.34, 0.4, 0.50, 0.5)
+    var k f64 = 0.0
+    while k < 9.0 {
+        slow(2, 43.0 + k * 0.42, 50.0 + k, 0.050 + 0.007 * k, 4.4 - k * 0.32, k * 0.1 - 0.4, 0.25)
+        slow(7, 43.2 + k * 0.42, 50.0 + k, 0.030 + 0.006 * k, 4.2 - k * 0.32, 0.0, 0.4)
+        note(8, 43.0 + k * 0.42, 38.0 + k, 0.13 + 0.02 * k, 0.0, 0.0)
+        note(8, 43.21 + k * 0.42, 38.0 + k, 0.10 + 0.02 * k, 0.0, 0.1)
+        if web.Place(k) % 2 == 0 { hit(30, 43.0 + k * 0.42, 0.24 + 0.04 * k, -0.2, 1.0, 0.35) }
+        k += 1.0
+    }
+    slow(5, 44.7, 46.0, 0.14, 2.3, -0.3, 1.2)
+    slow(5, 44.7, 51.0, 0.12, 2.3, 0.3, 1.2)
+    mark(34, 43.65, 0.34, 0.0, 1.0, 0.0, 0.4, 0.0)
+    // One eye, and then the other.
+    for n in [0.0, 1.0] {
+        const at_ = 47.05 + n * 0.45
+        hit(32, at_, 0.70 + 0.20 * n, 0.4 * n - 0.2, 1.3 - 0.2 * n, 0.5)
+        hit(31, at_, 0.40, 0.0, 0.7, 0.4)
+        note(0, at_, 38.0 - n, 0.50, 3.0, 0.0)
+        note(1, at_, 85.0 - 6.0 * n, 0.20, 0.0, 0.4 * n - 0.2)
+        note(8, at_, 38.0, 0.40, 0.0, 0.0)
+    }
+    slow(2, 47.5, 37.0, 0.15, 4.4, 0.0, 0.1)
+    slow(2, 47.5, 38.0, 0.12, 4.4, 0.0, 0.1)
+    slow(5, 47.5, 44.0, 0.13, 3.4, 0.0, 0.1)
+    slow(7, 47.7, 61.0, 0.055, 3.6, 0.0, 0.8)
+    slow(7, 47.7, 62.0, 0.055, 3.6, 0.0, 0.8)
+    mark(57, 47.8, 0.40, 0.0, 1.15, 0.0, 0.5, 0.6)
+    hit(61, 48.6, 0.30, 0.3, 0.6, 0.3)
+    // It looks. Nearly nothing sounds.
+    mark(57, 50.4, 0.50, 0.0, 0.85, 4.5, 0.35, 0.8)
+    heartbeat(51.2, 3, 0.85, 0.42, 0.05)
+    hit(32, 52.15, 0.55, 0.0, 1.1, 0.5)
+    slow(2, 52.1, 85.0, 0.030, 2.0, 0.2, 0.4)
+    slow(2, 52.1, 86.0, 0.030, 2.0, -0.2, 0.4)
+    hit(54, 53.0, 0.17, 0.2, 1.2, 0.2)
+}
+
+/// The tune of the chase, ten bars of four beats: the song of the two, torn into minor.
+fn raceAt(i usize) f64 {
+    const tune = [
+        69.0, 0.0, 74.0, 77.0, 77.0, 74.0, 70.0, 0.0, 70.0, 74.0, 79.0, 0.0, 76.0, 73.0, 69.0, 0.0, 69.0, 0.0, 74.0, 77.0, 82.0, 81.0, 77.0, 74.0, 72.0, 77.0, 81.0,
+        0.0, 79.0, 76.0, 72.0, 0.0, 70.0, 74.0, 79.0, 82.0, 81.0, 0.0, 85.0, 0.0
+    ]
+    tune[i]
+}
+
+/// The chord below it: a bass and three notes.
+fn raceChord(bar usize, n usize) f64 {
+    const all = [
+        38.0, 57.0, 62.0, 65.0, 34.0, 58.0, 62.0, 65.0, 43.0, 58.0, 62.0, 67.0, 33.0, 57.0, 61.0, 64.0, 38.0, 57.0, 62.0, 69.0, 34.0, 58.0, 65.0, 70.0, 41.0, 60.0, 65.0, 69.0,
+        36.0, 60.0, 64.0, 67.0, 43.0, 58.0, 62.0, 70.0, 33.0, 57.0, 61.0, 69.0
+    ]
+    all[bar * 4 + n]
+}
+
+/// From the moment when it reaches for her to the stone there is one piece of music, and it never stops.
+fn theft() void {
+    const from = shotStart(9)
+    const p = pulse()
+    // Four beats that tighten: the ribbons creep closer.
+    hit(61, from - 0.2, 0.50, 0.4, 1.0, 0.25)
+    hit(61, from + 0.7, 0.55, 0.2, 1.25, 0.25)
+    mark(34, from + 4.0 * p - 3.4, 0.55, 0.0, 1.0, 0.0, 0.4, 0.0)
+    var i usize = 0
+    while i < 8 {
+        const t = from + web.Count(i) * p * 0.5
+        const loud = 0.12 + 0.035 * web.Count(i)
+        note(8, t, 38.0, loud, 0.0, -0.2)
+        note(8, t, 50.0 + web.Count(i) * 0.5, loud * 0.8, 0.0, 0.3)
+        if i % 2 == 0 { hit(31, t, 0.10 + 0.05 * web.Count(i), 0.2, 0.9, 0.3) }
+        i += 1
+    }
+    slow(2, from, 38.0, 0.11, 2.2, 0.0, 1.6)
+    slow(2, from, 81.0, 0.045, 2.0, 0.2, 1.8)
+    slow(2, from, 82.0, 0.045, 2.0, -0.2, 1.8)
+    slow(7, from, 57.0, 0.06, 2.1, 0.0, 1.8)
+    hit(47, from + 0.75, 0.26, 0.1, 1.22, 0.18)
+    // It has her.
+    const grab = from + 4.0 * p
+    hit(60, grab - 0.02, 0.75, 0.1, 1.0, 0.22)
+    hit(32, grab, 0.95, 0.0, 1.0, 0.45)
+    hit(35, grab, 0.32, 0.0, 1.0, 0.45)
+    hit(58, grab + 0.05, 0.50, 0.4, 0.95, 0.40)
+    hit(48, grab + 0.22, 0.44, 0.15, 1.18, 0.30)
+    hit(49, grab + 1.15, 0.40, -0.3, 0.84, 0.28)
+    hit(48, grab + 2.55, 0.40, 0.25, 1.24, 0.34)
+    hit(49, grab + 3.75, 0.36, -0.3, 0.88, 0.28)
+    hit(59, grab + 2.6, 0.46, 0.5, 0.75, 0.35)
+    hit(59, grab + 4.2, 0.42, 0.6, 0.60, 0.40)
+    callHer(10, grab + 4.6, 0.36, 0.26, 0.55, 0.50)
+    var b usize = 0
+    while b < 10 {
+        const at_ = grab + web.Count(b) * 4.0 * p
+        // It grows to the cut, starts anew behind him, and grows until he falls.
+        const force = [0.80, 0.84, 0.88, 0.92, 0.86, 0.92, 0.98, 1.02, 1.08, 1.16][b]
+        for n in [1.0, 2.0, 3.0] { slow(2, at_, raceChord(b, web.Place(n)), 0.050 * force, 4.0 * p + 0.25, (n - 2.0) * 0.2, 0.05) }
+        const low = raceChord(b, 0)
+        slow(2, at_, low + 12.0, 0.085 * force, 4.0 * p + 0.15, 0.0, 0.03)
+        note(5, at_, low + 12.0, 0.15 * force, 3.6 * p, -0.35)
+        note(5, at_, low + 19.0, 0.11 * force, 3.6 * p, -0.20)
+        note(0, at_, low, 0.32 * force, 1.6, 0.0)
+        for n in [1.0, 3.0] { slow(7, at_, raceChord(b, web.Place(n)), 0.050 * force, 4.0 * p + 0.3, 0.0, 0.15) }
+        // Sixteen short bows in each bar, and the drums below them.
+        i = 0
+        while i < 16 {
+            const t = at_ + web.Count(i) * p * 0.25
+            const turn = [0.0, 1.0, 2.0, 1.0, 3.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 3.0, 2.0, 1.0, 2.0][i]
+            const key = low + 24.0 if turn == 0.0 else raceChord(b, web.Place(turn))
+            const loud = 0.20 * force * (1.0 if i % 4 == 0 else 0.55 if i % 2 == 1 else 0.72)
+            note(8, t, key, loud, 0.0, -0.45 if i % 2 == 0 else 0.45)
+            if i % 2 == 0 { note(8, t, low + (12.0 if i % 4 == 2 else 0.0), loud * 1.25, 0.0, 0.1) }
+            if i % 2 == 0 || b > 5 { hit(36, t, 0.055 * force * (1.4 if i % 4 == 0 else 1.0), 0.5, 1.1, 0.10) }
+            i += 1
+        }
+        hit(30, at_, 0.70 * force, -0.1, 1.0, 0.30)
+        hit(30, at_ + 1.5 * p, 0.42 * force, -0.1, 1.05, 0.30)
+        hit(30, at_ + 2.0 * p, 0.55 * force, -0.1, 0.95, 0.30)
+        hit(31, at_ + p, 0.36 * force, 0.3, 1.0, 0.28)
+        hit(31, at_ + 3.0 * p, 0.38 * force, 0.3, 1.0, 0.28)
+        hit(31, at_ + 3.5 * p, 0.30 * force, 0.3, 1.12, 0.28)
+        if b % 2 == 1 { for n in [0.0, 1.0, 2.0, 3.0] { hit(31, at_ + (3.0 + n * 0.25) * p, (0.16 + 0.07 * n) * force, 0.1, 1.2, 0.28) } }
+        if b == 3 || b == 6 { hit(35, at_ + (4.0 * p if b == 3 else 0.0), 0.20, 0.2, 1.1, 0.4) }
+        b += 1
+    }
+    i = 0
+    while i < 40 {
+        const key = raceAt(i)
+        if key > 0.0 {
+            var long f64 = 1.0
+            var k = i + 1
+            while k < 40 && raceAt(k) == 0.0 {
+                long += 1.0
+                k += 1
+            }
+            const t = grab + web.Count(i) * p
+            const loud = 0.070 + 0.0011 * web.Count(i)
+            note(2, t, key, loud, long * p + 0.12, -0.1)
+            if i > 15 { note(2, t, key + 12.0 if key < 78.0 else key, loud * 0.55, long * p + 0.12, 0.1) }
+            note(5, t, key - 12.0, 0.13 + 0.0010 * web.Count(i), long * p + 0.08, -0.35)
+            if i > 15 { note(6, t, key - 12.0, 0.12, long * p + 0.08, 0.30) }
+        }
+        i += 1
+    }
+    // He never stops hopping.
+    hops(grab + 2.0 * p, from + 16.0 * p - 0.2, p, 0.34, -0.3, 1.0, 0.16)
+    hops(from + 16.0 * p, from + 43.5 * p, p, 0.46, -0.12, 0.95, 0.15)
+    storm(60.0, 74.0, 1.0)
+    hit(58, shotStart(10) + 0.4, 0.40, 0.3, 1.1, 0.5)
+    hit(57, 66.4, 0.42, 0.5, 1.25, 0.45)
+    hit(49, shotStart(10) + 1.0, 0.34, -0.1, 0.86, 0.25)
+    callHer(10, 63.6, 0.40, 0.17, 0.5, 0.70)
+    hit(48, 67.4, 0.32, -0.25, 0.84, 0.25)
+    hit(48, 68.9, 0.20, 0.6, 1.24, 0.60)
+    hit(49, 70.8, 0.34, -0.25, 0.88, 0.25)
+    hit(59, 69.4, 0.30, 0.2, 0.9, 0.3)
+    callHer(10, 71.6, 0.38, 0.15, 0.6, 0.75)
+    mark(34, from + 44.0 * p - 3.4, 0.50, 0.0, 1.0, 0.0, 0.4, 0.0)
+    // The stone. The world holds its breath.
+    const fall = from + 44.0 * p
+    hit(73, fall, 0.90, 0.0, 0.8, 0.22)
+    hit(32, fall, 0.85, 0.0, 1.1, 0.5)
+    hit(35, fall, 0.26, 0.0, 0.8, 0.5)
+    note(0, fall, 38.0, 0.5, 3.0, 0.0)
+    hit(47, fall + 0.06, 0.34, 0.0, 0.84, 0.35)
+    hit(59, fall + 0.1, 0.34, 0.0, 0.42, 0.5)
+    slow(2, fall, 93.0, 0.045, 1.9, 0.0, 0.05)
+    slow(2, fall, 86.0, 0.035, 1.9, 0.0, 0.2)
+    slow(7, fall + 0.1, 69.0, 0.055, 1.8, 0.0, 0.5)
+    // He tumbles, and lies still.
+    const down = shotStart(13)
+    var n f64 = 0.0
+    while n < 4.0 {
+        const at_ = down + [-0.10, 0.52, 0.94, 1.20][web.Place(n)]
+        const loud = [0.85, 0.60, 0.40, 0.28][web.Place(n)]
+        hit(73, at_, loud, n * 0.08 - 0.2, 0.85 + 0.1 * n, 0.25)
+        hit(72, at_ + 0.02, loud * 0.8, n * 0.08 - 0.2, 0.8 + 0.1 * n, 0.15)
+        if n < 3.0 { hit(39 + math.Whole(n), at_ + 0.08, loud * 0.35, n * 0.08 - 0.2, 0.78, 0.2) }
+        n += 1.0
+    }
+    hit(53, down + 1.9, 0.20, 0.0, 0.80, 0.25)
+}
+
+fn loss_() void {
+    const beat = 1.02
+    const bar = beat * 4.0
+    storm(76.5, 98.0, 0.62)
+    slow(2, 77.6, 38.0, 0.055, 4.2, 0.0, 1.5)
+    slow(6, 78.3, 57.0, 0.10, 2.6, 0.2, 0.8)
+    // One small paw goes up. The song is slow now, and a cello sings it with him.
+    const up = shotStart(14) + 0.7
+    song(0, up, beat, 0, 2, 0.0, 0.40, -0.05)
+    pads(up, bar, 0, 2, true, 0.030, 0.050)
+    harps(up + bar, beat, 1, 2, true, 0.075, 0.0)
+    song(6, up + bar, beat, 1, 2, -12.0, 0.17, 0.25)
+    hit(51, up + 0.4, 0.16, 0.0, 0.86, 0.25)
+    callHer(9, up + 2.55, 0.46, 0.34, 0.0, 0.50)
+    sobs(up + 4.9, up + 8.6, 1.45, 0.24, 0.0, 0.86)
+    // What he sees: everything opens for one moment, and she answers from far away.
+    const away = shotStart(15) - 0.4
+    song(0, away, beat, 2, 4, 0.0, 0.36, -0.05)
+    song(2, away, beat, 2, 4, 0.0, 0.080, 0.0)
+    song(2, away, beat, 2, 4, 12.0, 0.050, 0.0)
+    pads(away, bar, 2, 4, true, 0.080, 0.075)
+    harps(away, beat, 2, 4, true, 0.13, 0.0)
+    answer(6, away, bar, 2, 4, true, 0.0, 0.20, 0.30)
+    answer(5, away, bar, 2, 4, true, 0.0, 0.085, -0.30)
+    slow(7, away, 70.0, 0.055, bar + 0.3, 0.0, 1.0)
+    slow(7, away, 62.0, 0.055, bar + 0.3, 0.0, 1.0)
+    slow(7, away + bar, 69.0, 0.055, bar + 0.6, 0.0, 0.5)
+    slow(7, away + bar, 61.0, 0.055, bar + 0.6, 0.0, 0.5)
+    mark(34, away - 2.6, 0.16, 0.0, 1.2, 0.0, 0.5, 0.0)
+    callHer(10, away + 0.9, 0.44, 0.24, 0.15, 0.80)
+    callHer(10, away + 4.9, 0.46, 0.13, 0.15, 0.95)
+    callHer(10, away + 8.6, 0.50, 0.055, 0.15, 1.0)
+    callHer(9, away + 6.8, 0.46, 0.20, 0.0, 0.50)
+    mark(57, away + 0.4, 0.34, 0.2, 0.95, 0.0, 0.7, 0.8)
+    pads(away + bar * 2.0, 5.0, 0, 1, true, 0.050, 0.050)
+    note(0, away + bar * 2.0, 62.0, 0.26, 3.0, 0.0)
+    note(0, away + bar * 2.0 + 1.6, 57.0, 0.22, 3.0, 0.0)
+    // The paw sinks.
+    note(0, 100.7, 38.0, 0.40, 4.0, 0.0)
+    slow(6, 100.7, 50.0, 0.15, 3.0, 0.2, 0.3)
+    hit(55, 100.85, 0.30, 0.0, 0.85, 0.15)
+    hit(53, 101.0, 0.18, 0.0, 0.82, 0.25)
+    // Rain, and the flower that comes back.
+    hit(66, 97.6, 0.55, 0.4, 0.90, 0.40)
+    hit(66, 106.4, 0.30, -0.5, 0.70, 0.60)
+    var k f64 = 0.0
+    while k < 5.0 {
+        const loud = [0.16, 0.34, 0.36, 0.28, 0.12][web.Place(k)]
+        mark(65, 98.1 + k * 5.6, loud, -0.7, 1.0, 7.4, 0.10, 1.6)
+        mark(65, 98.7 + k * 5.6, loud, 0.7, 0.92, 7.4, 0.10, 1.6)
+        k += 1.0
+    }
+    sobs(102.5, 108.6, 1.6, 0.20, 0.0, 0.86)
+    slow(2, 102.4, 50.0, 0.040, 6.6, 0.0, 1.5)
+    slow(2, 102.4, 57.0, 0.030, 6.6, 0.2, 1.5)
+    slow(6, 103.0, 62.0, 0.11, 2.2, 0.3, 0.4)
+    slow(6, 105.2, 57.0, 0.10, 2.2, 0.3, 0.4)
+    slow(2, 107.4, 46.0, 0.045, 5.0, 0.0, 1.0)
+    slow(2, 107.4, 62.0, 0.035, 5.0, 0.2, 1.0)
+    slow(2, 107.4, 65.0, 0.035, 5.0, -0.2, 1.0)
+    // The music box remembers, one note for each turn of the flower.
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { note(1, 103.6 + n * 0.98, [81.0, 84.0, 89.0, 88.0, 86.0, 84.0][web.Place(n)], 0.16, 0.0, 0.3 - n * 0.12) }
+    hit(74, 107.6, 0.055, 0.1, 0.9, 0.6)
+    hit(47, 109.7, 0.20, 0.0, 0.84, 0.22)
+    // He holds it close.
+    const close = shotStart(18) + 0.6
+    song(0, close, 0.95, 4, 6, 0.0, 0.34, 0.0)
+    pads(close, 3.8, 4, 6, false, 0.034, 0.055)
+    song(6, close + 3.8, 0.95, 5, 6, -12.0, 0.15, 0.25)
+    song(9, close + 3.8, 0.95, 5, 6, 0.0, 0.15, 0.0)
+    harps(close + 3.8, 0.95, 5, 6, false, 0.10, 0.0)
+    hit(52, 115.3, 0.20, 0.0, 0.95, 0.12)
+    hit(54, 114.0, 0.15, 0.0, 0.84, 0.2)
+    heartbeat(116.5, 5, 0.92, 0.22, 0.05)
+    hit(52, 119.3, 0.30, 0.0, 0.8, 0.12)
+}
+
+/// The song returns, and now it has a will. It goes with him until nobody can see him any more.
+fn onward() void {
+    const from = shotStart(19)
+    const step = 0.62
+    const bar = step * 4.0
+    mark(34, from - 3.4, 0.30, 0.0, 1.0, 0.0, 0.4, 0.0)
+    slow(2, from - 2.2, 36.0, 0.090, 2.3, 0.0, 1.6)
+    slow(2, from - 2.2, 58.0, 0.055, 2.3, -0.2, 1.6)
+    slow(2, from - 2.2, 64.0, 0.055, 2.3, 0.2, 1.6)
+    storm(121.0, 128.0, 0.40)
+    hit(30, from, 0.45, 0.0, 1.0, 0.4)
+    pads(from, bar, 0, 4, false, 0.070, 0.095)
+    pads(from + bar * 4.0, bar, 4, 8, false, 0.110, 0.120)
+    harps(from, step, 0, 8, false, 0.22, 0.0)
+    harps(from + bar * 4.0, step, 4, 8, false, 0.13, 12.0)
+    song(0, from, step, 0, 8, 0.0, 0.34, 0.0)
+    song(0, from + bar * 4.0, step, 4, 8, 12.0, 0.18, 0.0)
+    song(2, from, step, 0, 4, 0.0, 0.080, 0.0)
+    song(2, from + bar * 4.0, step, 4, 8, 0.0, 0.115, 0.0)
+    song(2, from + bar * 4.0, step, 4, 8, 12.0, 0.085, 0.0)
+    song(4, from + bar * 2.0, step, 2, 8, 0.0, 0.15, 0.25)
+    song(9, from + bar, step, 1, 4, 0.0, 0.24, 0.0)
+    song(9, from + bar * 4.0, step, 4, 8, 0.0, 0.17, 0.0)
+    answer(6, from, bar, 0, 4, false, 0.0, 0.16, 0.30)
+    answer(5, from + bar * 2.0, bar, 2, 4, false, 0.0, 0.12, -0.35)
+    answer(5, from + bar * 4.0, bar, 4, 8, false, 0.0, 0.18, -0.35)
+    answer(6, from + bar * 4.0, bar, 4, 8, false, 0.0, 0.18, 0.30)
+    var b usize = 4
+    while b < 8 {
+        for n in [1.0, 2.0, 3.0] { slow(7, from + web.Count(b) * bar, chordAt(b, false, web.Place(n)), 0.050, bar + 0.4, 0.0, 0.3) }
+        b += 1
+    }
+    mark(34, from + bar * 4.0 - 3.4, 0.36, 0.0, 1.0, 0.0, 0.4, 0.0)
+    hit(35, from + bar * 4.0, 0.22, 0.1, 1.0, 0.45)
+    hit(32, from + bar * 4.0, 0.60, 0.0, 1.1, 0.4)
+    var k f64 = 0.0
+    while k < 32.0 {
+        const loud = web.Mix(0.24, 0.46, math.Smooth(0.0, 18.0, k)) * (1.0 - 0.45 * math.Smooth(26.0, 32.0, k))
+        if web.Place(k) % 2 == 0 { hit(30, from + k * step, loud, 0.0, 1.12 if web.Place(k) % 4 == 0 else 1.0, 0.32) }
+        if web.Place(k) % 4 == 3 { hit(31, from + k * step, loud * 0.5, 0.3, 1.0, 0.3) }
+        hit(36, from + (k + 0.5) * step, 0.060, 0.4, 1.0, 0.1)
+        k += 1.0
+    }
+    // Four hops to the edge, one long look, and then on. They grow quiet, because he gets far away.
+    hops(from + step * 2.0, from + step * 6.2, step, 0.40, 0.0, 1.0, 0.16)
+    hit(53, from + step * 7.4, 0.13, 0.0, 0.9, 0.2)
+    hops(from + step * 9.0, from + step * 11.5, step, 0.38, 0.0, 1.0, 0.16)
+    k = 0.0
+    while k < 24.0 {
+        const less = math.Exponential(-0.13 * k)
+        hit(55 + math.Whole(k) % 2, shotStart(20) + k * step, 0.30 * less, 0.0, 1.0, 0.20 + 0.03 * k)
+        if web.Place(k) % 3 == 0 { hit(39 + math.Whole(k / 3.0) % 3, shotStart(20) + (k + 0.28) * step, 0.13 * less, 0.0, 1.0, 0.25 + 0.03 * k) }
+        k += 1.0
+    }
+    // The last bars again, with fewer and fewer players, until only the box and his voice are left.
+    const last = from + bar * 8.0
+    slow(2, last - 0.1, 46.0, 0.090, bar + 0.6, 0.0, 0.2)
+    slow(2, last - 0.1, 62.0, 0.070, bar + 0.6, 0.0, 0.2)
+    slow(2, last - 0.1, 77.0, 0.055, bar + 0.6, 0.0, 0.2)
+    slow(2, last + bar, 36.0, 0.070, bar + 0.6, 0.0, 0.2)
+    slow(2, last + bar, 64.0, 0.050, bar + 0.6, 0.0, 0.2)
+    slow(2, last + bar, 70.0, 0.045, bar + 0.6, 0.0, 0.2)
+    slow(2, last + bar * 2.1, 41.0, 0.060, bar + 1.6, 0.0, 0.3)
+    slow(2, last + bar * 2.1, 65.0, 0.040, bar + 1.6, 0.0, 0.3)
+    slow(2, last + bar * 2.1, 72.0, 0.035, bar + 1.6, 0.0, 0.3)
+    harps(last, step, 5, 7, false, 0.11, 0.0)
+    song(0, last, step, 5, 7, 0.0, 0.24, 0.0)
+    song(1, last, step, 5, 7, 12.0, 0.10, 0.2)
+    song(4, last, step, 5, 6, 0.0, 0.10, 0.25)
+    var i usize = 20
+    while i < 28 {
+        const key = songAt(i)
+        const w = web.Count(i - 20)
+        if key > 0.0 { mark(38, last + w * step, 0.11 * math.Exponential(-0.12 * w), 0.0, math.Exponential(0.057762265 * (key - 74.0)), step * 1.05, 0.85, 0.0) }
+        i += 1
+    }
+    note(0, last + bar * 2.1, 65.0, 0.22, 4.0, 0.0)
+    note(1, last + bar * 2.1, 77.0, 0.12, 0.0, 0.0)
+    note(1, last + bar * 2.1 + 0.8, 84.0, 0.08, 0.0, 0.1)
+    // Then the mountain opens its eyes.
+    storm(143.5, 151.5, 0.70)
+    mark(57, 144.6, 0.55, 0.0, 0.75, 0.0, 0.55, 1.6)
+    slow(2, 145.6, 38.0, 0.10, 6.0, 0.0, 1.8)
+    hit(32, 147.3, 1.0, 0.0, 0.9, 0.55)
+    hit(30, 147.3, 0.60, 0.0, 0.75, 0.45)
+    hit(58, 147.35, 0.34, 0.0, 0.70, 0.65)
+    slow(5, 147.3, 45.0, 0.14, 3.2, -0.2, 0.1)
+    slow(5, 147.3, 51.0, 0.13, 3.2, 0.2, 0.1)
+    slow(2, 147.3, 50.0, 0.090, 3.4, 0.0, 0.1)
+    slow(2, 147.3, 51.0, 0.080, 3.4, 0.0, 0.1)
+    slow(7, 147.3, 62.0, 0.070, 3.6, 0.0, 0.2)
+    // And from inside it, very far away, she calls.
+    callHer(10, 149.1, 0.42, 0.10, 0.1, 1.0)
+}

@@ -1,0 +1,327 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The orchestra. Each player is recorded on a few keys, and the notes in between are the nearest one, a little faster or slower.
+
+/// A felt piano, or a music box. Every part of the tone dies at its own pace: the strings first quickly, and then for a long time.
+fn struck(&w Tape, which i32, seconds f64, key f64, box bool) void {
+    const tone = toneOf(key)
+    var quick = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var slow = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var pitch = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var quickLoss = quick
+    var slowLoss = quick
+    const high = math.Root(tone / 261.6)
+    const bars = [1.0, 2.756, 5.404, 8.933]
+    var n usize = 0
+    while n < 12 {
+        const k = web.Count(n) + 1.0
+        if box {
+            if n < 4 {
+                pitch[n] = tone * bars[n]
+                quick[n] = [0.5, 0.34, 0.16, 0.05][n]
+                slow[n] = [0.5, 0.05, 0.0, 0.0][n]
+                quickLoss[n] = loss([3.5, 8.0, 18.0, 30.0][n] * high)
+                slowLoss[n] = loss([1.3, 3.0, 9.0, 9.0][n] * high)
+            }
+        } else {
+            pitch[n] = tone * k * math.Root(1.0 + 0.00035 * k * k)
+            const loud = math.Exponential(-(0.62 + 0.18 * high) * (k - 1.0)) * (1.0 if n % 7 != 6 else 0.3)
+            quick[n] = 0.72 * loud
+            slow[n] = 0.34 * loud
+            quickLoss[n] = loss((1.7 + 0.8 * k) * high)
+            slowLoss[n] = loss((0.42 + 0.20 * k) * high)
+        }
+        if pitch[n] > 14000.0 {
+            quick[n] = 0.0
+            slow[n] = 0.0
+        }
+        n += 1
+    }
+    var i usize = 0
+    var soft f64 = 0.0
+    var knock f64 = 1.0
+    const knockLoss = loss(55.0)
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        n = 0
+        while n < 12 {
+            if quick[n] + slow[n] > 0.0002 {
+                const x = t * pitch[n]
+                // Two strings share a hammer, and they never quite agree.
+                v += quick[n] * turnOf(x) + slow[n] * turnOf(x * 1.00055 + 0.13)
+                quick[n] = quick[n] * quickLoss[n]
+                slow[n] = slow[n] * slowLoss[n]
+            }
+            n += 1
+        }
+        soft = soft + (hiss(i, 5) - soft) * (0.30 if box else 0.07)
+        knock *= knockLoss
+        v += (0.10 if box else 0.75) * soft * knock
+        lay(&w, i, 0.55 * v * math.Smooth(0.0, 0.0015 if box else 0.0045, t) * math.Smooth(seconds, seconds - 0.3, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// A string that is plucked and then left alone. The loop is as long as one swing, also when that is not a whole number of samples.
+fn harp(&w Tape, which i32, seconds f64, key f64) void {
+    const long = rate() / toneOf(key) - 0.5
+    const whole_ = math.Floor(long)
+    const part = long - whole_
+    const back = web.Place(whole_)
+    const keepOn = math.Exponential(-(long / rate()) * 1.15)
+    const many = web.Place(seconds * rate())
+    var i usize = 0
+    var soft f64 = 0.0
+    while i < many {
+        var v f64 = 0.0
+        if i <= back + 2 {
+            // A finger is round, so the string starts without sharp edges.
+            soft = soft + (hiss(i, 17) - soft) * 0.30
+            const u = web.Count(i) / long
+            v = 1.5 * soft * math.Sine(3.14159 * math.Clamp(u, 0.0, 1.0)) + 0.55 * turnOf(u)
+        } else {
+            const a = web.Mix(heard(&w, i - back), heard(&w, i - back - 1), part)
+            const b = web.Mix(heard(&w, i - back - 1), heard(&w, i - back - 2), part)
+            v = keepOn * 0.5 * (a + b)
+        }
+        lay(&w, i, v)
+        i += 1
+    }
+    i = 0
+    while i < many {
+        const t = web.Count(i) / rate()
+        const sound_ = 0.8 * heard(&w, i) * math.Smooth(seconds, seconds - 0.3, t)
+        lay(&w, i, sound_)
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Many players on one note. Each has its own small errors in time and tone, which is what makes them sound like many.
+struct Crowd {
+    Seconds f64
+    Key f64
+    People usize
+    /// How far apart they are, in hundredths of a key, and how much each one shakes.
+    Apart f64
+    Shake f64
+    Rise f64
+    Noise f64
+    Seed f64
+}
+
+fn crowd(&w Tape, which i32, c Crowd) void {
+    const tone = toneOf(c.Key)
+    var x = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var step = x
+    var k usize = 0
+    while k < c.People {
+        x[k] = web.Hash(math.Whole(c.Seed) + math.Whole(web.Count(k)), 501)
+        k += 1
+    }
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(c.Seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        // Slow things are only worked out now and then.
+        if i % 64 == 0 {
+            k = 0
+            while k < c.People {
+                const n = web.Count(k)
+                const off = (web.Hash(math.Whole(c.Seed) + math.Whole(n), 502) * 2.0 - 1.0) * c.Apart
+                const shake = c.Shake * math.Smooth(0.10, 0.9, t) * turnOf(t * (4.9 + 1.5 * web.Hash(math.Whole(c.Seed) + math.Whole(n), 503)) + n * 0.37)
+                step[k] = tone * math.Exponential(0.000577622 * (off + shake + 3.0 * wander(t, n * 0.31 + c.Seed))) / rate()
+                k += 1
+            }
+        }
+        var v f64 = 0.0
+        k = 0
+        while k < c.People {
+            const p = x[k]
+            v += wave(&w, k % 2, p)
+            x[k] = p + step[k]
+            k += 1
+        }
+        const h = hiss(i, 601 + which)
+        a = a + (h - a) * 0.50
+        b = b + (a - b) * 0.12
+        const swell = 1.0 + 0.06 * wander(t, c.Seed * 0.13)
+        lay(&w, i, (0.62 * v / math.Root(web.Count(c.People)) + c.Noise * (a - b)) * swell * math.Smooth(0.0, c.Rise, t) * math.Smooth(c.Seconds, c.Seconds - 0.8, t))
+        i += 1
+    }
+    keep(&w, which, c.Seconds)
+}
+
+fn strings(&w Tape, which i32, key f64, seed f64) void {
+    const tone = toneOf(key)
+    const low = key < 50.0
+    draw(&w, 0, tone, 1.02, 2100.0 if low else 3300.0, 240.0 if low else 480.0, 520.0 if low else 1150.0, 1100.0 if low else 2700.0, 0.55)
+    draw(&w, 1, tone, 1.12, 1700.0 if low else 2600.0, 310.0 if low else 560.0, 640.0 if low else 1400.0, 1400.0 if low else 3000.0, 0.60)
+    crowd(&w, which, Crowd { Seconds = 7.0 Key = key People = 9 Apart = 11.0 Shake = 9.0 Rise = 0.16 Noise = 0.05 Seed = seed })
+}
+
+/// The bow bites and leaves the string at once.
+fn shortBow(&w Tape, which i32, key f64) void {
+    draw(&w, 0, toneOf(key), 0.92, 3800.0, 330.0, 900.0, 2400.0, 0.5)
+    draw(&w, 1, toneOf(key), 1.0, 3000.0, 380.0, 1100.0, 2700.0, 0.5)
+    var i usize = 0
+    var a f64 = 0.0
+    const many = web.Place(0.55 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        for k in [0.0, 1.0, 2.0, 3.0, 4.0] { v += wave(&w, web.Place(k) % 2, t * toneOf(key + (k - 2.0) * 0.045) + k * 0.21) }
+        a = a + (hiss(i, 31) - a) * 0.35
+        lay(&w, i, (0.30 * v * (0.25 * fade(t, 6.0) + 0.75 * fade(t, 13.0)) + 0.30 * a * fade(t, 60.0)) * math.Smooth(0.0, 0.007, t) * math.Smooth(0.55, 0.40, t))
+        i += 1
+    }
+    keep(&w, which, 0.55)
+}
+
+/// One player alone, who leans into the note before the tone begins to shake.
+fn solo(&w Tape, which i32, key f64) void {
+    const tone = toneOf(key)
+    draw(&w, 0, tone, 0.95, 2300.0, 230.0, 460.0, 1150.0, 0.72)
+    draw(&w, 1, tone, 1.45, 1300.0, 230.0, 460.0, 1150.0, 0.60)
+    var i usize = 0
+    var x f64 = 0.0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(6.0 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const shake = 21.0 * math.Smooth(0.25, 1.1, t) * turnOf(t * (5.3 + 0.3 * turnOf(t * 0.31)))
+        const slide = -55.0 * math.Smooth(0.13, 0.0, t)
+        x += tone * (1.0 + 0.000577622 * (shake + slide + 4.0 * wander(t, 0.4))) / rate()
+        a = a + (hiss(i, 33) - a) * 0.42
+        b = b + (a - b) * 0.10
+        const press = 0.45 + 0.40 * math.Smooth(0.0, 0.9, t) + 0.12 * wander(t, 0.9)
+        const sound_ = (0.75 * web.Mix(wave(&w, 1, x), wave(&w, 0, x), press) + 0.05 * (a - b)) * math.Smooth(0.0, 0.10, t) * math.Smooth(6.0, 5.2, t)
+        lay(&w, i, sound_)
+        i += 1
+    }
+    keep(&w, which, 6.0)
+}
+
+fn flute(&w Tape, which i32, key f64) void {
+    const tone = toneOf(key)
+    var i usize = 0
+    var x f64 = 0.0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(4.5 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const shake = turnOf(t * 5.1) * math.Smooth(0.30, 1.0, t)
+        x += tone * (1.0 + 0.0052 * shake - 0.012 * math.Smooth(0.07, 0.0, t)) / rate()
+        a = a + (hiss(i, 23) - a) * 0.38
+        b = b + (a - b) * 0.09
+        const blow = 1.0 + 0.10 * shake
+        const v = turnOf(x) + 0.30 * blow * turnOf(x * 2.0) + 0.13 * blow * turnOf(x * 3.0) + 0.045 * turnOf(x * 4.0) + (0.13 + 0.50 * fade(t, 28.0)) * (a - b)
+        lay(&w, i, 0.50 * v * blow * math.Smooth(0.0, 0.055, t) * math.Smooth(4.5, 4.1, t))
+        i += 1
+    }
+    keep(&w, which, 4.5)
+}
+
+/// A horn grows brighter when it is blown harder.
+fn horn(&w Tape, which i32, key f64) void {
+    draw(&w, 0, toneOf(key), 0.75, 1250.0, 330.0, 620.0, 1300.0, 0.55)
+    draw(&w, 1, toneOf(key), 1.9, 700.0, 330.0, 620.0, 1300.0, 0.3)
+    var i usize = 0
+    const many = web.Place(6.0 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        const press = math.Smooth(0.0, 0.35, t) * (0.72 + 0.10 * wander(t, 0.2))
+        for k in [0.0, 1.0, 2.0] {
+            const x = t * toneOf(key + (k - 1.0) * 0.05) + 0.004 * turnOf(t * (4.4 + k * 0.3)) + k * 0.33
+            v += web.Mix(wave(&w, 1, x), wave(&w, 0, x), press)
+        }
+        lay(&w, i, 0.42 * v * (0.75 + 0.25 * press) * math.Smooth(0.0, 0.075, t) * math.Smooth(6.0, 5.3, t))
+        i += 1
+    }
+    keep(&w, which, 6.0)
+}
+
+/// Voices far away that sing a dark, round sound.
+fn choir(&w Tape, which i32, key f64, seed f64) void {
+    const tone = toneOf(key)
+    draw(&w, 0, tone, 1.15, 2600.0, 430.0, 820.0, 2700.0, 0.93)
+    draw(&w, 1, tone, 1.15, 2300.0, 560.0, 980.0, 2900.0, 0.93)
+    crowd(&w, which, Crowd { Seconds = 7.0 Key = key People = 10 Apart = 15.0 Shake = 17.0 Rise = 0.45 Noise = 0.05 Seed = seed })
+}
+
+/// A drum with a deep skin. The tone falls after the blow.
+fn skin(&w Tape, which i32, seconds f64, tone f64, drop f64, click f64) void {
+    var i usize = 0
+    var x f64 = 0.0
+    var soft f64 = 0.0
+    var thin f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        x += tone * (1.0 + drop * fade(t, 18.0)) / rate()
+        soft = soft + (hiss(i, 29) - soft) * 0.05
+        thin = thin + (hiss(i, 37) - thin) * 0.30
+        const v = 0.90 * turnOf(x) * fade(t, 4.6 / seconds) + 0.34 * turnOf(x * 1.504) * fade(t, 9.0 / seconds) + 0.22 * turnOf(x * 1.99) * fade(t, 13.0 / seconds) + click * (1.6 * soft * fade(t, 24.0) + 0.35 * thin * fade(t, 85.0))
+        lay(&w, i, v * math.Smooth(0.0, 0.0015, t) * math.Smooth(seconds, seconds - 0.12, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// A large plate of metal. It grows out of nothing, or it is struck.
+fn plate(&w Tape, which i32, seconds f64, grows bool) void {
+    const rings = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var tones = rings
+    var k usize = 0
+    while k < 8 {
+        tones[k] = 420.0 + 5100.0 * web.Hash(math.Whole(web.Count(k)), 611)
+        k += 1
+    }
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    const many = web.Place(seconds * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const u = t / seconds
+        const loud = u * u * u * math.Smooth(1.0, 0.96, u) if grows else 0.6 * fade(t, 1.3) + 0.4 * fade(t, 6.0)
+        const open = web.Mix(0.35, 0.92, u) if grows else web.Mix(0.95, 0.30, math.Root(u))
+        const h = hiss(i, 47)
+        a = a + (h - a) * open
+        b = b + (a - b) * 0.24
+        var v = a - b
+        k = 0
+        while k < 8 {
+            v += 0.035 * turnOf(t * tones[k] + 0.6 * turnOf(t * tones[k] * 0.313))
+            k += 1
+        }
+        lay(&w, i, 0.8 * v * loud * math.Smooth(0.0, 0.002, t) * math.Smooth(seconds, seconds - 0.03, t))
+        i += 1
+    }
+    keep(&w, which, seconds)
+}
+
+/// Seeds in a small box.
+fn shaker(&w Tape, which i32) void {
+    var i usize = 0
+    var a f64 = 0.0
+    while i < web.Place(0.14 * rate()) {
+        const t = web.Count(i) / rate()
+        const h = hiss(i, 53)
+        a = a + (h - a) * 0.45
+        lay(&w, i, 0.6 * (h - a) * math.Smooth(0.0, 0.030, t) * math.Smooth(0.14, 0.035, t))
+        i += 1
+    }
+    keep(&w, which, 0.14)
+}

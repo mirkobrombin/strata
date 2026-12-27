@@ -1,0 +1,360 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// Where the stone lies that he does not see.
+fn stoneD() f64 { 56.4 }
+
+/// He runs after them, and falls.
+fn chase(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    var he = resting(none(), 0.0)
+    var g = Gloom { At = none() Out = 1.0 Size = 1.25 Yaw = 0.0 Lean = 0.3 Tilt = 0.0 EyeL = 1.0 EyeR = 1.0 Squint = 0.7 Speed = 1.0 }
+    var lens = Lens { Eye = none() To = none() Zoom = 3.0 Roll = 0.0 }
+    var shake f64 = 0.10
+    var ahead f64 = 0.0
+    var high f64 = 1.6
+    var side f64 = 0.5
+    var wind = at(0.0, 0.2, -2.2)
+    if shot == 10 {
+        // Behind him, in the same run: they fly away from him with every hop.
+        const from = 22.6
+        const c = u / pulse()
+        he = along(from, c, 0.0, 1.42, 0.42, 0.60)
+        he.Lean.X += 0.14
+        ahead = from + 3.0 + 3.35 * u
+        high = 1.62 + 0.16 * u
+        lens.Eye = math.Add(trail(from - 2.9 + 2.15 * u, -0.60), at(0.0, 0.70, 0.0))
+        lens.To = math.Add(trail(from + 2.6 + 2.6 * u, 0.25), at(0.0, 1.15, 0.0))
+        lens.Zoom = 2.0
+        shake = 0.12
+    }
+    if shot == 11 {
+        // Long flat hops. The one over the log is higher.
+        const c = u / pulse()
+        const stride = 1.9
+        const from = 25.6
+        const over = math.Magnitude(math.Floor(c) - 9.0) < 0.5
+        he = along(from, c, 0.0, stride, 0.95 if over else 0.40, 0.62)
+        he.Lean.X = he.Lean.X * 0.7 + 0.22
+        const d = from + c * stride
+        ahead = d + web.Mix(2.7, 3.5, math.Smooth(4.0, 7.5, u))
+        high = 1.55 + 0.15 * math.Sine(t * 2.1)
+        lens.Eye = math.Add(trail(d + web.Mix(2.4, 1.0, math.Smooth(0.0, 7.5, u)), web.Mix(-4.6, -4.0, math.Smooth(0.0, 6.0, u))), at(0.0, 0.80, 0.0))
+        lens.To = math.Add(trail(d + 2.75, 0.0), at(0.0, 1.55, 0.0))
+        lens.Zoom = 1.72
+        shake = 0.16
+        dash(&s, he.At, d, t)
+    }
+    if shot == 12 {
+        // He looks up at her and not at the ground.
+        const land_ = 3.0 * pulse()
+        const stride = 1.9
+        const from = stoneD() - 3.0 * stride
+        const stone = onLand(pathX(stoneD()), stoneD())
+        if u < land_ {
+            he = along(from, u / pulse(), 0.0, stride, 0.40, 0.62)
+            he.Lean.X = he.Lean.X * 0.7 + 0.20
+        } else {
+            // Time slows down.
+            const v = (u - land_) * 0.42
+            he = resting(math.Add(trail(stoneD() + 2.3 * v, 0.0), at(0.0, 0.10 + 1.7 * v - 1.6 * v * v, 0.0)), pathYaw(stoneD()))
+            he.Roll = 2.5 * v
+            he.Tall = 1.0 - 0.22 * math.Exponential(-v * 14.0) + 0.06
+            he.Flap = -0.8
+            he.Face.Mouth = 4
+        }
+        ahead = stoneD() + 9.0
+        high = 2.6
+        const see = trail(from + 3.99 * math.Least(u, land_) + 0.35 * math.Most(0.0, u - land_), 0.0)
+        lens.Eye = math.Add(trail(from + 3.99 * math.Least(u, land_) + 0.35 * math.Most(0.0, u - land_) + 2.9, 0.0), at(0.0, 0.42, 0.0))
+        lens.To = math.Add(see, at(0.0, 0.70, 0.0))
+        lens.Zoom = 2.6
+        cast(&s, m, m.Shapes[1], web.Join(web.Moved(math.Subtract(stone, at(0.0, 0.06, 0.0))), web.Grown(0.42)), at(0.8, 0.8, 0.85), none())
+        crumbs(&s, m, stone, t, math.Smooth(land_, land_ + 0.1, u))
+    }
+    if shot == 13 {
+        // He tumbles over the path, and lies still.
+        const o = fallen()
+        const b = bounce(u + 0.10)
+        const run = math.Clamp(b.X / 3.0, 0.0, 1.0)
+        const d = web.Mix(stoneD() + 1.4, 62.6, run)
+        he = resting(trail(d, 0.0), pathYaw(d))
+        he.At.Y += b.Y
+        he.Tall = b.Z
+        const roll = math.Clamp(b.X, 0.0, 2.0) / 2.0
+        he.Roll = 1.0 + 5.2832 * roll
+        // He ends on his face.
+        const flat_ = math.Smooth(1.15, 1.6, u)
+        he.Lean.X = 1.05 * flat_
+        he.At.Y += 0.17 * flat_
+        he.Tall -= 0.10 * flat_
+        he.Droop = 0.6 + 0.4 * flat_
+        ahead = 76.0 + 2.0 * u
+        high = 3.4
+        lens.Eye = math.Add(math.Between(trail(d, 0.0), o, 0.45), at(-3.3 + 0.12 * u, 0.62, 1.5))
+        lens.To = math.Add(math.Between(trail(d, 0.0), o, 0.30), at(0.0, 0.42 + 0.3 * b.Y, 0.0))
+        lens.Zoom = 2.35
+        shake = 0.05 + 0.35 * math.Exponential(-u * 3.0)
+        const hit = trail(stoneD() + 1.4, 0.0)
+        dust(&s, m, hit, u + 0.05)
+        dust(&s, m, trail(web.Mix(stoneD() + 1.4, 62.6, 0.33), 0.0), u - 0.52)
+        dust(&s, m, trail(web.Mix(stoneD() + 1.4, 62.6, 0.66), 0.0), u - 0.94)
+    }
+    const hold = math.Add(trail(ahead, side), at(0.0, high, 0.0))
+    const yaw = pathYaw(ahead) + 3.14159
+    var she = captive(hold, yaw + 0.25, t, 1.0)
+    g.At = math.Add(trail(ahead + 2.1, side + 0.5), at(0.0, 0.10 + 0.6 * (high - 1.5), 0.0))
+    g.Yaw = pathYaw(ahead)
+    // He reaches for her while he hops.
+    const mouth = he.Face.Mouth
+    he.Face = crying(1.0)
+    if mouth == 4 { he.Face.Mouth = 4 }
+    he.Face.LookY = 0.6
+    if shot != 13 {
+        he.GoalL = math.Add(he.At, at(0.55, 1.10, 1.1))
+        he.ReachL = 1.0
+        he.GoalR = math.Add(he.At, at(-0.55, 0.9, 1.0))
+        he.ReachR = math.Smooth(1.2, 1.5, u) if shot == 12 else 0.0
+    }
+    discard carry(&s, m, g, hold, she.Yaw, t)
+    const his = act(&s, m, false, he)
+    const hers = act(&s, m, true, she)
+    token(&s, m, onHead(hers))
+    if shot != 13 { weep(&s, m, his, false, t, 0.8, wind) }
+    weep(&s, m, hers, true, t, 0.9, wind)
+    aimAt(&s, lens, t, shake)
+    if shot == 10 {
+        s.Focus = web.Mix(3.0, s.Focus + 2.0, math.Smooth(1.6, 3.0, u))
+        s.Blur = 0.22
+    }
+}
+
+/// How a soft body comes to rest: it bounces lower each time. Gives the height and how tall it is.
+fn bounce(u f64) math.Vec3 {
+    // Three hops of 0.62, 0.42 and 0.26 seconds.
+    const long = [0.62, 0.42, 0.26]
+    const high = [0.95, 0.36, 0.12]
+    var left = u
+    var i usize = 0
+    while i < 3 {
+        if left < long[i] {
+            const v = left / long[i]
+            const flat_ = math.Exponential(-v * 9.0) * (0.55 - 0.15 * web.Count(i))
+            return at(web.Count(i) + v, high[i] * 4.0 * v * (1.0 - v), 1.0 - flat_ + 0.10 * math.Sine(v * 3.14159))
+        }
+        left -= long[i]
+        i += 1
+    }
+    at(3.0, 0.0, 1.0 - 0.16 * math.Exponential(-left * 4.0) * math.Cosine(left * 14.0))
+}
+
+/// He is alone, until he finds a reason to go on.
+fn alone(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const o = fallen()
+    const yaw = 0.10
+    var he = resting(o, yaw)
+    he.Tall = 0.80
+    he.Droop = 1.0
+    he.Lean.X = 0.08
+    var lens = Lens { Eye = none() To = none() Zoom = 3.0 Roll = 0.0 }
+    var shake f64 = 0.04
+    var tears f64 = 0.0
+    var flower = web.Moved(at(0.0, -50.0, 0.0))
+    var worn = false
+    const age = t - 80.6
+    const hold = gone(age)
+    if shot == 14 {
+        // First he lies on his face. Then he lifts his head, and one small paw goes up to the sky.
+        const up = math.Smooth(1.0, 2.2, u)
+        const long = math.Smooth(2.5, 3.5, u)
+        const sob = math.Sine(t * 6.5) * math.Smooth(2.8, 3.8, u)
+        he.Lean.X = web.Mix(1.05, -0.16, up) + 0.02 * sob
+        he.At.Y += 0.17 * (1.0 - up)
+        he.Tall = web.Mix(0.88, 0.96, up) + 0.13 * long + 0.022 * sob - 0.05 * bump(0.6, 1.3, u)
+        he.Lean.Z = -0.07 * long
+        // The head drops between two sobs and comes up again.
+        he.Head.X = web.Mix(0.30, -0.20, up) + 0.10 * math.Sine(t * 6.5 - 0.7) * math.Smooth(2.8, 3.8, u) + 0.16 * bump(5.4, 6.8, u)
+        he.Head.Z = 0.10 * math.Sine(t * 2.1) * long
+        he.Head.Y = 0.16 * long
+        he.Face = blendFace(Face { Lid = 0.7 Joy = 0.0 Brow = 0.0 Sad = 0.8 LookX = 0.0 LookY = -0.2 Mouth = 2 Wet = 0.5 Blush = 0.4 }, crying(1.0), up)
+        he.Face.LookY = web.Mix(-0.2, 0.8, up)
+        he.Face.Mouth = 3 if u > 2.7 && math.Sine(u * 2.2) > -0.7 else 2
+        he.GoalL = math.Add(o, at(0.72, 1.55 + 0.03 * math.Sine(t * 9.0), 0.55))
+        he.ReachL = long
+        lens.Eye = math.Add(o, at(-0.42 + 0.05 * u, 0.36, 3.1 - 0.11 * u))
+        lens.To = math.Add(o, at(0.07, web.Mix(0.36, 0.56, up), 0.0))
+        lens.Zoom = 2.8
+        tears = math.Smooth(2.0, 3.2, u)
+    }
+    if shot == 15 {
+        // What he sees.
+        lens.Eye = math.Subtract(hold, math.Scale(math.Unit(math.Subtract(hold, math.Add(o, at(0.0, 0.8, 0.2)))), 2.5 + 0.95 * u))
+        lens.To = math.Add(hold, at(0.05, 0.12, 0.0))
+        lens.Zoom = 2.7
+        shake = 0.06
+        const f = math.Most(0.0, u - 2.6)
+        if f > 0.0 { flower = web.Join(web.Moved(math.Add(gone(9.5 + 2.6), at(-0.30 - 0.10 * f, 0.15 - 0.42 * f, -0.75 - 0.35 * f + 0.10 * math.Sine(f * 4.0)))), web.Turned(f * 1.6, f * 1.9, 0.4)) }
+    }
+    if shot == 16 {
+        const down = math.Smooth(3.9, 4.8, u)
+        he.Tall = web.Mix(1.10, 0.78, down * down)
+        he.Lean.X = web.Mix(-0.16, 0.14, down)
+        he.GoalL = math.Between(math.Add(o, at(0.72, 1.55 + 0.03 * math.Sine(t * 9.0), 0.55)), math.Add(o, at(0.38, 0.05, 0.70)), down * down)
+        he.ReachL = 1.0
+        he.Droop = web.Mix(0.6, 1.0, down)
+        he.Head.X = web.Mix(-0.22, 0.34, down)
+        lens.Eye = math.Add(o, at(-0.70, 0.50 + 0.04 * u, -2.6 - 0.10 * u))
+        lens.To = math.Add(o, at(0.60, 1.55, 6.0))
+        lens.Zoom = 2.1
+    }
+    const lie = math.Add(o, at(0.42, 0.05, 0.62))
+    if shot == 17 {
+        he.Yaw = 0.25
+        const sob = math.Magnitude(math.Sine(t * 3.4))
+        he.Tall = 0.80 - 0.035 * sob
+        he.Lean.X = 0.14 + 0.02 * sob
+        he.Head.X = 0.30 + 0.05 * sob
+        he.Head.Z = 0.05 * math.Sine(t * 1.7)
+        he.Face = crying(0.0)
+        he.Face.Lid = 0.88
+        he.Face.LookY = -0.5
+        // Her flower comes down with the rain.
+        const f = math.Clamp((u - 1.5) / 5.2, 0.0, 1.0)
+        const swing = 0.42 * math.Sine(u * 2.4) * (1.0 - f)
+        flower = web.Join(web.Moved(math.Add(lie, at(swing, 3.4 * (1.0 - f), 0.25 * (1.0 - f)))), web.Turned(web.Mix(0.3, 1.45, f), 0.6 + 2.5 * (1.0 - f), swing * 1.6))
+        const see = math.Smooth(7.1, 7.8, u)
+        he.Tall += 0.10 * see
+        he.Face = blendFace(he.Face, Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.8 LookX = 0.0 LookY = 0.0 Mouth = 2 Wet = 1.0 Blush = 0.5 Pupil = 0.8 }, see)
+        // One eye opens for what fell beside him. Then the head turns to it.
+        he.Head.X -= 0.22 * see
+        glance(&he, 0.9, -0.55, 7.25, u)
+        const k = math.Smooth(0.0, 10.0, u)
+        lens.Eye = math.Add(o, math.Between(at(1.7, 2.1, 4.4), at(0.8, 0.60, 3.0), k))
+        lens.To = math.Add(o, math.Between(at(0.0, 0.5, 0.0), at(0.10, 0.38, 0.15), k))
+        lens.Zoom = 2.6
+        tears = 0.7
+    }
+    if shot == 18 {
+        he.Yaw = 0.25
+        const take = math.Smooth(0.3, 1.2, u)
+        const lift = math.Smooth(1.6, 2.7, u)
+        const heart = math.Smooth(4.4, 5.3, u)
+        const rise = math.Smooth(7.2, 7.8, u)
+        he.Tall = 0.90 + 0.06 * lift - 0.05 * heart + 0.12 * rise + 0.06 * bump(7.2, 7.9, u)
+        he.Lean.X = 0.08 + 0.30 * take * (1.0 - lift)
+        he.Lean.Z = -0.16 * take * (1.0 - lift)
+        he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 0.7 Sad = 0.9 LookX = 0.8 * (1.0 - lift) LookY = -0.75 Mouth = 2 Wet = 1.0 Blush = 0.5 Pupil = 0.8 }
+        he.Head.Y = 0.40 * (1.0 - spring(1.75, 2.5, u))
+        he.Head.X = 0.24 - 0.06 * lift + 0.12 * heart - 0.40 * spring(7.2, 7.7, u) + 0.025 * math.Sine(t * 6.0) * (1.0 - rise)
+        he.Head.Z = 0.22 * heart * (1.0 - rise)
+        // He holds it close and shuts his eyes. Then he looks up, and something in him has changed.
+        if heart > 0.0 { he.Face.Lid = bump(4.3, 7.4, u) * 1.6 }
+        he.Face = blendFace(he.Face, firm(), rise)
+        he.Droop = 1.0 - rise
+        const frame = frameOf(he)
+        he.GoalL = math.Between(math.Add(lie, at(-0.02, 0.02, -0.06)), web.Apply(frame, at(0.25, 0.225, 0.60)), lift)
+        he.GoalL = math.Between(he.GoalL, web.Apply(frame, at(0.10, 0.215, 0.54)), heart)
+        he.ReachL = take * (1.0 - 0.5 * heart)
+        he.GoalR = web.Apply(frame, at(-0.05, 0.205, 0.53))
+        he.ReachR = heart * 0.5
+        const end = pawAt(he, 1.0)
+        const held = inPaw(math.Add(end.End, web.Aim(web.TurnY(he.Yaw), at(-0.04 * heart, 0.02 - 0.035 * heart, 0.07))), 0.25, 0.10)
+        flower = web.Join(web.Moved(lie), web.Turned(1.45, 0.6, 0.0))
+        if u > 1.3 {
+            const k = math.Smooth(1.3, 1.7, u)
+            flower = web.Join(web.Moved(math.Between(lie, held.T, k)), web.Turned(web.Mix(1.45, 0.10, k), web.Mix(0.6, 0.25, k), -0.62 * heart))
+        }
+        lens.Eye = math.Add(o, at(0.60 - 0.02 * u, 0.50, 2.75 - 0.07 * u))
+        lens.To = math.Add(o, at(0.05, 0.42, 0.10))
+        lens.Zoom = 2.9
+        tears = 0.8 * (1.0 - math.Smooth(6.2, 7.0, u))
+    }
+    const step = 0.62
+    if shot == 19 {
+        // Four hops to the edge. Before him lies the whole way. He looks at it, and then he goes down.
+        const first = math.Clamp((u - 2.0 * step) / step, 0.0, 4.0)
+        const then = math.Clamp((u - 9.0 * step) / step, 0.0, 3.0)
+        const goes = u > 2.0 * step && first < 4.0 || then > 0.0
+        const h = hopping(then, 0.30, 0.50) if then > 0.0 else hopping(first, 0.24, 0.48)
+        const far_ = 4.0 * 0.62 + h.Along * 0.74 if then > 0.0 else h.Along * 0.62
+        he = resting(onLand(o.X, o.Z + far_), 0.0)
+        he.At.Y += h.High
+        he.Tall = h.Tall
+        he.Lean.X = h.Tilt
+        he.Flap = h.Flap
+        if !goes {
+            const rest = u - 6.0 * step
+            he.Tall = 1.0 - 0.20 * bump(0.45, 1.24, u) - (0.16 * math.Exponential(-rest * 4.0) * math.Cosine(rest * 12.0) if rest > 0.0 else 0.0) + 0.012 * math.Sine(t * 2.4)
+            // One deep breath, and he sinks before he jumps.
+            he.Tall += 0.13 * bump(4.1, 5.1, u) - 0.20 * math.Smooth(5.1, 5.58, u)
+            he.Lean.X = 0.0
+            he.Flap = 0.10 * math.Sine(t * 3.0)
+        }
+        he.Face = firm()
+        const k = math.Smooth(0.8, 7.0, u)
+        lens.Eye = math.Add(o, math.Between(at(-0.3, 0.60, -2.9), at(-0.9, 2.5, -3.6), k))
+        lens.To = math.Add(o, math.Between(at(0.0, 0.75, 1.0), at(1.2, 2.6, 30.0), k))
+        lens.Zoom = web.Mix(2.5, 1.80, k)
+        worn = true
+    }
+    if shot == 20 {
+        // Through the valley to the mountain, hop after hop, until the mist takes him. The camera stays, rises, and lets him go.
+        he = along(73.4, u / step, 0.0, 1.45, 0.34, 0.52)
+        he.Face = firm()
+        worn = true
+        const c = math.Smooth(0.0, 17.0, u)
+        const go = math.Smooth(3.0, 15.0, u)
+        const base = trail(70.8 + 10.5 * math.Smooth(-3.0, 10.0, u) - 1.6, -0.45)
+        lens.Eye = math.Add(base, at(-1.1 * c, 0.75 + 2.4 * c * c + 0.7 * c, 0.0))
+        const near = math.Add(trail(73.4 + u / step * 1.45, 0.0), at(0.0, 0.75 + 0.9 * c, 0.0))
+        const way = math.Unit(math.Subtract(near, lens.Eye))
+        const peak = math.Unit(math.Subtract(at(4.0, 9.5, 199.0), lens.Eye))
+        lens.To = math.Add(lens.Eye, math.Scale(math.Unit(math.Between(way, peak, go)), math.Length(math.Subtract(near, lens.Eye))))
+        lens.Zoom = web.Mix(1.95, 1.62, go)
+        shake = 0.03
+        haze(&s, t)
+        // Long after he is gone, the mountain opens its eyes.
+        const open = math.Smooth(18.2, 18.9, u) * (1.0 - bump(20.4, 20.65, u))
+        if open > 0.0 {
+            for k in [-1.0, 1.0] {
+                const eye = at(6.5 + k * 6.2, 38.0, 199.0)
+                cast(&s, m, m.Shapes[6], web.Join(web.Moved(eye), web.Join(web.TurnZ(k * 0.32), spread(34.0, 19.0 * math.Most(open, 0.01), 14.0))), at(1.0, 0.95, 0.80), math.Scale(at(1.6, 1.3, 0.8), open))
+            }
+        }
+    }
+    if shot == 15 || shot == 16 {
+        const g = Gloom { At = math.Add(hold, at(0.5, -1.5, 3.2)) Out = 1.0 Size = 1.5 Yaw = 0.0 Lean = 0.2 Tilt = 0.0 EyeL = 1.0 EyeR = 1.0 Squint = 0.6 Speed = 0.7 }
+        const she = captive(hold, 3.14159 + 0.12, t, 0.35)
+        discard carry(&s, m, g, hold, she.Yaw, t)
+        const hers = act(&s, m, true, she)
+        if shot == 15 && u < 2.6 { token(&s, m, onHead(hers)) }
+        weep(&s, m, hers, true, t, 1.0, at(-0.1, 0.5, -1.6))
+    }
+    const his = act(&s, m, false, he)
+    if worn { flower = web.Join(his, web.Join(web.Moved(at(-0.050, 0.760, -0.010)), web.Join(web.Turned(-0.12 + 0.10 * he.Flap, 0.25, 0.16 + 0.05 * math.Sine(t * 3.1)), web.Grown(1.35)))) }
+    token(&s, m, flower)
+    weep(&s, m, his, false, t, tears, none())
+    aimAt(&s, lens, t, shake)
+    // The sharp point moves from the paw to the sky.
+    if shot == 16 {
+        s.Focus = web.Mix(2.7, 22.0, math.Smooth(1.4, 3.0, u))
+        s.Blur = 0.16
+    }
+    if shot == 19 { s.Focus = web.Mix(3.4, 9.0, math.Smooth(3.0, 6.0, u)) }
+    if shot == 20 { s.Blur = web.Mix(0.30, 0.10, math.Smooth(0.0, 6.0, u)) }
+}
+
+/// Mist lies in the valley, in long banks that drift. Whoever goes far enough is lost in it.
+fn haze(&s web.Scene, t f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 150 {
+        const z = 94.0 + 44.0 * web.Hash(i, 801)
+        const x = pathX(z) + (web.Hash(i, 802) - 0.5) * 64.0 + 2.5 * math.Sine(t * 0.10 + f64.From(i))
+        const y = land(x, z) + 0.5 + 2.6 * web.Hash(i, 803)
+        const thick = 0.10 + 0.17 * math.Smooth(96.0, 116.0, z)
+        web.Blow(&s, at(x, y, z), at(2.7, 2.8, 2.9), thick, 3.4 + 3.2 * web.Hash(i, 804), 0, web.Hash(i, 805) * 6.28 + t * 0.03)
+        i += 1
+    }
+}

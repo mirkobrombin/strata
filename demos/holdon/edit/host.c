@@ -1,0 +1,37 @@
+/* The editor with the first episode in it. The film uses the tables of the editor to make its shapes. */
+#define REEL
+#include "../../../studio/host.c"
+#include "holdon.h"
+
+static holdon_Model model;
+static holdon_Thing things[1500];
+
+void studio_reel_play(studio_Scene *s, double time) { holdon_play((holdon_Scene *)s, (holdon_Stage *)&stage, &model, time); }
+double studio_reel_shot(int32_t which) { return holdon_shot(which); }
+/* How far a click finds the two friends, the shadow and the flower. The other parts have no body. */
+double studio_reel_reach(int32_t which) { return which == 2 ? 1.6 : which == 3 ? 0.2 : which < 2 ? 0.5 : 0; }
+int32_t studio_reel_letter(int32_t kind, int32_t which, int32_t at) {
+    if (kind == 3) return at < 18 ? "Hold On, episode 1"[at] : 0;
+    const char *name = (const char *)holdon_name(kind, which);
+    for (int32_t i = 0; i < at; i++) if (!name[i]) return 0;
+    return name[at];
+}
+
+/* Makes one more shape of the film and returns how many are left. The editor starts after the last one. */
+EXPORT("make") int make(void) {
+    clay.Points = points;
+    clay.Order = order;
+    clay.Field = field;
+    clay.Cells = cells;
+    clay.Room = sizeof order / sizeof *order;
+    scene.Cells = boxes;
+    scene.Batch = batch;
+    scene.Solids = solids;
+    scene.SolidRoom = sizeof solids / sizeof *solids;
+    model.Things = things;
+    studio.Reel = 1;
+    return holdon_make((holdon_Scene *)&scene, (holdon_Stage *)&stage, (holdon_Clay *)&clay, &model);
+}
+EXPORT("sound") int sound(int which) { return holdon_sound(field, which); }
+EXPORT("score") void score(void) { holdon_score(); }
+EXPORT("length") double length(void) { return holdon_long(); }

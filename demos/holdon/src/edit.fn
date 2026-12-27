@@ -1,0 +1,60 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// Shows a moment of the film without drawing it, so that an editor can add to it. The editor starts the frame.
+extern c fn Play(s *web.Scene, t *web.Stage, model *Model, time f64) void as holdon_play {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        const aspect = f64.From((*t).W) / f64.From((*t).H)
+        const gone = math.Magnitude(time - (*model).Now)
+        const shot = shotAt(time)
+        (*model).Warm = shot == (*model).Shot && gone < 0.3
+        (*model).Now = time
+        (*model).Shot = shot
+        play(&*s, *model, time, aspect)
+        (*s).Group = 0
+    }
+}
+
+/// When a shot starts, or the length of the film after the last one.
+extern c fn Shot(which i32) f64 as holdon_shot {
+    if which > 20 return Long()
+    shotStart(web.Place(f64.From(which)))
+}
+
+fn shotName(which usize) *const u8 {
+    // SAFETY: The texts live as long as the program.
+    unsafe {
+        return [cString("1 The path at dawn"), cString("2 Side by side"), cString("3 In the grass"), cString("4 The flower"), cString("5 The kiss"), cString("6 The light goes"),
+            cString("7 They look up"), cString("8 The shadow rises"), cString("9 Her eyes"), cString("10 It takes her"), cString("11 He starts to run"),
+            cString("12 The run"), cString("13 The stone"), cString("14 The fall"), cString("15 The small paw"), cString("16 She is carried away"), cString("17 The paw sinks"),
+            cString("18 Rain"), cString("19 He picks it up"), cString("20 To the edge"), cString("21 The long way")][which]
+    }
+}
+
+fn partName(which usize) *const u8 {
+    // SAFETY: The texts live as long as the program.
+    unsafe {
+        return [cString("Him"), cString("Her"), cString("The shadow"), cString("The flower"), cString("Meadow"), cString("Trees"), cString("Flowers"), cString("Stones and mushrooms"), cString("House"),
+            cString("Log"), cString("Mountains"), cString("Rain"), cString("Butterflies and pollen"), cString("Dust and crumbs")][which]
+    }
+}
+
+fn skinName(which usize) *const u8 {
+    // SAFETY: The texts live as long as the program.
+    unsafe {
+        return [cString("Soft"), cString("Meadow"), cString("Polished"), cString("Shadow"), cString("Earth"), cString("Fur"), cString("Bark"), cString("Leaves"), cString("Stone"), cString("Blades"), cString("Water")][which]
+    }
+}
+
+/// A name that an editor shows, or nothing: 0 for shots, 1 for parts and 2 for materials.
+extern c fn Name(kind i32, which i32) *const u8 as holdon_name {
+    const at = web.Place(f64.From(which))
+    if kind == 0 && which < 21 return shotName(at)
+    if kind == 1 && which < 14 return partName(at)
+    if kind == 2 && which < 11 return skinName(at)
+    // SAFETY: As above.
+    unsafe { return cString("") }
+}

@@ -1,0 +1,122 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// The film and all that it needs.
+@layout(c)
+struct Model {
+    Bodies [2]i32
+    Dark i32
+    House i32
+    Flower i32
+    Heart i32
+    /// The small pieces of both, see sculptPiece.
+    Pieces [16]i32
+    Trees [6]i32
+    Shapes [8]i32
+    /// Room for 1500 of them. The host owns it.
+    Things *Thing
+    ThingCount usize
+    /// The moment that is shown, and the shot.
+    Now f64
+    Shot i32
+    /// Whether the frame before belongs to the same shot.
+    Warm bool
+    /// How many of the shapes are ready.
+    Ready i32
+    /// Where the eyes, the mouth, the cheeks and the ways of the tears lie on the skin of each, on the side of the larger X.
+    Eyes [2]math.Vec3
+    Lips [2]math.Vec3
+    Cheeks [2]math.Vec3
+    Tears [12]math.Vec3
+}
+
+/// Makes one more shape and tells how many are left, so that the page can show how far it is.
+extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) i32 as holdon_make {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        const n = (*model).Ready
+        if n == 0 {
+            web.Open(&*t)
+            web.Materials(&*t, paintText(), cutText(), 512)
+            web.Cards(&*t, &*c)
+            (*model).Bodies[0] = sculptBody(&*c, &*model, false)
+        }
+        if n == 1 { (*model).Bodies[1] = sculptBody(&*c, &*model, true) }
+        if n == 2 { (*model).Dark = sculptGloom(&*c) }
+        if n > 2 && n < 13 { (*model).Pieces[web.Place(f64.From(n - 3))] = sculptPiece(&*c, n - 3) }
+        if n == 12 {
+            var k i32 = 10
+            while k < 16 {
+                (*model).Pieces[web.Place(f64.From(k))] = sculptPiece(&*c, k)
+                k += 1
+            }
+        }
+        if n == 13 {
+            (*model).Flower = sculptFlower(&*c)
+            (*model).Heart = sculptHeart(&*c)
+            // The coarse square of meadow comes right after it.
+            discard sculptGrass(&*c, 2.9, 760, 0.0150, 151)
+            // And the one that is far away after that.
+            discard sculptGrass(&*c, 5.7, 900, 0.0420, 161)
+        }
+        if n > 13 && n < 17 { (*model).Trees[web.Place(f64.From(n - 14))] = sculptTree(&*c, n - 14, false)
+            (*model).Trees[web.Place(f64.From(n - 11))] = sculptTree(&*c, n - 14, true)
+        }
+        // The table of the meadow keeps rocks and mushrooms behind the grass.
+        if n > 16 && n < 25 { (*model).Shapes[web.Place(f64.From(n - 17))] = sculptThing(&*c, n - 17) }
+        if n == 25 { (*model).House = sculptHouse(&*c) }
+        if n == 26 {
+            sculptLand(&*s, &*c)
+            web.Sort(&*s)
+            web.Ship(&*s, &*c)
+            plant(&*model)
+            settle(&*s)
+        }
+        (*model).Ready = n + 1
+        return 26 - n
+    }
+}
+
+fn settle(&s web.Scene) void {
+    s.Outside = 1
+    s.Lens = 3.0
+    s.Power = 1.0
+    s.Fine = 1
+    const repeat = [1.5, 1.1, 1.0, 0.8, 0.8, 1.3, 1.6, 2.0, 7.0, 2.0, 1.6]
+    const deep = [0.3, 1.0, 0.1, 0.35, 1.4, 0.0, 0.3, 0.4, 0.9, 0.2, 0.3]
+    const coat = [0.22, 0.0, 0.9, 0.7, 0.0, 0.30, 0.20, 0.0, 0.0, 0.0, 0.20]
+    // How much light passes through each: fur, leaves and grass.
+    const thin = [0.0, 0.0, 0.0, 0.0, 0.0, -0.25, -0.45, -0.85, 0.0, -0.75, -0.35]
+    var i usize = 0
+    while i < 11 {
+        s.Sizes[i * 4] = repeat[i]
+        s.Sizes[i * 4 + 1] = deep[i]
+        s.Sizes[i * 4 + 2] = thin[i]
+        s.Sizes[i * 4 + 3] = coat[i]
+        i += 1
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as holdon_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// Shows one moment of the film.
+extern c fn Frame(s *web.Scene, t *web.Stage, model *Model, time f64) void as holdon_frame {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        const aspect = f64.From((*t).W) / f64.From((*t).H)
+        const gone = math.Magnitude(time - (*model).Now)
+        const shot = shotAt(time)
+        (*model).Warm = shot == (*model).Shot && gone < 0.3
+        if !(*model).Warm { web.Cut(&*t) }
+        (*model).Now = time
+        (*model).Shot = shot
+        web.Renew(&*s)
+        if time >= 1000.0 { portrait(&*s, *model, time) } else { play(&*s, *model, time, aspect) }
+        web.Show(&*t, &*s)
+    }
+}

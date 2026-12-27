@@ -1,0 +1,113 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+extern c fn jsSound(which i32, from *const f32, count usize) void as js_sound
+
+/// The samples of one sound. Behind them lies one wave that a voice repeats.
+struct Tape { Sound *f32 }
+
+fn rate() f64 { 44100.0 }
+
+fn lay(&w Tape, i usize, value f64) void {
+    // SAFETY: Every sound stops before four million samples.
+    unsafe { *(w.Sound + i) = web.Narrow(value) }
+}
+
+fn heard(&w Tape, i usize) f64 {
+    // SAFETY: Callers only ask for samples that were written.
+    unsafe { return web.Widen(*(w.Sound + i)) }
+}
+
+fn keep(&w Tape, which i32, seconds f64) void {
+    // SAFETY: The browser copies the samples that were just written.
+    unsafe { jsSound(which, w.Sound, web.Place(seconds * rate())) }
+}
+
+/// What a part has lost after one sample, when it fades by `pace` in a second.
+fn loss(pace f64) f64 { math.Exponential(-pace / rate()) }
+
+fn fade(t f64, pace f64) f64 { math.Exponential(-t * pace) }
+
+/// The sine of a turn, from a short sum that is exact to five digits.
+fn turnOf(x f64) f64 {
+    var t = x - math.Floor(x + 0.5)
+    if t > 0.25 { t = 0.5 - t }
+    if t < -0.25 { t = -0.5 - t }
+    const z = t * 6.283185307
+    const q = z * z
+    z * (1.0 - q * (0.16666667 - q * (0.0083333333 - q * (0.00019841270 - q * 0.0000027557))))
+}
+
+fn hiss(i usize, seed i32) f64 { web.Hash(math.Whole(web.Count(i % 65521)), seed + math.Whole(web.Count(i / 65521)) * 31) * 2.0 - 1.0 }
+
+/// How many times a second a key swings. 69 is the tone that orchestras tune to.
+fn toneOf(key f64) f64 { 440.0 * math.Exponential(0.0577622650 * (key - 69.0)) }
+
+/// The natural logarithm of a number from one to a hundred.
+fn logOf(x f64) f64 {
+    var v = x
+    var halves f64 = 0.0
+    while v > 1.5 {
+        v = v / 2.0
+        halves += 1.0
+    }
+    const z = (v - 1.0) / (v + 1.0)
+    const q = z * z
+    halves * 0.6931471806 + 2.0 * z * (1.0 + q * (0.33333333 + q * (0.2 + q * (0.14285714 + q * 0.11111111))))
+}
+
+/// Something that wanders slowly between minus one and one.
+fn wander(t f64, seed f64) f64 { 0.6 * turnOf(t * 0.71 + seed) + 0.4 * turnOf(t * 1.37 + seed * 2.7) }
+
+/// The place of the wave, which has 4096 parts.
+fn waveAt() usize { 4100000 }
+
+/// Draws the wave of a voice: `bright` says where its upper parts begin to fade, and three places in the scale sound louder, as the body of
+/// an instrument or a mouth makes them.
+fn draw(&w Tape, slot usize, tone f64, fall f64, bright f64, one f64, two f64, three f64, body f64) void {
+    var i usize = 0
+    var most f64 = 0.0001
+    const from = waveAt() + slot * 4097
+    while i < 4097 {
+        lay(&w, from + i, 0.0)
+        i += 1
+    }
+    var n f64 = 1.0
+    while n * tone < 12500.0 && n < 60.0 {
+        const f = n * tone
+        const a = (f - one) / (one * 0.30 + 60.0)
+        const b = (f - two) / (two * 0.22 + 60.0)
+        const d = (f - three) / (three * 0.18 + 60.0)
+        const shape = (1.0 - body) + body * (1.0 / (1.0 + a * a) + 0.70 / (1.0 + b * b) + 0.40 / (1.0 + d * d))
+        const loud = math.Exponential(-fall * logOf(n)) * shape / (1.0 + (f / bright) * (f / bright))
+        i = 0
+        while i < 4097 {
+            const sound_ = heard(&w, from + i) + loud * turnOf(web.Count(i) / 4096.0 * n + n * n * 0.137)
+            lay(&w, from + i, sound_)
+            i += 1
+        }
+        n += 1.0
+    }
+    i = 0
+    while i < 4097 {
+        most = math.Most(most, math.Magnitude(heard(&w, from + i)))
+        i += 1
+    }
+    i = 0
+    while i < 4097 {
+        const sound_ = heard(&w, from + i) / most
+        lay(&w, from + i, sound_)
+        i += 1
+    }
+}
+
+/// The wave at a turn.
+fn wave(&w Tape, slot usize, x f64) f64 {
+    const p = (x - math.Floor(x)) * 4096.0
+    const low = math.Floor(p)
+    const at_ = waveAt() + slot * 4097 + web.Place(low)
+    const a = heard(&w, at_)
+    a + (heard(&w, at_ + 1) - a) * (p - low)
+}
