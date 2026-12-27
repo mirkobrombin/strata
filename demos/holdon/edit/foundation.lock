@@ -4,7 +4,7 @@ target linux
 native c edit - sha256:3787497a30c476ee94078c6f6eaaa828a76021994b37ed9eb51cadb3ce38e66d
 package strata.holdon 0.5.0 sha256:39d648da26d8825952aac6362492f78c6591f1e714c854b6e62e472d70c364bf path ..
 package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../../../math
-package strata.studio 0.5.0 sha256:67f85521696a1fd3909cb078ed39a6d6cc5139e8333b34181351e4be2cc117aa path ../../../studio
+package strata.studio 0.5.0 sha256:af168c5a783a9cb97fd4f3f097acceb2f2204b7a3188272d2cb91e267a32434f path ../../../studio
 package strata.web 0.5.0 sha256:622bded54b0c71900348aa07e4ed2c8833b0ba87860a67c22516b1bfadcdad27 path ../../../web
 edge strata.holdon strata.math
 edge strata.holdon strata.web

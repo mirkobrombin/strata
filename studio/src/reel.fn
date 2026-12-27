@@ -10,6 +10,11 @@ extern c fn reelShot(which i32) f64 as studio_reel_shot
 extern c fn reelReach(which i32) f64 as studio_reel_reach
 extern c fn reelLetter(kind i32, which i32, at i32) i32 as studio_reel_letter
 
+/// A game in code tells where its parts stand, with which = -1 for the player, and takes the places that the project gives them.
+/// What 0 to 2 is the place in meters and 3 the turn in degrees.
+extern c fn reelSpot(which i32, what i32) f64 as studio_reel_spot
+extern c fn reelPut(which i32, x f64, y f64, z f64, turn f64, hidden i32) void as studio_reel_put
+
 /// Shapes, lamps and cameras are kinds 1 to 3. This is a part of the film in code.
 fn reelKind() i32 { 6 }
 
@@ -35,12 +40,46 @@ fn unsafeLetter(kind i32, which i32, at i32) i32 {
 extern c fn Shoot(st *Studio, s *web.Scene) void as studio_shoot {
     // SAFETY: The host owns the tables for the whole program.
     unsafe {
-        shoot(&(*st).Doc, &*s)
+        if (*st).Reel == 2 { survey(&(*st).Doc) } else { shoot(&(*st).Doc, &*s) }
         opened(&*st)
-        (*st).FilmOpen = true
-        (*st).Through = -1
+        (*st).FilmOpen = (*st).Reel == 1
         touch(&*st)
     }
+}
+
+/// Opens the level of the game in code: a thing for each part, and the place where the player starts.
+fn survey(&d Project) void {
+    const white = v(1.0, 1.0, 1.0)
+    fresh(&d)
+    d.Name = reelName(3, 0)
+    d.High = 0.0
+    d.Around = 0.0
+    d.Bright = 0.0
+    d.FogColor = v(0.75, 0.82, 0.92)
+    d.Long = 10.0
+    var start_ = part(4, 0, 0, spotPlace(-1), white, white, "Player start")
+    start_.Turn = v(0.0, spotTurn(-1), 0.0)
+    discard insert(&d, start_)
+    var i i32 = 0
+    while i < 60 {
+        const name = reelName(1, i)
+        if name.Count == 0 return
+        var one = part(reelKind(), i, 0, spotPlace(i), white, white, "")
+        one.Name = name
+        one.Turn = v(0.0, spotTurn(i), 0.0)
+        discard insert(&d, one)
+        i += 1
+    }
+}
+
+fn spotPlace(which i32) math.Vec3 {
+    // SAFETY: Only numbers cross.
+    unsafe { return v(reelSpot(which, 0), reelSpot(which, 1), reelSpot(which, 2)) }
+}
+
+fn spotTurn(which i32) f64 {
+    // SAFETY: Only numbers cross.
+    unsafe { return reelSpot(which, 3) }
 }
 
 fn shoot(&d Project, &s web.Scene) void {
@@ -131,7 +170,8 @@ fn unreel(&st Studio, &s web.Scene) void {
     const eye = s.Eye
     const frame_ = s.Frame
     const lens = s.Lens
-    const time = math.Least(st.Time, st.Doc.Long - 0.03)
+    const time = math.Least(st.Time, st.Doc.Long - 0.03) if st.Reel == 1 else st.Kit.Clock
+    if st.Reel == 2 { arrange(&st) }
     // SAFETY: The scene lives for the whole program.
     unsafe { reelPlay(addressOf(s), time) }
     s.Eye = eye
@@ -148,7 +188,7 @@ fn unreel(&st Studio, &s web.Scene) void {
     while i < st.Shown.Count {
         const at = i
         i += 1
-        if st.Shown.Things[at].Kind != reelKind() { continue }
+        if st.Reel == 2 || st.Shown.Things[at].Kind != reelKind() { continue }
         const t = st.Shown.Things[at]
         const group = t.Shape + 1
         const found = web.Middle(&s, group)
@@ -163,8 +203,51 @@ fn unreel(&st Studio, &s web.Scene) void {
         const by = web.Join(web.Moved(math.Add(middle, m.T)), web.Join(web.Rigid { A = m.A B = m.B C = m.C T = v(0.0, 0.0, 0.0) }, web.Moved(math.Scale(middle, -1.0))))
         const plain = t.Color.X == 1.0 && t.Color.Y == 1.0 && t.Color.Z == 1.0
         web.Shift(&s, group, by, v(1.0, 1.0, 1.0) if plain else softened(t.Color), hidden)
-        if st.Mode == 0 && isMarked(&st, t.Id) && !st.Rolling && t.Shape < 4 { web.Note(&s, group) }
+        if st.Mode == 0 && isMarked(&st, t.Id) && !st.Rolling && reachOf(t.Shape) > 0.0 { web.Note(&s, group) }
     }
+}
+
+/// Tells the game in code where its parts are now.
+fn arrange(&st Studio) void {
+    var i usize = 0
+    while i < st.Shown.Count {
+        const t = st.Shown.Things[i]
+        if t.Kind == reelKind() || t.Kind == 4 {
+            const m = worldOf(&st.Shown, i)
+            const hidden i32 = 1 if hiddenAt(&st.Shown, i) else 0
+            // SAFETY: Only numbers cross.
+            unsafe { reelPut(t.Shape if t.Kind != 4 else -1, m.T.X, m.T.Y, m.T.Z, degrees(math.Angle(m.C.X, m.C.Z)), hidden) }
+        }
+        i += 1
+    }
+}
+
+/// What a game in code reads of a thing: its kind, shape and material as web.Solid counts them, whether it is hidden, its frame, its color, how rough it is, its metal,
+/// its varnish, how it glows, how strong it is, how far it reaches and its turn. Returns 0 after the last one.
+extern c fn Row(st *Studio, which i32, into *f64) i32 as studio_row {
+    // SAFETY: The host owns 32 numbers.
+    unsafe { return describe(&*st, which, into) }
+}
+
+fn describe(&st Studio, which i32, into *f64) i32 {
+    const i = usize.From(which) else { return 0 }
+    if i >= st.Doc.Count return 0
+    look(&st)
+    const t = st.Shown.Things[i]
+    const m = worldOf(&st.Shown, i)
+    const c = softened(t.Color)
+    const gone f64 = 1.0 if hiddenAt(&st.Shown, i) else 0.0
+    const all = [
+        f64.From(t.Kind), f64.From(t.Shape), f64.From(-1 if t.Material < 0 else inked(t.Material)), gone, m.A.X, m.A.Y, m.A.Z, m.B.X, m.B.Y, m.B.Z, m.C.X, m.C.Y, m.C.Z, m.T.X, m.T.Y, m.T.Z,
+        c.X, c.Y, c.Z, t.Rough, t.Metal, t.Coat, t.Glow, t.Strong, t.Reach, degrees(math.Angle(m.C.X, m.C.Z))
+    ]
+    var k usize = 0
+    while k < 26 {
+        // SAFETY: The host owns 32 numbers.
+        unsafe { *(into + k) = all[k] }
+        k += 1
+    }
+    1
 }
 
 /// Where a thing is seen. A part of the film in code is where the film shows it.

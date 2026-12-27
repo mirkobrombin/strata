@@ -10,14 +10,21 @@ static studio_Clay clay;
 static studio_Point points[400000];
 static studio_Solid solids[4000];
 static studio_Line line;
-static uint32_t order[1200000], cells[4000000], corners[400000];
+#ifndef ORDER
+#define ORDER 1200000
+#endif
+static uint32_t order[ORDER], cells[4000000], corners[400000];
 static double places[360000];
 static float field[4000000], batch[2400], paper[480000];
 static int32_t boxes[131072];
 static char text[1 << 20];
 static int32_t end, at;
 
-/* A film in code can take the place of these, see demos/holdon/edit. */
+/* A film in code can take the place of these, see demos/holdon/edit. A game in code defines GAME too. */
+#ifndef GAME
+double studio_reel_spot(int32_t which, int32_t what) { return 0; }
+void studio_reel_put(int32_t which, double x, double y, double z, double turn, int32_t hidden) {}
+#endif
 #ifndef REEL
 void studio_reel_play(studio_Scene *s, double time) {}
 double studio_reel_shot(int32_t which) { return 0; }
@@ -80,6 +87,11 @@ EXPORT("shoot") void shoot(void) { studio_shoot(&studio, &scene); }
 EXPORT("film") void film(void) { studio_film(&studio); }
 EXPORT("alone") void alone(void) { studio_alone(&studio); }
 EXPORT("wish") int wish(void) { return studio_wish(&studio); }
+#ifdef GAME
+/* What a game in code reads of a thing: 26 numbers, see studio_row. Returns nothing after the last thing. */
+static double numbers[32];
+EXPORT("row") double *row(int which) { return studio_row(&studio, which, numbers) ? numbers : 0; }
+#endif
 EXPORT("tell") double tell(int what) { return studio_tell(&studio, what); }
 EXPORT("told") void told(int which) { studio_told(&studio, which); }
 /* The text of a project lies at `text`. Saving returns how long it is, and loading takes that length. */

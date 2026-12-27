@@ -89,7 +89,7 @@ fn present(&st Studio, &s web.Scene) void {
         st.Seen[i] = 1 if seen else 0
         i += 1
     }
-    if st.Reel == 1 { unreel(&st, &s) }
+    if st.Reel != 0 { unreel(&st, &s) }
     var shape i32 = 0
     while shape < shapeCount() {
         i = 0
@@ -115,7 +115,7 @@ fn stand(&st Studio, &s web.Scene, i usize) void {
     if st.LastId[i] != t.Id { before = now }
     st.Last[i] = now
     st.LastId[i] = t.Id
-    const gain = gainOf(t.Material)
+    const gain = gainOf(t.Material) if st.Reel == 0 else 1.0
     const marked i32 = 1 if st.Mode == 0 && isMarked(&st, t.Id) else 0
     web.Stand(&s, web.Solid {
         Mesh = st.Moulds.Mesh[slot] Material = -1 if t.Material < 0 else inked(t.Material) Now = now Before = before

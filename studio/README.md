@@ -49,6 +49,14 @@ before it includes `studio/host.c`, and gives four functions: `studio_reel_play`
 moment of the film, `studio_reel_shot` tells when each camera starts, `studio_reel_reach` how large each part is for a click, and
 `studio_reel_letter` spells their names. A part of the film is what it draws while `Group` of the scene has the number of that part.
 
+## A game that is code
+
+A finished game can be opened too. Its doors, monsters and letters become things that you move, turn or hide, you can put
+new shapes next to them, and Play starts the game with your changes. [Nightmare](https://lang.foundation/play/nightmare/editor/)
+works like this. The file `host.c` of the game defines `REEL` and `GAME`, and gives two functions more than a film does:
+`studio_reel_spot` tells where each part stands, with -1 for the player, and `studio_reel_put` takes the place that the
+project gives it. In the page, `reel.play` receives 26 numbers for each thing and starts the game in a page of its own.
+
 ## The file
 
 A scene is a text with one line for each thing. A line starts with a word, and numbers follow.

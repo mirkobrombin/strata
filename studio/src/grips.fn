@@ -283,9 +283,9 @@ fn signs(&st Studio, &s web.Scene) i32 {
         if !seen || kind == 1 || kind == 0 && !marked || st.Through == id { continue }
         const place = placeOf(&st, i - 1)
         const at = spotOf(&st, &s, place)
-        if at[2] < 0.1 || kind == reelKind() && !marked && st.Shown.Things[i - 1].Shape > 3 || st.Through == -1 && kind == 3 { continue }
+        if at[2] < 0.1 || kind == reelKind() && !marked && reachOf(st.Shown.Things[i - 1].Shape) == 0.0 || st.Through == -1 && kind == 3 { continue }
         if kind == 3 { frustum(&st, &s, i - 1, marked) }
-        const sign = 25 if kind == 2 else (26 if kind == 3 else (27 if kind == 4 else (40 if kind == 5 else (36 if kind == reelKind() else 43))))
+        const sign = 25 if kind == 2 else (26 if kind == 3 else (27 if kind == 4 else (40 if kind == 5 else ((36 if st.Reel == 1 else 42) if kind == reelKind() else 43))))
         web.Shadow(&st.Kit.Paper, at[0] - 11.0, at[1] - 9.0, 22.0, 22.0, 4.0, 4.0, web.Hex(0, 0.4))
         web.Fill(&st.Kit.Paper, at[0] - 12.0, at[1] - 12.0, 24.0, 24.0, 4.0, orange() if marked else web.Faint(grey(2), 0.92))
         mark(&st.Kit, at[0] - 8.0, at[1] - 8.0, 16.0, sign, dark() if marked else (web.Hex(0xffd27a, 1.0) if kind == 2 else grey(8)))
