@@ -41,6 +41,12 @@ struct Studio {
     Share f64
     Last [400]web.Rigid
     LastId [400]i32
+    /// Where the boxes around the shapes are. The host owns it.
+    Clay *web.Clay
+    /// Where the piece that the hand met last stands in the film in code.
+    Met math.Vec3
+    /// The middle of each marked part of the film in code, and how far it reaches.
+    Heart [400][4]f64
     /// What the hand pulls in the picture: 0 nothing, 1 to 3 an axis, 4 to 6 a plane, 7 the middle and 8 a box around things.
     Grip i32
     GripOver i32
@@ -269,7 +275,9 @@ fn deleteMarked(&st Studio) void {
     var i usize = 0
     while i < st.MarkCount {
         const id = st.Marks[i]
-        erase(&st.Doc, id)
+        const at = indexOf(&st.Doc, id)
+        // The code still shows its own parts, so they are hidden.
+        if at != 400 && st.Doc.Things[at].Kind == reelKind() { st.Doc.Things[at].Hidden = 1 } else { erase(&st.Doc, id) }
         i += 1
     }
     st.Moment = -1
@@ -333,7 +341,7 @@ fn duplicateMarked(&st Studio) void {
         i += 1
         if carried(&st, id) { continue }
         const at = indexOf(&st.Doc, id)
-        if at == 400 || st.Doc.Things[at].Kind == 4 { continue }
+        if at == 400 || st.Doc.Things[at].Kind == 4 || st.Doc.Things[at].Kind == reelKind() { continue }
         const parent = st.Doc.Things[at].Parent
         const one = copyThing(&st.Doc, id, parent)
         if one != 0 {

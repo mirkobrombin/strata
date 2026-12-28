@@ -14,6 +14,7 @@ extern c fn Start(st *Studio, s *web.Scene, t *web.Stage, c *web.Clay, size i32)
             web.Cards(&*t, &*c)
             measures(&*s)
         }
+        (*st).Clay = c
         moulds(&*st, &*c)
         web.Sort(&*s)
         ready(&*st)

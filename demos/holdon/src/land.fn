@@ -397,7 +397,7 @@ fn meadow(&s web.Scene, m Model, now f64, gloom f64, gust f64) void {
             const dim = kind > 6 && away <= 13.0
             // Small things far away, and all that lies behind the eye, stay out.
             if away > 30.0 && real > 2 && real < 5 { continue }
-            if math.Dot(gap, s.Frame.Ahead) < -12.0 { continue }
+            if !m.Whole && math.Dot(gap, s.Frame.Ahead) < -12.0 { continue }
             var wake = web.TurnY(t.Yaw)
             if real == 3 {
                 const sway = (0.05 + 0.20 * gust) * math.Sine(now * (1.4 + 3.0 * gust) - t.At.X * 0.31 - t.At.Z * 0.23 + t.Seed)

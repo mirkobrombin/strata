@@ -12,6 +12,7 @@ extern c fn Play(s *web.Scene, t *web.Stage, model *Model, time f64) void as hol
         const shot = shotAt(time)
         (*model).Warm = shot == (*model).Shot && gone < 0.3
         (*model).Now = time
+        (*model).Whole = true
         (*model).Shot = shot
         play(&*s, *model, time, aspect)
         (*s).Group = 0

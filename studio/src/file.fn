@@ -70,6 +70,7 @@ fn writeProject(&d Project) void {
         outThree(t.Way)
         outNumber(t.Pace)
         outNumber(t.Worth)
+        outNumber(f64.From(t.Alone))
         endLine()
         out(say("called "))
         out(t.Name)
@@ -202,6 +203,7 @@ fn readProject(&d Project, &l Line) bool {
             t.Way = triple(&l, 27)
             t.Pace = number(&l, 30, 1.0)
             t.Worth = number(&l, 31, 1.0)
+            t.Alone = count(&l, 32, 0, 1)
             const id = count(&l, 0, 1, 2000000)
             if indexOf(&d, id) == 400 {
                 last = insert(&d, t)

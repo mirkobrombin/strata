@@ -23,6 +23,8 @@ struct Model {
     Shot i32
     /// Whether the frame before belongs to the same shot.
     Warm bool
+    /// Whether what lies behind the eye is shown as well, for an editor that moves things.
+    Whole bool
     /// How many of the shapes are ready.
     Ready i32
     /// Where the eyes, the mouth, the cheeks and the ways of the tears lie on the skin of each, on the side of the larger X.

@@ -184,27 +184,136 @@ fn unreel(&st Studio, &s web.Scene) void {
     s.Thick = s.Thick + st.Shown.Fog
     const sun = web.Aim(web.TurnY(radians(st.Shown.Around)), s.Sun)
     s.Sun = math.Unit(math.Add(sun, v(0.0, math.Sine(radians(st.Shown.High)), 0.0)))
+    if st.Reel == 2 return
     var i usize = 0
     while i < st.Shown.Count {
         const at = i
         i += 1
-        if st.Reel == 2 || st.Shown.Things[at].Kind != reelKind() { continue }
-        const t = st.Shown.Things[at]
-        const group = t.Shape + 1
-        const found = web.Middle(&s, group)
-        const middle = v(found[0], found[1], found[2])
-        st.Mid[at] = middle
-        if found[3] == 0.0 {
-            st.Seen[at] = 0
-            if !hiddenAt(&st.Shown, at) { continue }
-        }
-        const m = worldOf(&st.Shown, at)
-        const hidden = hiddenAt(&st.Shown, at)
-        const by = web.Join(web.Moved(math.Add(middle, m.T)), web.Join(web.Rigid { A = m.A B = m.B C = m.C T = v(0.0, 0.0, 0.0) }, web.Moved(math.Scale(middle, -1.0))))
-        const plain = t.Color.X == 1.0 && t.Color.Y == 1.0 && t.Color.Z == 1.0
-        web.Shift(&s, group, by, v(1.0, 1.0, 1.0) if plain else softened(t.Color), hidden)
-        if st.Mode == 0 && isMarked(&st, t.Id) && !st.Rolling && reachOf(t.Shape) > 0.0 { web.Note(&s, group) }
+        if st.Shown.Things[at].Kind != reelKind() || st.Shown.Things[at].Alone == 1 { continue }
+        const found = web.Middle(&s, st.Shown.Things[at].Shape + 1)
+        st.Mid[at] = v(found[0], found[1], found[2])
+        if found[3] == 0.0 { st.Seen[at] = 0 }
     }
+    // A piece that was taken out of its part gets a group of its own, and goes along with the part.
+    i = 0
+    while i < st.Shown.Count {
+        const at = i
+        i += 1
+        if st.Shown.Things[at].Kind == reelKind() && st.Shown.Things[at].Alone == 1 { part_(&st, &s, at) }
+    }
+    i = 0
+    while i < st.Shown.Count {
+        const at = i
+        i += 1
+        if st.Shown.Things[at].Kind != reelKind() || st.Shown.Things[at].Alone == 1 { continue }
+        const t = st.Shown.Things[at]
+        const hidden = hiddenAt(&st.Shown, at)
+        const m = worldOf(&st.Shown, at)
+        const middle = st.Mid[at]
+        const by = about(m, middle)
+        const tint = tintOf(t)
+        web.Shift(&s, t.Shape + 1, by, tint, hidden)
+        if noted(&st, at) { note(&st, &s, at, t.Shape + 1) }
+        var k usize = 0
+        while k < st.Shown.Count {
+            if st.Shown.Things[k].Kind == reelKind() && st.Shown.Things[k].Alone == 1 && st.Shown.Things[k].Shape == t.Shape {
+                const group = aloneGroup(k)
+                web.Shift(&s, group, by, tint, hidden)
+                const now = web.Middle(&s, group)
+                const moved = worldOf(&st.Shown, k)
+                st.Mid[k] = math.Subtract(v(now[0], now[1], now[2]), moved.T)
+                if now[3] == 0.0 { st.Seen[k] = 0 }
+                if noted(&st, k) || noted(&st, at) { note(&st, &s, k, group) }
+            }
+            k += 1
+        }
+    }
+}
+
+/// The group of the engine for a piece that has a thing of its own.
+fn aloneGroup(i usize) i32 { 1000 + math.Whole(web.Count(i)) }
+
+/// A frame that turns and sizes around a place, and then moves.
+fn about(m web.Rigid, middle math.Vec3) web.Rigid {
+    web.Join(web.Moved(math.Add(middle, m.T)), web.Join(web.Rigid { A = m.A B = m.B C = m.C T = v(0.0, 0.0, 0.0) }, web.Moved(math.Scale(middle, -1.0))))
+}
+
+fn tintOf(t Thing) math.Vec3 {
+    const plain = t.Color.X == 1.0 && t.Color.Y == 1.0 && t.Color.Z == 1.0
+    if plain return v(1.0, 1.0, 1.0)
+    softened(t.Color)
+}
+
+fn noted(&st Studio, i usize) bool {
+    const id = st.Shown.Things[i].Id
+    st.Mode == 0 && isMarked(&st, id) && !st.Rolling && !hiddenAt(&st.Shown, i)
+}
+
+/// Draws the line around a part, and remembers how large it is.
+fn note(&st Studio, &s web.Scene, i usize, group i32) void {
+    web.Note(&s, group)
+    // SAFETY: The host owns the table for the whole program.
+    unsafe { st.Heart[i] = web.Around(&s, &*st.Clay, group) }
+}
+
+fn part_(&st Studio, &s web.Scene, i usize) void {
+    const t = st.Shown.Things[i]
+    const group = aloneGroup(i)
+    if web.Pluck(&s, t.Shape + 1, t.Way, group) == 0 {
+        st.Seen[i] = 0
+        return
+    }
+    const by = about(worldOf(&st.Shown, i), t.Way)
+    const hidden = hiddenAt(&st.Shown, i)
+    web.Shift(&s, group, by, tintOf(t), hidden)
+}
+
+/// The part of the film, or the piece of it, that a way meets: its place in the list or 400, and how far it is.
+fn touched(&st Studio, &s web.Scene, from math.Vec3, way math.Vec3) [2]f64 {
+    if st.Reel != 1 return [400.0, 0.0]
+    // SAFETY: The host owns the table for the whole program.
+    unsafe {
+        const hit = web.Struck(&s, &*st.Clay, from, way)
+        if hit[0] < 0.0 return [400.0, 0.0]
+        const one = web.SolidAt(&s, web.Place(hit[0]))
+        if one.Group >= 1000 return [f64.From(one.Group - 1000), hit[1]]
+        var i usize = 0
+        while i < st.Shown.Count {
+            const t = st.Shown.Things[i]
+            if t.Kind == reelKind() && t.Alone == 0 && t.Shape + 1 == one.Group {
+                const middle = st.Mid[i]
+                const back = undone(about(worldOf(&st.Shown, i), middle))
+                st.Met = web.Apply(back, one.Now.T)
+                return [web.Count(i), hit[1]]
+            }
+            i += 1
+        }
+    }
+    [400.0, 0.0]
+}
+
+/// Takes the piece that the hand met out of its part, so that it can be changed alone. Returns its number.
+fn takeOut(&st Studio, at usize) i32 {
+    const whole = st.Doc.Things[at]
+    if st.Doc.Count >= 400 return whole.Id
+    const met = st.Met
+    var one = blank(reelKind())
+    one.Shape = whole.Shape
+    one.Alone = 1
+    one.Way = met
+    one.Name = whole.Name
+    var many = 1
+    var i usize = 0
+    while i < st.Doc.Count {
+        if st.Doc.Things[i].Kind == reelKind() && st.Doc.Things[i].Alone == 1 && st.Doc.Things[i].Shape == whole.Shape { many += 1 }
+        i += 1
+    }
+    add(&one.Name, 32)
+    if many > 9 { add(&one.Name, 48 + many / 10 % 10) }
+    add(&one.Name, 48 + many % 10)
+    const place = insert(&st.Doc, one)
+    touch(&st)
+    st.Doc.Things[place].Id
 }
 
 /// Tells the game in code where its parts are now.

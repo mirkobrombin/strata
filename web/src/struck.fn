@@ -1,0 +1,71 @@
+package strata.web
+
+import strata.math
+
+/// The solid of a group that a way meets first: its place among the solids, or -1, and how far it is. A shape counts as an egg that fills
+/// its box, so a way passes under a tree. The ground is only found where nothing stands on it.
+fn Struck(&s Scene, &c Clay, from math.Vec3, way math.Vec3) [2]f64 {
+    var found = -1.0
+    var best = 1000000000.0
+    var wide = true
+    var i usize = 0
+    while i < s.SolidCount {
+        const at = i
+        const one = SolidAt(&s, at)
+        i += 1
+        if one.Group == 0 || one.Quiet == 2 || one.Mesh < 1 || one.Mesh > 511 { continue }
+        const mesh = Place(f64.From(one.Mesh))
+        const low = c.Lows[mesh]
+        const high = c.Highs[mesh]
+        const half = math.Scale(math.Subtract(high, low), 0.5)
+        const middle = Apply(one.Now, math.Between(low, high, 0.5))
+        const x = math.Scale(one.Now.A, math.Most(half.X, 0.02) * 1.15)
+        const y = math.Scale(one.Now.B, math.Most(half.Y, 0.02) * 1.15)
+        const z = math.Scale(one.Now.C, math.Most(half.Z, 0.02) * 1.15)
+        const large = math.Length(x) > 12.0 || math.Length(z) > 12.0
+        if large && !wide { continue }
+        const gap = math.Subtract(from, middle)
+        const o = math.Vector(share_(gap, x), share_(gap, y), share_(gap, z))
+        const d = math.Vector(share_(way, x), share_(way, y), share_(way, z))
+        const a = math.Dot(d, d)
+        const b = math.Dot(o, d)
+        const under = b * b - a * (math.Dot(o, o) - 1.0)
+        // Nobody chooses what the eye is inside of.
+        if math.Dot(o, o) <= 1.0 || under < 0.0 || b > 0.0 || a <= 0.0 { continue }
+        const far = (-b - math.Root(under)) / a
+        if far < best || wide && !large {
+            best = far
+            found = Count(at)
+            wide = large
+        }
+    }
+    [found, best]
+}
+
+/// How many times an axis fits into a way, along it.
+fn share_(a math.Vec3, axis math.Vec3) f64 { math.Dot(a, axis) / math.Most(math.Dot(axis, axis), 0.000000000001) }
+
+/// The middle of a group's solids in this frame, and how far they reach from it. Zero when none is there.
+fn Around(&s Scene, &c Clay, group i32) [4]f64 {
+    var low = math.Vector(1000000.0, 1000000.0, 1000000.0)
+    var high = math.Scale(low, -1.0)
+    var i usize = 0
+    while i < s.SolidCount {
+        const one = SolidAt(&s, i)
+        i += 1
+        if one.Group != group || one.Mesh < 1 || one.Mesh > 511 { continue }
+        const mesh = Place(f64.From(one.Mesh))
+        const a = c.Lows[mesh]
+        const b = c.Highs[mesh]
+        const middle = Apply(one.Now, math.Between(a, b, 0.5))
+        const half = math.Scale(math.Subtract(b, a), 0.5)
+        const x = math.Magnitude(one.Now.A.X) * half.X + math.Magnitude(one.Now.B.X) * half.Y + math.Magnitude(one.Now.C.X) * half.Z
+        const y = math.Magnitude(one.Now.A.Y) * half.X + math.Magnitude(one.Now.B.Y) * half.Y + math.Magnitude(one.Now.C.Y) * half.Z
+        const z = math.Magnitude(one.Now.A.Z) * half.X + math.Magnitude(one.Now.B.Z) * half.Y + math.Magnitude(one.Now.C.Z) * half.Z
+        low = math.Vector(math.Least(low.X, middle.X - x), math.Least(low.Y, middle.Y - y), math.Least(low.Z, middle.Z - z))
+        high = math.Vector(math.Most(high.X, middle.X + x), math.Most(high.Y, middle.Y + y), math.Most(high.Z, middle.Z + z))
+    }
+    if low.X > high.X return [0.0, 0.0, 0.0, 0.0]
+    const at = math.Between(low, high, 0.5)
+    [at.X, at.Y, at.Z, math.Length(math.Subtract(high, low)) * 0.5]
+}

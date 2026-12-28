@@ -36,6 +36,8 @@ struct Thing {
     Way math.Vec3
     Pace f64
     Worth f64
+    /// 1 when it stands for one piece of a part of the film in code: the one that the film shows at Way.
+    Alone i32
 }
 
 /// A moment of the film: the value that something has at a time. Tracks: 0 place, 1 turn, 2 size, 3 color, 4 strength or view and 5 the
@@ -110,7 +112,7 @@ fn roleAbout(role i32) String {
 fn blank(kind i32) Thing {
     Thing {
         Id = 0 Parent = 0 Kind = kind Shape = 0 Material = 0 Role = 0 Hidden = 0 Locked = 0 Folded = 0 Name = noWords() At = v(0.0, 0.0, 0.0) Turn = v(0.0, 0.0, 0.0)
-        Size = v(1.0, 1.0, 1.0) Color = v(1.0, 1.0, 1.0) Rough = 1.0 Metal = 0.0 Coat = 0.0 Glow = 0.0 Strong = 1.0 Reach = 8.0 Way = v(0.0, 2.0, 0.0) Pace = 1.0 Worth = 1.0
+        Size = v(1.0, 1.0, 1.0) Color = v(1.0, 1.0, 1.0) Rough = 1.0 Metal = 0.0 Coat = 0.0 Glow = 0.0 Strong = 1.0 Reach = 8.0 Way = v(0.0, 2.0, 0.0) Pace = 1.0 Worth = 1.0 Alone = 0
     }
 }
 

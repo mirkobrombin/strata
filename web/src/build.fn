@@ -139,14 +139,38 @@ fn Ship(&s Scene, &c Clay) void {
 fn Bake(&c Clay) i32 {
     const full = c.Used
     const slim = slimmed(&c)
+    const around = span(&c)
     // SAFETY: The browser copies the lists during the call, and slim is 19 numbers.
     unsafe {
         const mesh = jsMesh(c.Points, c.Count, c.Order, c.Used)
         if slim.Fronts[0] > 0.0 { jsLevels(mesh, addressOf(slim.Reach), math.Whole(Count(full))) }
+        if mesh > 0 && mesh < 512 {
+            const at = Place(f64.From(mesh))
+            c.Lows[at] = around[0]
+            c.Highs[at] = around[1]
+        }
         c.Count = 0
         c.Used = 0
         return mesh
     }
+}
+
+/// The box around all that lies on the table.
+fn span(&c Clay) [2]math.Vec3 {
+    var low = math.Vector(0.0, 0.0, 0.0)
+    var high = low
+    var i usize = 0
+    while i < c.Count {
+        const p = pointAt(&c, i)
+        if i == 0 {
+            low = p
+            high = p
+        }
+        low = math.Vector(math.Least(low.X, p.X), math.Least(low.Y, p.Y), math.Least(low.Z, p.Z))
+        high = math.Vector(math.Most(high.X, p.X), math.Most(high.Y, p.Y), math.Most(high.Z, p.Z))
+        i += 1
+    }
+    [low, high]
 }
 
 fn pointAt(&c Clay, i usize) math.Vec3 {

@@ -183,7 +183,7 @@ fn smoke(&st Studio, &s web.Scene, i usize) void {
 }
 
 /// The nearest shape along a way. Returns its place in the list, and how far it is.
-fn pick(&st Studio, from math.Vec3, way math.Vec3) [2]f64 {
+fn pick(&st Studio, &s web.Scene, from math.Vec3, way math.Vec3) [2]f64 {
     var best = -1.0
     var found = -1.0
     var i usize = 0
@@ -204,6 +204,8 @@ fn pick(&st Studio, from math.Vec3, way math.Vec3) [2]f64 {
         }
         i += 1
     }
+    const piece = touched(&st, &s, from, way)
+    if piece[0] < 400.0 && (best < 0.0 || piece[1] < best) return piece
     [found, best]
 }
 
@@ -211,7 +213,7 @@ fn pick(&st Studio, from math.Vec3, way math.Vec3) [2]f64 {
 fn landing(&st Studio, &s web.Scene, x f64, y f64) math.Vec3 {
     const way = wayAt(&st, &s, x, y)
     const eye = s.Eye
-    const hit = pick(&st, eye, way)
+    const hit = pick(&st, &s, eye, way)
     var far = hit[1]
     if hit[0] < 0.0 {
         far = -eye.Y / way.Y if way.Y < -0.02 else 8.0
@@ -235,6 +237,11 @@ fn focus(&st Studio) void {
             const m = worldOf(&st.Shown, i)
             var r = 0.5
             var o = placeOf(&st, i)
+            if st.Shown.Things[i].Kind == reelKind() && isMarked(&st, id) && st.Heart[i][3] > 0.0 {
+                const heart = st.Heart[i]
+                o = v(heart[0], heart[1], heart[2])
+                r = heart[3] * 0.5
+            }
             if st.Shown.Things[i].Kind == 1 {
                 const slot = usize.From(st.Shown.Things[i].Shape) else { return }
                 o = web.Apply(m, math.Between(st.Moulds.Low[slot], st.Moulds.High[slot], 0.5))

@@ -380,6 +380,36 @@ fn Middle(&s Scene, group i32) [4]f64 {
     [sum.X / many, sum.Y / many, sum.Z / many, many]
 }
 
+/// How many solids of a group stand in this frame.
+fn Many(&s Scene, group i32) i32 {
+    var many = 0
+    var i usize = 0
+    while i < s.SolidCount {
+        if SolidAt(&s, i).Group == group { many += 1 }
+        i += 1
+    }
+    many
+}
+
+/// Gives the solids of a group that stand at a place a group of their own. Returns how many they are.
+fn Pluck(&s Scene, group i32, at math.Vec3, into i32) i32 {
+    var many = 0
+    var i usize = 0
+    while i < s.SolidCount {
+        // SAFETY: The place lies below the number of solids.
+        unsafe {
+            const one = s.Solids + i
+            const gap = math.Subtract((*one).Now.T, at)
+            if (*one).Group == group && math.Dot(gap, gap) < 0.0001 {
+                (*one).Group = into
+                many += 1
+            }
+        }
+        i += 1
+    }
+    many
+}
+
 /// Marks the solids of a group, so that a line is drawn around them.
 fn Note(&s Scene, group i32) void {
     var i usize = 0

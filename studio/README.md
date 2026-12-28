@@ -22,7 +22,7 @@ file that opens anywhere, and records the film as a video.
 
 | Key | What it does |
 |---|---|
-| Left button | Chooses a thing, or pulls a handle. A shape can be pulled from the list into the scene. Pulled over the picture, it turns the view |
+| Left button | Chooses a thing, or pulls a handle. Another press on a part of a film takes one piece of it, such as one tree. A shape can be pulled from the list into the scene. Pulled over the picture, it turns the view |
 | Shift with the left button | Draws a box, and chooses what lies in it |
 | Right button | Looks around. With W A S D it flies |
 | Arrows | Fly without a button |

@@ -60,6 +60,9 @@ struct Clay {
     Room usize = 0
     /// How far around a joint the skin follows both bones, in meters. Zero is a tenth of a meter: small limbs need less.
     Supple f64 = 0.0
+    /// The box around each of the first 512 meshes that were baked. See Struck.
+    Lows [512]math.Vec3
+    Highs [512]math.Vec3
 }
 
 /// A color with its material.

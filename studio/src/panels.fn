@@ -265,7 +265,7 @@ fn tap(&st Studio, &s web.Scene, sign i32) void {
         const y = st.Kit.Y
         const way = wayAt(&st, &s, x, y)
         const eye = s.Eye
-        const hit = pick(&st, eye, way)
+        const hit = pick(&st, &s, eye, way)
         if hit[0] >= 0.0 {
             const i = web.Place(hit[0])
             id = st.Shown.Things[i].Id
@@ -289,7 +289,19 @@ fn tap(&st Studio, &s web.Scene, sign i32) void {
         if i != 400 && st.Doc.Things[i].Locked == 1 { id = 0 }
     }
     if id == 0 && more return
+    // Another press on a part of the film in code takes one piece out of it, such as one tree.
+    const again = indexOf(&st.Doc, id)
+    const before = isMarked(&st, id)
+    if again != 400 && sign == 0 && !more && before && splits(&st, &s, again) {
+        id = takeOut(&st, again)
+    }
     choose(&st, id, more)
+}
+
+/// Whether a thing is a part of the film in code that has more than one piece.
+fn splits(&st Studio, &s web.Scene, i usize) bool {
+    const t = st.Doc.Things[i]
+    st.Reel == 1 && t.Kind == reelKind() && t.Alone == 0 && reachOf(t.Shape) == 0.0 && web.Many(&s, t.Shape + 1) > 1
 }
 
 /// Marks every thing whose place lies in the box of the hand.
@@ -305,7 +317,7 @@ fn gather(&st Studio, &s web.Scene) void {
         const m = worldOf(&st.Shown, i)
         const seen = st.Seen[i] == 1
         i += 1
-        if !seen || t.Locked == 1 || t.Kind == 0 || t.Kind == reelKind() && reachOf(t.Shape) == 0.0 { continue }
+        if !seen || t.Locked == 1 || t.Kind == 0 || t.Kind == reelKind() && reachOf(t.Shape) == 0.0 && t.Alone == 0 { continue }
         var o = placeOf(&st, i - 1)
         if t.Kind == 1 {
             const slot = usize.From(t.Shape) else { return }
@@ -434,7 +446,7 @@ fn landed(&st Studio, &s web.Scene) void {
     if code >= 1000 && code < 2000 {
         const way = wayAt(&st, &s, x, y)
         const eye = s.Eye
-        const hit = pick(&st, eye, way)
+        const hit = pick(&st, &s, eye, way)
         if st.Kit.Carried && hit[0] >= 0.0 {
             const i = web.Place(hit[0])
             const id = st.Shown.Things[i].Id
@@ -762,6 +774,11 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
         pen += 34.0
         discard write(&st.Kit, x, pen + 10.0, 12.0, "The film moves it by itself.", grey(6))
         discard write(&st.Kit, x, pen + 26.0, 12.0, "What you change is added to that.", grey(6))
+        if t.Alone == 0 && reachOf(t.Shape) == 0.0 {
+            discard write(&st.Kit, x, pen + 48.0, 12.0, "Press it again in the view to", grey(6))
+            discard write(&st.Kit, x, pen + 64.0, 12.0, "take one piece alone.", grey(6))
+            pen += 38.0
+        }
         pen += 44.0
     }
     if t.Kind < 2 && st.Reel != 2 { pen = rules(&st, t, x, pen, w) }
