@@ -496,7 +496,9 @@ fn beginMenu(&k Kit) void {
 }
 
 /// One line of the open list. Returns true when it was chosen, and closes the list.
-fn choice(&k Kit, row i32, label String, sign i32, on bool) bool {
+fn choice(&k Kit, row i32, label String, sign i32, on bool) bool { choiceOf(&k, row, say(label), sign, on) }
+
+fn choiceOf(&k Kit, row i32, label Words, sign i32, on bool) bool {
     const b = k.PopupBox
     const y = b[1] + 4.0 + 28.0 * f64.From(row)
     const s = sense(&k, 90000 + row, b[0], y, b[2], 28.0)
@@ -510,7 +512,7 @@ fn choice(&k Kit, row i32, label String, sign i32, on bool) bool {
         mark(&k, pen, y + 6.0, 16.0, sign, ink)
         pen += 24.0
     }
-    discard write(&k, pen, y + 18.6, 13.0, label, ink)
+    discard put(&k.Paper, pen, y + 18.6, 0, 13.0, label, ink)
     if s == 3 { k.Popup = 0 }
     s == 3
 }

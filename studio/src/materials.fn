@@ -8,13 +8,13 @@ fn materialCount() i32 { 24 }
 fn materials(&st Studio) i32 {
     if st.Reel == 0 return materialCount()
     var n i32 = 0
-    while n < 16 && reelName(2, n).Count > 0 { n += 1 }
+    while n < 24 && reelName(2, n).Count > 0 { n += 1 }
     n
 }
 
 /// The name of a material, and Soft, Meadow and so on when the film in code calls them that.
 fn materialWords(&st Studio, which i32) Words {
-    if st.Reel == 1 && which >= 0 return reelName(2, which)
+    if st.Reel != 0 && which >= 0 return reelName(2, which)
     say(materialName(which))
 }
 

@@ -361,6 +361,37 @@ fn branch(&c web.Clay, from math.Vec3, middle math.Vec3, edge math.Vec3, end mat
 }
 
 /// Makes a shape and keeps its corners.
+/// A shape of the list, ready to be shown, and the corners of the box around it.
+struct Cast {
+    Mesh i32
+    Low math.Vec3
+    High math.Vec3
+}
+
+/// How many shapes the list has. A game that adds what somebody built in the editor makes them with Shape.
+fn Shapes() i32 { shapeCount() }
+
+/// Makes a shape of the list. It takes the place of what lies on the table.
+fn Shape(&c web.Clay, which i32) Cast {
+    c.Count = 0
+    c.Used = 0
+    mould(&c, which)
+    var low = v(1000.0, 1000.0, 1000.0)
+    var high = v(-1000.0, -1000.0, -1000.0)
+    var i usize = 0
+    while i < c.Count {
+        // SAFETY: The place lies below the number of points.
+        unsafe {
+            const q = *(c.Points + i)
+            const p = v(web.Widen(q.X), web.Widen(q.Y), web.Widen(q.Z))
+            low = v(math.Least(low.X, p.X), math.Least(low.Y, p.Y), math.Least(low.Z, p.Z))
+            high = v(math.Most(high.X, p.X), math.Most(high.Y, p.Y), math.Most(high.Z, p.Z))
+        }
+        i += 1
+    }
+    Cast { Mesh = web.Bake(&c) Low = low High = high }
+}
+
 fn cast(&c web.Clay, &m Moulds, which i32) void {
     const at = usize.From(which) else { return }
     c.Count = 0

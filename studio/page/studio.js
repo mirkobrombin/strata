@@ -5,7 +5,7 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
   const view = document.getElementById('view'), typed = document.getElementById('typed'), note = document.getElementById('note'), query = new URLSearchParams(location.search)
   const gl = view.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance', preserveDrawingBuffer: query.has('test') })
   if (!gl) throw new Error('This page needs WebGL 2')
-  const photos = [], small = Math.min(screen.width, screen.height) < 700, used = reel ? [] : scene ? materials(scene) : photographed, store = 'strata.studio' + (reel ? '.' + reel.name : '')
+  const photos = reel?.photos ?? [], small = Math.min(screen.width, screen.height) < 700, used = reel ? [] : scene ? materials(scene) : photographed, store = 'strata.studio' + (reel ? '.' + reel.name : '')
   await Promise.all([font(), ...used.map(async i => {
     try { photos[i] = await Promise.all(['c', 'n', 'o'].map(async k => createImageBitmap(await picture(i + k), { colorSpaceConversion: 'none' }))) } catch { photos[i] = undefined }
   })])
@@ -14,7 +14,7 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
   const env = { ...browser(gl, shaders, () => app.memory, photos, ['400 FONT Outfit, system-ui, sans-serif', '600 FONT Outfit, system-ui, sans-serif']), js_studio_sound: which => play(which), ...reel?.env(() => app) }
   for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
   app = (await WebAssembly.instantiate(await program(), { env })).instance.exports
-  await reel?.make(app)
+  await reel?.make(app, env)
   app.start(small ? 512 : 1024)
 
   const bytes = () => new Uint8Array(app.memory.buffer, app.text())
@@ -185,7 +185,7 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
     }
   }
 
-  let stopFilm
+  let stopFilm, away = false
   const wishes = {
     2() { const input = document.createElement('input'); input.type = 'file'; input.accept = '.strata,text/plain'; input.onchange = async () => { if (input.files[0] && !write(await input.files[0].text())) app.told(1) }; input.click() },
     3() { const text = read(); give(text, file(text) + '.strata', 'text/plain'); app.told(0) },
@@ -196,7 +196,13 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
     8() { app.frame(0); view.toBlob(data => give(data, file(read()) + '.png', 'image/png')) },
     9() { if (locked()) document.exitPointerLock(); way.x = way.y = 0 },
     10() { if (filming) stopFilm(true) },
-    11() { app.shoot() }
+    11() { app.shoot() },
+    /* A game in code runs in a page of its own. It gets the numbers of every thing, and tells when the player comes back. */
+    12() {
+      const rows = []
+      for (let i = 0, at; (at = app.row(i)); i++) rows.push([...new Float64Array(app.memory.buffer, at, 26)])
+      away = true; reel.play(rows, () => { away = false; last = performance.now(); view.focus({ preventScroll: true }) })
+    }
   }
 
   /* The film runs once in a window of its own size while the browser records it. */
@@ -252,7 +258,7 @@ note.onclick = () => {
   const cursors = ['default', 'pointer', 'text', 'ew-resize', 'grabbing']
   function after() {
     const wish = app.wish()
-    if (wishes[wish]) wishes[wish]()
+    if (wishes[wish]) wishes[wish](); else if (wish >= 20) reel?.level?.(wish - 19)
     if (playing() && app.tell(8) && locked()) document.exitPointerLock()
     const now = playing() && locked() ? 'none' : cursors[app.tell(1)]
     if (now !== cursor) view.style.cursor = cursor = now
@@ -260,7 +266,8 @@ note.onclick = () => {
   }
   function frame(now) {
     requestAnimationFrame(frame)
-    const passed = (now - last) / 1000, busy = app.tell(3) || app.tell(17) || app.tell(16) || fingers.size
+    if (away) return
+    const passed = Math.max(0, now - last) / 1000, busy = app.tell(3) || app.tell(17) || app.tell(16) || fingers.size
     drawn++
     /* Nothing moves in an editor that nobody touches, so it draws rarely then. */
     if (!busy && now - stirred > 2500 && drawn % 8) return

@@ -189,6 +189,8 @@ struct Scene {
     Mist math.Vec3
     Thick f64
     Beam f64
+    /// How far up the mist reaches: at this height it is about a third as thick as on the ground. Zero is the same everywhere.
+    Low f64
     /// Light on smoke and dust that no torch reaches.
     Air math.Vec3
     /// Lights without shadows that can move. Four numbers for the place and the reach, four for the color.
@@ -222,8 +224,16 @@ struct Scene {
     BareOld i32
     BareAt math.Vec3
     BareReach f64
-    /// Whether the sky lights the scene. Rooms take only the light that was computed for them.
+    /// Where the light comes from: 0 is a room, which takes only the light that was computed for it. At 1 the sun, the sky and the clouds
+    /// light the scene. At 2 the sun or the moon shines with its shadows, but the light from around is the one that was computed, so that
+    /// rooms can stand open in the night.
     Outside i32
+    /// How many times stronger the sun or the moon shines on things than the sky shows. A dark sky can so throw a bright window on the
+    /// floor of a room. Zero is one.
+    Direct f64
+    /// How far away the sun still casts shadows, in meters. Less is faster, and mist hides the rest. When it is set, each
+    /// frame draws only one part of the shadows, so what moves is late by a frame or two. Zero is 190, all of it in time.
+    Reach f64
     /// Each material: how often it repeats in a meter, its relief, its share of metal and its clear layer.
     Sizes [96]f64
     /// The wind along the ground. It moves the points of solids that are loose, see Leaves.

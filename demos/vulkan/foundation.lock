@@ -1,9 +1,9 @@
 format foundation.lock/v1
-root strata.vulkan 0.5.0
+root strata.vulkan 0.5.1
 target linux
 package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
-package strata.catalog 0.5.0 sha256:b1f8d89c8a13cedc5c0ad2584a22d16bb9e8fe1c8546642e09a402d9cd4f0d6c path ../../catalog
-package strata.runtime 0.5.0 sha256:10f752bbbd835052a2ac2a6f6bd6dc7df01b51b3b977ffa8cd90f1b8da4ec293 path ../../runtime
+package strata.catalog 0.5.1 sha256:626f6c22fc0096fa6e89748803d2407a3b4c6ab922ebd07c34eb6f40716d89ae path ../../catalog
+package strata.runtime 0.5.1 sha256:add1f4389b3a0fe4297182b407305f57b99dd5448b2e6f2f74b084c4ef3c6e4d path ../../runtime
 edge strata.runtime sinty.collections
 edge strata.runtime strata.catalog
 edge strata.vulkan strata.catalog

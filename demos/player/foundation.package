@@ -1,8 +1,8 @@
 format foundation.package/v1
 name strata.player
-version 0.5.0
+version 0.5.1
 language 1
 source src
-dependency strata.game 0.5.0 path ../../game
-dependency strata.play 0.5.0 path ../../play
-dependency strata.runtime 0.5.0 path ../../runtime
+dependency strata.game 0.5.1 path ../../game
+dependency strata.play 0.5.1 path ../../play
+dependency strata.runtime 0.5.1 path ../../runtime

@@ -1,9 +1,9 @@
 format foundation.package/v1
 name strata.studio
-version 0.5.0
+version 0.5.1
 language 1
 native_library c
 native_name studio
 source src
-dependency strata.math ^0.5.0 registry foundation
-dependency strata.web ^0.5.0 registry foundation
+dependency strata.math ^0.5.1 registry foundation
+dependency strata.web ^0.5.1 registry foundation

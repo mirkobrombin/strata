@@ -106,7 +106,7 @@ fn bar(&st Studio) void {
     const isOpen = st.Kit.Popup == 100
     if button(&st.Kit, 100, x, y, 62.0, 30.0, "File", -1, 2, isOpen) {
         st.Kit.Popup = 0 if st.Kit.Popup == 100 else 100
-        st.Kit.PopupBox = [x, y + 40.0, 230.0, 8.0 + 28.0 * 9.0]
+        st.Kit.PopupBox = [x, y + 40.0, 230.0, 8.0 + 28.0 * (web.Count(chapters()) + 5.0 if st.Reel == 2 else 9.0)]
     }
     x += 66.0
     if button(&st.Kit, 101, x, y, 32.0, 30.0, "", 4, 2, false) { travel(&st, -1) }
@@ -121,11 +121,14 @@ fn bar(&st Studio) void {
     tip(&st.Kit, 103, "Play the scene   P")
     if !small {
         const reel = st.Reel == 1
-        if button(&st.Kit, 104, right - 184.0, y, 90.0, 30.0, "Export", 11, 2, false) { st.Wish = 5 if reel else 4 }
-        tip(&st.Kit, 104, "Get the film as a video" if reel else "Get the game as one file for any browser")
-        const filmed = st.FilmOpen
-        if button(&st.Kit, 105, right - 262.0, y, 74.0, 30.0, "Film", 36, 2, filmed) { st.FilmOpen = !st.FilmOpen }
-        tip(&st.Kit, 105, "Show the film over time")
+        // A game in code has files of its own beside the program, and no film.
+        if st.Reel != 2 {
+            if button(&st.Kit, 104, right - 184.0, y, 90.0, 30.0, "Export", 11, 2, false) { st.Wish = 5 if reel else 4 }
+            tip(&st.Kit, 104, "Get the film as a video" if reel else "Get the game as one file for any browser")
+            const filmed = st.FilmOpen
+            if button(&st.Kit, 105, right - 262.0, y, 74.0, 30.0, "Film", 36, 2, filmed) { st.FilmOpen = !st.FilmOpen }
+            tip(&st.Kit, 105, "Show the film over time")
+        }
         if right - 280.0 - x > 120.0 {
             const name = st.Doc.Name
             if st.Rename == -1 {
@@ -295,7 +298,7 @@ fn gather(&st Studio, &s web.Scene) void {
         const m = worldOf(&st.Shown, i)
         const seen = st.Seen[i] == 1
         i += 1
-        if !seen || t.Locked == 1 || t.Kind == 0 || t.Kind == reelKind() && t.Shape > 3 { continue }
+        if !seen || t.Locked == 1 || t.Kind == 0 || t.Kind == reelKind() && reachOf(t.Shape) == 0.0 { continue }
         var o = placeOf(&st, i - 1)
         if t.Kind == 1 {
             const slot = usize.From(t.Shape) else { return }
@@ -563,7 +566,8 @@ fn row(&st Studio, id i32, depth i32, n i32, x f64, y f64, w f64, tall f64) void
     if marked { web.Fill(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, orange()) } else { if did > 0 || lift { web.Fill(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, grey(4)) } }
     if lift { web.Frame(&st.Kit.Paper, x + 4.0, y, w - 4.0, tall, 3.0, 1.5, orange()) }
     const ink = dark() if marked else (grey(5) if t.Hidden == 1 else grey(8))
-    mark(&st.Kit, inset + 18.0, y + tall * 0.5 - 8.0, 16.0, kindSign(t.Kind, t.Shape), ink)
+    const sign = 42 if t.Kind == reelKind() && st.Reel == 2 else kindSign(t.Kind, t.Shape)
+    mark(&st.Kit, inset + 18.0, y + tall * 0.5 - 8.0, 16.0, sign, ink)
     if e > 0 || t.Hidden == 1 { mark(&st.Kit, x + w - 24.0, y + tall * 0.5 - 8.0, 16.0, 30 if t.Hidden == 1 else 29, ink) }
     if st.Rename == id {
         if textBox(&st.Kit, 156, inset + 38.0, y, x + w - 30.0 - inset - 38.0, t.Name) {
@@ -701,7 +705,8 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
     const t = st.Shown.Things[i]
     const id = t.Id
     var pen = y + 12.0
-    mark(&st.Kit, x, pen + 3.0, 20.0, kindSign(t.Kind, t.Shape), orange())
+    const sign = 42 if t.Kind == reelKind() && st.Reel == 2 else kindSign(t.Kind, t.Shape)
+    mark(&st.Kit, x, pen + 3.0, 20.0, sign, orange())
     if textBox(&st.Kit, 300, x + 28.0, pen, w - 28.0, t.Name) {
         const next = st.Kit.Draft
         const at = indexOf(&st.Doc, id)
@@ -713,14 +718,14 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
     pen += 30.0
     three(&st, 306, x, pen, w, "Turn", 1, t.Turn, 1.0)
     pen += 30.0
-    if t.Kind == 0 || t.Kind == 1 || t.Kind == 5 || t.Kind == reelKind() {
+    if t.Kind == 0 || t.Kind == 1 || t.Kind == 5 || t.Kind == reelKind() && st.Reel == 1 {
         three(&st, 310, x, pen, w, "Size", 2, t.Size, 0.05)
         pen += 30.0
     }
     if t.Kind == 1 {
         pen = section(&st.Kit, x, pen, w, "Look")
         label(&st.Kit, x, pen, "Material")
-        const reel = st.Reel == 1
+        const reel = st.Reel != 0
         chooser(&st.Kit, 320, x + 78.0, pen, w - 78.0, "Choose" if reel && t.Material >= 0 else materialName(t.Material), -1, 1)
         pen += 32.0
         label(&st.Kit, x, pen, "Color")
@@ -736,7 +741,13 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
         slide(&st, 346, x, pen, w, "Glow", t.Glow, 0.0, 6.0, 4)
         pen += 32.0
     }
-    if t.Kind == reelKind() {
+    if t.Kind == reelKind() && st.Reel == 2 {
+        pen = section(&st.Kit, x, pen, w, "Part of the game")
+        discard write(&st.Kit, x, pen + 10.0, 12.0, "The code of the game moves it", grey(6))
+        discard write(&st.Kit, x, pen + 26.0, 12.0, "from the place that you give it.", grey(6))
+        pen += 44.0
+    }
+    if t.Kind == reelKind() && st.Reel == 1 {
         pen = section(&st.Kit, x, pen, w, "Made in code")
         label(&st.Kit, x, pen, "Color")
         colorBox(&st.Kit, 330, x + 78.0, pen, w - 104.0, t.Color)
@@ -746,7 +757,7 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
         discard write(&st.Kit, x, pen + 26.0, 12.0, "What you change is added to that.", grey(6))
         pen += 44.0
     }
-    if t.Kind < 2 { pen = rules(&st, t, x, pen, w) }
+    if t.Kind < 2 && st.Reel != 2 { pen = rules(&st, t, x, pen, w) }
     if t.Kind == 2 || t.Kind == 5 {
         pen = section(&st.Kit, x, pen, w, "Light" if t.Kind == 2 else "Smoke")
         label(&st.Kit, x, pen, "Color")
@@ -855,6 +866,14 @@ fn person(&st Studio, x f64, y f64, w f64) f64 {
 /// Sun, air and player.
 fn world(&st Studio, x f64, y f64, w f64) f64 {
     var pen = y + 12.0
+    if st.Reel == 2 {
+        discard strong(&st.Kit, x, pen + 12.0, 14.0, "Level", grey(8))
+        pen += 32.0
+        discard write(&st.Kit, x, pen + 10.0, 12.0, "Choose something to move it.", grey(6))
+        discard write(&st.Kit, x, pen + 28.0, 12.0, "Pull a shape in to build with it.", grey(6))
+        discard write(&st.Kit, x, pen + 46.0, 12.0, "Play starts the game with your changes.", grey(6))
+        return pen + 60.0
+    }
     discard strong(&st.Kit, x, pen + 12.0, 14.0, "World", grey(8))
     pen = section(&st.Kit, x, pen + 14.0, w, "Sun")
     const high = st.Doc.High
@@ -1124,9 +1143,33 @@ fn phone(&st Studio) void {
     if tab == 1 { list(&st, 0.0, top, w - 6.0, foot - top) }
     if tab == 2 { details(&st, 0.0, top, w - 6.0, foot - top) }
     if tab == 3 { film(&st, 0.0, top, w - 6.0, foot - top) }
-    const next = tabs(&st.Kit, 160, 0.0, foot, w, tab, 4, "Add", "Scene", "Details", "Film")
+    const many i32 = 3 if st.Reel == 2 else 4
+    const next = tabs(&st.Kit, 160, 0.0, foot, w, tab, many, "Add", "Scene", "Details", "Film")
     web.Fill(&st.Kit.Paper, 0.0, foot + 32.0, w, h - foot - 32.0, 0.0, grey(2))
     if next >= 0 { st.PhoneTab = next }
+}
+
+/// The menu of a game in code. Its page opens the level that somebody chooses.
+fn chapters() usize {
+    var i i32 = 0
+    while i < 12 && reelName(0, i).Count > 0 { i += 1 }
+    web.Place(f64.From(i))
+}
+
+fn levels(&st Studio) void {
+    var i i32 = 0
+    while i < 12 {
+        const name = reelName(0, i)
+        if name.Count == 0 { break }
+        if choiceOf(&st.Kit, i, name, 42, false) { st.Wish = 20 + i }
+        i += 1
+    }
+    if choice(&st.Kit, i, "Start again as it was written", 10, false) { begun(&st, 0) }
+    if choice(&st.Kit, i + 1, "Open a file", 10, false) { st.Wish = 2 }
+    if choice(&st.Kit, i + 2, "Save to a file", 9, false) { st.Wish = 3 }
+    if choice(&st.Kit, i + 3, "Take a picture", 26, false) { st.Wish = 8 }
+    if choice(&st.Kit, i + 4, "Full screen", 8, false) { st.Wish = 6 }
+    endMenu(&st.Kit)
 }
 
 /// The open menu, drawn over everything else.
@@ -1135,6 +1178,10 @@ fn popups(&st Studio) void {
     if open_ == 0 return
     if open_ == 100 {
         beginMenu(&st.Kit)
+        if st.Reel == 2 {
+            levels(&st)
+            return
+        }
         const reel = st.Reel == 1
         if reel {
             if choice(&st.Kit, 0, "Start again as it was written", 36, false) { begun(&st, 0) }
@@ -1236,8 +1283,8 @@ fn swatches(&st Studio, now i32) void {
 
 /// Starts from a scene that comes with the editor.
 fn begun(&st Studio, which i32) void {
-    if st.Reel == 1 {
-        // The film in code is the only one here, so it starts again as it was written.
+    if st.Reel != 0 {
+        // What is written in code is the only thing here, so it starts again as it was.
         st.Wish = 11
         return
     }
@@ -1264,6 +1311,13 @@ fn opened(&st Studio) void {
     st.Pitch = -0.38
     st.Far = 22.0
     st.Eye = math.Subtract(v(0.0, 0.6, -6.0), math.Scale(aheadOf(0.62, -0.38), 22.0))
+    if st.Reel == 2 {
+        // Levels have walls and ceilings, so the eye starts where the player does.
+        st.Eye = math.Add(spotPlace(-1), v(0.0, 1.7, 0.0))
+        st.Yaw = radians(spotTurn(-1))
+        st.Pitch = -0.08
+        st.Far = 3.0
+    }
 }
 
 fn toast(&st Studio) void {
@@ -1280,6 +1334,13 @@ fn toast(&st Studio) void {
 }
 
 fn play(&st Studio) void {
+    if st.Reel == 2 {
+        // The game has a page of its own, which opens over the editor.
+        st.Kit.Popup = 0
+        st.Kit.Focus = 0
+        st.Wish = 12
+        return
+    }
     if st.Reel == 1 {
         // A film has no player, so it is shown from its start in the whole window.
         st.Mode = 2
