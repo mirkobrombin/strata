@@ -1,9 +1,9 @@
 format foundation.lock/v1
-root strata.importer 0.5.1
+root strata.importer 0.6.0
 target linux
 package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
 package sinty.numeric 0.1.4 sha256:6e692759b4d928a046bdb70a9e6908ec4bff782ae88905e83340da142930f59f registry foundation
-package strata.catalog 0.5.1 sha256:626f6c22fc0096fa6e89748803d2407a3b4c6ab922ebd07c34eb6f40716d89ae path ../../catalog
+package strata.catalog 0.6.0 sha256:0ef8649600b9f39e0f3f2825b8acceb079786448d97c230010632f0745ca32f4 path ../../catalog
 edge sinty.numeric reals
 edge strata.importer sinty.numeric
 edge strata.importer strata.catalog
