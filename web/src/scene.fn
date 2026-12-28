@@ -71,6 +71,9 @@ struct Actor {
     Glow math.Vec3
     /// See Shift.
     Group i32
+    /// The bones as they were before Shift, when it moved them in this frame.
+    Plain [240]f64
+    Shifted bool
 }
 
 /// A copy of a shape, in this frame only.
@@ -324,7 +327,8 @@ fn Renew(&s Scene) void {
     s.Group = 0
     var i usize = 0
     while i < 40 {
-        s.Actors[i].Before = s.Actors[i].Bones
+        s.Actors[i].Before = s.Actors[i].Plain if s.Actors[i].Shifted else s.Actors[i].Bones
+        s.Actors[i].Shifted = false
         s.Actors[i].Mesh = 0
         i += 1
     }
@@ -397,6 +401,8 @@ fn Shift(&s Scene, group i32, by Rigid, tint math.Vec3, hidden bool) void {
             const grown = math.Most(math.Length(by.A), math.Most(math.Length(by.B), math.Length(by.C)))
             s.Actors[i].Radius = s.Actors[i].Radius * grown
             var bones = s.Actors[i].Bones
+            s.Actors[i].Plain = bones
+            s.Actors[i].Shifted = true
             var before = s.Actors[i].Before
             var b usize = 0
             while b < 20 {

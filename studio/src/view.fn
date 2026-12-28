@@ -58,7 +58,8 @@ fn spotOf(&st Studio, &s web.Scene, at math.Vec3) [3]f64 {
 }
 
 fn sky(&st Studio, &s web.Scene) void {
-    s.Clock = st.Kit.Clock
+    // The clouds and the wind wait while someone builds, so that the picture comes to rest.
+    s.Clock = st.Time if st.Mode == 0 else st.Kit.Clock
     s.Outside = 1
     s.Power = 1.0
     const high = radians(st.Shown.High)

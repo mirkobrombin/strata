@@ -1,0 +1,104 @@
+package strata.web
+
+import strata.math
+
+/// A sum in which every number counts in another way, so that a change of any of them shows.
+struct Sum {
+    Total f64
+    Weight f64
+}
+
+fn weigh(&m Sum, x f64) void {
+    m.Weight = m.Weight + 0.6180339887498949
+    if m.Weight > 3.0 { m.Weight = m.Weight - 2.0 }
+    m.Total = m.Total + x * m.Weight
+}
+
+fn weighWay(&m Sum, a math.Vec3) void {
+    weigh(&m, a.X)
+    weigh(&m, a.Y)
+    weigh(&m, a.Z)
+}
+
+fn weighFrame(&m Sum, a Rigid) void {
+    weighWay(&m, a.A)
+    weighWay(&m, a.B)
+    weighWay(&m, a.C)
+    weighWay(&m, a.T)
+}
+
+/// One number for all that a frame shows. Two frames in a row with the same one look the same.
+fn token(&s Scene) f64 {
+    var m = Sum { Total = 0.0 Weight = 1.0 }
+    for a in [s.Eye, s.Frame.Side, s.Frame.Up, s.Frame.Ahead, s.TorchAt, s.TorchWay, s.Mist, s.Air, s.Sky, s.Sun, s.Edge, s.BareAt, s.Wind, s.RiftWay, s.RiftGlow, s.Shade, s.Glare] {
+        weighWay(&m, a)
+    }
+    for a in [s.Lens, s.Torch, s.Clock, s.Power, s.Sunlight, s.Exposure, s.Grid, s.BareReach, s.Direct, s.Reach, s.Halo, s.Thick, s.Beam, s.Low, s.Shafts, s.Rift, s.RiftWide, s.RiftTurn, s.Focus, s.Blur, s.Vivid, s.Contrast] {
+        weigh(&m, a)
+    }
+    for a in [s.Bare, s.BareOld, s.Outside] { weigh(&m, f64.From(a)) }
+    for a in [s.ActorCount, s.CopyCount, s.SolidCount, s.PuffCount, s.MarkCount, s.MarkNext, s.LightCount, s.PieceCount, s.Baked] { weigh(&m, Count(a)) }
+    var i usize = 0
+    while i < s.LightCount * 4 {
+        weigh(&m, s.LightAt[i])
+        weigh(&m, s.LightColor[i])
+        i += 1
+    }
+    i = 0
+    while i < s.SolidCount {
+        const c = SolidAt(&s, i)
+        i += 1
+        weighFrame(&m, c.Now)
+        weighFrame(&m, c.Before)
+        weighWay(&m, c.Tint)
+        weighWay(&m, c.Glow)
+        for a in [c.Rough, c.Coat, c.Metal, f64.From(c.Mesh), f64.From(c.Material), f64.From(c.Marked)] { weigh(&m, a) }
+    }
+    i = 0
+    while i < s.CopyCount {
+        const c = s.Copies[i]
+        i += 1
+        for a in [c.At, c.Tint, c.Glow] { weighWay(&m, a) }
+        for a in [c.Scale, c.Yaw, f64.From(c.Mesh)] { weigh(&m, a) }
+    }
+    i = 0
+    while i < s.PuffCount {
+        const p = s.Puffs[i]
+        i += 1
+        for a in [p.At, p.Way, p.Color] { weighWay(&m, a) }
+        for a in [p.Alpha, p.Size, p.Turn] { weigh(&m, a) }
+    }
+    i = 0
+    while i < s.MarkCount {
+        weigh(&m, s.Marks[i].Age)
+        weigh(&m, s.Marks[i].Alpha)
+        i += 1
+    }
+    i = 0
+    while i < s.ActorCount {
+        weigh(&m, f64.From(s.Actors[i].Mesh))
+        if s.Actors[i].Mesh > 0 {
+            weighWay(&m, s.Actors[i].Glow)
+            var k usize = 0
+            while k < 240 {
+                weigh(&m, s.Actors[i].Bones[k])
+                weigh(&m, s.Actors[i].Before[k])
+                k += 1
+            }
+        }
+        i += 1
+    }
+    m.Total
+}
+
+/// Counts the frames in a row that show the same. A scene whose clock runs is never still.
+fn settleDown(&t Stage, &s Scene) void {
+    if t.Count == 0 || s.Clock != t.LastClock {
+        t.Calm = 0
+        t.Token = 0.0
+        return
+    }
+    const now = token(&s)
+    t.Calm = t.Calm + 1 if now == t.Token else 0
+    t.Token = now
+}

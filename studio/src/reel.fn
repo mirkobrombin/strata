@@ -170,7 +170,7 @@ fn unreel(&st Studio, &s web.Scene) void {
     const eye = s.Eye
     const frame_ = s.Frame
     const lens = s.Lens
-    const time = math.Least(st.Time, st.Doc.Long - 0.03) if st.Reel == 1 else st.Kit.Clock
+    const time = math.Least(st.Time, st.Doc.Long - 0.03) if st.Reel == 1 else (math.Least(st.Kit.Clock, 4.0) if st.Mode == 0 else st.Kit.Clock)
     if st.Reel == 2 { arrange(&st) }
     // SAFETY: The scene lives for the whole program.
     unsafe { reelPlay(addressOf(s), time) }

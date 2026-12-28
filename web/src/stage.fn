@@ -109,6 +109,9 @@ struct Stage {
     /// The shadows of the sun as they were drawn last, seen from the eye of the last frame.
     Suns [4]math.Matrix
     SunWas [4]math.Vec3
+    /// How many frames in a row showed the same, and what stands for all that the last one showed. See token.
+    Calm i32
+    Token f64
 }
 
 fn put(&t Stage, &at usize, value f64) void {
@@ -835,6 +838,13 @@ fn turned(m math.Matrix) math.Matrix {
 
 /// Draws one frame of a scene.
 fn Show(&t Stage, &s Scene) void {
+    settleDown(&t, &s)
+    // Nothing moves and the picture is as fine as it gets, so the last one stays.
+    if t.Calm > 128 {
+        // SAFETY: Only numbers cross.
+        unsafe { jsShow(t.Targets[5], t.OutX, t.OutY, t.OutW, t.OutH) }
+        return
+    }
     const width = f64.From(t.W)
     const height = f64.From(t.H)
     const aspect = width / height
@@ -977,6 +987,8 @@ fn Show(&t Stage, &s Scene) void {
         give(cString("secondMap"), t.Images[8 - odd])
         bind(t.Targets[3 + odd], t.OutW, t.OutH, 0)
         use(&t, 8)
+        const calm = f64.From(t.Calm)
+        list(&t, cString("calmIs"), calm, 0.0, 0.0, 0.0)
         cover()
         const resolved = t.Images[7 + odd]
         const now = focus(&t, &s, resolved)
