@@ -1,11 +1,11 @@
 format foundation.lock/v1
-root strata.render 0.5.1
+root strata.render 0.6.0
 target linux
 package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
-package strata.catalog 0.5.1 sha256:626f6c22fc0096fa6e89748803d2407a3b4c6ab922ebd07c34eb6f40716d89ae path ../catalog
-package strata.gpu 0.5.1 sha256:539d0eefd62d21ddb05b8ecd7bc21b2665e04b6c784cf714b72ba12eb98bf167 path ../gpu
-package strata.math 0.5.1 sha256:edae8015356fef19ef8b6358a1511064ef3dc20751663d29d06cf4078717fa84 path ../math
-package strata.runtime 0.5.1 sha256:add1f4389b3a0fe4297182b407305f57b99dd5448b2e6f2f74b084c4ef3c6e4d path ../runtime
+package strata.catalog 0.6.0 sha256:0ef8649600b9f39e0f3f2825b8acceb079786448d97c230010632f0745ca32f4 path ../catalog
+package strata.gpu 0.6.0 sha256:139d9663b51c887eecd8ddbd373f02ad1b7c044d8c2ef49df063874b2c2f37ad path ../gpu
+package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../math
+package strata.runtime 0.6.0 sha256:8432204d9ea64137fda429237b6505248cd407adf13f7397faf7ba01ae4b2bcf path ../runtime
 edge strata.render sinty.collections
 edge strata.render strata.gpu
 edge strata.render strata.math

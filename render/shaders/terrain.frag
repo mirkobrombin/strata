@@ -85,16 +85,15 @@ void main() {
     vec3 n = groundNormal(p);
     vec4 wide = noiseAt(p / 410.0), broad = noiseAt(p / 67.0), fine = noiseAt(p / 11.0);
     float steep = 1.0 - n.y;
-    float lateral = p.x - roadCenter(p.y);
-    float across = lateral / sqrt(1.0 + square(roadSlope(p.y)));
+    float across = besideRoad(p);
     float offRoad = abs(across);
 
     Cover c = coverAt(p, world.y, steep, wide, broad, fine);
     float rockiness = c.rock, snowy = c.snow, alpine = c.high, forest = c.forest;
     float scree = max(c.scree * 0.8, smoothstep(4.0, 5.2, offRoad) * (1.0 - smoothstep(5.2, 6.8, offRoad + (fine.r - 0.5) * 3.0)));
-    float bank = 1.0 - smoothstep(20.0, 60.0, abs(p.x - 65.0 * sin(p.y / 118.0)));
+    float bank = RELIEF != 0u ? 0.0 : 1.0 - smoothstep(20.0, 60.0, abs(p.x - 65.0 * sin(p.y / 118.0)));
     rockiness *= 1.0 - 0.8 * bank * (1.0 - smoothstep(0.2, 0.34, steep));
-    float shore = 1.0 - smoothstep(12.2, 13.6, world.y + (fine.r - 0.5) * 1.6);
+    float shore = 1.0 - smoothstep(0.7, 2.1, world.y - WATER + (fine.r - 0.5) * 1.6);
     scree = max(scree, shore) * (1.0 - smoothstep(0.24, 0.4, steep));
 
     Layer ground = Layer(vec3(0), 0.0, n, 1.0, 1.0);

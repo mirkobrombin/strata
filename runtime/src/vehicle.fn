@@ -219,6 +219,11 @@ fn vehicleDrive(car Vehicle, input Controls, wet f64, build Build, &cache TileCa
     next.position.z = car.position.z + (nose.z * next.speed - nose.x * next.drift) * dt
     next.position = add(next.position, scale(car.slip, dt))
     next.slip = scale(car.slip, 1.0 - dt * 5.0)
+    if cache.relief.Own() {
+        // The trunks stand along the road of the valley.
+        next.obstacle = 0
+        return .Ok(next)
+    }
     roadside(car, next, cache.land)
 }
 

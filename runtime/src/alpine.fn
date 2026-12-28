@@ -155,6 +155,9 @@ fn alpine(x f64, z f64) f64 {
 
 fn waterLevel() f64 { 11.5 }
 
+/// Level of the river in the valley.
+fn ValleyWater() f64 { waterLevel() }
+
 /// Returns the ground height of the alpine valley with its river bed and road.
 fn ValleyHeight(x f64, z f64) f64 {
     const bend = 65.0 * sine(z / 118.0)

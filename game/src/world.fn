@@ -88,7 +88,7 @@ fn Evening() Sky { Sky { Height = 0.07 Turn = 0.5 Light = 14.0 } }
 
 fn Night() Sky { Sky { Height = 0.5 Turn = 2.6 Light = 0.17 Exposure = 3.4 } }
 
-/// Entities, their components and the cars that drive in the valley.
+/// Entities, their components and the cars that drive in the valley or on ground of the game's own.
 struct World {
     Sky Sky
     next i32 = 1
@@ -100,6 +100,8 @@ struct World {
     walls collections.Vec<fence>
     /// Changes of the ground in the valley. Sculpt sets them.
     Hills collections.Vec<runtime.Hill>
+    /// The ground itself. Found sets it.
+    Relief runtime.Relief
     clock i32 = 0
 
     /// Creates an entity at a place.
@@ -111,7 +113,7 @@ struct World {
     }
 
     /// Height of the ground.
-    fn Ground(self, x f64, z f64) f64 { Ground(self.Hills, x, z) }
+    fn Ground(self, x f64, z f64) f64 { runtime.GroundHeight(self.Relief, self.Hills, x, z) }
 
     /// Entities in the order in which they were made.
     fn Entities(self) collections.Vec<i32> {
@@ -167,6 +169,24 @@ struct World {
             const car = self.cars.Owner(i)
             const copy = collections.CloneVec(hills)
             discard self.cars.Edit(car, fn(&item racer) void capture(copy) { item.body.Sculpt(copy) })
+            self.settle(car)
+            i += 1
+        }
+    }
+
+    /// Puts the world on ground of the game's own, made with runtime.NewRelief, instead of the valley. Every car stays where it is
+    /// and stands on the new ground. There is no road, so use AddCarAt, Stand and Seek instead of AddCar, Reset and Pilot.
+    fn Found(&self, relief runtime.Relief) void {
+        self.Relief = relief.Copy()
+        var i = 0
+        while i < self.cars.Len() {
+            const car = self.cars.Owner(i)
+            const copy = relief.Copy()
+            discard self.cars.Edit(car, fn(&item racer) void capture(copy) {
+                const at = item.body.Ride()
+                item.body.Found(copy)
+                item.body.Stand(at.X, at.Z, at.Yaw)
+            })
             self.settle(car)
             i += 1
         }
@@ -295,6 +315,28 @@ struct World {
         const id = self.Spawn(Place { Position = math.Vector(at.X, at.Y, at.Z) Yaw = at.Yaw })
         self.cars.Set(id, racer { body = body paint = model.Paint near = collections.NewVec<runtime.Wall>() })
         id
+    }
+
+    /// Puts a car anywhere on the ground. The height of the place does not matter.
+    fn AddCarAt(&self, model Model, at Place) i32 {
+        const id = self.AddCar(model, 0.0, 0.0)
+        const copy = self.Relief.Copy()
+        discard self.cars.Edit(id, fn(&item racer) void capture(copy) { item.body.Found(copy) })
+        self.Stand(id, at)
+        id
+    }
+
+    /// Stands a car anywhere on the ground.
+    fn Stand(&self, car i32, at Place) void {
+        discard self.cars.Edit(car, fn(&item racer) void capture(at) { item.body.Stand(at.Position.X, at.Position.Z, at.Yaw) })
+        self.settle(car)
+    }
+
+    /// Wheel and pedals that take a car to a point, at most as fast as top. Give them to Drive.
+    fn Seek(self, car i32, x f64, z f64, top f64) runtime.Inputs {
+        var input = runtime.Inputs {}
+        discard self.cars.Visit(car, fn(item racer) void capture(&input, x, z, top) { input = item.body.Seek(x, z, top) })
+        input
     }
 
     /// Adds a box that cars cannot enter.
@@ -549,6 +591,7 @@ fn NewWorld() World {
         names = NewTable<String>()
         walls = collections.NewVec<fence>()
         Hills = collections.NewVec<runtime.Hill>()
+        Relief = runtime.Valley()
     }
 }
 

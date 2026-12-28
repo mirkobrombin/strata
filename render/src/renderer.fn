@@ -220,6 +220,11 @@ struct Renderer {
         if self.land.sculpt(hills) { self.car.hills = collections.CloneVec(hills) }
     }
 
+    /// Puts the scene on ground of the game's own, or back into the valley. The same ground again costs nothing.
+    fn Found(&self, relief runtime.Relief) void {
+        if self.land.found(relief) { self.car.relief = relief.Copy() }
+    }
+
     /// Stores a model under a number for Solid.Model. False means that there is no room for it.
     fn Mould(&self, number i32, model Model) bool {
         const memory = self.memory
@@ -287,7 +292,8 @@ struct Renderer {
         self.four(&device, &word, shake[0], -shake[1], jitterX, jitterY)
         self.four(&device, &word, seen.Rain, seen.Wet, f64.From(self.count), f64.From(self.count % 64))
         const t = self.targets
-        self.ids(&device, &word, self.land.image, 0, self.things.vertices, self.land.mounds)
+        const grid = self.land.provide(&device)
+        self.ids(&device, &word, self.land.image, grid, self.things.vertices, self.land.mounds)
         self.ids(&device, &word, t.depth, t.albedo, t.normal, t.surface)
         self.ids(&device, &word, t.velocity, self.shadows, self.sky, self.transmit)
         self.ids(&device, &word, self.layers, self.reliefs, self.noise, t.occlusion)
@@ -295,6 +301,7 @@ struct Renderer {
         self.ids(&device, &word, self.plants.leaves, self.plants.reliefs, self.plants.cards, self.plants.cardReliefs)
         self.ids(&device, &word, self.car.state, self.car.vertices, self.car.layers, self.things.lights)
         self.ids(&device, &word, self.things.solids, 0, 0, self.things.steps)
+        self.four(&device, &word, self.land.water(), self.land.relief.Woods, 0.0, 0.0)
         self.car.zoom = height * 0.5 * seen.Lens
         self.car.place(&device, slot, vehicles, count, seen.Eye)
         self.things.finish(device)
@@ -308,7 +315,7 @@ struct Renderer {
         self.heavens(&device, seen)
         device.Mark(1)
 
-        var list = patchList { buffer = self.patches base = slot * patchLimit() lift = self.land.peak() }
+        var list = patchList { buffer = self.patches base = slot * patchLimit() lift = self.land.peak() bare = self.land.relief.Own() low = self.land.relief.Low high = self.land.relief.High }
         device.Word(1, self.patches)
         i = 0
         while i < 4 {

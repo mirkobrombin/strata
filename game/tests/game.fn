@@ -72,3 +72,23 @@ test "the clock text rounds to hundredths" {
     expect(Clock(64.254) == "1:04.25" && Clock(-1.0) == "0:00.00" && Clock(59.999) == "1:00.00")
     expect(Ordinal(1) == "1st" && Ordinal(12) == "12th" && Ordinal(23) == "23rd")
 }
+
+test "cars stand and drive on ground of the game's own" {
+    var world = NewWorld()
+    const early = world.AddCar(StrataGT(), 0.0, 0.0)
+    world.Found(runtime.NewRelief(129, 4.0, -5.0, fn(x f64, z f64) f64 { 30.0 + 0.05 * x - 0.02 * z }))
+    const late = world.AddCarAt(StrataGT(), Place { Position = math.Vector(-100.0, 0.0, 50.0) Yaw = 1.0 })
+    expect(math.Magnitude(world.Ground(-100.0, 50.0) - 24.0) < 0.001)
+    for car in [early, late] {
+        const at = world.Place(car).Position
+        expect(math.Magnitude(at.Y - world.Ground(at.X, at.Z) - 0.75) < 0.001)
+    }
+    var steps = 0
+    while steps < 600 {
+        world.Drive(late, world.Seek(late, 60.0, 50.0, 20.0))
+        world.Step(1)
+        steps += 1
+    }
+    const now = world.Place(late).Position
+    expect(now.X > -60.0 && math.Magnitude(now.Y - world.Ground(now.X, now.Z) - 0.75) < 0.3)
+}

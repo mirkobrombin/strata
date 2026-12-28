@@ -12,6 +12,10 @@ struct patchList {
     count u32 = 0
     /// Highest hill of the project.
     lift f64 = 0.0
+    /// Whether the game has ground of its own, and how low and high it is.
+    bare bool = false
+    low f64 = 0.0
+    high f64 = 0.0
 
     fn push(&self, &device gpu.Device, x f64, z f64, size f64, range f64) void {
         if self.count == patchLimit() { return }
@@ -24,7 +28,13 @@ struct patchList {
     }
 
     fn split(&self, &device gpu.Device, seen math.Cone, eye math.Vec3, x f64, z f64, size f64) void {
-        if !seen.Sees(x, z, size, -60.0, runtime.ValleyCeiling(x, x + size) + self.lift) { return }
+        var low = -60.0
+        var high = 0.0
+        if self.bare {
+            low = self.low - 60.0
+            high = self.high
+        } else { high = runtime.ValleyCeiling(x, x + size) }
+        if !seen.Sees(x, z, size, low, high + self.lift) { return }
         const dx = math.Most(0.0, math.Most(x - eye.X, eye.X - x - size))
         const dz = math.Most(0.0, math.Most(z - eye.Z, eye.Z - z - size))
         const distance = math.Root(dx * dx + dz * dz)

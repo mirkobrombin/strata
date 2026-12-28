@@ -23,6 +23,10 @@ vec3 unpackNormal(vec2 e) {
 
 float roadCenter(float z) { return 65.0 * sin(z / 118.0) + 60.0 + 5.0 * sin(z / 42.0); }
 float roadSlope(float z) { return 65.0 / 118.0 * cos(z / 118.0) + 5.0 / 42.0 * cos(z / 42.0); }
+#ifdef RELIEF
+/* Meters to the side of the road. Ground of a game's own has no road. */
+float besideRoad(vec2 p) { return RELIEF != 0u ? 1e5 : (p.x - roadCenter(p.y)) / sqrt(1.0 + square(roadSlope(p.y))); }
+#endif
 
 /* Position relative to the eye from a screen position and its depth. */
 vec3 pointFrom(vec2 uv, float z) {

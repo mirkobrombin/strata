@@ -23,6 +23,11 @@ struct landscape {
     /// Hills as height.comp reads them, once for each frame in flight.
     mounds u32
     hills collections.Vec<runtime.Hill>
+    /// Heights of a game's own ground as height.comp reads them, or zero for the valley.
+    grid u32 = 0
+    room u32 = 0
+    relief runtime.Relief
+    fresh bool = false
     /// Hills whose ground must be computed again.
     stale collections.Vec<runtime.Hill>
 
@@ -39,6 +44,51 @@ struct landscape {
         }
         self.stale.Clear()
         device.Sample(self.image)
+    }
+
+    /// Takes other ground. All of it is computed again.
+    fn found(&self, relief runtime.Relief) bool {
+        if self.relief.Same(relief) { return false }
+        self.relief = relief.Copy()
+        self.fresh = true
+        var i usize = 0
+        while i < 4 {
+            self.levels[i].filled = false
+            i += 1
+        }
+        true
+    }
+
+    /// Hands new ground to the graphics card. Returns the buffer that holds it, or zero for the valley.
+    fn provide(&self, &device gpu.Device) u32 {
+        if !self.relief.Own() { return 0 }
+        if !self.fresh { return self.grid }
+        self.fresh = false
+        if self.room == 0 {
+            const side = u32.From(runtime.ReliefLimit()) else { 0 }
+            self.room = device.CreateBuffer((side * side + 4) * 4, true)
+        }
+        self.grid = self.room
+        self.lay(device, self.grid)
+        self.grid
+    }
+
+    fn lay(self, device gpu.Device, buffer u32) void {
+        device.WriteReal(buffer, 0, f64.From(self.relief.Side))
+        device.WriteReal(buffer, 1, self.relief.Spacing)
+        device.WriteReal(buffer, 2, self.relief.X)
+        device.WriteReal(buffer, 3, self.relief.Z)
+        var word u32 = 4
+        self.relief.Each(fn(value f64) void capture(&word, device, buffer) {
+            device.WriteReal(buffer, word, value)
+            word += 1
+        })
+    }
+
+    /// Level of the water.
+    fn water(self) f64 {
+        if self.relief.Own() { return self.relief.Water }
+        runtime.ValleyWater()
     }
 
     /// Takes new hills and notes which ground changes. Returns whether any does.
@@ -183,6 +233,7 @@ fn newLandscape(&device gpu.Device, shaders String) landscape {
         mounds = device.CreateBuffer(moundRows() * 32, true)
         hills = collections.NewVec<runtime.Hill>()
         stale = collections.NewVec<runtime.Hill>()
+        relief = runtime.Valley()
         program = device.Compute(shaders + "/height.comp.spv")
         levels = [
             level { spacing = 0.5 target = device.StorageLevel(image, 0, 0) },

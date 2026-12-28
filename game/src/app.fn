@@ -249,6 +249,7 @@ struct App {
         view_.Rain = sky.Rain
         view_.Wet = sky.Wet
         view_.Seconds = self.Time
+        self.Scene.Found(world.Relief)
         self.Scene.Sculpt(world.Hills)
         self.populate(world, view_)
         const cars = poses(world, view_)

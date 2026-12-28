@@ -1,0 +1,110 @@
+package strata.runtime
+
+import sinty.collections
+
+/// Ground of a game's own, as heights on a square grid. Outside of the grid the heights of its edge go on.
+/// Without heights the game has the valley with its road and its river.
+struct Relief {
+    /// Heights along each side, or zero for the valley.
+    Side i32 = 0
+    /// Meters between two heights.
+    Spacing f64 = 1.0
+    /// Place of the first height.
+    X f64 = 0.0
+    Z f64 = 0.0
+    /// Level of the water. Lower than all of the ground there is none.
+    Water f64 = -100000.0
+    /// Share of the trees that grow by themselves, from none at 0 to thick woods at 1. Cars drive through them.
+    Woods f64 = 1.0
+    Low f64 = 0.0
+    High f64 = 0.0
+    heights collections.Vec<f64>
+    /// Changes with the heights, so that two grids are compared at once.
+    print f64 = 0.0
+
+    /// Whether the game has ground of its own.
+    fn Own(self) bool { self.Side > 0 }
+
+    fn Same(self, other Relief) bool {
+        self.Side == other.Side && self.Spacing == other.Spacing && self.X == other.X && self.Z == other.Z && self.Water == other.Water && self.Woods == other.Woods &&
+            self.print == other.print && self.Low == other.Low && self.High == other.High
+    }
+
+    fn Copy(self) Relief {
+        var heights = collections.NewVec<f64>()
+        self.heights.Each(fn(i i32, value f64) void capture(&heights) {
+            discard i
+            heights.Push(value)
+        })
+        Relief { Side = self.Side Spacing = self.Spacing X = self.X Z = self.Z Water = self.Water Woods = self.Woods Low = self.Low High = self.High heights = heights print = self.print }
+    }
+
+    /// Heights row after row.
+    fn Each(self, visit fn(f64) void) void {
+        self.heights.Each(fn(i i32, value f64) void capture(visit) {
+            discard i
+            visit(value)
+        })
+    }
+
+    /// Height of a column and a row of the grid.
+    fn Sample(self, column i32, row i32) f64 { collections.RealAt(self.heights, row * self.Side + column) }
+
+    /// Height of the ground at a point. height.comp computes the same.
+    fn Height(self, x f64, z f64) f64 {
+        const last = f64.From(self.Side - 1)
+        const u = within((x - self.X) / self.Spacing, last)
+        const v = within((z - self.Z) / self.Spacing, last)
+        const column = floorReal(least(u, last - 1.0))
+        const row = floorReal(least(v, last - 1.0))
+        const i = i32.From(column) else { panic("column outside of the grid") }
+        const j = i32.From(row) else { panic("row outside of the grid") }
+        const south = lerp(self.Sample(i, j), self.Sample(i + 1, j), u - column)
+        const north = lerp(self.Sample(i, j + 1), self.Sample(i + 1, j + 1), u - column)
+        lerp(south, north, v - row)
+    }
+}
+
+fn within(value f64, high f64) f64 {
+    if !(value > 0.0) { return 0.0 }
+    least(value, high)
+}
+
+/// Most heights along a side of a grid.
+fn ReliefLimit() i32 { 1025 }
+
+/// The valley with its road and its river.
+fn Valley() Relief { Relief { heights = collections.NewVec<f64>() } }
+
+/// Makes ground around the middle of the world from a function that gives the height of each point.
+fn NewRelief(side i32, spacing f64, water f64, height fn(f64, f64) f64) Relief {
+    if side < 2 || side > ReliefLimit() || !(spacing > 0.0) { panic("a relief needs from 2 to 1025 heights along a side and a spacing above zero") }
+    const start = -0.5 * spacing * f64.From(side - 1)
+    var heights = collections.NewVec<f64>()
+    var low = 100000.0
+    var high = -100000.0
+    var print = 0.0
+    var row = 0
+    while row < side {
+        var column = 0
+        while column < side {
+            const value = height(start + spacing * f64.From(column), start + spacing * f64.From(row))
+            if !(value > -20000.0 && value < 20000.0) { panic("a relief needs heights between -20000 and 20000 meters") }
+            heights.Push(value)
+            low = least(low, value)
+            high = most(high, value)
+            print = print * 0.75 + value * f64.From(1 + (row * side + column) % 8191)
+            print = print - floorReal(print / 1048573.0) * 1048573.0
+            column += 1
+        }
+        row += 1
+    }
+    Relief { Side = side Spacing = spacing X = start Z = start Water = water Low = low High = high heights = heights print = print }
+}
+
+/// Height of the ground with its hills.
+fn GroundHeight(relief Relief, hills collections.Vec<Hill>, x f64, z f64) f64 {
+    var base = 0.0
+    if relief.Own() { base = relief.Height(x, z) } else { base = ValleyHeight(x, z) }
+    base + Lift(hills, x, z)
+}

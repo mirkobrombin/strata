@@ -92,6 +92,9 @@ struct Car {
         self.body.position.y += change
     }
 
+    /// Puts the car on ground of a game's own. Stand it somewhere afterwards.
+    fn Found(&self, relief Relief) void { self.cache.relief = relief.Copy() }
+
     fn controls(&self, input Inputs, feet [2]f64) Controls {
         const b = self.body
         if self.Build.Arcade {
@@ -128,7 +131,7 @@ struct Car {
     /// Part of the bend that the car takes by itself while it runs along the road.
     fn guide(self, input Inputs) f64 {
         const b = self.body
-        if self.Help <= 0.0 || self.sliding || b.speed < 8.0 { return 0.0 }
+        if self.cache.relief.Own() || self.Help <= 0.0 || self.sliding || b.speed < 8.0 { return 0.0 }
         const z = b.position.z
         const road = angleOf(roadX(z + 0.5) - roadX(z - 0.5), 1.0)
         const off = turnBetween(b.yaw, road)
@@ -187,8 +190,20 @@ struct Car {
         self.sliding = false
     }
 
-    /// Distance to the left of the center line.
+    /// Stands the car anywhere on the ground.
+    fn Stand(&self, x f64, z f64, yaw f64) void {
+        self.body = startVehicle(z)
+        self.body.position = vector(x, GroundHeight(self.cache.relief, self.cache.hills, x, z) + 0.75, z)
+        self.body.yaw = yaw
+        self.stopped = 0
+        self.wheel = 0.0
+        self.gear = 1
+        self.sliding = false
+    }
+
+    /// Distance to the left of the center line. Ground of a game's own has no road, so there it is zero.
     fn Lane(self) f64 {
+        if self.cache.relief.Own() { return 0.0 }
         const z = self.body.position.z
         const slope = roadX(z + 0.5) - roadX(z - 0.5)
         (self.body.position.x - roadX(z)) / root(1.0 + slope * slope)
@@ -210,11 +225,32 @@ struct Car {
         var course = b.yaw
         if b.speed > 3.0 { course += angleOf(b.drift, b.speed) }
         const c = cosine(course)
-        const s = sine(course)
         const goal = b.position.z + (7.0 + 0.42 * magnitude(b.speed)) * c
         const slope = roadX(goal + 0.5) - roadX(goal - 0.5)
-        const x = roadX(goal) + lane * root(1.0 + slope * slope) - b.position.x
-        const z = goal - b.position.z
+        self.toward(roadX(goal) + lane * root(1.0 + slope * slope), goal, wanted)
+    }
+
+    /// Chooses wheel and pedals that take the car to a point, slower where it has to turn.
+    fn Seek(self, x f64, z f64, top f64) Inputs {
+        const b = self.body
+        const dx = x - b.position.x
+        const dz = z - b.position.z
+        const far = most(root(dx * dx + dz * dz), 0.001)
+        const off = magnitude(turnBetween(b.yaw, angleOf(dx, dz)))
+        // A point close by on the way there makes the car turn first and then run straight.
+        const near = least(1.0, (7.0 + 0.42 * magnitude(b.speed)) / far)
+        self.toward(b.position.x + dx * near, b.position.z + dz * near, most(top * (1.0 - saturate(off)), least(top, 6.0)))
+    }
+
+    /// Chooses wheel and pedals for a point ahead and a speed.
+    fn toward(self, goalX f64, goalZ f64, wanted f64) Inputs {
+        const b = self.body
+        var course = b.yaw
+        if b.speed > 3.0 { course += angleOf(b.drift, b.speed) }
+        const c = cosine(course)
+        const s = sine(course)
+        const x = goalX - b.position.x
+        const z = goalZ - b.position.z
         const curve = 2.0 * (x * c - z * s) / (x * x + z * z)
         const turn = (2.7 * curve + 0.35 * (b.speed * curve - b.yawRate)) / 0.55
         var steer = turn * (1.0 + b.speed * b.speed * 0.0042)

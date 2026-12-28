@@ -1,0 +1,69 @@
+package strata.island
+
+import strata.game
+import strata.math
+import strata.runtime
+
+/// Height of the island: a mountain to the north, low hills and a beach that goes down into the sea.
+fn island(x f64, z f64) f64 {
+    const away = math.Root(x * x + z * z) + 40.0 * math.Sine(math.Angle(x, z) * 3.0) + 22.0 * math.Sine(math.Angle(x, z) * 7.0)
+    const inland = math.Clamp((520.0 - away) / 260.0, -1.0, 1.0)
+    const peak = math.Most(0.0, 1.0 - math.Root(x * x + (z - 190.0) * (z - 190.0)) / 230.0)
+    const hills = 5.0 * math.Sine(x / 37.0) * math.Cosine(z / 51.0) + 2.5 * math.Sine((x + z) / 19.0)
+    12.0 * inland + math.Most(0.0, inland) * hills + 130.0 * peak * peak
+}
+
+/// Five posts to visit, one after another.
+fn posts() [5]math.Vec3 {
+    [math.Vector(-150.0, 0.0, -170.0), math.Vector(160.0, 0.0, -190.0), math.Vector(260.0, 0.0, 20.0), math.Vector(40.0, 0.0, 60.0),
+        math.Vector(-250.0, 0.0, 40.0)]
+}
+
+fn begin() game.World {
+    var world = game.NewWorld()
+    world.Sky.Height = 0.42
+    world.Sky.Turn = 3.4
+    var land = runtime.NewRelief(513, 3.0, 0.0, island)
+    land.Woods = 0.12
+    world.Found(land)
+    for post in posts() {
+        const y = world.Ground(post.X, post.Z)
+        discard game.StandArch(&world, game.Place { Position = math.Vector(post.X, y, post.Z) }, math.Vector(1.0, 0.42, 0.06))
+    }
+    world
+}
+
+fn main() i32 {
+    const opened = game.Open("Island") else reason {
+        print(reason)
+        return 1
+    }
+    var app = opened
+    var world = begin()
+    const start = game.Place { Position = math.Vector(0.0, 0.0, -260.0) Yaw = -0.8 }
+    const me = world.AddCarAt(game.StrataGT(), start)
+    var chase = game.Chase {}
+    var next usize = 0
+    while app.Next() {
+        if app.Pressed(game.Key.R) {
+            world.Stand(me, start)
+            next = 0
+            chase.Cut()
+        }
+        const goal = posts()[next]
+        if app.Filming() || app.Held(game.Key.H) { world.Drive(me, world.Seek(me, goal.X, goal.Z, 24.0)) } else { world.Drive(me, app.Wheel()) }
+        world.Step(app.Steps)
+        const ride = world.Ride(me)
+        const dx = ride.X - goal.X
+        const dz = ride.Z - goal.Z
+        if dx * dx + dz * dz < 64.0 {
+            next = (next + 1) % 5
+            app.Sounds.Chime(1.0, 0.5)
+        }
+        app.Sounds.Listen(world, me)
+        game.Gauge(&app, ride)
+        app.Show(world, chase.Follow(world, ride, app.Seconds))
+    }
+    app.Close()
+    0
+}

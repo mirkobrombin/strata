@@ -62,7 +62,7 @@ void main() {
     int n = int(push.d);
     if (push.a == 2u) {
         /* Trees that the driving simulation collides with. */
-        if (cell.x >= 8 || cell.y >= n) return;
+        if (cell.x >= 8 || cell.y >= n || RELIEF != 0u) return;
         int side = cell.x, row = int(floor(frame.eye.z / 16.0)) - n / 2 + cell.y;
         int key = ((row & 65535) * 7919 + side * 19471) & 65535, code = (key * 1237 + (key / 256) * 823) & 65535;
         float z = float(row) * 16.0 + float(code % 10), center = floor(roadCenter(z) * 1024.0 + 0.5) / 1024.0;
@@ -84,23 +84,23 @@ void main() {
     vec3 normal = groundNormal(p);
     vec4 wide = noiseAt(p / 410.0), broad = noiseAt(p / 67.0), fine = noiseAt(p / 11.0);
     Cover c = coverAt(p, h, 1.0 - normal.y, wide, broad, fine);
-    float lateral = abs(p.x - roadCenter(p.y)) / sqrt(1.0 + square(roadSlope(p.y)));
+    float lateral = abs(besideRoad(p)), dry = h - WATER;
     if (push.a < 2u) {
         float lone = 0.012 * (1.0 - c.high) * (1.0 - c.rock);
-        if (lateral < 42.0 || h < 13.4 || r3 > max(c.forest * 0.92, lone)) return;
-        tree(p, h, seed, r3 < c.forest * 0.25 || c.high > 0.35, 0.0);
+        if (lateral < 42.0 || dry < 1.9 || r3 > max(c.forest * 0.92, lone) * WOODS) return;
+        tree(p, h, seed, r3 < c.forest * 0.25 * WOODS || c.high > 0.35, 0.0);
     } else if (push.a == 3u) {
         if (lateral < 5.6) return;
-        float shore = 1.0 - smoothstep(11.9, 13.4, h);
+        float shore = 1.0 - smoothstep(0.4, 1.9, dry);
         float stones = max(max(shore * 0.3, c.scree * 0.22), 0.012);
         if (r3 < stones) { stone(p, h, seed, mix(0.16, 0.75, r1 * r1) * (hash(uvec3(seed, 8, 8)) > 0.97 ? 3.0 : 1.0)); return; }
-        if (h < 12.6 || c.rock > 0.4) return;
+        if (dry < 1.1 || c.rock > 0.4) return;
         float kind = hash(uvec3(seed, 7, 3));
         int list = c.forest > 0.3 ? (kind < 0.6 ? 4 + int(kind * 3.3) : int(kind * 4.0)) : int(kind * 3.999);
         if (flat_ < 34.0) add(HERBS + list, vec4(p.x, h, p.y, mix(1.6, 2.9, r1) * (list > 3 ? 0.8 : 1.0)), vec4(r2 * 6.28, 3, 0, r1));
     } else {
         float bare = max(max(c.rock, c.snow), c.scree * 0.9);
-        float room = smoothstep(4.7, 6.6, lateral + (fine.r - 0.5) * 2.0) * smoothstep(12.3, 13.4, h) * (1.0 - bare) * (1.0 - 0.45 * c.forest);
+        float room = smoothstep(4.7, 6.6, lateral + (fine.r - 0.5) * 2.0) * smoothstep(0.8, 1.9, dry) * (1.0 - bare) * (1.0 - 0.45 * c.forest);
         if (r3 > room) return;
         float edge = 1.0 - smoothstep(push.p.z * 0.75, push.p.z, flat_);
         float tall = mix(0.55, 1.25, broad.a) * mix(0.7, 1.15, r1) * mix(0.45, 1.0, sat(edge * 1.5));

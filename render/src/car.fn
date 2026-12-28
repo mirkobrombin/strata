@@ -40,6 +40,7 @@ struct carModel {
     past [8]Pose
     seen usize = 0
     hills collections.Vec<runtime.Hill>
+    relief runtime.Relief
     shown u32 = 0
     paint u32
     shadow u32
@@ -97,7 +98,7 @@ struct carModel {
     }
 
     fn ground(self, x f64, z f64) f64 {
-        runtime.ValleyHeight(x, z) + runtime.Lift(self.hills, x, z)
+        runtime.GroundHeight(self.relief, self.hills, x, z)
     }
 
     fn wheels(self, &device gpu.Device, &word u32, at Pose) void {
@@ -253,6 +254,7 @@ fn newCar(&device gpu.Device, shaders String, data String) carModel {
     const still = Pose { Position = math.Vector(0.0, 0.0, 0.0) }
     carModel {
         hills = collections.NewVec<runtime.Hill>()
+        relief = runtime.Valley()
         vertices = vertices.first
         indices = indices.first
         layers = loadLayers(&device, data + "/car-layers.raw", gpu.Format.Rgba8, 1024, 4, gpu.Shape.Array)

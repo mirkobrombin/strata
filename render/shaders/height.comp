@@ -19,10 +19,21 @@ float lift(vec2 p) {
     return sum;
 }
 
+/* Ground of a game's own, as relief.fn computes it. The first records hold the side, the spacing and the first place. */
+float own(vec2 p) {
+    vec4 grid = reals[RELIEF].v[0];
+    float last = grid.x - 1.0;
+    vec2 at = clamp((p - grid.zw) / grid.y, vec2(0), vec2(last)), cell = floor(min(at, vec2(last - 1.0)));
+    int side = int(grid.x), i = 4 + int(cell.y) * side + int(cell.x);
+#define SAMPLE(n) reals[RELIEF].v[(n) >> 2][(n) & 3]
+    vec2 k = at - cell;
+    return mix(mix(SAMPLE(i), SAMPLE(i + 1), k.x), mix(SAMPLE(i + side), SAMPLE(i + side + 1), k.x), k.y);
+}
+
 /* a: target, b: spacing, c d: first texel, e f: first sample */
 void main() {
     ivec2 q = ivec2(gl_GlobalInvocationID.xy);
     if (q.x >= int(push.p.x) || q.y >= int(push.p.y)) return;
     vec2 p = vec2(ivec2(push.e, push.f) + q) * uintBitsToFloat(push.b);
-    imageStore(stores[push.a], ivec2(push.c, push.d) + q, vec4(valleyHeight(p) + lift(p)));
+    imageStore(stores[push.a], ivec2(push.c, push.d) + q, vec4((RELIEF != 0u ? own(p) : valleyHeight(p)) + lift(p)));
 }

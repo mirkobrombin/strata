@@ -27,6 +27,10 @@ layout(push_constant) uniform Push { uint slot, a, b, c, d, e, f, g; vec4 p, q; 
 
 #define frame frameBuffers[0].frames[push.slot]
 #define HEIGHTS frame.maps[0][0]
+/* Heights of a game's own ground, or zero for the valley, and the level of the water */
+#define RELIEF frame.maps[0][1]
+#define WATER uintBitsToFloat(frame.maps[8][0])
+#define WOODS uintBitsToFloat(frame.maps[8][1])
 #define DEPTH frame.maps[1][0]
 #define ALBEDO frame.maps[1][1]
 #define NORMAL frame.maps[1][2]

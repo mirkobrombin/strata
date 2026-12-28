@@ -15,10 +15,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #endif
 
 #ifdef WEB
-/* The lake belongs to the valley. Scenes in a browser have none. */
-const float WATER = -100000.0;
-#else
-const float WATER = 11.5;
+/* Scenes in a browser have no lake. */
+#undef WATER
+#define WATER -100000.0
 #endif
 
 vec3 sunDisk(vec3 d) {
@@ -140,6 +139,8 @@ void main() {
         vec3 sun = sunLight() * lit * cloudShade(point);
 #ifdef WEB
         sun *= directIs.x;
+        /* What lies deep between two stones sees less of the sun when it stands low. */
+        sun *= mix(1.0, sat(max(nl, 0.0) + 2.0 * a.a * a.a - 0.9), directIs.y);
 #endif
         color = sun * max(nl, 0.0) * (diffuse / PI * (1.0 - fresnel) + fresnel * (1.0 - 0.85 * thin) * ggx(nh, alpha) * smith(nv, max(nl, 1e-3), alpha));
         if (thin > 0.0) {
@@ -156,6 +157,8 @@ void main() {
             mapLod(OCCLUSION, CLAMP, uv + step_ * vec2(-1, 1), 0.0).r + mapLod(OCCLUSION, CLAMP, uv + step_, 0.0).r);
         float open = min(a.a, room);
 #ifdef WEB
+        lookAround(point + frame.eye.xyz, n);
+        open = pow(open, 1.0 + directIs.y);
         flesh = coat > 0.1 && coat < 0.4 ? coat * 2.5 : 0.0;
 #endif
         color += lamplight(point, n, v, diffuse, f0, alpha, layer);
