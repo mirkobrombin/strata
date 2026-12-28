@@ -1,7 +1,7 @@
 format foundation.package/v1
 name strata.importer
-version 0.5.0
+version 0.5.1
 language 1
 source src
 dependency sinty.numeric 0.1.4 registry foundation
-dependency strata.catalog 0.5.0 path ../../catalog
+dependency strata.catalog 0.5.1 path ../../catalog

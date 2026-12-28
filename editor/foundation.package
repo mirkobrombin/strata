@@ -1,5 +1,5 @@
 format foundation.package/v1
 name strata.runtime
-version 0.5.0
+version 0.5.1
 language 1
 source src

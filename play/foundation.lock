@@ -1,15 +1,15 @@
 format foundation.lock/v1
-root strata.play 0.5.0
+root strata.play 0.5.1
 target linux
 package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
-package strata.catalog 0.5.0 sha256:b1f8d89c8a13cedc5c0ad2584a22d16bb9e8fe1c8546642e09a402d9cd4f0d6c path ../catalog
-package strata.game 0.5.0 sha256:f713c96911b2a8cda6d04d3a5601bfeaebad39654c2e7061e2552035689240fd path ../game
-package strata.gpu 0.5.0 sha256:f9919f7fa221dfb09a6d8a9bdb4a006236c16f0d7082dac147e3a83ff59d6ca8 path ../gpu
-package strata.graph 0.5.0 sha256:8086637374beab21750e510c2b14076ded6e3eca58d4d3c703bd9688a6023768 path ../graph
-package strata.math 0.5.0 sha256:d9e70a5f3eb31db283dcfaab2c88f615ec184056f776cdd3d5258525cfcf94f6 path ../math
-package strata.render 0.5.0 sha256:09ca3559a3c627ece90e2c7b70f0b5fcad2d4bcd9a9788608022a3e1451d17c5 path ../render
-package strata.runtime 0.5.0 sha256:10f752bbbd835052a2ac2a6f6bd6dc7df01b51b3b977ffa8cd90f1b8da4ec293 path ../runtime
-package strata.screen 0.5.0 sha256:8016e30760f610eb3244b0a72ad7755da9b072a2fe889ea7fdf73a2b3e90200f path ../screen
+package strata.catalog 0.5.1 sha256:626f6c22fc0096fa6e89748803d2407a3b4c6ab922ebd07c34eb6f40716d89ae path ../catalog
+package strata.game 0.5.1 sha256:9d90102d18103fdee612fadadff6f54e3d465472fe2b4e407191bb20c0a8cdb6 path ../game
+package strata.gpu 0.5.1 sha256:539d0eefd62d21ddb05b8ecd7bc21b2665e04b6c784cf714b72ba12eb98bf167 path ../gpu
+package strata.graph 0.5.1 sha256:f4bf636b96b9880e463da9cb8df75ff20e270dbed8c3ee25a30db9dc94522d31 path ../graph
+package strata.math 0.5.1 sha256:edae8015356fef19ef8b6358a1511064ef3dc20751663d29d06cf4078717fa84 path ../math
+package strata.render 0.5.1 sha256:a5f03269c90d682597aae39ac65364b80f69f9c694d078ef7a1e9e95c49a18f0 path ../render
+package strata.runtime 0.5.1 sha256:add1f4389b3a0fe4297182b407305f57b99dd5448b2e6f2f74b084c4ef3c6e4d path ../runtime
+package strata.screen 0.5.1 sha256:bf863b37b0af445b5a4a8d25a78ed54f2a5eaa165a38d1259d264696b8110c8f path ../screen
 edge strata.game sinty.collections
 edge strata.game strata.gpu
 edge strata.game strata.math
