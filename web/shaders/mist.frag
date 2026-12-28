@@ -19,7 +19,13 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float z = texelFetch(depthMap, pixel, 0).r;
     vec3 point = pointFrom((vec2(pixel) + 0.5) * frame.size.zw, z), way = normalize(point);
-    float far = z == 0.0 ? 200.0 : length(point), hidden = 1.0 - exp(-pushP.w * far), sum = 0.0;
+    float far = z == 0.0 ? 200.0 : length(point), deep = far, sum = 0.0;
+    /* Mist that lies on the ground gets thinner upwards, so the sky stays clear above it. */
+    if (pushQ.w > 0.0) {
+        float rise = way.y * far / pushQ.w;
+        deep = far * exp(-max(frame.eye.y, 0.0) / pushQ.w) * (abs(rise) > 1e-3 ? (1.0 - exp(-max(rise, -6.0))) / rise : 1.0);
+    }
+    float hidden = 1.0 - exp(-pushP.w * deep);
     Lamp l = lampList.v[0];
     if (pushQ.x > 0.0) {
         float reach = min(far, 13.0), start = dither(vec2(pixel) + 7.0, frame.weather.w);
@@ -46,13 +52,13 @@ void main() {
     air = halo * pushQ.y;
     if (pushQ.z > 0.0) {
         /* The shafts that the sun draws between the leaves. */
-        float reach = min(far, 70.0), start = dither(vec2(pixel) + 3.0, frame.weather.w), lit = 0.0;
+        float reach = min(far, min(70.0, frame.splits.w)), start = dither(vec2(pixel) + 3.0, frame.weather.w), lit = 0.0;
         for (int i = 0; i < 12; ++i) {
             float t = (float(i) + start) / 12.0;
             lit += sunny(way * t * t * reach) * t * 2.0 / 12.0;
         }
         float c = max(dot(way, frame.sun.xyz), 0.0);
-        air += sunLight() * lit * (1.0 - exp(-0.022 * reach)) * (0.05 + 0.10 * c * c + 0.42 * pow(c, 9.0)) * pushQ.z;
+        air += sunLight() * directIs.x * lit * (1.0 - exp(-0.022 * reach)) * (0.05 + 0.10 * c * c + 0.42 * pow(c, 9.0)) * pushQ.z;
     }
     result = clean(vec4(pushP.rgb * hidden + l.color.rgb * sum * pushQ.x * 0.05 + air, hidden));
 }

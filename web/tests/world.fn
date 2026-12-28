@@ -108,6 +108,35 @@ test "the ground has a height only where there is a floor" {
     }
 }
 
+test "a tube follows its way at the width of each place" {
+    // SAFETY: The tables live as long as the tests.
+    unsafe {
+        const c = clayOf()
+        (*c).Count = 0
+        (*c).Used = 0
+        var way = StartWay(at(0.0, 0.0, 0.0), 0.5)
+        Tube(&*c, way, 8, 0.0, 1, Paint(1.0, 1.0, 1.0, 0), 1.0)
+        expect((*c).Count == 0)
+        way.At[1] = at(0.0, 2.0, 0.0)
+        way.Wide[1] = 0.25
+        way.At[2] = at(2.0, 2.0, 0.0)
+        way.Wide[2] = 0.001
+        way.Many = 3
+        Tube(&*c, way, 8, 0.0, 1, Paint(1.0, 1.0, 1.0, 0), 1.0)
+        // Three rings of eight points, and no lid on an end this thin.
+        expect((*c).Count == 24)
+        expect((*c).Used == 96)
+        var i usize = 0
+        while i < 24 {
+            const q = *((*c).Points + i)
+            const ring = i / 8
+            const far = math.Length(math.Subtract(at(Widen(q.X), Widen(q.Y), Widen(q.Z)), way.At[ring]))
+            expect(near(far, way.Wide[ring], 0.001))
+            i += 1
+        }
+    }
+}
+
 test "light reaches the lit side of a room and not under the block" {
     // SAFETY: The tables live as long as the tests.
     unsafe {

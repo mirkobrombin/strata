@@ -138,6 +138,9 @@ void main() {
         vec3 fresnel = f0 + (max(vec3(square(1.0 - rough)), f0) - f0) * pow(1.0 - vh, 5.0);
         float alpha = max(rough * rough, 0.002);
         vec3 sun = sunLight() * lit * cloudShade(point);
+#ifdef WEB
+        sun *= directIs.x;
+#endif
         color = sun * max(nl, 0.0) * (diffuse / PI * (1.0 - fresnel) + fresnel * (1.0 - 0.85 * thin) * ggx(nh, alpha) * smith(nv, max(nl, 1e-3), alpha));
         if (thin > 0.0) {
             float through = sat(-nl * 0.6 + 0.4) * (0.3 + 0.7 * pow(sat(dot(d, l)), 3.0));

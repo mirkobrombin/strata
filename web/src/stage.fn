@@ -851,20 +851,26 @@ fn Show(&t Stage, &s Scene) void {
         t.Before = s.Eye
         t.LastClock = s.Clock
     }
-    const splits = [9.0, 26.0, 70.0, 190.0]
+    const most = s.Reach if s.Reach > 0.0 else 190.0
+    const inTurns = s.Reach > 0.0
+    const splits = [math.Least(9.0, most), math.Least(26.0, most), math.Least(70.0, most), most]
     var suns = [clip, clip, clip, clip]
     var grains = [0.0, 0.0, 0.0, 0.0]
     var fresh = [false, false, false, false]
     var cones = [math.ViewCone(s.Frame, s.Eye, s.Lens, aspect), math.ViewCone(s.Frame, s.Eye, s.Lens, aspect),
         math.ViewCone(s.Frame, s.Eye, s.Lens, aspect), math.ViewCone(s.Frame, s.Eye, s.Lens, aspect)]
-    const sunny = s.Outside == 1 && s.Sunlight > 0.0
+    const sunny = s.Outside > 0 && s.Sunlight > 0.0
     var start = near
     var i usize = 0
-    while i < 4 && sunny {
-        const built = math.Cascade(s.Frame, s.Eye, s.Lens, s.Sun, aspect, start, splits[i])
+    while i < 4 && sunny && (i == 0 || start < most * 0.9) {
+        // Shadows that are drawn less often reach a little further, for the head that turns in between.
+        const built = math.Cascade(s.Frame, s.Eye, s.Lens, s.Sun, aspect, start, splits[i] * (1.06 if inTurns else 1.0))
         // What is far away changes little, so its shadows take turns.
         const turn = t.Count % 4
-        fresh[i] = t.Count < 2 || i == 0 || i == 1 && turn % 2 == 0 || i == 2 && turn == 1 || i == 3 && turn == 3 || math.Dot(s.Sun, t.SunWas[i]) < 0.99999
+        const late = i == 1 && turn % 2 == 0 && (turn == 0 || most < 23.0) || i == 2 && turn == 2 || i == 3 && turn == 3
+        const usual = i == 0 || i == 1 && turn % 2 == 0 || i == 2 && turn == 1 || i == 3 && turn == 3
+        const due = (i == 0 && turn % 2 == 1 || late) if inTurns else usual
+        fresh[i] = t.Count < 2 || due || math.Dot(s.Sun, t.SunWas[i]) < 0.99999
         if fresh[i] {
             suns[i] = built.Clip
             t.SunWas[i] = s.Sun
@@ -915,7 +921,7 @@ fn Show(&t Stage, &s Scene) void {
             continue
         }
         bind(t.CascadeTo[i], 2048, 2048, 1)
-        shapes(&t, &s, cones[i], turned(suns[i]), false, 300.0, Dot_ { Flat = grains[i] Slope = 0.0 })
+        shapes(&t, &s, cones[i], turned(suns[i]), false, splits[i] + 12.0 if inTurns else 300.0, Dot_ { Flat = grains[i] Slope = 0.0 })
         i += 1
     }
     const lamp = math.LookAlong(s.TorchWay)
@@ -953,12 +959,13 @@ fn Show(&t Stage, &s Scene) void {
         bind(t.Targets[1], halved(t.W), halved(t.H), 0)
         use(&t, 5)
         cover()
-        const inside i32 = 1 if s.Outside == 0 else 0
+        const inside i32 = 0 if s.Outside == 1 else 1
         bind(t.Targets[2], t.W, t.H, 0)
         i = 6
         while i < 8 {
             use(&t, i)
             modes(0, 0, inside)
+            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, 0.0, 0.0, 0.0)
             matrixOf(&t, cString("torchView"), torch)
             rift(&t, &s)
             cover()
@@ -1015,7 +1022,8 @@ fn air(&t Stage, &s Scene, torch math.Matrix) void {
         // SAFETY: Names come from cString.
         unsafe {
             list(&t, cString("pushP"), m.X, m.Y, m.Z, thick)
-            list(&t, cString("pushQ"), beam, s.Halo, s.Shafts if s.Outside == 1 && s.Sunlight > 0.0 else 0.0, 0.0)
+            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, 0.0, 0.0, 0.0)
+            list(&t, cString("pushQ"), beam, s.Halo, s.Shafts if s.Outside > 0 && s.Sunlight > 0.0 else 0.0, s.Low)
         }
         cover()
     }

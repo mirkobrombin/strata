@@ -24,6 +24,8 @@ uniform sampler2DArray heightMaps;
 uniform sampler2DArrayShadow shadowMaps;
 uniform ivec4 modes;
 uniform vec4 pushP, pushQ;
+/* How many times stronger the sun or the moon shines on things than the sky shows. */
+uniform vec4 directIs;
 
 #define DEPTH depthMap
 #define ALBEDO albedoMap

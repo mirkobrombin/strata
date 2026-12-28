@@ -682,6 +682,73 @@ fn Bar(&c Clay, a math.Vec3, b math.Vec3, r f64, s f64, sides i32, paint u32, op
     }
 }
 
+/// The way of a tube: up to twelve places, with the radius at each.
+struct Way {
+    At [12]math.Vec3
+    Wide [12]f64
+    Many usize
+}
+
+/// A way that has not left its first place yet.
+fn StartWay(at math.Vec3, wide f64) Way { Way { At = [at, at, at, at, at, at, at, at, at, at, at, at] Wide = [wide, wide, wide, wide, wide, wide, wide, wide, wide, wide, wide, wide] Many = 1 } }
+
+/// A tube that follows a way without a seam where it bends, such as a branch, a root or a cable. `gnarl` makes it uneven, as a share of the
+/// radius. The end stays open when it is thin.
+fn Tube(&c Clay, way Way, sides i32, gnarl f64, seed i32, paint u32, open f64) void {
+    if way.Many < 2 return
+    const first = c.Count
+    const around = Place(f64.From(sides))
+    var u = math.Vector(0.0, 0.0, 0.0)
+    var axis = u
+    var k usize = 0
+    while k < way.Many {
+        const from = way.At[k - 1] if k > 0 else way.At[0]
+        const to = way.At[k + 1] if k + 1 < way.Many else way.At[k]
+        axis = math.Unit(math.Subtract(to, from))
+        if k == 0 {
+            const guide = if math.Magnitude(axis.Y) < 0.9 { math.Vector(0.0, 1.0, 0.0) } else { math.Vector(1.0, 0.0, 0.0) }
+            u = math.Unit(math.Cross(guide, axis))
+        } else {
+            // The ring before turns along, so that the sides never twist.
+            u = math.Unit(math.Subtract(u, math.Scale(axis, math.Dot(u, axis))))
+        }
+        const v = math.Cross(axis, u)
+        const last = k - 1 if k > 0 else 0
+        const next = k + 1 if k + 1 < way.Many else k
+        const lean = (way.Wide[last] - way.Wide[next]) / math.Most(math.Length(math.Subtract(to, from)), 0.01)
+        var i i32 = 0
+        while i < sides {
+            const t = 6.2831855 * f64.From(i) / f64.From(sides)
+            const out = math.Add(math.Scale(u, math.Cosine(t)), math.Scale(v, math.Sine(t)))
+            const wide = way.Wide[k] * (1.0 + gnarl * (2.0 * Hash(seed + i * 13 + math.Whole(Count(k)) * 57, 41) - 1.0))
+            discard Spot(&c, math.Add(way.At[k], math.Scale(out, wide)), math.Unit(math.Add(out, math.Scale(axis, lean))), open, paint, 0)
+            i += 1
+        }
+        k += 1
+    }
+    k = 1
+    while k < way.Many {
+        const low = first + (k - 1) * around
+        const high = low + around
+        var i usize = 0
+        while i < around {
+            const j = i + 1 if i + 1 < around else 0
+            Quad(&c, low + i, low + j, high + j, high + i, false)
+            i += 1
+        }
+        k += 1
+    }
+    if way.Wide[way.Many - 1] < 0.006 return
+    const cap = Spot(&c, way.At[way.Many - 1], axis, open, paint, 0)
+    const rim = first + (way.Many - 1) * around
+    var i usize = 0
+    while i < around {
+        const j = i + 1 if i + 1 < around else 0
+        Trace(&c, rim + i, rim + j, cap)
+        i += 1
+    }
+}
+
 /// A small sphere for lights and baubles. The phase makes every light blink by itself.
 fn Bead(&c Clay, at math.Vec3, r f64, paint u32, phase f64) void {
     const first = c.Count
