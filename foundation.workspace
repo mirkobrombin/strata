@@ -9,14 +9,17 @@ member render render library
 member game game library
 member play play library
 member web web library
+member actors actors library
 member studio studio library
 member blocks demos/blocks
 member blocks_edit demos/blocks/edit
 member headless demos/headless
 member holdon demos/holdon
 member holdon_edit demos/holdon/edit
+member island demos/island
 member launch demos/launch
 member nightrun demos/nightrun
+member one demos/one
 member player demos/player
 member room demos/room
 member valley demos/valley

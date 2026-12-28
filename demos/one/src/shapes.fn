@@ -1,0 +1,103 @@
+package strata.one
+
+import strata.actors
+import strata.math
+import strata.web
+
+/// One cube of a body. The limb says which part of the body carries it.
+struct Cell {
+    At math.Vec3
+    Size f64
+    Limb usize
+    Tint math.Vec3
+    Glow math.Vec3
+}
+
+fn none() math.Vec3 { v(0.0, 0.0, 0.0) }
+
+fn orange() math.Vec3 { v(2.0, 0.29, 0.0) }
+
+fn stone(k f64) math.Vec3 { v(1.02 * k, 0.94 * k, 0.84 * k) }
+
+fn limbs() usize { 6 }
+
+/// The most cubes that a body has.
+fn most() usize { 220 }
+
+/// A golem of stone: body, head, two arms with heavy fists and two legs. The hero sits in its chest, where there is a hole.
+fn golem(&cells actors.List<Cell>) void {
+    slab(&cells, 0, v(0.0, 2.35, 0.0), [5, 3, 3], 0.52, true)
+    slab(&cells, 0, v(0.0, 1.36, 0.0), [3, 1, 2], 0.50, false)
+    slab(&cells, 1, v(0.0, 3.62, 0.10), [2, 2, 2], 0.48, false)
+    for side in [-1.0, 1.0] {
+        const arm usize = 2 if side < 0.0 else 3
+        slab(&cells, arm, v(side * 1.72, 2.72, 0.0), [2, 1, 2], 0.50, false)
+        slab(&cells, arm, v(side * 1.86, 2.00, 0.0), [1, 2, 1], 0.50, false)
+        slab(&cells, arm, v(side * 1.90, 0.95, 0.05), [2, 2, 2], 0.56, false)
+        const leg usize = 4 if side < 0.0 else 5
+        slab(&cells, leg, v(side * 0.68, 0.55, 0.0), [2, 2, 2], 0.52, false)
+        cells.Push(Cell { At = v(side * 0.24, 3.70, 0.62) Size = 0.20 Limb = 1 Tint = orange() Glow = v(5.0, 1.6, 0.2) })
+    }
+}
+
+/// A block of cubes around a place. An open one leaves out the cubes in front of its heart, and the ones that nobody sees.
+fn slab(&cells actors.List<Cell>, limb usize, at math.Vec3, many [3]i32, size f64, open bool) void {
+    var y = 0
+    while y < many[1] {
+        var z = 0
+        while z < many[2] {
+            var x = 0
+            while x < many[0] {
+                const px = f64.From(x) - f64.From(many[0] - 1) * 0.5
+                const py = f64.From(y) - f64.From(many[1] - 1) * 0.5
+                const pz = f64.From(z) - f64.From(many[2] - 1) * 0.5
+                const hole = open && math.Magnitude(px) < 0.6 && math.Magnitude(py) < 0.6 && pz > -0.6
+                if !hole {
+                    const k = 0.72 + 0.5 * web.Hash(x * 7 + z * 3, y * 5 + many[0] + math.Whole(at.X * 9.0))
+                    // Here and there the strength of the hero shines through.
+                    const vein = web.Hash(x * 5 + z * 11 + many[1], y * 13 + math.Whole(at.X * 7.0)) > 0.92
+                    const tint = orange() if vein else stone(k)
+                    const glow = v(1.5, 0.36, 0.02) if vein else none()
+                    cells.Push(Cell { At = math.Add(at, v(px * size, py * size, pz * size)) Size = size * 0.985 Limb = limb Tint = tint Glow = glow })
+                }
+                x += 1
+            }
+            z += 1
+        }
+        y += 1
+    }
+}
+
+/// How the parts of a body stand while it walks and strikes. `stride` runs with the ground, `pace` goes from zero to one, and `blow` from
+/// zero to one while both fists go up and come down.
+fn pose(limb usize, stride f64, pace f64, blow f64, clock f64) web.Rigid {
+    const swing = math.Sine(stride) * pace
+    const breath = 0.03 * math.Sine(clock * 2.2) * (1.0 - pace)
+    const bob = 0.10 * math.Magnitude(math.Cosine(stride)) * pace + breath
+    const lift = math.Smooth(0.0, 0.42, blow) * (1.0 - math.Smooth(0.46, 0.60, blow))
+    const down = math.Smooth(0.46, 0.60, blow) * (1.0 - math.Smooth(0.74, 1.0, blow))
+    const lean = 0.10 * pace - 0.20 * lift + 0.42 * down
+    const trunk = web.Join(web.Moved(v(0.0, bob - 0.25 * down, 0.0)), web.Hinge(v(0.0, 1.2, 0.0), lean, 0.10 * swing, 0.0))
+    if limb == 0 { return trunk }
+    if limb == 1 { return web.Join(trunk, web.Hinge(v(0.0, 3.3, 0.0), 0.05 * math.Sine(clock * 1.7) - lean * 0.6, -0.10 * swing, 0.0)) }
+    if limb < 4 {
+        const side = -1.0 if limb == 2 else 1.0
+        return web.Join(trunk, web.Hinge(v(side * 1.6, 2.75, 0.0), -0.55 * swing * side - 2.7 * lift - 0.75 * down, 0.0, side * (0.07 + breath)))
+    }
+    const side = -1.0 if limb == 4 else 1.0
+    web.Join(web.Moved(v(0.0, 0.22 * math.Most(0.0, math.Cosine(stride) * side) * pace, 0.0)), web.Hinge(v(side * 0.68, 1.1, 0.0), 0.62 * swing * side, 0.0, 0.0))
+}
+
+/// The eight cubes of an empty one: grey, crooked, with an eye that glows.
+fn husk() [6]Cell {
+    const grey = v(0.20, 0.20, 0.25)
+    const pale = v(0.34, 0.33, 0.40)
+    [
+        Cell { At = v(0.0, 0.42, 0.0) Size = 0.60 Limb = 0 Tint = grey Glow = none() },
+        Cell { At = v(0.10, 0.92, 0.04) Size = 0.42 Limb = 0 Tint = pale Glow = none() },
+        Cell { At = v(-0.40, 0.55, 0.12) Size = 0.26 Limb = 1 Tint = pale Glow = none() },
+        Cell { At = v(0.42, 0.40, 0.14) Size = 0.30 Limb = 2 Tint = grey Glow = none() },
+        Cell { At = v(-0.16, 0.14, -0.30) Size = 0.28 Limb = 0 Tint = grey Glow = none() },
+        Cell { At = v(0.12, 0.95, 0.24) Size = 0.13 Limb = 0 Tint = v(0.7, 0.2, 1.6) Glow = v(2.2, 0.5, 5.0) }
+    ]
+}

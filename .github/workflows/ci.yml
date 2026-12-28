@@ -20,21 +20,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: mirkobrombin/setup-foundation@b5c53478b1353a7138d07eb72bd785d2f309b5d3
         with:
-          foundation-version: "1.7.2"
+          foundation-version: "1.7.5"
       - name: Install libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
       - name: Check packages
         run: |
-          for package in math catalog gpu runtime graph screen render game play web studio demos/nightrun demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit demos/holdon demos/holdon/edit; do
+          for package in math catalog gpu runtime graph screen render game play web actors studio demos/nightrun demos/island demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit demos/holdon demos/holdon/edit demos/one; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
           done
       - name: Test
         run: |
-          for package in math gpu runtime graph screen render game play; do
+          for package in math gpu runtime graph screen render game play actors; do
             (cd "$package" && foundationc test . --backend c --native-link m)
           done
           (cd web && foundationc test . --backend c --native-link m --native tests/still.c)
@@ -56,6 +56,7 @@ jobs:
           tools/web demos/room build/room
           tools/web demos/blocks build/blocks
           tools/web demos/holdon build/holdon
+          tools/web demos/one build/one
           tools/web studio build/studio
           tools/web demos/blocks/edit build/blocks-edit
           tools/web demos/holdon/edit build/holdon-edit

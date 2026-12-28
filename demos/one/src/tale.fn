@@ -1,0 +1,612 @@
+package strata.one
+
+import std.text
+import strata.actors
+import strata.math
+import strata.web
+
+/// What happened so far, by number. A page can keep these numbers and give them back later:
+/// 0 to 4 are the cubes with a power: stone, dark, wind, sea and fire. 5 the wall in the pass is down, 6 the canyon is won, 7 the guardian of the
+/// wood is beaten, 8 to 10 the three bells of the city, 11 the ice in the heights is gone, 12 the guardian of the heights is beaten, 13 how
+/// often the runaway light was caught, 14 the end was won, 15 which end it was, 16 the opening was seen, 17 the dark that sticks to the hero,
+/// 18 to 25 the portals of the lands, 26 to 37 the lost ones, 38 the talks with the elder.
+fn deeds() usize { 40 }
+
+fn has(&g Now, deed usize) bool { g.Deeds[deed] > 0.0 }
+
+fn did(&g Now, deed usize) void { g.Deeds[deed] = 1.0 }
+
+fn lost() i32 { 12 }
+
+fn foundOnes(&g Now) i32 {
+    var many = 0
+    var i usize = 26
+    while i < 38 {
+        if has(&g, i) { many += 1 }
+        i += 1
+    }
+    many
+}
+
+/// Two lost ones hide in each land from the wood to the Void.
+fn lostAt(land Land, i i32) math.Vec3 {
+    const which = web.Place(f64.From(1 + i / 2))
+    const middle_ = placeOf(which)
+    var k = 0
+    while k < 20 {
+        const turn = 6.2831853 * web.Hash(i * 31 + k, 141)
+        const far = 21.0 + 20.0 * web.Hash(i * 31 + k, 142)
+        const x = math.Floor(middle_.X + far * math.Sine(turn)) + 0.5
+        const z = math.Floor(middle_.Z + far * math.Cosine(turn)) + 0.5
+        const floor = floorAt(land, v(x, math.Least(middle_.Y + 14.0, 70.0), z))
+        k += 1
+        if floor > tide() + 0.4 && kindAt(land, cellAt(x), math.Whole(floor) - 1, cellAt(z)) != 15 { return v(x, floor, z) }
+    }
+    math.Add(middle_, v(16.0, 0.0, 0.0))
+}
+
+/// The portal of a land, and the ones on the ring in the middle of the world. The fourth number is where it looks.
+fn portalAt(land usize) [4]f64 {
+    const at = placeOf(land)
+    if land == 0 { return [at.X - 13.5, at.Y, at.Z + 8.5, 2.2] }
+    [at.X, at.Y, at.Z - 10.5, 0.0]
+}
+
+fn ringAt(land usize) [4]f64 {
+    const turn = 0.8975979 * web.Count(land) + 0.45
+    const at = placeOf(7)
+    [at.X + 11.0 * math.Sine(turn), at.Y, at.Z + 11.0 * math.Cosine(turn), turn + 3.1415927]
+}
+
+fn spotOf(p [4]f64) math.Vec3 { v(p[0], p[1], p[2]) }
+
+/// Lights the portal of a land that the hero comes to, and carries the hero through one that is lit.
+fn portals(&g Now, dt f64) void {
+    const at = g.Body.At
+    g.Flash = math.Most(g.Flash - dt * 0.9, 0.0)
+    var land usize = 0
+    var near = false
+    while land < 7 {
+        const here = portalAt(land)
+        const there = ringAt(land)
+        if !has(&g, 18 + land) && flat(at, spotOf(here)) < 9.0 && math.Magnitude(at.Y - here[1]) < 5.0 {
+            did(&g, 18 + land)
+            g.Shake = 0.4
+            tell(&g, "The portal of " + landName(land) + " is awake")
+        }
+        if has(&g, 18 + land) {
+            g.Awake[land] = math.Least(g.Awake[land] + dt * 0.6, 1.0)
+            const inHere = flat(at, spotOf(here)) < 0.9 && math.Magnitude(at.Y - here[1]) < 2.5
+            const inThere = flat(at, spotOf(there)) < 0.9 && math.Magnitude(at.Y - there[1]) < 2.5
+            near = near || inHere || inThere
+            if (inHere || inThere) && !g.Passing && g.Awake[land] == 1.0 {
+                const to = there if inHere else here
+                g.Passing = true
+                hear(&g, 16)
+                g.Flash = 1.0
+                g.Body.At = math.Add(spotOf(to), v(2.6 * math.Sine(to[3]), 0.1, 2.6 * math.Cosine(to[3])))
+                g.Body.Speed = none()
+                g.Body.Yaw = to[3]
+                g.Eye.Yaw = to[3]
+                g.High = to[1]
+                g.Safe = g.Body.At
+                return
+            }
+        }
+        land += 1
+    }
+    if !near { g.Passing = false }
+}
+
+fn landName(which usize) String {
+    if which == 0 { return "the village" }
+    if which == 1 { return "the great wood" }
+    if which == 2 { return "the drowned city" }
+    if which == 3 { return "the ember coast" }
+    if which == 4 { return "the frozen heights" }
+    if which == 5 { return "the vale of the night" }
+    if which == 6 { return "the edge of the Void" }
+    "the old road"
+}
+
+/// Shows a line in the middle of the picture for some seconds.
+fn tell(&g Now, words_ String) void {
+    g.News = text.Copy(words_)
+    g.NewsLeft = 4.5
+}
+
+/// The guardian: a body like the ones that the hero can have, made of the dark.
+struct Boss {
+    /// Zero when there is none, else the number of its form.
+    Shape i32 = 0
+    Land usize = 0
+    Body actors.Walker
+    Health f64 = 0.0
+    Top f64 = 1.0
+    /// Seconds until its next blow, how far the blow is, and seconds in which nothing hurts it.
+    Rest f64 = 2.0
+    Blow f64 = -1.0
+    Safe f64 = 0.0
+    Stride f64 = 0.0
+    Pace f64 = 0.0
+    Way math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+}
+
+fn bossSize() f64 { 1.75 }
+
+fn arise(&g Now, shape i32, land usize, health f64) void {
+    g.Boss = Boss { Shape = shape Land = land Body = actors.Walker { At = placeOf(land) Yaw = 3.14 } Health = health Top = health }
+    g.Shake = 1.2
+}
+
+/// The guardian comes near, takes its time, and strikes. The golem hits the ground around it, the falcon and the wolf rush ahead.
+fn guard(&g Now, level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>, dt f64) void {
+    if g.Boss.Shape == 0 { return }
+    const shape = g.Boss.Shape
+    const middle_ = placeOf(g.Boss.Land)
+    const at = g.Boss.Body.At
+    g.Boss.Safe = math.Most(g.Boss.Safe - dt, 0.0)
+    const to = math.Subtract(g.Body.At, at)
+    const far = math.Most(flat(g.Body.At, at), 0.01)
+    if flat(g.Body.At, middle_) > 34.0 {
+        // Who runs away finds it whole again.
+        g.Boss.Health = math.Least(g.Boss.Health + dt * 1.5, g.Boss.Top)
+        return
+    }
+    var gait = actors.Gait { Pace = 3.6 if shape == 1 else 5.2 Leap = 1.0 Step = 1.05 Radius = 1.3 Tall = 4.0 Turn = 4.0 }
+    var wish = math.Scale(v(to.X, 0.0, to.Z), 1.0 / far)
+    const reach = 5.0 if shape == 1 else 11.0
+    if g.Boss.Blow < 0.0 {
+        g.Boss.Rest -= dt
+        if far < reach * 0.6 { wish = none() }
+        if g.Boss.Rest <= 0.0 && far < reach {
+            g.Boss.Blow = 0.0
+            g.Boss.Way = math.Scale(v(to.X, 0.0, to.Z), 1.0 / far)
+        }
+    } else {
+        const was = g.Boss.Blow
+        g.Boss.Blow += dt / (1.5 if shape == 1 else 1.3)
+        const now = g.Boss.Blow
+        wish = none()
+        if shape == 1 && was < 0.58 && now >= 0.58 {
+            g.Shake = 1.2
+            hear(&g, 4)
+            wave(&bits, at, g.Boss.Body.Yaw)
+            if far < 7.5 && g.Body.At.Y < at.Y + 0.9 { harm(&g, 0.24, at) }
+        }
+        if shape > 1 && now > 0.45 && now < 0.85 {
+            wish = g.Boss.Way
+            gait.Pace = 21.0
+            if far < 2.7 && math.Magnitude(to.Y) < 3.0 { harm(&g, 0.2, at) }
+        }
+        if now >= 1.0 {
+            g.Boss.Blow = -1.0
+            g.Boss.Rest = 1.0 + 1.6 * g.Boss.Health / g.Boss.Top
+        }
+    }
+    // It does not leave its place.
+    if flat(at, middle_) > 14.0 && math.Dot(wish, math.Subtract(at, middle_)) > 0.0 { wish = math.Scale(math.Unit(math.Subtract(middle_, at)), 0.4) }
+    var body = g.Boss.Body
+    body.Move(level, gait, wish, dt)
+    if far > 0.5 && g.Boss.Blow < 0.45 { body.Yaw += math.Wrap(math.Angle(to.X, to.Z) - body.Yaw) * math.Ease(5.0, dt) }
+    const gone = flat(at, body.At)
+    g.Boss.Body = body
+    g.Boss.Stride += gone * 0.8
+    g.Boss.Pace += (math.Clamp(gone / math.Most(dt, 0.001) / 4.0, 0.0, 1.0) - g.Boss.Pace) * math.Ease(8.0, dt)
+}
+
+/// Hurts the hero once in a while and throws it away from a place.
+fn harm(&g Now, much f64, from math.Vec3) void {
+    if g.Hurt > 0.35 { return }
+    const share = 0.35 if isGolem(&g) else 1.0
+    hear(&g, 32)
+    g.Health -= much * share
+    g.Hurt = 1.0
+    const out = math.Unit(math.Add(math.Subtract(g.Body.At, from), v(0.0, 0.0, 0.01)))
+    g.Body.Throw(v(out.X * 11.0, 6.0, out.Z * 11.0))
+}
+
+/// A ring of ground that jumps up where a fist came down.
+fn wave(&bits actors.List<Bit>, at math.Vec3, yaw f64) void {
+    var i = 0
+    while i < 60 {
+        const turn = 0.10472 * f64.From(i) + yaw
+        const pace = 7.0 + 3.0 * web.Hash(i, 71)
+        shed(&bits, math.Add(at, v(math.Sine(turn) * 1.8, 0.3, math.Cosine(turn) * 1.8)), v(math.Sine(turn) * pace, 3.0 + 3.0 * web.Hash(i, 72), math.Cosine(turn) * pace), 0.2 + 0.3 * web.Hash(i, 73), v(0.10, 0.07, 0.16), v(0.8, 0.2, 2.0) if i % 4 == 0 else none(), 1.0, i)
+        i += 1
+    }
+}
+
+/// A blow of the hero reaches the guardian.
+fn wound(&g Now, &bits actors.List<Bit>, at math.Vec3, reach f64, much f64) void {
+    if g.Boss.Shape == 0 || g.Boss.Safe > 0.0 || flat(at, g.Boss.Body.At) > reach + 1.6 { return }
+    g.Boss.Safe = 0.9
+    hear(&g, 128)
+    g.Boss.Health -= much
+    g.Shake = math.Most(g.Shake, 0.6)
+    const spot = math.Add(g.Boss.Body.At, v(0.0, 2.6, 0.0))
+    var i = 0
+    const many = 26 if g.Boss.Health > 0.0 else 170
+    while i < many {
+        const turn = 2.3999632 * f64.From(i)
+        const pace = 3.0 + 8.0 * web.Hash(i, 122)
+        shed(&bits, math.Add(spot, v(math.Sine(turn), 2.0 * web.Hash(i, 123) - 1.0, math.Cosine(turn))), v(math.Sine(turn) * pace, 3.0 + 6.0 * web.Hash(i, 124), math.Cosine(turn) * pace), 0.25 + 0.5 * web.Hash(i, 125), v(0.06, 0.04, 0.12), v(1.2, 0.3, 3.0) if i % 5 == 0 else none(), 1.4 + web.Hash(i, 126), i)
+        i += 1
+    }
+    if g.Boss.Health > 0.0 { return }
+    const shape = g.Boss.Shape
+    const land = g.Boss.Land
+    g.Boss.Shape = 0
+    g.Shake = 1.6
+    g.Force = 1.0
+    if land == 1 {
+        did(&g, 7)
+        tell(&g, "The guardian of the wood is free again")
+    }
+    if land == 4 { did(&g, 12) }
+    if land == 6 { if shape == 1 { arise(&g, 2, 6, 18.0) } else { if shape == 2 { arise(&g, 4, 6, 24.0) } else { did(&g, 14) } } }
+}
+
+fn bell(land Land, i i32) math.Vec3 {
+    const turn = 2.0943951 * f64.From(i) + 0.6
+    const at = placeOf(2)
+    v(math.Floor(at.X + 12.0 * math.Sine(turn)) + 0.5, at.Y + 6.0, math.Floor(at.Z + 12.0 * math.Cosine(turn)) + 0.5)
+}
+
+/// Meters that the light can run in a direction, up to nine: around stems, over one step, and not into the sea.
+fn freeWay(land Land, at math.Vec3, way math.Vec3) f64 {
+    var y = at.Y
+    var gone = 0.0
+    while gone < 9.0 {
+        const x = at.X + (gone + 1.0) * way.X
+        const z = at.Z + (gone + 1.0) * way.Z
+        const next = floorAt(land, v(x, y + 1.5, z))
+        if next > y + 1.1 || next < y - 2.1 || next < tide() + 0.4 { return gone }
+        if kindAt(land, cellAt(x), math.Whole(math.Floor(next + 1.5)), cellAt(z)) > 0 { return gone }
+        y = next
+        gone += 1.0
+    }
+    gone
+}
+
+/// The best way out for the light: away from the hero, free for some meters, and not too far from the middle of the vale.
+fn wayOut(&g Now) math.Vec3 {
+    const at = g.Stray.At
+    const from = flat(at, g.Body.At)
+    const off = v((at.X - g.Body.At.X) / math.Most(from, 0.1), 0.0, (at.Z - g.Body.At.Z) / math.Most(from, 0.1))
+    var best = g.Way
+    var most = -1000.0
+    var i = 0
+    while i < 24 {
+        const turn = 0.2617994 * f64.From(i)
+        const way = v(math.Sine(turn), 0.0, math.Cosine(turn))
+        const free = freeWay(g.Land, at, way)
+        const end = math.Add(at, math.Scale(way, free))
+        const worth = 5.0 * (way.X * off.X + way.Z * off.Z) + 1.5 * (way.X * g.Way.X + way.Z * g.Way.Z) + free - 1.2 * math.Most(flat(end, placeOf(5)) - 20.0, 0.0)
+        if worth > most {
+            most = worth
+            best = way
+        }
+        i += 1
+    }
+    best
+}
+
+/// The runaway light. It runs when the hero is near, a little faster than the hero, and then it has to rest: that is the moment to catch it.
+fn stray(&g Now, level actors.Level, &bits actors.List<Bit>, dt f64) void {
+    const home_ = placeOf(5)
+    if flat(g.Stray.At, home_) > 60.0 {
+        g.Stray.At = v(home_.X + 9.0, floorAt(g.Land, v(home_.X + 9.0, home_.Y + 3.0, home_.Z)), home_.Z)
+        g.StrayHigh = g.Stray.At.Y
+    }
+    const near = flat(g.Body.At, g.Stray.At)
+    const caught = g.Deeds[13]
+    if g.Rest > 0.0 { g.Rest -= dt } else {
+        if g.Flight <= 0.0 && near < 8.0 { g.Flight = 1.8 }
+    }
+    var wish = none()
+    if g.Flight > 0.0 {
+        const before = g.Flight
+        g.Flight -= dt
+        // A new look at the way four times in a second, or at once in front of something.
+        if math.Floor(before * 4.0) != math.Floor(g.Flight * 4.0) || freeWay(g.Land, g.Stray.At, g.Way) < 1.5 { g.Way = wayOut(&g) }
+        wish = g.Way
+        if math.Floor(before * 14.0) != math.Floor(g.Flight * 14.0) {
+            const seed = math.Whole(g.Clock * 60.0)
+            shed(&bits, math.Add(g.Stray.At, v(0.0, 0.8, 0.0)), v(web.Hash(seed, 161) - 0.5, 1.6, web.Hash(seed, 162) - 0.5), 0.12, v(1.6, 1.5, 0.8), v(4.0, 3.6, 1.4), 1.1, seed)
+        }
+        if g.Flight <= 0.0 { g.Rest = 3.2 - 0.4 * caught }
+    }
+    // Right after a catch it has a head start.
+    const pace = 10.0 if g.Freed > 0.0 else 8.2 + 0.4 * caught
+    const gait = actors.Gait { Pace = pace Leap = 1.2 Step = 1.05 Radius = 0.3 Tall = 1.4 Turn = 12.0 }
+    g.Stray.Move(level, gait, wish, dt)
+    g.StrayHigh += (g.Stray.At.Y - g.StrayHigh) * math.Ease(9.0, dt)
+}
+
+/// Everything in the lands that waits for the hero.
+fn wonders(&g Now, level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>, dt f64) void {
+    const at = g.Body.At
+    // The wood: its guardian holds the cube of the wind.
+    if !has(&g, 7) && g.Boss.Shape == 0 && flat(at, placeOf(1)) < 13.0 && g.Clock > 1.0 { arise(&g, 1, 1, 14.0) }
+    if has(&g, 7) && !has(&g, 2) && takes(&g, placeOf(1)) {
+        gain(&g, 2)
+        tell(&g, "The cube of the wind. Press 2 to become a falcon")
+        if g.Touch { tell(&g, "The cube of the wind. Tap Falcon to fly") }
+    }
+    // The city: three bells high on their columns.
+    var i = 0
+    var rung = 0
+    while i < 3 {
+        const deed = web.Place(f64.From(8 + i))
+        const spot = bell(g.Land, i)
+        if has(&g, deed) { rung += 1 } else {
+            if flat(at, spot) < 2.0 && math.Magnitude(at.Y - spot.Y) < 2.4 {
+                did(&g, deed)
+                g.Shake = 0.5
+                hear(&g, 64)
+                burst(&bits, spot, v(0.2, 1.6, 1.5), v(0.2, 2.6, 2.4), 24)
+                tell(&g, "A bell rings under the water")
+            }
+        }
+        i += 1
+    }
+    if rung == 3 && !has(&g, 3) && takes(&g, placeOf(2)) {
+        gain(&g, 3)
+        const news = "The cube of the sea. Tap Serpent to swim" if g.Touch else "The cube of the sea. Press 3 to become a serpent"
+        tell(&g, news)
+    }
+    // The coast: the cube of the fire lies in the mouth of the mountain.
+    if !has(&g, 4) && takes(&g, crater()) {
+        gain(&g, 4)
+        const news = "The cube of the fire. Tap Wolf to run" if g.Touch else "The cube of the fire. Press 4 to become a wolf"
+        tell(&g, news)
+    }
+    // The heights: ice around the middle, which only fire opens.
+    if !has(&g, 11) && g.Left > 0.0 && g.Shape == 4 && flat(at, placeOf(4)) < 13.5 && g.Dash > 0.0 {
+        did(&g, 11)
+        g.Shake = 1.2
+        i = 0
+        while i < 120 {
+            const cube = iceCube(i)
+            shed(&bits, cube, math.Scale(math.Subtract(cube, placeOf(4)), 0.7 + 0.6 * web.Hash(i, 131)), 0.9, v(0.6, 1.0, 1.4), none(), 1.6, i)
+            i += 1
+        }
+        arise(&g, 4, 4, 20.0)
+    }
+    if has(&g, 11) && !has(&g, 12) && g.Boss.Shape == 0 && flat(at, placeOf(4)) < 13.0 { arise(&g, 4, 4, 20.0) }
+    // The vale: a light that has to be caught three times.
+    if g.Deeds[13] < 3.0 && flat(at, placeOf(5)) < 60.0 {
+        stray(&g, level, &bits, dt)
+        const spot = g.Stray.At
+        g.Freed = math.Most(g.Freed - dt, 0.0)
+        if g.Freed == 0.0 && flat(at, spot) < (3.0 if isForm(&g) else 2.2) && math.Magnitude(at.Y - spot.Y) < 4.0 {
+            g.Deeds[13] += 1.0
+            hear(&g, 256)
+            g.Freed = 1.4
+            g.Rest = 0.0
+            g.Flight = 3.4
+            g.Way = wayOut(&g)
+            burst(&bits, spot, v(1.6, 1.5, 0.8), v(4.0, 3.6, 1.4), 30)
+            const again = "Caught once! Two more" if g.Deeds[13] == 1.0 else "Caught twice! Once more"
+            const news = "The light stays with you. The way into the Void is open" if g.Deeds[13] == 3.0 else again
+            tell(&g, news)
+        }
+    }
+    // The Void: what is left of the first morning.
+    if g.Deeds[13] >= 3.0 && has(&g, 12) && !has(&g, 14) && g.Boss.Shape == 0 && flat(at, placeOf(6)) < 10.0 && g.Scene == 0 { arise(&g, 1, 6, 18.0) }
+    if has(&g, 14) && !has(&g, 15) && g.Scene == 0 {
+        g.Deeds[15] = 2.0 if foundOnes(&g) >= 9 else 1.0
+        g.Scene = 2
+        g.SceneAt = 0.0
+    }
+    i = 0
+    while i < lost() {
+        const deed = web.Place(f64.From(26 + i))
+        if !has(&g, deed) {
+            const spot = g.Lost[web.Place(f64.From(i))]
+            if flat(at, spot) < 1.7 && math.Magnitude(at.Y - spot.Y) < 3.0 {
+                did(&g, deed)
+                g.Health = 1.0
+                hear(&g, 256)
+                burst(&bits, math.Add(spot, v(0.0, 0.5, 0.0)), v(1.6, 1.4, 1.0), v(2.0, 1.4, 0.4), 22)
+                const many = foundOnes(&g)
+                tell(&g, "Lost ones that found the way home: " + number(many) + " of 12")
+            }
+        }
+        i += 1
+    }
+}
+
+fn number(value i32) String {
+    const digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    if value > 9 { return "1" + digits[web.Place(f64.From(value - 10))] }
+    digits[web.Place(f64.From(value))] + ""
+}
+
+fn takes(&g Now, spot math.Vec3) bool { flat(g.Body.At, spot) < 2.0 && math.Magnitude(g.Body.At.Y - spot.Y) < 3.0 }
+
+fn gain(&g Now, deed usize) void {
+    did(&g, deed)
+    hear(&g, 256)
+    g.Force = 1.0
+    g.Shake = 0.8
+}
+
+fn burst(&bits actors.List<Bit>, at math.Vec3, tint math.Vec3, glow math.Vec3, many i32) void {
+    var i = 0
+    while i < many {
+        const turn = 2.3999632 * f64.From(i)
+        shed(&bits, at, v(math.Sine(turn) * 4.0, 2.0 + 5.0 * web.Hash(i, 127), math.Cosine(turn) * 4.0), 0.10 + 0.12 * web.Hash(i, 128), tint, glow, 1.1, i)
+        i += 1
+    }
+}
+
+fn crater() math.Vec3 { v(peak().X, 45.0, peak().Z) }
+
+/// The ring of ice in the heights.
+fn iceCube(i i32) math.Vec3 {
+    const turn = 0.20944 * f64.From(i % 30)
+    math.Add(placeOf(4), v(11.0 * math.Sine(turn), 0.6 + 1.15 * f64.From(i / 30), 11.0 * math.Cosine(turn)))
+}
+
+/// Who can talk: the place, the size, the color and the page of the talk.
+struct Person {
+    At math.Vec3
+    Size f64
+    Tint math.Vec3
+    Page String
+}
+
+fn persons() i32 { 8 }
+
+fn person(i i32) Person {
+    if i == 1 { return Person { At = v(5.0, 9.0, -47.0) Size = 0.8 Tint = v(0.95, 0.55, 0.12) Page = "tock" } }
+    if i == 2 { return Person { At = math.Add(placeOf(1), v(9.0, 0.0, -9.0)) Size = 0.7 Tint = v(0.25, 0.85, 0.30) Page = "moss" } }
+    if i == 3 { return Person { At = math.Add(placeOf(2), v(5.0, 0.0, -9.0)) Size = 0.75 Tint = v(0.15, 0.75, 0.85) Page = "pearl" } }
+    if i == 4 { return Person { At = math.Add(placeOf(3), v(5.0, 0.0, -9.0)) Size = 0.85 Tint = v(1.4, 0.35, 0.12) Page = "cinder" } }
+    if i == 5 { return Person { At = math.Add(placeOf(4), v(5.0, 0.0, -13.0)) Size = 0.7 Tint = v(1.0, 1.2, 1.6) Page = "rime" } }
+    if i == 6 { return Person { At = math.Add(placeOf(5), v(5.0, 0.0, -9.0)) Size = 0.65 Tint = v(0.9, 0.35, 1.5) Page = "lull" } }
+    if i == 7 { return Person { At = math.Add(placeOf(6), v(5.0, 0.0, -9.0)) Size = 0.8 Tint = v(0.35, 0.35, 0.42) Page = "echo" } }
+    Person { At = v(-4.5, 8.0, -141.0) Size = 0.95 Tint = v(1.4, 1.35, 1.25) Page = "mira" }
+}
+
+/// The nearest one that the hero can talk to, or -1.
+fn listener(&g Now) i32 {
+    var i = 0
+    while i < persons() {
+        const p = person(i)
+        if flat(p.At, g.Body.At) < 3.6 && math.Magnitude(p.At.Y - g.Body.At.Y) < 4.0 { return i }
+        i += 1
+    }
+    - 1
+}
+
+/// What the talks have to know about the deeds.
+fn informed(&g Now, &facts actors.Facts) void {
+    const names = ["stone", "dark", "wind", "sea", "fire", "wall", "canyon", "wood"]
+    var i usize = 0
+    while i < 8 {
+        facts.Set(names[i], g.Deeds[i])
+        i += 1
+    }
+    facts.Set("truth", g.Deeds[12])
+    facts.Set("light", 1.0 if g.Deeds[13] >= 3.0 else 0.0)
+    facts.Set("end", g.Deeds[15])
+    facts.Set("many", 1.0 if foundOnes(&g) >= 9 else 0.0)
+}
+
+fn told() String {
+    var all = ""
+    all += "strata.talk/1\n"
+    all += "page mira\n"
+    all += "if end > mira9\n"
+    all += "if truth > mira5\n"
+    all += "if canyon > mira4\n"
+    all += "if stone > mira3\n"
+    all += "say Mira: You are awake. We found you in the dust, right under the Heart.\n"
+    all += "say Mira: Four of its pieces are gone. Without them the houses forget how to stand, and so do we.\n"
+    all += "say Mira: The nearest one fell into the quarry, east of here. We are too small to lift it.\n"
+    all += "say Mira: Something tells me that you are not.\n"
+    all += "page mira3\n"
+    all += "say Mira: The stone came when you called it! No cube has done that since the first morning.\n"
+    all += "say Mira: Go north. A wall fell into the pass, and only stone breaks stone.\n"
+    all += "page mira4\n"
+    all += "say Mira: So the empty ones come from the edge of the world. They were cubes like us once.\n"
+    all += "say Mira: Some of our own are lost out there. If you see one, bring it home. It counts for more than you think.\n"
+    all += "page mira5\n"
+    all += "say Mira: You know it now, do you? I knew it on the day we found you.\n"
+    all += "say Mira: There was a hole in the Heart long before that night. It has your size.\n"
+    all += "say Mira: Nobody will ask it of you. Not one of us.\n"
+    all += "page mira9\n"
+    all += "say Mira: Listen. It beats.\n"
+    all += "page tock\n"
+    all += "if end > tock9\n"
+    all += "if wind > tock2\n"
+    all += "say Tock: Easy with those fists! I am the last one who still walks the old road.\n"
+    all += "say Tock: Behind the dark cube the road goes to a ring of doors. Each door sleeps until you find its land.\n"
+    all += "say Tock: Start in the west, in the great wood. Its guardian used to be kind.\n"
+    all += "page tock2\n"
+    all += "say Tock: West for the wood and the drowned city, east for the ember coast and the vale. North it only gets colder.\n"
+    all += "page tock9\n"
+    all += "say Tock: The road is full of people again. I may have to learn some manners.\n"
+    all += "page moss\n"
+    all += "if wood > moss2\n"
+    all += "say Moss: Hush. It stands in the clearing and does not know its own name any more.\n"
+    all += "say Moss: When it lifts its fists, run or jump. Then it is slow, and that is your turn.\n"
+    all += "page moss2\n"
+    all += "say Moss: It remembers! It says the wind belongs to you now.\n"
+    all += "say Moss: Jump, and beat the wings while you are in the air.\n"
+    all += "page pearl\n"
+    all += "if sea > pearl2\n"
+    all += "say Pearl: This city sank in one night, singing. Three bells still hang on the high columns.\n"
+    all += "say Pearl: Ring all three and the sea gives back what it took. You need wings for that.\n"
+    all += "page pearl2\n"
+    all += "say Pearl: The water carries you now. No shore of this world is too far.\n"
+    all += "page cinder\n"
+    all += "if fire > cinder2\n"
+    all += "say Cinder: The fire piece fell right into the mouth of the mountain. Of course it did.\n"
+    all += "say Cinder: Climb up the side that looks at us and glide in from the rim. And do not step on what glows.\n"
+    all += "page cinder2\n"
+    all += "say Cinder: You smell like a wolf. The good kind.\n"
+    all += "page rime\n"
+    all += "if truth > rime2\n"
+    all += "if fire > rime1\n"
+    all += "say Rime: There is a voice inside the ice. It asks for somebody every night.\n"
+    all += "say Rime: Nothing opens it. We tried songs. Maybe fire.\n"
+    all += "page rime1\n"
+    all += "say Rime: You carry fire! Be the wolf and run right at the ice.\n"
+    all += "page rime2\n"
+    all += "say Rime: I heard what it told you. I am sorry, and I am glad that you came.\n"
+    all += "page lull\n"
+    all += "if light > lull2\n"
+    all += "say Lull: Here it is always night, so we made our own light. One of them ran away.\n"
+    all += "say Lull: Without it nobody crosses the edge of the world.\n"
+    all += "say Lull: It is quick, but it tires. Follow it until it stops to breathe, then run right into it.\n"
+    all += "say Lull: Catch it three times and it will trust you.\n"
+    all += "page lull2\n"
+    all += "say Lull: Look, it follows you. Now you can go where nothing shines.\n"
+    all += "page echo\n"
+    all += "if end > echo9\n"
+    all += "if light > echo2\n"
+    all += "say Echo: Go back. Beyond me there is nothing that stays.\n"
+    all += "say Echo: Come with a light that trusts you, and when the ice has told you who you are.\n"
+    all += "page echo2\n"
+    all += "say Echo: You came. It has your shape, you know. It is all that you left behind when you left the Heart.\n"
+    all += "say Echo: Do not hate it. It only wanted to be whole.\n"
+    all += "page echo9\n"
+    all += "say Echo: There is grass here now. I counted nine blades this morning.\n"
+    all += "page voice\n"
+    all += "say The voice in the ice: There you are. I have called you for so long.\n"
+    all += "say The voice in the ice: The Heart never had four pieces. It had five.\n"
+    all += "say The voice in the ice: One of them wanted to see the world, and rolled away. That was you.\n"
+    all += "say The voice in the ice: The hole that you left grew, and one night it had a hunger of its own. You call it the Void.\n"
+    all += "say The voice in the ice: It took the others to fill itself. It will not stop until you come back, or until something else takes your place.\n"
+    all
+}
+
+/// The lines of a scene: when each one ends, and what it says. The first scene is the opening, the second and third are the two ends.
+fn line(scene i32, end_ f64, t f64) String {
+    if scene == 1 {
+        if t < 5.0 { return "Everything in this world is made of cubes. The Heart keeps them together." }
+        if t < 10.0 { return "Every morning it beats, and the houses, the trees and the people stay whole." }
+        if t < 15.0 { return "Last night something came from the edge of the world, and the Heart broke." }
+        if t < 20.0 { return "Four pieces flew away. Where they are missing, the world comes apart." }
+        if t < 25.0 { return "In the morning there was one small cube in the dust. Nobody knew where it had come from." }
+        return ""
+    }
+    if t < 5.0 { return "The Void lets go of the four pieces, and they fly home." }
+    if t < 10.0 { return "Only the hole in the middle stays open. It has the size of one small cube." }
+    if end_ < 1.5 {
+        if t < 16.0 { return "The cube looks at the village for a long time. Then it rolls up the steps." }
+        if t < 22.0 { return "The Heart beats again. In the evening it glows orange, and they all know who that is." }
+        if t < 28.0 { return "They say that some of the lost ones never came home. Maybe there is still another way." }
+        return "The end"
+    }
+    if t < 16.0 { return "Then the lost ones come up the steps, all those that the cube brought home." }
+    if t < 22.0 { return "None of them is large enough. Together they are." }
+    if t < 28.0 { return "The Heart beats again, and one small cube rolls out of the village to see the rest of the world." }
+    "The end"
+}
+
+fn sceneLong(scene i32) f64 { 25.0 if scene == 1 else 33.0 }

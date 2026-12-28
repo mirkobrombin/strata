@@ -1,0 +1,577 @@
+package strata.one
+
+import strata.actors
+import strata.math
+import strata.web
+
+/// Shows one cube.
+fn cast(&s web.Scene, mesh i32, now web.Rigid, before web.Rigid, tint math.Vec3, glow math.Vec3) void {
+    web.Stand(&s, web.Solid { Mesh = mesh Material = -1 Now = now Before = before Tint = tint Glow = glow Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0 })
+}
+
+fn sized(m web.Rigid, size f64) web.Rigid { web.Join(m, web.Grown(size)) }
+
+fn draw(
+    &g Now, level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>, glints actors.List<Glint>, cells actors.List<Cell>, foe actors.List<Cell>, &s web.Scene, seconds f64
+) void {
+    web.Renew(&s)
+    s.Clock = g.Clock
+    s.Torch = 0.0
+    const big = math.Smooth(0.0, 0.7, g.Built)
+    const wide_ = isForm(&g)
+    g.Eye.Behind = web.Mix(7.0, (11.5 if g.Shape == 1 else 10.0) if wide_ else 7.0, big)
+    g.Eye.High = web.Mix(1.7, (4.2 if g.Shape == 1 else 3.0) if wide_ else 1.7, big)
+    var body = g.Body
+    body.At.Y = g.High
+    s.Eye = g.Eye.Place(level, body, seconds)
+    const shake = g.Shake * g.Shake * 0.16
+    s.Eye = math.Add(s.Eye, v(shake * math.Sine(g.Clock * 71.0), shake * math.Sine(g.Clock * 83.0), shake * math.Sine(g.Clock * 97.0)))
+    s.Frame = math.LookAlong(g.Eye.Ahead())
+    if g.Scene > 0 { film(&g, &s) }
+    if g.Still {
+        s.Eye = g.StillAt
+        s.Frame = math.LookAlong(g.StillWay)
+    }
+    // The light of the land around goes over into the next one while the hero walks.
+    const goal = moodAt(s.Eye.X, s.Eye.Z)
+    const by = 1.0 if g.Still else math.Ease(0.9, seconds)
+    const mood = mixed(g.Mood, goal, 1.0 - by, by)
+    g.Mood = mood
+    shed_(&s, mood)
+    s.TorchAt = s.Eye
+    s.TorchWay = s.Frame.Ahead
+    hero(&g, &s)
+    if isForm(&g) { giant(&g, cells, &s) }
+    if g.Boss.Shape > 0 { monster(&g, foe, &s) }
+    marvels(&g, &s)
+    empties(&g, &husks, &s)
+    loose(&g, &bits, &s)
+    gifts(&g, glints, &s)
+    heart(&g, &s)
+    people(&g, &s)
+    if !has(&g, 5) { wall(&g, &s) }
+    if g.Storm >= 0.0 { funnel(&g, &s) }
+}
+
+/// The hero: one cube that rolls over its edges, with two eyes that always look ahead.
+fn hero(&g Now, &s web.Scene) void {
+    const size = 0.84
+    const golem_ = isForm(&g)
+    if g.Scene == 1 && g.SceneAt < 20.0 { return }
+    // It has become a part of the Heart.
+    if g.Scene == 2 && g.SceneAt > 16.6 && g.Deeds[15] < 1.5 { return }
+    const turned = math.Magnitude(math.Cosine(g.Roll)) + math.Magnitude(math.Sine(g.Roll))
+    const yaw = g.Body.Yaw
+    const place = math.Smooth(0.0, 0.35, g.Built) if golem_ else 0.0
+    var at = v(g.Body.At.X, g.High + size * 0.5 * turned, g.Body.At.Z)
+    // In the golem it sits in the chest.
+    const chest = web.Apply(golemAt(&g, 0), seat(g.Shape))
+    at = math.Between(at, chest, place)
+    const roll = g.Roll * (1.0 - place)
+    const tint = math.Between(orange(), v(0.16, 0.05, 0.30), g.Dark * 0.8)
+    const beat = 0.5 + 0.5 * math.Sine(g.Clock * 3.0)
+    const glow = math.Scale(math.Between(v(0.55, 0.10, 0.0), v(0.35, 0.05, 0.9), g.Dark), 0.6 + 0.4 * beat + 2.2 * place)
+    const now = sized(web.Join(web.Moved(at), web.Turned(roll, yaw, 0.0)), size)
+    cast(&s, g.Mesh, now, g.HeroWas, tint, glow)
+    g.HeroWas = now
+    web.Shine(&s, math.Add(at, v(0.0, 0.5, 0.0)), math.Scale(v(1.6, 0.5, 0.1), 0.6 + place), 5.0)
+    if golem_ && g.Shape == 1 { return }
+    const blink = 0.12 if g.Clock * 0.31 - math.Floor(g.Clock * 0.31) < 0.04 else 1.0
+    const front = size * 0.5 * turned + 0.02
+    const mesh = g.Mesh
+    eyes(&s, mesh, web.Join(web.Moved(at), web.TurnY(yaw)), size, front, blink)
+}
+
+fn stretch(x f64, y f64, z f64) web.Rigid { web.Rigid { A = v(x, 0.0, 0.0) B = v(0.0, y, 0.0) C = v(0.0, 0.0, z) T = none() } }
+
+fn golemAt(&g Now, limb usize) web.Rigid {
+    const at = v(g.Body.At.X, g.High, g.Body.At.Z)
+    web.Join(web.Join(web.Moved(at), web.TurnY(g.Body.Yaw)), poseOf(g.Shape, limb, g.Stride, g.Pace, g.Blow, g.Clock))
+}
+
+/// The cubes of the golem on their way to their places, from the feet up, and later where the body carries them.
+fn giant(&g Now, cells actors.List<Cell>, &s web.Scene) void {
+    var bones = [web.Still(), web.Still(), web.Still(), web.Still(), web.Still(), web.Still()]
+    var b usize = 0
+    while b < limbs() {
+        bones[b] = golemAt(&g, b)
+        b += 1
+    }
+    var i usize = 0
+    var n = 0
+    while i < cells.Len() && i < most() {
+        const cell = cells[i]
+        const goal = web.Join(bones[cell.Limb], web.Moved(cell.At))
+        const wait = 0.42 * cell.At.Y / 4.0 + 0.16 * web.Hash(n, 43)
+        const t = math.Clamp((g.Built - wait) / 0.38, 0.0, 1.0)
+        var now = goal
+        if t < 1.0 {
+            // First it leaves the ground, then it swings around the hero and snaps into its place.
+            const e = t * t * (3.0 - 2.0 * t)
+            const from = fromAt(&g, i)
+            const angle = (1.0 - e) * (2.2 + 1.6 * web.Hash(n, 44))
+            const out = math.Subtract(math.Between(from, goal.T, e), g.Body.At)
+            const c = math.Cosine(angle)
+            const q = math.Sine(angle)
+            const spot = math.Add(g.Body.At, v(out.X * c - out.Z * q, out.Y + 2.6 * math.Sine(3.1415927 * e), out.X * q + out.Z * c))
+            const spin = (1.0 - e) * 7.0
+            const loose_ = web.Turned(spin * web.Hash(n, 45), spin, spin * web.Hash(n, 46))
+            now = web.Rigid { A = web.Aim(goal, loose_.A) B = web.Aim(goal, loose_.B) C = web.Aim(goal, loose_.C) T = spot }
+        }
+        // It grows a little when it hits its place.
+        const pop = 1.0 + 0.16 * math.Sine(3.1415927 * math.Clamp((g.Built - wait - 0.38) / 0.10, 0.0, 1.0))
+        now = sized(now, cell.Size * pop * math.Smooth(0.0, 0.15, t + 0.05))
+        const hot = math.Smooth(0.6, 1.0, t) * (1.0 - math.Smooth(0.0, 0.14, g.Built - wait - 0.38))
+        const was = wasAt(&g, i)
+        // With a wall behind it the camera would look out of the body.
+        if math.Length(math.Subtract(now.T, s.Eye)) > 2.0 { cast(&s, g.Mesh, now, was, cell.Tint, math.Add(cell.Glow, v(1.6 * hot, 0.5 * hot, 0.05 * hot))) }
+        // SAFETY: The loop stays below `most`.
+        unsafe { *(g.Was + i) = now }
+        i += 1
+        n += 1
+    }
+}
+
+fn empties(&g Now, &husks actors.List<Husk>, &s web.Scene) void {
+    var i usize = 0
+    while i < husks.Len() {
+        const h = husks[i]
+        if flat(h.Body.At, s.Eye) > 90.0 {
+            i += 1
+            continue
+        }
+        const phase = h.Body.Walked * 3.4 + f64.From(h.Seed)
+        const hop = 0.22 * math.Magnitude(math.Sine(phase))
+        const lean = 0.16 * math.Sine(phase)
+        const at = math.Add(h.Body.At, v(0.0, hop, 0.0))
+        const now = web.Join(web.Moved(at), web.Turned(h.Turn * 0.7 + 0.12, h.Body.Yaw + h.Turn, lean + h.Turn * 0.4))
+        const loosen = 1.0 + 1.3 * h.Drawn
+        for part in husk() {
+            const swing = 0.10 * math.Sine(phase * (1.0 if part.Limb == 1 else -1.0)) if part.Limb > 0 else 0.0
+            const local = web.Join(web.Moved(math.Add(math.Scale(part.At, loosen), v(0.0, 0.0, swing))), web.Join(web.TurnY(0.2 * part.At.X), web.Grown(part.Size)))
+            cast(&s, g.Mesh, web.Join(now, local), web.Join(h.Was, local), part.Tint, part.Glow)
+        }
+        husks[i].Was = now
+        i += 1
+    }
+}
+
+fn loose(&g Now, &bits actors.List<Bit>, &s web.Scene) void {
+    var i usize = 0
+    while i < bits.Len() {
+        const b = bits[i]
+        const size = b.Size * math.Smooth(0.0, 0.45, b.Life)
+        const now = sized(web.Join(web.Moved(b.At), web.Turned(b.Turn.X, b.Turn.Y, b.Turn.Z)), size)
+        cast(&s, g.Mesh, now, b.Was, b.Tint, b.Glow)
+        bits[i].Was = now
+        i += 1
+    }
+}
+
+/// The small lights and the two cubes with a power.
+fn gifts(&g Now, glints actors.List<Glint>, &s web.Scene) void {
+    var i usize = 0
+    while i < glints.Len() {
+        const it = glints[i]
+        i += 1
+        if it.Gone || flat(it.At, s.Eye) > 60.0 { continue }
+        const t = g.Clock * 1.6 + f64.From(it.Seed)
+        const now = sized(web.Join(web.Moved(math.Add(it.At, v(0.0, 0.12 * math.Sine(t), 0.0))), web.Turned(0.6, t, 0.6)), 0.26)
+        cast(&s, g.Mesh, now, now, orange(), v(2.4, 0.62, 0.05))
+    }
+    if !has(&g, 0) { idol(&s, &g, quarry(), stone(1.0), v(1.0, 0.75, 0.35)) }
+    if !has(&g, 1) { idol(&s, &g, darkPlace(), v(0.05, 0.02, 0.10), v(1.5, 0.3, 3.6)) }
+}
+
+/// A cube with a power: it floats and small ones go around it.
+fn idol(&s web.Scene, &g Now, at math.Vec3, tint math.Vec3, glow math.Vec3) void {
+    const t = g.Clock
+    const middle = math.Add(at, v(0.0, 1.7 + 0.18 * math.Sine(t * 1.4), 0.0))
+    const now = sized(web.Join(web.Moved(middle), web.Turned(0.5 * t, 0.8 * t, 0.0)), 0.9)
+    cast(&s, g.Mesh, now, now, tint, math.Scale(glow, 0.35))
+    var i = 0
+    while i < 14 {
+        const a = t * 1.3 + 0.4488 * f64.From(i)
+        const ring = web.Join(web.Moved(middle), web.Join(web.Turned(0.5 * math.Sine(t * 0.6), 0.0, 0.45), web.Moved(v(1.3 * math.Sine(a), 0.0, 1.3 * math.Cosine(a)))))
+        const small = sized(web.Join(ring, web.Turned(a, a, 0.0)), 0.17)
+        cast(&s, g.Mesh, small, small, tint, glow)
+        i += 1
+    }
+    web.Shine(&s, middle, math.Scale(glow, 1.6), 9.0)
+}
+
+/// What is left of the Heart: a ball of cubes that beats, with a quarter of it gone.
+fn heart(&g Now, &s web.Scene) void {
+    const t = g.Clock
+    const beat = math.Exponential(-4.0 * (t * 0.8 - math.Floor(t * 0.8)))
+    const middle = math.Add(village(), v(0.0, 9.0 + 0.25 * math.Sine(t * 0.7), 0.0))
+    const frame = web.Join(web.Moved(middle), web.TurnY(t * 0.25))
+    var n = 0
+    while n < 150 {
+        const h = 1.0 - 2.0 * (f64.From(n) + 0.5) / 150.0
+        const turn = 2.3999632 * f64.From(n)
+        const r = math.Root(1.0 - h * h)
+        const way = v(math.Sine(turn) * r, h, math.Cosine(turn) * r)
+        const broken = way.X + way.Y * 0.8 > 0.45 && way.Y > -0.15
+        const loose_ = breach(&g)
+        const far = 2.1 + 0.12 * beat + (loose_ * (1.0 + 2.6 * web.Hash(n, 12) + 0.3 * math.Sine(t + f64.From(n))) if broken else 0.0)
+        const spin = 0.8 * t * web.Hash(n, 13) * loose_ if broken else 0.0
+        const now = sized(web.Join(frame, web.Join(web.Moved(math.Scale(way, far)), web.Turned(spin, turn + spin, 0.0))), 0.50 - 0.16 * loose_ if broken else 0.50)
+        cast(&s, g.Mesh, now, now, v(1.5, 0.30, 0.06), math.Scale(v(2.2, 0.5, 0.06), 0.25 + beat))
+        n += 1
+    }
+    web.Shine(&s, middle, math.Scale(v(9.0, 2.8, 0.6), 0.5 + beat), 20.0)
+}
+
+/// The people of the village and the ones along the way: cubes of many colors that look at the hero and hop now and then.
+fn people(&g Now, &s web.Scene) void {
+    var i = 0
+    while i < persons() {
+        const p = person(i)
+        somebody(&g, &s, p.At, p.Size, p.Tint, i)
+        i += 1
+    }
+    const spots = [[-7.5, -144.0, 0.8], [6.2, -143.0, 0.7], [9.0, -151.0, 0.9], [-8.0, -153.5, 0.6], [2.6, -141.0, 0.55], [4.0, -159.5, 0.8]]
+    const tints = [v(0.10, 0.55, 0.90), v(1.5, 0.85, 0.08), v(0.75, 0.22, 0.95), v(0.12, 0.72, 0.42), v(1.6, 0.42, 0.62), v(0.10, 0.75, 0.80)]
+    var k usize = 0
+    while k < 6 {
+        const spot = spots[k]
+        somebody(&g, &s, v(spot[0], 8.0, spot[1]), spot[2], tints[k], i)
+        i += 1
+        k += 1
+    }
+    // The lost ones: grey where they hide, and in the village once they are home.
+    k = 0
+    while k < 12 {
+        if has(&g, 26 + k) {
+            const turn = 0.5235988 * web.Count(k)
+            somebody(&g, &s, math.Add(village(), v(7.4 * math.Sine(turn), 0.0, 7.4 * math.Cosine(turn))), 0.5, tints[k % 6], i)
+        } else {
+            const at = g.Lost[k]
+            somebody(&g, &s, at, 0.55, v(0.30, 0.30, 0.34), i)
+            if flat(at, s.Eye) < 60.0 {
+                const beam = sized(web.Join(web.Moved(math.Add(at, v(0.0, 1.5 + 0.15 * math.Sine(g.Clock * 2.0), 0.0))), web.TurnY(g.Clock)), 0.14)
+                cast(&s, g.Mesh, beam, beam, v(1.0, 1.0, 1.0), v(2.2, 2.2, 2.6))
+            }
+        }
+        i += 1
+        k += 1
+    }
+}
+
+fn somebody(&g Now, &s web.Scene, spot math.Vec3, size f64, tint math.Vec3, i i32) void {
+    if flat(spot, s.Eye) > 70.0 { return }
+    const t = g.Clock * 0.45 + 0.37 * f64.From(i)
+    const hop = 0.5 * math.Most(0.0, math.Sine((t - math.Floor(t)) * 12.0)) if t - math.Floor(t) < 0.26 else 0.0
+    const floor = floorAt(g.Land, math.Add(spot, v(0.0, 3.0, 0.0)))
+    const at = v(spot.X, floor + size * 0.5 + hop, spot.Z)
+    const yaw = math.Angle(g.Body.At.X - at.X, g.Body.At.Z - at.Z)
+    const m = web.Join(web.Moved(at), web.TurnY(yaw))
+    const now = sized(m, size)
+    const mesh = g.Mesh
+    cast(&s, mesh, now, now, tint, none())
+    eyes(&s, mesh, m, size, size * 0.5 + 0.02, 0.1 if t * 1.7 - math.Floor(t * 1.7) < 0.05 else 1.0)
+}
+
+/// Two eyes in front of a cube.
+fn eyes(&s web.Scene, mesh i32, m web.Rigid, size f64, front f64, open f64) void {
+    for side_ in [-1.0, 1.0] {
+        const white = web.Join(m, web.Join(web.Moved(v(side_ * 0.20 * size, 0.07 * size, front)), stretch(0.20 * size, 0.31 * size * open, 0.05)))
+        cast(&s, mesh, white, white, v(1.7, 1.7, 1.7), none())
+        const black = web.Join(m, web.Join(web.Moved(v(side_ * 0.18 * size, 0.05 * size, front + 0.025)), stretch(0.11 * size, 0.18 * size * open, 0.04)))
+        cast(&s, mesh, black, black, v(0.02, 0.02, 0.03), none())
+    }
+}
+
+fn wall(&g Now, &s web.Scene) void {
+    var i = 0
+    while i < 192 {
+        const crack = web.Hash(i, 78)
+        const now = sized(web.Join(web.Moved(wallCube(i)), web.Turned(0.10 * (crack - 0.5), 0.12 * (web.Hash(i, 79) - 0.5), 0.0)), 0.97)
+        cast(&s, g.Mesh, now, now, stone(0.55 + 0.45 * web.Hash(i, 76)), v(0.5, 0.14, 0.02) if crack > 0.9 else none())
+        i += 1
+    }
+}
+
+/// The vortex: a black ball, a funnel of dark cubes that turns faster towards its foot, and light that falls into it.
+fn funnel(&g Now, &s web.Scene) void {
+    const open = math.Smooth(0.0, 0.7, g.Storm) * (1.0 - math.Smooth(stormLong() - 0.25, stormLong() + 0.05, g.Storm))
+    const eye = math.Add(g.StormAt, v(0.0, 3.2, 0.0))
+    const t = g.Storm
+    var n = 0
+    while n < 260 {
+        const k = web.Hash(n, 101)
+        const sink = k + t * (0.16 + 0.22 * web.Hash(n, 102))
+        const life = 1.0 - (sink - math.Floor(sink))
+        const r = (0.9 + 8.5 * life * life) * open
+        const a = 6.2831853 * web.Hash(n, 103) + t * (2.0 + 7.0 * (1.0 - life))
+        const rise = 3.2 + (web.Hash(n, 104) - 0.5) * 1.2 * (1.0 - life) + life * (4.2 * web.Hash(n, 105) - 1.9)
+        const at = math.Add(g.StormAt, v(math.Sine(a) * r, rise, math.Cosine(a) * r))
+        const now = sized(web.Join(web.Moved(at), web.Turned(a * 1.3, a, a * 0.7)), (0.12 + 0.30 * web.Hash(n, 106)) * open)
+        const lit = n % 4 == 0
+        cast(&s, g.Mesh, now, now, v(0.04, 0.02, 0.08), v(1.4, 0.3, 3.8) if lit else none())
+        n += 1
+    }
+    n = 0
+    while n < 70 {
+        const h = 1.0 - 2.0 * (f64.From(n) + 0.5) / 70.0
+        const turn = 2.3999632 * f64.From(n) + t * 3.0
+        const r = math.Root(1.0 - h * h)
+        const at = math.Add(eye, math.Scale(v(math.Sine(turn) * r, h, math.Cosine(turn) * r), 0.95 * open))
+        const now = sized(web.Join(web.Moved(at), web.Turned(turn, turn, 0.0)), 0.46 * open)
+        cast(&s, g.Mesh, now, now, v(0.01, 0.005, 0.02), none())
+        n += 1
+    }
+    n = 0
+    while n < 60 {
+        const sink = web.Hash(n, 111) + t * 0.9
+        const life = 1.0 - (sink - math.Floor(sink))
+        const a = 6.2831853 * web.Hash(n, 112) + t * 4.0
+        const at = math.Add(eye, v(math.Sine(a) * 7.0 * life, 2.5 * (web.Hash(n, 113) - 0.5) * life, math.Cosine(a) * 7.0 * life))
+        web.Streak(&s, at, math.Scale(v(math.Cosine(a), 0.0, -math.Sine(a)), 0.45 * life), v(1.6, 0.4, 4.0), 0.6 * open * (1.0 - life), 0.05, 1)
+        n += 1
+    }
+    web.Shine(&s, eye, math.Scale(v(7.0, 1.6, 17.0), open), 18.0)
+    const flash = math.Smooth(stormLong(), stormLong() + 0.05, t) * (1.0 - math.Smooth(stormLong() + 0.05, stormLong() + 0.6, t))
+    if flash > 0.0 {
+        web.Shine(&s, eye, math.Scale(v(60.0, 22.0, 110.0), flash), 30.0)
+        web.Blow(&s, eye, math.Scale(v(6.0, 3.0, 12.0), flash), flash, 3.0 + 4.0 * (1.0 - flash), 1, 0.0)
+    }
+}
+
+/// Health, strength and what to do.
+fn words(&g Now, &p web.Paper, wide f64, high f64) void {
+    const white = web.Hex(0xffffff, 1.0)
+    const back = web.Hex(0x10131c, 0.72)
+    if g.Flash > 0.0 { web.Fill(&p, 0.0, 0.0, wide, high, 0.0, web.Hex(0xffe9d2, g.Flash)) }
+    if g.Scene > 0 {
+        const bar = high * 0.10
+        web.Fill(&p, 0.0, 0.0, wide, bar, 0.0, web.Hex(0x000000, 1.0))
+        web.Fill(&p, 0.0, high - bar, wide, bar, 0.0, web.Hex(0x000000, 1.0))
+        const said = line(g.Scene, g.Deeds[15], g.SceneAt)
+        const room = math.Least(wide - 48.0, 760.0)
+        const more = web.Flow(&p, 0.0, 0.0, room, 28.0, 0, 20.0, said, white, false)
+        const long = math.Least(web.Measure(&p, 0, 20.0, said), room)
+        const top = high - bar - 34.0 - more
+        web.Fill(&p, (wide - long) * 0.5 - 16.0, top - 26.0, long + 32.0, more + 40.0, 8.0, back)
+        discard web.Flow(&p, (wide - long) * 0.5, top, room, 28.0, 0, 20.0, said, white, true)
+        return
+    }
+    if g.Hurt > 0.0 { web.Fill(&p, 0.0, 0.0, wide, high, 0.0, web.Hex(0x7a0f0a, g.Hurt * 0.28)) }
+    row(&p, 24.0, 22.0, g.Health, web.Hex(0xffffff, 1.0), back)
+    row(&p, 24.0, 44.0, g.Force, web.Hex(0xff6a1a, 1.0), back)
+    if g.Talking {
+        web.Say(&p, wide, high, g.Speaker, g.Said, "Tap to go on" if g.Touch else "E or click to go on")
+        return
+    }
+    discard web.Flow(&p, 24.0, 92.0, math.Least(wide - 48.0, 460.0), 24.0, 0, 18.0, aim(&g), white, true)
+    if g.Boss.Shape > 0 && flat(g.Boss.Body.At, g.Body.At) < 40.0 {
+        const long = math.Least(320.0, wide * 0.4)
+        web.Fill(&p, (wide - long) * 0.5 - 3.0, 21.0, long + 6.0, 16.0, 4.0, back)
+        web.Fill(&p, (wide - long) * 0.5, 24.0, long * math.Clamp(g.Boss.Health / g.Boss.Top, 0.0, 1.0), 10.0, 2.0, web.Hex(0xb46bff, 1.0))
+    }
+    if g.NewsLeft > 0.0 {
+        const long = web.Measure(&p, 0, 20.0, g.News)
+        const shown = math.Clamp(g.NewsLeft, 0.0, 1.0)
+        const left = math.Most((wide - long) * 0.5, 24.0)
+        const room = wide - 48.0
+        const more = web.Flow(&p, 0.0, 0.0, room, 28.0, 0, 20.0, g.News, white, false)
+        web.Fill(&p, left - 16.0, high * 0.30 - 26.0, math.Least(long, room) + 32.0, 40.0 + more, 8.0, web.Hex(0x10131c, 0.72 * shown))
+        discard web.Flow(&p, left, high * 0.30, room, 28.0, 0, 20.0, g.News, web.Hex(0xffffff, shown), true)
+    }
+    if g.Touch { return }
+    var left = 24.0
+    const foot = high - 30.0
+    var i = 1
+    const names = ["1", "2", "3", "4"]
+    while i < 5 {
+        if has(&g, deedOf(i)) { left = keycap(&p, left, foot, names[web.Place(f64.From(i - 1))], nameOf(i), g.Force >= 0.12 || g.Shape == i && isForm(&g), white, back) }
+        i += 1
+    }
+    if has(&g, 1) { left = keycap(&p, left, foot, "R", "Vortex", g.Force >= 0.2 && g.Storm < 0.0, white, back) }
+    if listener(&g) >= 0 { left = keycap(&p, left, foot, "E", "Talk", true, white, back) }
+}
+
+/// A share as ten small cubes.
+fn row(&p web.Paper, x f64, y f64, share f64, ink web.Tone, back web.Tone) void {
+    var i = 0
+    while i < 10 {
+        const full = math.Clamp(share * 10.0 - f64.From(i), 0.0, 1.0)
+        const left = x + 18.0 * f64.From(i)
+        web.Fill(&p, left, y, 15.0, 15.0, 3.0, back)
+        if full > 0.05 { web.Fill(&p, left + 7.5 - 5.5 * full, y + 7.5 - 5.5 * full, 11.0 * full, 11.0 * full, 2.0, ink) }
+        i += 1
+    }
+}
+
+fn keycap(&p web.Paper, x f64, y f64, key String, name String, ready bool, ink web.Tone, back web.Tone) f64 {
+    const long = web.Measure(&p, 0, 16.0, name)
+    const shown = ink if ready else web.Faint(ink, 0.4)
+    web.Fill(&p, x, y - 21.0, long + 52.0, 32.0, 7.0, back)
+    discard web.Write(&p, x + 12.0, y, 1, 16.0, key, web.Hex(0xff6a1a, 1.0 if ready else 0.4))
+    discard web.Write(&p, x + 36.0, y, 0, 16.0, name, shown)
+    x + long + 64.0
+}
+
+fn aim(&g Now) String {
+    if has(&g, 15) { return "The Heart beats. The world is yours to walk" }
+    if has(&g, 12) && g.Deeds[13] >= 3.0 { return "Go to the edge of the Void in the far north-west" }
+    if has(&g, 4) && has(&g, 12) { return "Catch the runaway light in the vale of the night, in the north-east" }
+    if has(&g, 4) { return "Break the ice in the frozen heights as the wolf, in the north" }
+    if has(&g, 3) { return "Glide into the mouth of the mountain on the ember coast, in the east" }
+    if has(&g, 2) { return "Ring the three bells of the drowned city, in the west" }
+    if has(&g, 7) { return "Take the cube of the wind" }
+    if has(&g, 6) { return "Follow the road to the great wood, in the west" }
+    if has(&g, 1) { return "Open the vortex in the middle of them" }
+    if has(&g, 5) { return "Take the dark cube in the canyon" }
+    if has(&g, 0) { return "Become the golem and break the wall in the north" }
+    "Find the stone cube in the quarry to the east"
+}
+
+/// How far the Heart is open, from zero to one.
+fn breach(&g Now) f64 {
+    if g.Scene == 1 { return math.Smooth(11.0, 13.5, g.SceneAt) }
+    if g.Scene == 2 { return 1.0 - math.Smooth(16.0, 20.0, g.SceneAt) }
+    0.0 if has(&g, 15) else 1.0
+}
+
+/// The camera of the opening and of the end: it goes from place to place in long moves.
+fn film(&g Now, &s web.Scene) void {
+    const t = g.SceneAt
+    // Two rows for each line: where the move begins and where it ends, both with the place that it looks at. The roofs end below 18 meters.
+    const opening = [
+        [-40.0, 46.0, -40.0, 0.0, 14.0, -150.0], [-10.0, 28.0, -114.0, 0.0, 14.0, -150.0], [-10.0, 28.0, -114.0, 0.0, 14.0, -150.0], [-3.0, 19.5, -132.0, 0.0, 16.0, -150.0],
+        [-3.0, 19.5, -132.0, 0.0, 16.0, -150.0], [4.0, 18.5, -133.0, 0.0, 16.5, -150.0], [4.0, 18.5, -133.0, 0.0, 16.5, -150.0], [16.0, 30.0, -128.0, 0.0, 14.0, -150.0],
+        [16.0, 30.0, -128.0, 0.0, 14.0, -150.0], [2.5, 9.2, -164.5, 0.0, 9.0, -157.0]
+    ]
+    const ending = [
+        [-92.0, 30.0, 182.0, -112.0, 18.0, 206.0], [-97.0, 26.0, 188.0, -112.0, 23.0, 206.0], [-20.0, 42.0, -96.0, 0.0, 14.0, -150.0], [-3.0, 20.0, -131.0, 0.0, 16.5, -150.0],
+        [-4.0, 11.0, -168.0, 0.0, 10.0, -157.0], [4.0, 12.5, -167.0, 0.0, 15.0, -150.0], [4.0, 12.5, -167.0, 0.0, 15.0, -150.0], [12.0, 24.0, -169.0, 0.0, 16.0, -150.0],
+        [12.0, 24.0, -169.0, 0.0, 16.0, -150.0], [36.0, 46.0, -190.0, 0.0, 14.0, -130.0]
+    ]
+    const all = opening if g.Scene == 1 else ending
+    const long = 5.0 if g.Scene == 1 else 6.0
+    const k = math.Clamp(t / long, 0.0, 4.999)
+    const from = web.Place(math.Floor(k)) * 2
+    const share = math.Smooth(0.0, 1.0, k - math.Floor(k))
+    const a = all[from]
+    const b = all[from + 1]
+    s.Eye = math.Between(v(a[0], a[1], a[2]), v(b[0], b[1], b[2]), share)
+    const to = math.Between(v(a[3], a[4], a[5]), v(b[3], b[4], b[5]), share)
+    s.Frame = math.LookAlong(math.Unit(math.Subtract(to, s.Eye)))
+}
+
+/// The guardian: the body of a form, larger, dark, with violet light in its veins.
+fn monster(&g Now, cells actors.List<Cell>, &s web.Scene) void {
+    const b = g.Boss
+    const base = web.Join(web.Join(web.Moved(math.Add(b.Body.At, v(0.0, 1.6 if b.Shape == 2 else 0.0, 0.0))), web.TurnY(b.Body.Yaw)), web.Grown(bossSize()))
+    // Before it strikes, its veins light up.
+    const ready = math.Smooth(0.0, 0.4, b.Blow) if b.Blow >= 0.0 else 0.0
+    const beat = 0.5 + 0.5 * math.Sine(g.Clock * 4.0) + 3.0 * ready
+    const hurt = b.Safe / 0.9
+    var bones = [web.Still(), web.Still(), web.Still(), web.Still(), web.Still(), web.Still()]
+    var i usize = 0
+    while i < limbs() {
+        bones[i] = web.Join(base, poseOf(b.Shape, i, b.Stride, b.Pace, b.Blow, g.Clock))
+        i += 1
+    }
+    i = 0
+    while i < cells.Len() && i < most() {
+        const cell = cells[i]
+        const shiver = 0.06 * hurt * math.Sine(g.Clock * 60.0 + web.Count(i))
+        const now = web.Join(bones[cell.Limb], web.Join(web.Moved(math.Add(cell.At, v(shiver, 0.0, 0.0))), web.Grown(cell.Size)))
+        const lit = cell.Glow.X > 0.0
+        const dim = 0.05 + 0.05 * web.Hash(math.Whole(web.Count(i)), 9)
+        cast(&s, g.Mesh, now, now, v(dim, dim * 0.8, dim * 1.6), math.Add(v(1.4 * beat, 0.3 * beat, 3.4 * beat) if lit else none(), v(1.6 * hurt, 0.7 * hurt, 2.4 * hurt)))
+        i += 1
+    }
+    web.Shine(&s, math.Add(b.Body.At, v(0.0, 4.0, 0.0)), v(5.0 + 5.0 * ready, 1.4, 13.0 + 12.0 * ready), 16.0)
+}
+
+/// The cubes with a power, the bells, the ice, the runaway light and the portals.
+fn marvels(&g Now, &s web.Scene) void {
+    if has(&g, 7) && !has(&g, 2) { idol(&s, &g, placeOf(1), v(1.4, 1.5, 1.7), v(0.9, 1.2, 1.6)) }
+    if has(&g, 8) && has(&g, 9) && has(&g, 10) && !has(&g, 3) { idol(&s, &g, placeOf(2), v(0.1, 0.8, 0.9), v(0.2, 1.8, 2.0)) }
+    if !has(&g, 4) { idol(&s, &g, crater(), v(1.5, 0.2, 0.05), v(3.4, 0.8, 0.1)) }
+    var i = 0
+    while i < 3 {
+        const spot = bell(g.Land, i)
+        if !has(&g, web.Place(f64.From(8 + i))) && flat(spot, s.Eye) < 110.0 { idol(&s, &g, spot, v(0.9, 0.7, 0.2), v(0.3, 2.0, 1.9)) }
+        i += 1
+    }
+    if !has(&g, 11) && flat(placeOf(4), s.Eye) < 120.0 {
+        i = 0
+        while i < 120 {
+            const now = sized(web.Join(web.Moved(iceCube(i)), web.Turned(0.0, 0.20944 * f64.From(i) + 0.2 * web.Hash(i, 3), 0.0)), 1.14)
+            cast(&s, g.Mesh, now, now, v(0.55, 1.0, 1.45), v(0.02, 0.06, 0.12))
+            i += 1
+        }
+        web.Shine(&s, math.Add(placeOf(4), v(0.0, 3.0, 0.0)), v(2.0, 5.0, 11.0), 18.0)
+    }
+    if g.Deeds[13] < 3.0 && flat(placeOf(5), s.Eye) < 90.0 {
+        // It hangs low and breathes while it rests.
+        const tired = 0.35 * math.Sine(g.Clock * 9.0) if g.Rest > 0.0 else 0.0
+        const at = g.Stray.At
+        const high = g.StrayHigh + (0.55 if g.Rest > 0.0 else 1.0) + 0.3 * tired
+        spark(&g, &s, v(at.X, high, at.Z))
+    }
+    if g.Deeds[13] >= 3.0 && !has(&g, 15) {
+        const t = g.Clock * 1.7
+        const beside = math.Add(g.Body.At, v(1.5 * math.Sine(t), 2.0 + 0.3 * math.Sine(t * 1.3), 1.5 * math.Cosine(t)))
+        spark(&g, &s, beside)
+    }
+    var land usize = 0
+    while land < 7 {
+        gateway(&g, &s, portalAt(land), land)
+        gateway(&g, &s, ringAt(land), land)
+        land += 1
+    }
+}
+
+fn spark(&g Now, &s web.Scene, at math.Vec3) void {
+    var i = 0
+    while i < 7 {
+        const a = g.Clock * 5.0 + 0.8975979 * f64.From(i)
+        const now = sized(web.Join(web.Moved(math.Add(at, v(0.32 * math.Sine(a), 0.32 * math.Sine(a * 1.7), 0.32 * math.Cosine(a)))), web.Turned(a, a, 0.0)), 0.20)
+        cast(&s, g.Mesh, now, now, v(1.6, 1.5, 0.9), v(5.0, 4.4, 1.8))
+        i += 1
+    }
+    web.Shine(&s, at, v(9.0, 7.5, 3.0), 12.0)
+}
+
+/// The color of a land, for its portal.
+fn hueOf(land usize) math.Vec3 { [v(2.6, 0.9, 0.2), v(0.3, 2.2, 0.5), v(0.2, 1.9, 2.0), v(3.2, 0.6, 0.1), v(0.7, 1.5, 3.0), v(1.6, 0.4, 3.0), v(1.0, 0.2, 2.4)][land] }
+
+/// A frame of cubes that lie on the ground, until the hero comes and they put themselves together.
+fn gateway(&g Now, &s web.Scene, p [4]f64, land usize) void {
+    const at = spotOf(p)
+    if flat(at, s.Eye) > 80.0 { return }
+    const whole = g.Awake[land]
+    const glow = hueOf(land)
+    const base = web.Join(web.Moved(at), web.TurnY(p[3]))
+    var i = 0
+    while i < 16 {
+        var spot = v(-1.5, 0.35 + 0.72 * f64.From(i), 0.0)
+        if i > 5 { spot = v(-1.5 + 0.75 * f64.From(i - 5), 3.95, 0.0) }
+        if i > 9 { spot = v(1.5, 0.35 + 0.72 * f64.From(i - 10), 0.0) }
+        const wait = 0.05 * f64.From(i)
+        const t = math.Smooth(wait, wait + 0.25, whole)
+        const rest = v(4.4 * (web.Hash(i, 151) - 0.5), 0.3, 2.6 * (web.Hash(i, 152) - 0.5))
+        const place = math.Add(math.Between(rest, spot, t), v(0.0, 1.6 * math.Sine(3.1415927 * t), 0.0))
+        const spin = (1.0 - t) * 6.0 * web.Hash(i, 153)
+        const now = sized(web.Join(base, web.Join(web.Moved(place), web.Turned(spin, spin * 2.0, 0.0))), 0.70)
+        cast(&s, g.Mesh, now, now, v(0.30, 0.28, 0.34), math.Scale(glow, 0.55 * t) if i % 3 == 1 else none())
+        i += 1
+    }
+    if whole < 1.0 { return }
+    i = 0
+    while i < 30 {
+        const run = web.Hash(i, 154) + g.Clock * (0.10 + 0.12 * web.Hash(i, 155))
+        const up = run - math.Floor(run)
+        const spot = v(2.4 * (web.Hash(i, 156) - 0.5), 0.1 + 3.4 * up, 0.12 * math.Sine(g.Clock * 2.0 + f64.From(i)))
+        const now = sized(web.Join(base, web.Join(web.Moved(spot), web.TurnY(run * 3.0))), 0.34 * math.Sine(3.1415927 * up) + 0.04)
+        cast(&s, g.Mesh, now, now, math.Scale(glow, 0.3), glow)
+        i += 1
+    }
+    if flat(at, s.Eye) < 26.0 { web.Shine(&s, math.Add(at, v(0.0, 2.0, 0.0)), math.Scale(glow, 2.2), 9.0) }
+}

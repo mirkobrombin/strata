@@ -1,0 +1,564 @@
+package strata.one
+
+import strata.math
+import strata.web
+
+fn bytesOf(land Land, level i32) *u8 { land.Cells if level == 0 else (land.Half if level == 1 else land.Quarter) }
+
+/// The kind of a cube. Level 1 and 2 are the cubes of two and four meters.
+fn cubeAt(land Land, level i32, x i32, y i32, z i32) i32 {
+    const n = wide() >> level
+    if x < 0 || z < 0 || y < 0 || x >= n || z >= n || y >= tall() >> level { return 0 }
+    const at = usize.From((y * n + z) * n + x) else { return 0 }
+    // SAFETY: The place lies inside of the grid.
+    unsafe { return i32.From(*(bytesOf(land, level) + at)) }
+}
+
+fn kindAt(land Land, x i32, y i32, z i32) i32 { cubeAt(land, 0, x, y, z) }
+
+fn setCube(land Land, level i32, x i32, y i32, z i32, kind i32) void {
+    const n = wide() >> level
+    if x < 0 || z < 0 || y < 0 || x >= n || z >= n || y >= tall() >> level { return }
+    const at = usize.From((y * n + z) * n + x) else { return }
+    const small = u8.From(kind) else { return }
+    // SAFETY: The place lies inside of the grid.
+    unsafe { *(bytesOf(land, level) + at) = small }
+}
+
+fn setKind(land Land, x i32, y i32, z i32, kind i32) void { setCube(land, 0, x, y, z, kind) }
+
+fn cellAt(value f64) i32 { math.Whole(math.Floor(value)) + 256 }
+
+/// The height of the ground under a place, looking down from it. Nothing is far below the sea.
+fn floorAt(land Land, at math.Vec3) f64 {
+    var y = math.Whole(math.Clamp(math.Floor(at.Y), 0.0, 71.0))
+    const x = cellAt(at.X)
+    const z = cellAt(at.Z)
+    while y >= 0 {
+        if kindAt(land, x, y, z) > 0 { return f64.From(y + 1) }
+        y -= 1
+    }
+    - 50.0
+}
+
+/// Puts what grows and what was built on the ground. The number goes from 0 to 11, so that the page stays awake in between.
+fn plant(land Land, part i32) void {
+    var i_ = 0
+    if part < 10 {
+        var i = part * 1400
+        while i < (part + 1) * 1400 {
+            sprout(land, i)
+            i += 1
+        }
+        return
+    }
+    if part == 10 {
+        tower(land)
+        for spot in homes() { home(land, spot) }
+        i_ = 0
+        while i_ < 3 {
+            const at = bell(land, i_)
+            column(land, cellAt(at.X), math.Whole(at.Y) - 6, cellAt(at.Z), 6, 23)
+            i_ += 1
+        }
+        i_ = 0
+        while i_ < 25 {
+            var y = 4
+            while y < 45 {
+                setKind(land, cellAt(crater().X) + i_ % 5 - 2, y, cellAt(crater().Z) + i_ / 5 - 2, 14)
+                y += 1
+            }
+            i_ += 1
+        }
+        return
+    }
+    var i = 0
+    while i < 150 {
+        ruin(land, i)
+        i += 1
+    }
+}
+
+/// One plant at a place of its own, of the kind that its land has.
+fn sprout(land Land, i i32) void {
+    const x = 6 + math.Whole(web.Hash(i, 3) * 500.0)
+    const z = 6 + math.Whole(web.Hash(i, 4) * 500.0)
+    const px = f64.From(x) - middle() + 0.5
+    const pz = f64.From(z) - middle() + 0.5
+    if near2(px, pz, village(), 16.0) || near2(px, pz, quarry(), 15.0) || near2(px, pz, canyon(), 19.0) { return }
+    const h = math.Whole(floorAt(land, v(px, 71.0, pz)))
+    const top = kindAt(land, x, h - 1, z)
+    if h < 6 || top == 0 { return }
+    const which = mostOf(shares(px, pz))
+    if which > 0 && near2(px, pz, placeOf(which), 19.0) { return }
+    const road = roadAt(px, pz)[0]
+    const chance = web.Hash(i, 6)
+    if which == 1 {
+        if chance < 0.17 && road > 8.0 && top == 22 { giantTree(land, x, h, z, i) } else { if road > 4.5 && chance > 0.55 && top == 22 { fern(land, x, h, z, i) } }
+        return
+    }
+    if road < 6.0 { return }
+    if which == 0 && top == 1 && chance < 0.55 { tree(land, x, h, z, i, 6 if web.Hash(i, 8) < 0.3 else 9, 5) }
+    if which == 7 && top == 24 && chance < 0.30 { tree(land, x, h, z, i, 27, 21) }
+    if which == 4 && top == 16 && chance < 0.42 { pine(land, x, h, z, i) }
+    if which == 5 && top == 17 && chance < 0.50 { mushroom(land, x, h, z, i) }
+    if which == 3 && chance < 0.10 { spike(land, x, h, z, 14, 3 + math.Whole(web.Hash(i, 9) * 8.0)) }
+    if which == 6 && chance < 0.16 { spike(land, x, h, z, 18, 3 + math.Whole(web.Hash(i, 9) * 14.0)) }
+}
+
+fn spike(land Land, x i32, h i32, z i32, kind i32, high i32) void {
+    var y = 0
+    while y < high {
+        setKind(land, x, h + y, z, kind)
+        if y < high / 2 { setKind(land, x + 1, h + y, z, kind) }
+        if y < high / 3 { setKind(land, x, h + y, z + 1, kind) }
+        y += 1
+    }
+}
+
+/// A round heap of leaves.
+fn crown(land Land, x i32, y i32, z i32, wide_ f64, high f64, kind i32, seed i32) void {
+    const reach = math.Whole(wide_) + 1
+    const up = math.Whole(high) + 1
+    var dy = -up
+    while dy <= up {
+        var dz = -reach
+        while dz <= reach {
+            var dx = -reach
+            while dx <= reach {
+                const a = f64.From(dx) / wide_
+                const b = f64.From(dy) / high
+                const c = f64.From(dz) / wide_
+                const gap = a * a + b * b + c * c + 0.32 * web.Hash(x + dx + dy * 7 + seed, z + dz * 5 + dy)
+                if gap < 1.12 && kindAt(land, x + dx, y + dy, z + dz) == 0 { setKind(land, x + dx, y + dy, z + dz, kind) }
+                dx += 1
+            }
+            dz += 1
+        }
+        dy += 1
+    }
+}
+
+fn tree(land Land, x i32, h i32, z i32, i i32, leaf i32, wood i32) void {
+    const high = 3 + math.Whole(web.Hash(i, 5) * 3.0)
+    var y = 0
+    while y < high {
+        setKind(land, x, h + y, z, wood)
+        y += 1
+    }
+    crown(land, x, h + high, z, 2.3, 1.8, leaf, i)
+}
+
+/// A tree as tall as a tower, with roots, and leaves that shut out the sky.
+fn giantTree(land Land, x i32, h i32, z i32, i i32) void {
+    const high = 15 + math.Whole(web.Hash(i, 5) * 11.0)
+    var y = -2
+    while y < high {
+        var dz = -1
+        while dz <= 1 {
+            var dx = -1
+            while dx <= 1 {
+                if dx == 0 || dz == 0 || y < 4 { setKind(land, x + dx, h + y, z + dz, 21) }
+                dx += 1
+            }
+            dz += 1
+        }
+        if y < 2 {
+            setKind(land, x + 2 + web_(i, y), h + y, z, 21)
+            setKind(land, x - 2, h + y, z + web_(i, y + 5), 21)
+            setKind(land, x, h + y, z - 2, 21)
+        }
+        y += 1
+    }
+    crown(land, x, h + high, z, 5.5 + 2.0 * web.Hash(i, 7), 3.4, 22 if web.Hash(i, 9) < 0.7 else 9, i)
+    crown(land, x + 3, h + high - 5, z + 1, 2.8, 1.6, 9, i + 1)
+    crown(land, x - 2, h + high - 8, z - 3, 2.6, 1.5, 22, i + 2)
+}
+
+fn web_(i i32, k i32) i32 { math.Whole(web.Hash(i, k) * 2.0) }
+
+fn fern(land Land, x i32, h i32, z i32, i i32) void {
+    setKind(land, x, h, z, 9)
+    if web.Hash(i, 12) > 0.5 { setKind(land, x + 1, h, z, 22) }
+    if web.Hash(i, 13) > 0.7 { setKind(land, x, h + 1, z, 9) }
+}
+
+fn pine(land Land, x i32, h i32, z i32, i i32) void {
+    const high = 6 + math.Whole(web.Hash(i, 5) * 5.0)
+    var y = 0
+    while y < high {
+        setKind(land, x, h + y, z, 5)
+        const r = (high - y + 1) / 3 if y > 1 && (high - y) % 2 == 0 else 0
+        var dz = -r
+        while dz <= r {
+            var dx = -r
+            while dx <= r {
+                const far = math.Whole(math.Magnitude(f64.From(dx))) + math.Whole(math.Magnitude(f64.From(dz)))
+                if far > 0 && far <= r + r / 2 { setKind(land, x + dx, h + y, z + dz, 16 if web.Hash(x + dx, z + dz + y) > 0.45 else 22) }
+                dx += 1
+            }
+            dz += 1
+        }
+        y += 1
+    }
+    setKind(land, x, h + high, z, 16)
+}
+
+fn mushroom(land Land, x i32, h i32, z i32, i i32) void {
+    const high = 2 + math.Whole(web.Hash(i, 5) * web.Hash(i, 14) * 13.0)
+    const r = 1 + high / 4
+    const cap = 19 if web.Hash(i, 15) < 0.62 else 20
+    var y = 0
+    while y < high {
+        setKind(land, x, h + y, z, 8)
+        y += 1
+    }
+    var dz = -r - 1
+    while dz <= r + 1 {
+        var dx = -r - 1
+        while dx <= r + 1 {
+            const far = math.Root(f64.From(dx * dx + dz * dz))
+            const reach = f64.From(r) + 0.4
+            if far < reach && far > reach - 1.3 { setKind(land, x + dx, h + high - 1, z + dz, cap) }
+            if far < reach - 0.6 { setKind(land, x + dx, h + high, z + dz, 8 if (dx + dz) % 2 == 0 else 17) }
+            dx += 1
+        }
+        dz += 1
+    }
+}
+
+/// Columns and arches of the city under the water, and stones along the old road.
+fn ruin(land Land, i i32) void {
+    const which usize = 2 if i % 3 > 0 else 7
+    const at = placeOf(which)
+    const turn = 6.2831853 * web.Hash(i, 31)
+    const far = 18.0 + 48.0 * web.Hash(i, 32)
+    const px = at.X + math.Sine(turn) * far
+    const pz = at.Z + math.Cosine(turn) * far
+    if roadAt(px, pz)[0] < 4.5 || mostOf(shares(px, pz)) != which { return }
+    const x = cellAt(px)
+    const z = cellAt(pz)
+    const h = math.Whole(floorAt(land, v(px, 71.0, pz)))
+    if h < 1 || h > 16 { return }
+    const stone_ = 23 if which == 2 else 10
+    const high = 4 + math.Whole(web.Hash(i, 33) * (13.0 if which == 2 else 5.0))
+    column(land, x, h, z, high, stone_)
+    if web.Hash(i, 34) > 0.45 {
+        column(land, x + 6, h, z, high, stone_)
+        var dx = -1
+        while dx <= 8 {
+            if web.Hash(i, 40 + dx) > 0.15 {
+                setKind(land, x + dx, h + high, z, stone_)
+                setKind(land, x + dx, h + high, z + 1, stone_)
+            }
+            dx += 1
+        }
+    }
+}
+
+fn column(land Land, x i32, h i32, z i32, high i32, kind i32) void {
+    var y = -4
+    while y < high {
+        const wide_ = 1 if y > 0 && y < high - 1 else 2
+        var dz = 1 - wide_
+        while dz <= wide_ {
+            var dx = 1 - wide_
+            while dx <= wide_ {
+                setKind(land, x + dx, h + y, z + dz, kind)
+                dx += 1
+            }
+            dz += 1
+        }
+        y += 1
+    }
+}
+
+/// The steps in the middle of the village. The Heart floats over them.
+fn tower(land Land) void {
+    const x = cellAt(village().X)
+    const z = cellAt(village().Z)
+    var ring = 0
+    while ring < 4 {
+        const r = 4 - ring
+        var dz = -r
+        while dz <= r {
+            var dx = -r
+            while dx <= r {
+                setKind(land, x + dx, 8 + ring, z + dz, 10)
+                dx += 1
+            }
+            dz += 1
+        }
+        ring += 1
+    }
+}
+
+/// The houses of the village: x and z of a corner from its middle, width, depth, height of the walls, and the side of the door: 0 is towards z.
+fn homes() [6] [6]i32 {
+    [[-13, -9, 6, 5, 3, 1], [8, -10, 6, 6, 4, 2], [-15, 0, 5, 6, 3, 1], [11, 1, 5, 5, 3, 2], [-11, 10, 6, 5, 4, 3], [6, 10, 6, 5, 3, 3]]
+}
+
+/// A house with thick beams at its corners, a door, windows and a roof of steps.
+fn home(land Land, h [6]i32) void {
+    const left = cellAt(village().X) + h[0]
+    const front = cellAt(village().Z) + h[1]
+    var y = 0
+    while y < h[4] {
+        var z = 0
+        while z < h[3] {
+            var x = 0
+            while x < h[2] {
+                const edgeX = x == 0 || x == h[2] - 1
+                const edgeZ = z == 0 || z == h[3] - 1
+                const middleX = x == h[2] / 2
+                const middleZ = z == h[3] / 2
+                const door = y < 2 && (h[5] == 0 && z == h[3] - 1 && middleX || h[5] == 3 && z == 0 && middleX || h[5] == 1 && x == h[2] - 1 && middleZ || h[5] == 2 && x == 0 && middleZ)
+                const window = y == 1 && !door && (edgeX && !edgeZ && z % 2 == 1 || edgeZ && !edgeX && x % 2 == 1)
+                if (edgeX || edgeZ) && !door { setKind(land, left + x, 8 + y, front + z, 5 if edgeX && edgeZ else (13 if window else 10)) }
+                x += 1
+            }
+            z += 1
+        }
+        y += 1
+    }
+    var step = 0
+    while h[3] + 2 - 2 * step > 0 {
+        var z = step - 1
+        while z < h[3] + 1 - step {
+            var x = -1
+            while x <= h[2] {
+                setKind(land, left + x, 8 + h[4] + step, front + z, 11 if (x + z) % 3 > 0 else 12)
+                x += 1
+            }
+            z += 1
+        }
+        step += 1
+    }
+}
+
+/// Fills the cubes of two and four meters between two rows of the coarser grid. A coarse cube is there when any of its eight is, and takes
+/// the kind of the highest.
+fn blur(land Land, level i32, from i32, to i32, left i32, right i32) void {
+    var z = from
+    while z < to {
+        var x = left
+        while x < right {
+            var y = 0
+            while y < tall() >> level {
+                var kind = 0
+                var k = 0
+                while k < 8 {
+                    const one = cubeAt(land, level - 1, x * 2 + (k & 1), y * 2 + 1 - (k >> 2), z * 2 + ((k >> 1) & 1))
+                    if kind == 0 { kind = one }
+                    k += 1
+                }
+                setCube(land, level, x, y, z, kind)
+                y += 1
+            }
+            x += 1
+        }
+        z += 1
+    }
+}
+
+/// Puts the skin of a part of the world, 32 meters wide, on the table.
+fn skin(land Land, &c web.Clay, part i32, level i32) void {
+    const n = 32 >> level
+    const x0 = part % 16 * n
+    const z0 = part / 16 * n
+    const ways = [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]
+    var z = z0
+    while z < z0 + n {
+        var x = x0
+        while x < x0 + n {
+            var y = 1 if level == 0 else 0
+            while y < tall() >> level {
+                const kind = cubeAt(land, level, x, y, z)
+                if kind > 0 {
+                    const shade = 0.86 + 0.28 * web.Hash(x + y * 131, z + y * 17)
+                    const color = math.Scale(colorOf(kind), shade)
+                    const paint = web.Paint(color.X, color.Y, color.Z, 32 if shines(kind) else 1)
+                    var i usize = 0
+                    while i < 6 {
+                        const w = ways[i]
+                        i += 1
+                        // Coarse parts keep the sides at their edge, so that no gap opens to a finer one.
+                        const out = level > 0 && (x + w[0] < x0 || x + w[0] >= x0 + n || z + w[2] < z0 || z + w[2] >= z0 + n)
+                        if !out && cubeAt(land, level, x + w[0], y + w[1], z + w[2]) > 0 || w[1] < 0 && y < 2 { continue }
+                        const a = [w[1], w[2], w[0]]
+                        const b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]]
+                        if level == 0 { facet(land, &c, [x, y, z], w, a, b, paint) } else { slab_(land, &c, level, [x, y, z], w, a, b, paint) }
+                    }
+                }
+                y += 1
+            }
+            x += 1
+        }
+        z += 1
+    }
+}
+
+/// How open a corner of a face is: the three cubes that touch it in front of the face take light away.
+fn corner(land Land, level i32, at [3]i32, a [3]i32, b [3]i32, p i32, q i32) f64 {
+    const one = cubeAt(land, level, at[0] + a[0] * p, at[1] + a[1] * p, at[2] + a[2] * p) > 0
+    const two = cubeAt(land, level, at[0] + b[0] * q, at[1] + b[1] * q, at[2] + b[2] * q) > 0
+    const both_ = cubeAt(land, level, at[0] + a[0] * p + b[0] * q, at[1] + a[1] * p + b[1] * q, at[2] + a[2] * p + b[2] * q) > 0
+    var open = 1.0
+    if one { open -= 0.24 }
+    if two { open -= 0.24 }
+    if both_ || one && two { open -= 0.20 }
+    open
+}
+
+fn sideways(a [3]i32) math.Vec3 { v(f64.From(a[0]), f64.From(a[1]), f64.From(a[2])) }
+
+/// One flat side of a coarse cube.
+fn slab_(land Land, &c web.Clay, level i32, at [3]i32, w [3]i32, a [3]i32, b [3]i32, paint u32) void {
+    const front = [at[0] + w[0], at[1] + w[1], at[2] + w[2]]
+    const size = 2.0 if level == 1 else 4.0
+    const out = sideways(w)
+    const u = sideways(a)
+    const o = sideways(b)
+    const centre = v((f64.From(at[0]) + 0.5) * size - middle(), (f64.From(at[1]) + 0.5) * size, (f64.From(at[2]) + 0.5) * size - middle())
+    const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    const first = c.Count
+    var i usize = 0
+    while i < 4 {
+        const rim = math.Add(math.Scale(u, f64.From(signs[i][0]) * 0.5), math.Scale(o, f64.From(signs[i][1]) * 0.5))
+        discard web.Spot(&c, math.Add(centre, math.Scale(math.Add(math.Scale(out, 0.5), rim), size)), out, corner(land, level, front, a, b, signs[i][0], signs[i][1]), paint, 0)
+        i += 1
+    }
+    web.Quad(&c, first, first + 1, first + 2, first + 3, false)
+}
+
+/// One side of a cube with rounded edges: a flat middle and a rim that leans back, so that every cube catches the light on its own.
+fn facet(land Land, &c web.Clay, at [3]i32, w [3]i32, a [3]i32, b [3]i32, paint u32) void {
+    const front = [at[0] + w[0], at[1] + w[1], at[2] + w[2]]
+    const out = sideways(w)
+    const u = sideways(a)
+    const o = sideways(b)
+    const centre = v(f64.From(at[0]) + 0.5 - middle(), f64.From(at[1]) + 0.5, f64.From(at[2]) + 0.5 - middle())
+    const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    const first = c.Count
+    const cut = 0.045
+    var i usize = 0
+    while i < 4 {
+        const p = f64.From(signs[i][0])
+        const q = f64.From(signs[i][1])
+        const open = corner(land, 0, front, a, b, signs[i][0], signs[i][1])
+        // Where another cube stands in front of the rim it stays flat, or one could look between the two.
+        const deep = 0.5 - cut if open == 1.0 else 0.5
+        const flat_ = math.Add(math.Scale(u, p * (0.5 - cut)), math.Scale(o, q * (0.5 - cut)))
+        const rim = math.Add(math.Scale(u, p * 0.5), math.Scale(o, q * 0.5))
+        discard web.Spot(&c, math.Add(centre, math.Add(math.Scale(out, 0.5), flat_)), out, open, paint, 0)
+        discard web.Spot(&c, math.Add(centre, math.Add(math.Scale(out, deep), rim)), math.Unit(math.Add(out, math.Scale(rim, 1.3))), open * 0.8, paint, 0)
+        i += 1
+    }
+    web.Quad(&c, first, first + 2, first + 4, first + 6, false)
+    web.Quad(&c, first + 1, first + 3, first + 2, first, false)
+    web.Quad(&c, first + 3, first + 5, first + 4, first + 2, false)
+    web.Quad(&c, first + 5, first + 7, first + 6, first + 4, false)
+    web.Quad(&c, first + 7, first + 1, first, first + 6, false)
+}
+
+/// Which skin each part of the world has now: 0 to 2, or 3 for none yet.
+struct Atlas {
+    Levels *u8
+    /// Work of the start that is done.
+    Done i32 = 0
+}
+
+fn parts() i32 { 256 }
+
+fn levelAt(a Atlas, part i32) i32 {
+    const at = usize.From(part) else { return 3 }
+    // SAFETY: Parts go from 0 to 255.
+    unsafe { return i32.From(*(a.Levels + at)) }
+}
+
+fn setLevel(a Atlas, part i32, level i32) void {
+    const at = usize.From(part) else { return }
+    const small = u8.From(level) else { return }
+    // SAFETY: Parts go from 0 to 255.
+    unsafe { *(a.Levels + at) = small }
+}
+
+/// Builds the part that needs it most, seen from a place. Returns false when all of them are as fine as they should be.
+fn explore(land Land, a Atlas, &s web.Scene, &c web.Clay, at math.Vec3) bool {
+    var best = -1
+    var least = 100000.0
+    var wanted = 0
+    var part = 0
+    while part < parts() {
+        const x = f64.From(part % 16) * 32.0 - 240.0
+        const z = f64.From(part / 16) * 32.0 - 240.0
+        const far = math.Most(math.Magnitude(x - at.X), math.Magnitude(z - at.Z)) - 16.0
+        const now = levelAt(a, part)
+        // A part keeps its skin a little longer than it takes to get it, so that nobody who turns around makes it flicker.
+        const slack = 8.0 if now < 3 else 0.0
+        var level = 0 if far < 58.0 else (1 if far < 138.0 else 2)
+        if now == 0 && far < 58.0 + slack { level = 0 }
+        if now == 1 && far > 58.0 - slack && far < 138.0 + slack && level != 0 { level = 1 }
+        if level != now {
+            const cost = far + (0.0 if now == 3 else (20.0 if level < now else 200.0))
+            if cost < least {
+                least = cost
+                best = part
+                wanted = level
+            }
+        }
+        part += 1
+    }
+    if best < 0 { return false }
+    renew(land, a, &s, &c, best, wanted)
+    true
+}
+
+fn renew(land Land, a Atlas, &s web.Scene, &c web.Clay, part i32, level i32) void {
+    skin(land, &c, part, level)
+    web.Lay(&s, &c, web.Place(f64.From(part)))
+    setLevel(a, part, level)
+}
+
+/// Takes a cube out of the world and says of which kind it was. The skin around it is due again.
+fn dig(land Land, a Atlas, x i32, y i32, z i32) i32 {
+    const kind = kindAt(land, x, y, z)
+    if kind == 0 { return 0 }
+    setKind(land, x, y, z, 0)
+    var i = 0
+    while i < 4 {
+        const px = x + (1 if i % 2 > 0 else -1)
+        const pz = z + (1 if i > 1 else -1)
+        if px >= 0 && pz >= 0 && px < wide() && pz < wide() { setLevel(a, pz / 32 * 16 + px / 32, 3) }
+        i += 1
+    }
+    kind
+}
+
+/// The start in steps: heights, ground, plants, coarse cubes and the first skins. Returns how much is done, from zero to one.
+fn found_(land Land, &a Atlas, &s web.Scene, &c web.Clay, at math.Vec3) f64 {
+    const n = a.Done
+    if n < 64 {
+        var z = n * 8
+        while z < n * 8 + 8 {
+            measure(land, z)
+            z += 1
+        }
+    }
+    if n >= 64 && n < 128 {
+        var z = (n - 64) * 8
+        while z < (n - 64) * 8 + 8 {
+            grow(land, z)
+            z += 1
+        }
+    }
+    if n >= 128 && n < 140 { plant(land, n - 128) }
+    if n >= 140 && n < 156 { blur(land, 1, (n - 140) * 16, (n - 139) * 16, 0, 256) }
+    if n >= 156 && n < 160 { blur(land, 2, (n - 156) * 32, (n - 155) * 32, 0, 128) }
+    if n >= 160 {
+        const now = Atlas { Levels = a.Levels }
+        if !explore(land, now, &s, &c, at) { return 1.0 }
+    }
+    a.Done = n + 1
+    math.Least(f64.From(n) / 420.0, 0.99)
+}

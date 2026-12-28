@@ -1,0 +1,171 @@
+package strata.one
+
+import strata.actors
+import strata.math
+import strata.web
+
+/// What the hero can turn into: 1 the golem, 2 the falcon, 3 the serpent and 4 the wolf. Zero is the cube alone.
+fn forms() usize { 4 }
+
+/// The cubes of every body that the hero and the guardians can have.
+struct Bodies {
+    Golem *actors.List<Cell>
+    Falcon *actors.List<Cell>
+    Serpent *actors.List<Cell>
+    Wolf *actors.List<Cell>
+}
+
+fn bodyOf(b Bodies, shape i32) *actors.List<Cell> {
+    if shape == 2 { return b.Falcon }
+    if shape == 3 { return b.Serpent }
+    if shape == 4 { return b.Wolf }
+    b.Golem
+}
+
+fn falcon(&cells actors.List<Cell>) void {
+    slab(&cells, 0, v(0.0, 0.90, 0.0), [2, 2, 4], 0.36, false)
+    slab(&cells, 1, v(0.0, 1.22, 0.95), [2, 2, 2], 0.27, false)
+    slab(&cells, 2, v(-1.30, 1.05, 0.0), [5, 1, 3], 0.37, false)
+    slab(&cells, 3, v(1.30, 1.05, 0.0), [5, 1, 3], 0.37, false)
+    slab(&cells, 2, v(-2.55, 1.05, -0.25), [2, 1, 2], 0.33, false)
+    slab(&cells, 3, v(2.55, 1.05, -0.25), [2, 1, 2], 0.33, false)
+    slab(&cells, 4, v(0.0, 0.92, -1.10), [3, 1, 3], 0.28, false)
+    cells.Push(Cell { At = v(0.0, 1.14, 1.34) Size = 0.22 Limb = 1 Tint = v(1.6, 0.9, 0.1) Glow = none() })
+    dyed(&cells, v(1.25, 1.35, 1.50))
+}
+
+fn serpent(&cells actors.List<Cell>) void {
+    slab(&cells, 1, v(0.0, 0.85, 1.70), [2, 2, 3], 0.44, false)
+    slab(&cells, 0, v(0.0, 0.62, 0.45), [2, 2, 2], 0.54, false)
+    slab(&cells, 2, v(0.0, 0.55, -0.65), [2, 2, 2], 0.52, false)
+    slab(&cells, 3, v(0.0, 0.50, -1.65), [2, 2, 2], 0.45, false)
+    slab(&cells, 4, v(0.0, 0.42, -2.55), [1, 1, 2], 0.50, false)
+    slab(&cells, 5, v(0.0, 0.38, -3.45), [1, 1, 3], 0.34, false)
+    slab(&cells, 0, v(0.0, 1.22, 0.30), [1, 1, 3], 0.24, false)
+    dyed(&cells, v(0.18, 0.95, 1.10))
+}
+
+fn wolf(&cells actors.List<Cell>) void {
+    slab(&cells, 0, v(0.0, 1.10, 0.0), [2, 2, 5], 0.43, false)
+    slab(&cells, 1, v(0.0, 1.62, 1.38), [2, 2, 2], 0.37, false)
+    slab(&cells, 1, v(0.0, 1.48, 1.92), [1, 1, 2], 0.30, false)
+    slab(&cells, 0, v(0.0, 1.42, -1.55), [1, 1, 4], 0.25, false)
+    for side in [-1.0, 1.0] {
+        cells.Push(Cell { At = v(side * 0.24, 2.08, 1.30) Size = 0.22 Limb = 1 Tint = orange() Glow = v(1.5, 0.36, 0.02) })
+        slab(&cells, 2 if side < 0.0 else 3, v(side * 0.36, 0.40, 0.72), [1, 2, 1], 0.40, false)
+        slab(&cells, 4 if side < 0.0 else 5, v(side * 0.36, 0.40, -0.72), [1, 2, 1], 0.40, false)
+    }
+    dyed(&cells, v(0.62, 0.14, 0.07))
+}
+
+/// Gives the stone of a body another color. Its veins keep theirs.
+fn dyed(&cells actors.List<Cell>, tint math.Vec3) void {
+    var i usize = 0
+    while i < cells.Len() {
+        const was = cells[i].Tint
+        if cells[i].Glow.X == 0.0 { cells[i].Tint = v(was.X * tint.X, was.Y * tint.Y, was.Z * tint.Z) }
+        i += 1
+    }
+}
+
+/// How a part of a body stands. See pose, which is the one of the golem.
+fn poseOf(shape i32, limb usize, stride f64, pace f64, blow f64, clock f64) web.Rigid {
+    if shape == 2 {
+        const bob = web.Moved(v(0.0, 0.08 * math.Sine(clock * 5.0), 0.0))
+        const beat = 0.30 * math.Sine(clock * 6.0 + 0.8) - 0.10
+        if limb == 2 { return web.Join(bob, web.Hinge(v(-0.36, 1.05, 0.0), 0.0, 0.0, -beat)) }
+        if limb == 3 { return web.Join(bob, web.Hinge(v(0.36, 1.05, 0.0), 0.0, 0.0, beat)) }
+        if limb == 4 { return web.Join(bob, web.Hinge(v(0.0, 0.92, -0.7), 0.12 * math.Sine(clock * 3.0), 0.0, 0.0)) }
+        return bob
+    }
+    if shape == 3 {
+        const order = [2.0, 1.0, 3.0, 4.0, 5.0, 6.0]
+        const phase = stride * 1.1 + clock * 1.6 - order[limb] * 0.85
+        const wide_ = (0.10 + 0.24 * pace) * (0.4 + 0.2 * order[limb])
+        return web.Join(web.Moved(v(wide_ * math.Sine(phase), 0.07 * math.Cosine(phase * 1.3), 0.0)), web.Hinge(v(0.0, 0.5, 1.7 - order[limb]), 0.0, 0.25 * math.Cosine(phase) * pace, 0.0))
+    }
+    if shape == 4 {
+        const gallop = stride * 0.9
+        const bob = 0.14 * math.Magnitude(math.Sine(gallop)) * pace + 0.02 * math.Sine(clock * 2.4)
+        const trunk = web.Join(web.Moved(v(0.0, bob, 0.0)), web.Hinge(v(0.0, 1.1, 0.0), 0.12 * math.Sine(gallop * 2.0) * pace, 0.0, 0.0))
+        if limb == 0 { return trunk }
+        if limb == 1 { return web.Join(trunk, web.Hinge(v(0.0, 1.4, 1.0), 0.06 * math.Sine(clock * 1.9) - 0.15 * pace * math.Sine(gallop * 2.0), 0.0, 0.0)) }
+        const front = limb < 4
+        const side = 0.5 if limb % 2 == 0 else 0.0
+        return web.Join(trunk, web.Hinge(v(0.0, 0.85, 0.72 if front else -0.72), 0.95 * pace * math.Sine(gallop * 2.0 + side + (0.0 if front else 2.4)), 0.0, 0.0))
+    }
+    pose(limb, stride, pace, blow, clock)
+}
+
+/// Where the hero sits: in the chest of the golem, and on the back of the others.
+fn seat(shape i32) math.Vec3 {
+    if shape == 2 { return v(0.0, 1.62, -0.05) }
+    if shape == 3 { return v(0.0, 1.70, 0.35) }
+    if shape == 4 { return v(0.0, 1.95, -0.10) }
+    v(0.0, 2.35, 0.42)
+}
+
+fn gaitOf(shape i32, wet bool) actors.Gait {
+    if shape == 1 { return golemGait() }
+    if shape == 2 { return actors.Gait { Pace = 11.0 Leap = 3.0 Step = 1.05 Radius = 0.7 Tall = 1.9 Air = 0.35 Gravity = 24.0 Turn = 5.0 } }
+    if shape == 3 { return actors.Gait { Pace = 13.0 if wet else 4.2 Leap = 1.4 Step = 1.05 Radius = 0.6 Tall = 1.9 Air = 0.3 Gravity = 22.0 Turn = 5.0 } }
+    if shape == 4 { return actors.Gait { Pace = 14.5 Leap = 3.3 Step = 1.05 Radius = 0.8 Tall = 2.2 Air = 0.5 Gravity = 25.0 Turn = 9.0 } }
+    cubeGait()
+}
+
+/// Seconds that a form lasts.
+fn lasts(shape i32) f64 { [0.0, 16.0, 26.0, 40.0, 24.0][web.Place(f64.From(shape))] }
+
+fn nameOf(shape i32) String {
+    if shape == 1 { return "Golem" }
+    if shape == 2 { return "Falcon" }
+    if shape == 3 { return "Serpent" }
+    "Wolf"
+}
+
+/// The deed that gives a form to the hero.
+fn deedOf(shape i32) usize {
+    const all = [0, 0, 2, 3, 4]
+    web.Place(f64.From(all[web.Place(f64.From(shape))]))
+}
+
+/// Changes the hero when the player asked for it. The same form again gives it back its own shape.
+fn change(&g Now, b Bodies, &bits actors.List<Bit>) void {
+    const wish = g.Want
+    g.Want = 0
+    if wish == 0 || !has(&g, deedOf(wish)) { return }
+    if isForm(&g) {
+        const shape = g.Shape
+        // SAFETY: The lists live as long as the game.
+        unsafe { crumble(&g, &bits, *bodyOf(b, shape)) }
+        if wish == shape { return }
+    }
+    if g.Force < 0.12 { return }
+    g.Shape = wish
+    // SAFETY: The lists live as long as the game.
+    unsafe { summon(&g, *bodyOf(b, wish)) }
+}
+
+/// What the falcon does in the air and the serpent on the water, after the walker has moved.
+fn soar(&g Now) void {
+    if g.Left <= 0.0 { return }
+    if g.Shape == 2 {
+        if g.Body.Grounded { g.Flaps = 4 } else {
+            if g.Body.Speed.Y < -1.9 { g.Body.Speed.Y = -1.9 }
+            if g.Body.At.Y > 66.0 { g.Body.Speed.Y = math.Least(g.Body.Speed.Y, 0.0) }
+        }
+    }
+    if g.Shape == 3 && g.Body.At.Y < tide() - 0.35 {
+        g.Body.At.Y = tide() - 0.35
+        g.Body.Speed.Y = 0.0
+        g.Body.Grounded = true
+    }
+}
+
+/// A jump in the air: the falcon beats its wings.
+fn flap(&g Now) void {
+    if g.Left > 0.0 && g.Shape == 2 && !g.Body.Grounded && g.Flaps > 0 {
+        g.Body.Speed.Y = 10.5
+        g.Flaps -= 1
+    }
+}

@@ -1,0 +1,336 @@
+package strata.one
+
+import strata.math
+import strata.web
+
+/// The cubes of the world, one byte for each: 512 by 512, and 72 high. Zero is air. Half and Quarter say the same for cubes of two and
+/// four meters, for what is far away. Heights is the ground without what stands on it. The host owns all of it.
+@layout(c)
+struct Land {
+    Cells *u8
+    Half *u8
+    Quarter *u8
+    Heights *f64
+}
+
+fn wide() i32 { 512 }
+
+fn tall() i32 { 72 }
+
+fn middle() f64 { 256.0 }
+
+fn v(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn tide() f64 { 3.7 }
+
+/// The lands: 0 the meadow with the village, 1 the great wood, 2 the drowned city, 3 the ember coast, 4 the frozen heights, 5 the vale of
+/// the night, 6 the edge of the Void and 7 the old road in the middle.
+fn lands() usize { 8 }
+
+/// The middle of each land: x, the height of its flat place, z, and how far the land goes.
+fn landAt(which usize) [4]f64 {
+    const all = [
+        [0.0, 8.0, -150.0, 85.0], [-135.0, 11.0, -62.0, 78.0], [-150.0, 5.0, 88.0, 76.0], [146.0, 14.0, -28.0, 84.0], [-6.0, 34.0, 122.0, 76.0],
+        [140.0, 12.0, 138.0, 74.0], [-112.0, 16.0, 206.0, 50.0], [0.0, 10.0, 0.0, 62.0]
+    ]
+    all[which]
+}
+
+fn placeOf(which usize) math.Vec3 {
+    const it = landAt(which)
+    v(it[0], it[1], it[2])
+}
+
+fn village() math.Vec3 { v(0.0, 8.0, -150.0) }
+
+fn quarry() math.Vec3 { v(56.0, 7.0, -118.0) }
+
+fn gate() math.Vec3 { v(0.0, 9.0, -78.0) }
+
+fn canyon() math.Vec3 { v(0.0, 9.0, -52.0) }
+
+fn peak() math.Vec3 { v(184.0, 52.0, 22.0) }
+
+/// How much each land counts at a place. The shares make one.
+fn shares(x f64, z f64) [8]f64 {
+    const px = x + 26.0 * (web.Fog(x * 0.021, 11.0, z * 0.021) - 0.5)
+    const pz = z + 26.0 * (web.Fog(x * 0.021 + 50.0, 12.0, z * 0.021) - 0.5)
+    var all = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    var sum = 0.0
+    var i usize = 0
+    while i < lands() {
+        const it = landAt(i)
+        const far = math.Root((px - it[0]) * (px - it[0]) + (pz - it[2]) * (pz - it[2])) / it[3]
+        const share = math.Exponential(-11.0 * far)
+        all[i] = share
+        sum += share
+        i += 1
+    }
+    i = 0
+    while i < lands() {
+        all[i] = all[i] / sum
+        i += 1
+    }
+    all
+}
+
+fn mostOf(all [8]f64) usize {
+    var best usize = 0
+    var i usize = 1
+    while i < lands() {
+        if all[i] > all[best] { best = i }
+        i += 1
+    }
+    best
+}
+
+/// The roads: from x, height, z to x, height, z.
+fn roads() [16] [6]f64 {
+    [
+        [0.0, 8.0, -140.0, 0.0, 9.0, -92.0], [0.0, 9.0, -92.0, 0.0, 9.0, -52.0], [0.0, 9.0, -52.0, 0.0, 10.0, 0.0], [4.0, 8.0, -126.0, 46.0, 7.0, -118.0],
+        [0.0, 10.0, 0.0, -62.0, 11.0, -22.0], [-62.0, 11.0, -22.0, -135.0, 11.0, -62.0], [-62.0, 11.0, -22.0, -88.0, 6.0, 48.0], [-88.0, 6.0, 48.0, -150.0, 5.0, 88.0],
+        [0.0, 10.0, 0.0, 74.0, 11.0, -14.0], [74.0, 11.0, -14.0, 146.0, 14.0, -28.0], [0.0, 10.0, 0.0, 14.0, 18.0, 56.0], [14.0, 18.0, 56.0, -6.0, 34.0, 122.0],
+        [74.0, 11.0, -14.0, 92.0, 12.0, 74.0], [92.0, 12.0, 74.0, 140.0, 12.0, 138.0], [-6.0, 34.0, 122.0, -58.0, 26.0, 168.0], [-58.0, 26.0, 168.0, -112.0, 16.0, 206.0]
+    ]
+}
+
+/// How far a place is from the nearest road, and the height of the road there.
+fn roadAt(x f64, z f64) [2]f64 {
+    const px = x + 2.6 * math.Sine(z * 0.13) + 1.7 * math.Sine(x * 0.09 + 2.0)
+    const pz = z + 2.6 * math.Sine(x * 0.12)
+    var best = [1000.0, 0.0]
+    for r in roads() {
+        const bx = r[3] - r[0]
+        const bz = r[5] - r[2]
+        const t = math.Clamp(((px - r[0]) * bx + (pz - r[2]) * bz) / (bx * bx + bz * bz), 0.0, 1.0)
+        const dx = px - r[0] - bx * t
+        const dz = pz - r[2] - bz * t
+        const far = math.Root(dx * dx + dz * dz)
+        if far < best[0] { best = [far, web.Mix(r[1], r[4], t)] }
+    }
+    best
+}
+
+fn crest(value f64) f64 { 1.0 - math.Magnitude(value * 2.0 - 1.0) }
+
+/// Pulls a height towards a level inside of a circle, with an edge that comes back to the land around.
+fn levelled(h f64, x f64, z f64, at math.Vec3, radius f64, edge f64) f64 {
+    const far = math.Root((x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z))
+    if far > radius + edge { return h }
+    web.Mix(at.Y, h, math.Smooth(radius, radius + edge, far))
+}
+
+fn heightAt(x f64, z f64) f64 {
+    const far = math.Root(x * x + z * z)
+    const shore = 246.0 - far + 46.0 * (web.Fog(x * 0.016 + 7.0, 3.0, z * 0.016) - 0.62) + 14.0 * (web.Fog(x * 0.06, 9.0, z * 0.06) - 0.5)
+    if shore < 0.0 { return 0.0 }
+    const all = shares(x, z)
+    const soft = web.Fog(x * 0.045, 1.0, z * 0.045)
+    const hard = web.Fog(x * 0.12 + 40.0, 5.0, z * 0.12)
+    const slow = web.Fog(x * 0.019 + 9.0, 2.0, z * 0.019)
+    const cone = math.Root((x - peak().X) * (x - peak().X) + (z - peak().Z) * (z - peak().Z))
+    const fire = 9.0 + 7.0 * soft + 46.0 * math.Clamp(1.0 - cone / 58.0, 0.0, 1.0) * (0.85 + 0.3 * hard) - 60.0 * math.Clamp(1.0 - cone / 11.0, 0.0, 1.0)
+    const ridge = crest(web.Fog(x * 0.03 + 3.0, 4.0, z * 0.03))
+    const each = [
+        8.0 + 9.0 * (soft - 0.42), 10.0 + 13.0 * (soft - 0.35), 1.6 + 5.0 * soft + 4.0 * hard * hard, fire, 15.0 + 34.0 * ridge * ridge + 9.0 * hard,
+        9.0 + 15.0 * (slow - 0.3) + 6.0 * hard, 12.0 + 16.0 * (hard - 0.3), 9.0 + 10.0 * (soft - 0.4) + 14.0 * (slow - 0.5)
+    ]
+    var h = 0.0
+    var i usize = 0
+    while i < lands() {
+        h += each[i] * all[i]
+        i += 1
+    }
+    // Mountains stand between the meadow and the rest, so that the first way out is the wall in the pass.
+    const band = 1.0 - math.Smooth(7.0, 15.0, math.Magnitude(z + 78.0 + 8.0 * (slow - 0.5)))
+    h += band * (17.0 + 9.0 * hard)
+    h = levelled(h, x, z, village(), 17.0, 10.0)
+    const road = roadAt(x, z)
+    h = web.Mix(road[1], h, math.Smooth(2.6, 8.0 - 3.2 * band, road[0]))
+    h = levelled(h, x, z, quarry(), 11.0, 3.0)
+    h = levelled(h, x, z, canyon(), 14.0, 4.0)
+    i = 1
+    while i < lands() {
+        h = levelled(h, x, z, placeOf(i), 15.0, 6.0)
+        i += 1
+    }
+    const edge = 3.6 + shore * 0.4 + math.Smooth(5.0, 13.0, shore) * 80.0
+    math.Clamp(math.Least(h, edge), 1.0, 66.0)
+}
+
+fn heightHere(land Land, x i32, z i32) f64 {
+    const at = usize.From(math.Whole(math.Clamp(f64.From(z), 0.0, 511.0)) * wide() + math.Whole(math.Clamp(f64.From(x), 0.0, 511.0))) else { return 0.0 }
+    // SAFETY: The place lies inside of the grid.
+    unsafe { return *(land.Heights + at) }
+}
+
+fn measure(land Land, z i32) void {
+    var x = 0
+    while x < wide() {
+        const at = usize.From(z * wide() + x) else { return }
+        // SAFETY: The place lies inside of the grid.
+        unsafe { *(land.Heights + at) = heightAt(f64.From(x) - middle() + 0.5, f64.From(z) - middle() + 0.5) }
+        x += 1
+    }
+}
+
+/// Fills one row of the grid with ground, from the heights.
+fn grow(land Land, z i32) void {
+    const skins = [1, 22, 4, 14, 16, 17, 18, 24]
+    const unders = [2, 2, 23, 14, 3, 2, 18, 2]
+    var x = 0
+    while x < wide() {
+        const px = f64.From(x) - middle() + 0.5
+        const pz = f64.From(z) - middle() + 0.5
+        const high = heightHere(land, x, z)
+        const h = math.Whole(math.Floor(high + 0.5))
+        if h > 1 {
+            const all = shares(px, pz)
+            const which = mostOf(all)
+            const steep = math.Magnitude(heightHere(land, x + 1, z) - heightHere(land, x - 1, z)) + math.Magnitude(heightHere(land, x, z + 1) - heightHere(land, x, z - 1))
+            const road = roadAt(px, pz)
+            const chance = web.Hash(x, z)
+            var skin = skins[which]
+            var under = unders[which]
+            if steep > 3.2 && which != 3 && which != 6 { skin = 3 if which != 4 || steep > 5.5 else 16 }
+            if steep > 3.2 && which != 2 && which != 3 && which != 6 { under = 3 }
+            if h <= 5 && which != 2 && which != 3 && which != 6 { skin = 4 }
+            if h <= 5 && which != 2 && which != 3 && which != 6 { under = 4 }
+            if which == 3 {
+                const cone = math.Root((px - peak().X) * (px - peak().X) + (pz - peak().Z) * (pz - peak().Z))
+                const crack = web.Fog(px * 0.10 + 5.0, 8.0, pz * 0.10)
+                if math.Magnitude(crack - 0.5) < 0.022 && road[0] > 3.0 && !near2(px, pz, placeOf(3), 16.0) || cone < 8.0 { skin = 15 }
+                if skin == 14 && chance > 0.72 { skin = 26 }
+            }
+            if which == 2 && chance > 0.45 && web.Fog(px * 0.09, 6.0, pz * 0.09) > 0.42 { skin = 23 }
+            if which == 6 && chance > 0.93 { skin = 20 }
+            if which == 4 && h < 21 && web.Fog(px * 0.08, 6.0, pz * 0.08) > 0.60 { skin = 25 }
+            if road[0] < 1.9 && steep < 4.5 { skin = [7, 7, 23, 26, 3, 3, 18, 7][which] }
+            if near2(px, pz, quarry(), 13.0) && road[0] > 1.9 {
+                skin = 3
+                under = 3
+            }
+            if near2(px, pz, canyon(), 16.0) && road[0] > 1.9 { skin = 8 }
+            if which > 0 && near2(px, pz, placeOf(which), 15.0) { skin = floorKind(which, px - placeOf(which).X, pz - placeOf(which).Z, skin) }
+            // The edge of the Void has no ground any more: pieces of it float.
+            var from = 0
+            if which == 6 && !near2(px, pz, placeOf(6), 17.0) && road[0] > 4.0 { from = h - 2 - math.Whole(4.0 * web.Fog(px * 0.15, 3.0, pz * 0.15)) }
+            const hole = which == 6 && from > 0 && web.Fog(px * 0.075 + 2.0, 7.0, pz * 0.075) > 0.46
+            var y = 1 if from < 1 else from
+            while y < h && !hole {
+                setKind(land, x, y, z, skin if y == h - 1 else (under if y > h - 4 else (3 if which != 3 && which != 6 else under)))
+                y += 1
+            }
+        }
+        x += 1
+    }
+}
+
+/// The floor of the round place in the middle of a land: rings of two colors.
+fn floorKind(which usize, x f64, z f64, skin i32) i32 {
+    const far = math.Root(x * x + z * z)
+    if far > 13.6 { return skin }
+    const light = [7, 21, 23, 26, 25, 3, 18, 10]
+    const dark = [3, 5, 12, 14, 16, 8, 8, 3]
+    if far > 12.0 || far > 5.0 && far < 6.4 { return dark[which] }
+    light[which]
+}
+
+fn near2(x f64, z f64, at math.Vec3, reach f64) bool { (x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z) < reach * reach }
+
+fn colorOf(kind i32) math.Vec3 {
+    const all = [
+        v(1.0, 1.0, 1.0), v(0.30, 0.56, 0.12), v(0.50, 0.27, 0.13), v(0.52, 0.50, 0.49), v(1.10, 0.84, 0.50), v(0.36, 0.19, 0.09), v(1.30, 0.42, 0.56),
+        v(0.92, 0.66, 0.38), v(0.27, 0.25, 0.33), v(0.17, 0.42, 0.16), v(1.15, 1.08, 0.98), v(0.16, 0.36, 0.52), v(0.20, 0.44, 0.62), v(1.9, 1.35, 0.55),
+        v(0.13, 0.11, 0.12), v(3.6, 0.95, 0.10), v(1.55, 1.62, 1.75), v(0.07, 0.24, 0.30), v(0.17, 0.10, 0.27), v(0.02, 0.26, 0.23), v(0.24, 0.04, 0.34),
+        v(0.20, 0.12, 0.09), v(0.09, 0.27, 0.10), v(0.62, 0.92, 0.84), v(1.02, 0.66, 0.16), v(0.55, 1.05, 1.45), v(0.40, 0.15, 0.10), v(1.35, 0.60, 0.12)
+    ]
+    all[web.Place(f64.From(kind))]
+}
+
+/// Lava and the caps of the vale give light of their own.
+fn shines(kind i32) bool { kind == 15 || kind == 19 || kind == 20 }
+
+/// The light over a land.
+struct Mood {
+    /// The way to the sun as a turn and a height, how strong it is, and how much the eye takes in.
+    Turn f64
+    Rise f64
+    Light f64
+    Open f64
+    Mist math.Vec3
+    Thick f64
+    Low f64
+    Vivid f64
+    Shade math.Vec3
+    Glare math.Vec3
+    Deep math.Vec3
+}
+
+fn moodOf(which usize) Mood {
+    if which == 1 { return Mood { Turn = 3.4 Rise = 0.62 Light = 1.7 Open = 5.2 Mist = v(0.24, 0.38, 0.28) Thick = 0.0052 Low = 30.0 Vivid = 0.18 Shade = v(-0.006, 0.010, 0.004) Glare = v(0.03, 0.03, -0.02) Deep = v(0.01, 0.08, 0.06) } }
+    if which == 2 { return Mood { Turn = 4.3 Rise = 0.40 Light = 1.7 Open = 4.9 Mist = v(0.42, 0.62, 0.60) Thick = 0.0050 Low = 14.0 Vivid = 0.22 Shade = v(-0.010, 0.008, 0.012) Glare = v(0.02, 0.02, 0.0) Deep = v(0.02, 0.24, 0.24) } }
+    if which == 3 { return Mood { Turn = 5.3 Rise = 0.115 Light = 2.6 Open = 4.7 Mist = v(0.52, 0.21, 0.13) Thick = 0.0048 Low = 40.0 Vivid = 0.20 Shade = v(0.014, -0.002, 0.004) Glare = v(0.05, 0.0, -0.03) Deep = v(0.05, 0.03, 0.05) } }
+    if which == 4 { return Mood { Turn = 2.6 Rise = 0.34 Light = 1.45 Open = 4.2 Mist = v(0.62, 0.72, 0.88) Thick = 0.0060 Low = 60.0 Vivid = 0.05 Shade = v(-0.008, 0.0, 0.020) Glare = v(-0.01, 0.0, 0.015) Deep = v(0.01, 0.07, 0.12) } }
+    if which == 5 { return Mood { Turn = 1.6 Rise = 0.55 Light = 0.075 Open = 7.0 Mist = v(0.030, 0.040, 0.110) Thick = 0.0060 Low = 30.0 Vivid = 0.28 Shade = v(-0.002, 0.004, 0.022) Glare = v(0.0, 0.01, 0.02) Deep = v(0.01, 0.03, 0.08) } }
+    if which == 6 { return Mood { Turn = 0.9 Rise = 0.16 Light = 0.35 Open = 5.6 Mist = v(0.16, 0.07, 0.26) Thick = 0.0080 Low = 60.0 Vivid = 0.12 Shade = v(0.010, -0.006, 0.024) Glare = v(0.02, -0.01, 0.03) Deep = v(0.02, 0.0, 0.05) } }
+    if which == 7 { return Mood { Turn = 4.7 Rise = 0.30 Light = 1.9 Open = 5.0 Mist = v(0.56, 0.46, 0.34) Thick = 0.0024 Low = 24.0 Vivid = 0.16 Shade = v(0.002, 0.0, 0.010) Glare = v(0.04, 0.015, -0.02) Deep = v(0.01, 0.10, 0.13) } }
+    Mood { Turn = 4.12 Rise = 0.68 Light = 1.6 Open = 5.2 Mist = v(0.42, 0.50, 0.62) Thick = 0.0016 Low = 24.0 Vivid = 0.16 Shade = v(-0.004, 0.0, 0.012) Glare = v(0.02, 0.008, -0.015) Deep = v(0.010, 0.10, 0.13) }
+}
+
+/// The light at a place: every land near gives its share.
+fn moodAt(x f64, z f64) Mood {
+    const all = shares(x, z)
+    const nothing = none()
+    var m = Mood { Turn = 0.0 Rise = 0.0 Light = 0.0 Open = 0.0 Mist = nothing Thick = 0.0 Low = 0.0 Vivid = 0.0 Shade = nothing Glare = nothing Deep = nothing }
+    var i usize = 0
+    while i < lands() {
+        m = mixed(m, moodOf(i), 1.0, all[i])
+        i += 1
+    }
+    m
+}
+
+fn mixed(a Mood, b Mood, p f64, q f64) Mood {
+    Mood {
+        Turn = a.Turn * p + b.Turn * q Rise = a.Rise * p + b.Rise * q Light = a.Light * p + b.Light * q Open = a.Open * p + b.Open * q
+        Mist = both(a.Mist, b.Mist, p, q) Thick = a.Thick * p + b.Thick * q Low = a.Low * p + b.Low * q Vivid = a.Vivid * p + b.Vivid * q
+        Shade = both(a.Shade, b.Shade, p, q) Glare = both(a.Glare, b.Glare, p, q) Deep = both(a.Deep, b.Deep, p, q)
+    }
+}
+
+fn both(a math.Vec3, b math.Vec3, p f64, q f64) math.Vec3 { math.Add(math.Scale(a, p), math.Scale(b, q)) }
+
+/// Gives the scene the light of a mood.
+fn shed_(&s web.Scene, m Mood) void {
+    const flat_ = math.Cosine(m.Rise)
+    s.Sun = v(math.Sine(m.Turn) * flat_, math.Sine(m.Rise), math.Cosine(m.Turn) * flat_)
+    s.Sunlight = m.Light
+    s.Exposure = -m.Open
+    s.Mist = m.Mist
+    s.Thick = m.Thick
+    s.Low = m.Low
+    s.Vivid = m.Vivid
+    s.Shade = m.Shade
+    s.Glare = m.Glare
+    s.Deep = m.Deep
+}
+
+/// What never changes about the light.
+fn air(&s web.Scene) void {
+    s.Fine = 1
+    s.Lens = 1.5
+    s.Power = 1.0
+    s.Outside = 1
+    s.Reach = 110.0
+    s.Air = v(0.10, 0.10, 0.12)
+    s.Shafts = 0.16
+    s.Contrast = 0.12
+    s.SeaAt = tide()
+    s.Waves = 0.5
+    var i usize = 0
+    while i < 16 {
+        s.Sizes[i * 4] = 0.5
+        i += 1
+    }
+}

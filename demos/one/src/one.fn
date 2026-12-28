@@ -1,0 +1,953 @@
+package strata.one
+
+import std.text
+import strata.actors
+import strata.math
+import strata.web
+
+/// A cube that flies on its own and falls on the ground.
+struct Bit {
+    At math.Vec3
+    Speed math.Vec3
+    Spin math.Vec3
+    Turn math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Size f64
+    Tint math.Vec3
+    Glow math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Life f64
+    Was web.Rigid
+}
+
+/// An empty one: a crooked thing of six cubes that the Void sends.
+struct Husk {
+    Body actors.Walker
+    Health f64 = 1.0
+    /// Seconds until it can hit again, and seconds that it stays stunned.
+    Rest f64 = 0.0
+    Stun f64 = 0.0
+    /// How far the vortex has it, from zero to one.
+    Drawn f64 = 0.0
+    Turn f64 = 0.0
+    Seed i32 = 0
+    Awake bool = false
+    Was web.Rigid
+}
+
+/// A small cube with a light that gives strength.
+struct Glint {
+    At math.Vec3
+    Seed i32
+    Gone bool = false
+}
+
+struct Game {
+    Level *actors.Level
+    Now *Now
+    Husks *actors.List<Husk>
+    Bits *actors.List<Bit>
+    Glints *actors.List<Glint>
+    Bodies Bodies
+    Talk *actors.Talk
+    Facts *actors.Facts
+    Atlas *Atlas
+}
+
+/// The hero, the camera, the powers and how far the story is.
+struct Now {
+    Land Land
+    Mood Mood
+    Eye actors.Eye
+    Body actors.Walker
+    Mesh i32
+    Clock f64 = 0.0
+    /// How far the cube has rolled, as an angle, and the height that the eye sees, which follows steps softly.
+    Roll f64 = 0.0
+    High f64 = 8.0
+    Health f64 = 1.0
+    Hurt f64 = 0.0
+    /// Strength for the powers, from zero to one, and how much of the dark sticks to the hero.
+    Force f64 = 0.35
+    Dark f64 = 0.0
+    Deeds [40]f64
+    Lost [12]math.Vec3
+    /// The form that the player asked for, and the one that the hero has while Left counts.
+    Want i32 = 0
+    Shape i32 = 1
+    Flaps i32 = 0
+    Boss Boss
+    /// How far each portal has put itself together, whether the hero just came out of one, and the light of that.
+    Awake [8]f64 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    Passing bool = false
+    Flash f64 = 0.0
+    /// The runaway light: its body, where it runs to, the seconds it still runs, and the seconds it rests after that.
+    Stray actors.Walker
+    Way math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Flight f64 = 0.0
+    Rest f64 = 0.0
+    /// Its height without the steps, and the seconds after a catch in which it cannot be caught again.
+    StrayHigh f64 = 12.0
+    Freed f64 = 0.0
+    News String = ""
+    NewsLeft f64 = 0.0
+    /// The scene that plays: 0 none, 1 the opening, 2 the end. And its seconds.
+    Scene i32 = 0
+    SceneAt f64 = 0.0
+    Speak bool = false
+    Talking bool = false
+    Speaker String = ""
+    Said String = ""
+    /// What the ears should know since the last Listen, one bit for each sound.
+    Heard i32 = 0
+    /// The golem: how far it is built, seconds that are left, its walk and its blow.
+    Built f64 = 0.0
+    Left f64 = 0.0
+    Stride f64 = 0.0
+    Pace f64 = 0.0
+    Blow f64 = -1.0
+    /// Where each cube of the golem came from, and where it was in the frame before. Both have room for `most`.
+    From *math.Vec3
+    Was *web.Rigid
+    /// The vortex: seconds since it opened, or below zero, and its middle.
+    Storm f64 = -1.0
+    StormAt math.Vec3
+    /// A short spin that breaks what it touches.
+    Dash f64 = 0.0
+    Shake f64 = 0.0
+    WallIds [2]usize
+    Horde i32 = 0
+    Safe math.Vec3
+    Strike bool = false
+    Jump bool = false
+    Vortex bool = false
+    Touch bool = false
+    HeroWas web.Rigid
+    Still bool = false
+    StillAt math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    StillWay math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 1.0 }
+}
+
+extern c fn take(size usize) *void as malloc
+
+fn lasting<T>($value T) *T {
+    // SAFETY: The place is as large as the value, and nobody frees it.
+    unsafe {
+        const at = pointerCast<*T>(take(sizeOf<T>()))
+        moveInto(at, $value)
+        return at
+    }
+}
+
+/// Builds the island. The host keeps what comes back and gives it to every other function.
+extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay, ground *Land, levels *u8) *void as one_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Open(&*t)
+        web.Matte(&*t)
+        web.Cards(&*t, &*c)
+        web.Water(&*t, &*c)
+        web.Cube(&*c, 0.5, 0.045, web.Paint(1.0, 1.0, 1.0, 1))
+        const mesh = web.Bake(&*c)
+        const land = *ground
+        const atlas = Atlas { Levels = levels }
+        var part = 0
+        while part < parts() {
+            setLevel(atlas, part, 3)
+            part += 1
+        }
+        var level = actors.NewLevel()
+        level.Cubes = actors.Cubes { Cells = land.Cells Wide = wide() Tall = tall() Deep = wide() X = -middle() Z = -middle() }
+        air(&*s)
+        // The wall in front of the canyon.
+        const wall = level.Add(actors.Block { Center = math.Add(gate(), v(0.0, 4.0, 0.0)) Half = v(6.0, 4.0, 1.0) })
+        var husks = actors.NewList<Husk>()
+        var glints = actors.NewList<Glint>()
+        var bodies = actors.NewList<Cell>()
+        golem(&bodies)
+        var second = actors.NewList<Cell>()
+        falcon(&second)
+        var third = actors.NewList<Cell>()
+        serpent(&third)
+        var fourth = actors.NewList<Cell>()
+        wolf(&fourth)
+        var talk = match actors.ReadTalk(told()) {
+            Ok(it): it
+            Err(why): panic(why)
+        }
+        const facts = actors.NewFacts()
+        const start = math.Add(village(), v(0.0, 0.0, -9.0))
+        const mood = moodOf(0)
+        const still = web.Still()
+        const zero = none()
+        const now = Now {
+            Land = land
+            Mood = mood
+            Deeds = [0.0; 40]
+            Lost = [zero; 12]
+            Boss = Boss { Body = actors.Walker { At = zero } }
+            Stray = actors.Walker { At = zero }
+            Eye = actors.Eye { Behind = 7.0 High = 1.6 Pitch = -0.22 }
+            Body = actors.Walker { At = start }
+            Mesh = mesh
+            From = pointerCast<*math.Vec3>(take(sizeOf<math.Vec3>() * most()))
+            Was = pointerCast<*web.Rigid>(take(sizeOf<web.Rigid>() * most()))
+            StormAt = zero
+            WallIds = [wall, wall]
+            Safe = start
+            HeroWas = still
+        }
+        const bits = actors.NewList<Bit>()
+        return lasting(Game { Level = lasting($level) Now = lasting($now) Husks = lasting($husks) Bits = lasting($bits) Glints = lasting($glints) Bodies = Bodies { Golem = lasting($bodies) Falcon = lasting($second) Serpent = lasting($third) Wolf = lasting($fourth) } Talk = lasting($talk) Facts = lasting($facts) Atlas = lasting($atlas) })
+    }
+}
+
+/// Lays the small lights along the ways and over the island.
+fn scatter(land Land, &glints actors.List<Glint>) void {
+    var i = 0
+    while i < 6000 && glints.Len() < 520 {
+        const x = 460.0 * web.Hash(i, 21) - 230.0
+        const z = 460.0 * web.Hash(i, 22) - 230.0
+        i += 1
+        if roadAt(x, z)[0] > 3.0 && web.Hash(i, 23) > 0.05 { continue }
+        const at = v(math.Floor(x) + 0.5, 71.0, math.Floor(z) + 0.5)
+        const floor = floorAt(land, at)
+        if floor < 4.0 { continue }
+        glints.Push(Glint { At = v(at.X, floor + 0.7, at.Z) Seed = i })
+    }
+}
+
+fn guards(land Land, &husks actors.List<Husk>) void {
+    var i = 0
+    while i < 6 {
+        const turn = 1.05 * f64.From(i)
+        call(&husks, math.Add(quarry(), v(6.0 * math.Sine(turn), 0.0, 6.0 * math.Cosine(turn))), i, false)
+        i += 1
+    }
+    // Two groups wait along the way through every other land.
+    i = 0
+    while i < 56 {
+        const which = web.Place(f64.From(1 + i / 8))
+        const far = 15.0 if i % 8 < 4 else 32.0
+        const turn = 6.2831853 * web.Hash(i / 4, 27) + 0.12 * f64.From(i % 4)
+        const x = placeOf(which).X + far * math.Sine(turn)
+        const z = placeOf(which).Z + far * math.Cosine(turn)
+        const floor = floorAt(land, v(x, 71.0, z))
+        if floor > tide() { call(&husks, v(x, floor, z), i + 200, false) }
+        i += 1
+    }
+}
+
+fn call(&husks actors.List<Husk>, at math.Vec3, seed i32, awake bool) void { husks.Push(Husk { Body = actors.Walker { At = at } Seed = seed Awake = awake Was = web.Moved(at) }) }
+
+/// Does the next piece of work before the game begins and says how much is done. At one the player can go.
+extern c fn Load(room *void, s *web.Scene, c *web.Clay) f64 as one_load {
+    // SAFETY: The host owns the tables for the whole program and gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const now = (*g).Now
+        const land = (*now).Land
+        const at = (*now).Body.At
+        const share = found_(land, &*(*g).Atlas, &*s, &*c, at)
+        if share == 1.0 && (*(*g).Glints).Len() == 0 {
+            scatter(land, &*(*g).Glints)
+            guards(land, &*(*g).Husks)
+            var i usize = 0
+            while i < 12 {
+                (*now).Lost[i] = lostAt(land, math.Whole(web.Count(i)))
+                i += 1
+            }
+        }
+        return share
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as one_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// Puts the camera at a place for a picture. A height below zero gives it back to the player.
+extern c fn Watch(room *void, x f64, y f64, z f64, yaw f64, pitch f64) void as one_watch {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        (*now).Still = y >= 0.0
+        (*now).StillAt = v(x, y, z)
+        (*now).StillWay = v(math.Sine(yaw) * math.Cosine(pitch), math.Sine(pitch), math.Cosine(yaw) * math.Cosine(pitch))
+    }
+}
+
+/// 0 strikes, 1 jumps, 3 says that fingers play, 5 opens the vortex, 6 talks, 7 plays the opening, 11 to 14 call the four forms.
+extern c fn Press(room *void, key i32) void as one_press {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        if key == 0 { (*now).Strike = true }
+        if key == 1 { (*now).Jump = true }
+        if key > 10 && key < 15 { (*now).Want = key - 10 }
+        if key == 6 { (*now).Speak = true }
+        if key == 7 { (*now).Scene = 1 }
+        if key == 3 { (*now).Touch = true }
+        if key == 5 { (*now).Vortex = true }
+    }
+}
+
+/// Which buttons the page shows, as a sum: 1 golem, 2 vortex, 4 falcon, 8 serpent, 16 wolf, 32 somebody to talk to, 64 a talk or a scene.
+extern c fn Mood(room *void) i32 as one_mood {
+    var mood = 0
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        if has(&*now, 0) { mood += 1 }
+        if has(&*now, 1) { mood += 2 }
+        if has(&*now, 2) { mood += 4 }
+        if has(&*now, 3) { mood += 8 }
+        if has(&*now, 4) { mood += 16 }
+        if (*now).Talking || (*now).Scene > 0 { mood += 64 } else { if listener(&*now) >= 0 { mood += 32 } }
+    }
+    mood
+}
+
+/// For tests: 0 to 2 are the place of the hero, 3 its strength, 4 how far the golem is built, 5 how many empty ones stand, 6 whether the
+/// wall stands, 7 the time of the vortex, 8 the health, 9 whether the canyon is won and 10 the blocks of the level.
+extern c fn Where(room *void, which i32) f64 as one_where {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const now = (*g).Now
+        const at = (*now).Body.At
+        const run = (*now).Stray.At
+        const all = [
+            at.X, at.Y, at.Z, (*now).Force, (*now).Built, web.Count((*(*g).Husks).Len()), 0.0 if has(&*now, 5) else 1.0, (*now).Storm, (*now).Health,
+            1.0 if has(&*now, 6) else 0.0, web.Count((*(*g).Level).Len()), 0.0, f64.From((*now).Boss.Shape), (*now).Boss.Health, f64.From((*now).Scene), (*now).Left,
+            f64.From((*now).Shape), (*now).Boss.Body.At.X, (*now).Boss.Body.At.Z, (*now).Eye.Yaw, run.X, run.Z, 1.0 if (*now).Talking else 0.0
+        ]
+        return all[web.Place(f64.From(which))]
+    }
+}
+
+/// What happened so far, one number for each deed. A page keeps them, so that a long journey can go on another day.
+extern c fn Tell(room *void, deed i32) f64 as one_tell {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        return (*now).Deeds[web.Place(f64.From(deed))] if deed >= 0 && deed < 40 else 0.0
+    }
+}
+
+/// Gives back a number that Tell gave.
+extern c fn Recall(room *void, deed i32, value f64) void as one_recall {
+    if deed < 0 || deed > 39 || value != value { return }
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const now = (*g).Now
+        (*now).Deeds[web.Place(f64.From(deed))] = value
+        if deed == 1 && value > 0.0 { (*now).Horde = 61 }
+        if deed == 5 && value > 0.0 { (*(*g).Level).Switch((*now).WallIds[0], false) }
+        if deed == 17 { (*now).Dark = value }
+    }
+}
+
+/// What happened since the last call, one bit for each: 1 a light, 2 a blow, 4 a fist on the ground, 8 a new form, 16 a portal, 32 a hurt, 64 a
+/// bell, 128 a wound of the guardian, 256 a lost one, 512 a jump, 1024 the vortex.
+extern c fn Listen(room *void) i32 as one_listen {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        const heard = (*now).Heard
+        (*now).Heard = 0
+        return heard
+    }
+}
+
+/// The land around the hero, for the music. Eight more says that a guardian is near.
+extern c fn Around(room *void) i32 as one_around {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        const at = (*now).Body.At
+        var land = 0
+        var i usize = 0
+        const here = mostOf(shares(at.X, at.Z))
+        while i < here {
+            i += 1
+            land += 1
+        }
+        return land + (8 if (*now).Boss.Shape > 0 && flat(at, (*now).Boss.Body.At) < 40.0 else 0)
+    }
+}
+
+fn hear(&g Now, sound_ i32) void { g.Heard = g.Heard | sound_ }
+
+/// Moves the hero for a test or a picture.
+extern c fn Bring(room *void, x f64, y f64, z f64, force f64) void as one_bring {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const now = (*pointerCast<*Game>(room)).Now
+        (*now).Body.At = v(x, y, z)
+        (*now).Force = force
+    }
+}
+
+/// What the player asks for in a frame.
+struct Hands {
+    Side f64
+    Ahead f64
+    Turn f64
+    Look f64
+}
+
+extern c fn Frame(
+    room *void, s *web.Scene, t *web.Stage, c *web.Clay, p *web.Paper, seconds f64, side f64, ahead f64, turn f64, look f64, w i32, h i32, scale f64
+) void as one_frame {
+    // SAFETY: The host owns the tables for the whole program and gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const now = (*g).Now
+        const level = (*g).Level
+        const husks = (*g).Husks
+        const bits = (*g).Bits
+        const glints = (*g).Glints
+        const bodies = (*g).Bodies
+        const talk = (*g).Talk
+        const facts = (*g).Facts
+        const calm = converse(&*now, &*talk, &*facts, seconds)
+        change(&*now, bodies, &*bits)
+        const cells = bodyOf(bodies, (*now).Shape)
+        const foe = bodyOf(bodies, (*now).Boss.Shape)
+        step(&*now, &*level, &*husks, &*bits, &*glints, *cells, Hands { Side = 0.0 if calm else side Ahead = 0.0 if calm else ahead Turn = turn Look = look }, math.Least(seconds, 0.05))
+        // One part of the world gets the skin that its distance asks for.
+        const land = (*now).Land
+        const atlas = *(*g).Atlas
+        var seen = (*now).StillAt if (*now).Still else (*now).Body.At
+        // The village gets its small cubes back before the camera arrives there.
+        if (*now).Scene == 2 && (*now).SceneAt > 3.0 { seen = village() }
+        discard explore(land, atlas, &*s, &*c, seen)
+        draw(&*now, *level, &*husks, &*bits, *glints, *cells, *foe, &*s, seconds)
+        web.Show(&*t, &*s)
+        web.Blank(&*p, w, h, scale)
+        words(&*now, &*p, f64.From(w) / scale, f64.From(h) / scale)
+        web.Print(&*t, &*p)
+    }
+}
+
+fn cubeGait() actors.Gait { actors.Gait { Pace = 7.4 Leap = 2.35 Step = 1.05 Radius = 0.42 Tall = 0.9 Air = 0.55 Gravity = 24.0 Turn = 16.0 } }
+
+fn golemGait() actors.Gait { actors.Gait { Pace = 5.6 Leap = 2.6 Step = 1.05 Radius = 1.0 Tall = 3.6 Air = 0.4 Gravity = 26.0 Turn = 7.0 } }
+
+fn huskGait() actors.Gait { actors.Gait { Pace = 4.3 Leap = 1.4 Step = 1.05 Radius = 0.36 Tall = 1.1 Turn = 8.0 } }
+
+fn isForm(&g Now) bool { g.Left > 0.0 }
+
+fn isGolem(&g Now) bool { g.Left > 0.0 && g.Shape == 1 }
+
+fn flat(a math.Vec3, b math.Vec3) f64 { math.Root((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z)) }
+
+fn step(
+    &g Now, &level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>, &glints actors.List<Glint>, cells actors.List<Cell>, hands Hands, dt f64
+) void {
+    g.Clock += dt
+    g.Eye.Turn(-hands.Turn, hands.Look)
+    g.Hurt = math.Most(g.Hurt - dt * 1.6, 0.0)
+    g.Shake = math.Most(g.Shake - dt * 1.8, 0.0)
+    g.Dash = math.Most(g.Dash - dt, 0.0)
+    if g.Hurt == 0.0 { g.Health = math.Least(g.Health + dt * 0.05, 1.0) }
+    const still_ = g.Talking || g.Scene > 0
+    const wish = g.Eye.Wish(hands.Side, hands.Ahead)
+    if g.Jump {
+        if g.Body.Grounded { hear(&g, 512) }
+        flap(&g)
+        g.Body.Jump()
+    }
+    powers(&g, &level, &husks, &bits, cells, dt)
+    var gait = gaitOf(g.Shape if isForm(&g) else 0, g.Body.At.Y < tide() + 0.2)
+    if g.Dash > 0.0 { gait.Pace = 26.0 if isForm(&g) && g.Shape == 4 else 15.0 }
+    if isGolem(&g) && (g.Built < 0.95 || g.Blow >= 0.0) { gait.Pace = 0.6 }
+    const before = g.Body.At
+    g.Body.Move(level, gait, wish, dt)
+    soar(&g)
+    g.Body.At.X = math.Clamp(g.Body.At.X, -250.0, 250.0)
+    g.Body.At.Z = math.Clamp(g.Body.At.Z, -250.0, 250.0)
+    const gone = flat(before, g.Body.At)
+    rolling(&g, gone, dt)
+    g.High += (g.Body.At.Y - g.High) * math.Ease(14.0, dt)
+    if g.Body.Grounded && g.Body.At.Y > 3.9 && !isForm(&g) && under_(&g) != 15 { g.Safe = g.Body.At }
+    // The sea gives the hero back.
+    const under = kindAt(g.Land, cellAt(g.Body.At.X), math.Whole(math.Floor(g.Body.At.Y - 0.1)), cellAt(g.Body.At.Z))
+    if under == 15 && g.Body.Grounded && !(isForm(&g) && g.Shape == 4) && g.Hurt < 0.35 {
+        g.Health -= 0.2
+        g.Hurt = 1.0
+        g.Body.Throw(v(0.0, 9.0, 0.0))
+    }
+    if g.Body.At.Y < tide() - 1.5 || g.Health <= 0.0 {
+        g.Body.At = math.Add(g.Safe, v(0.0, 1.0, 0.0))
+        g.Body.Speed = none()
+        g.Health = 1.0
+        g.Hurt = 0.5
+    }
+    if g.Dash > 0.0 { dashed(&g, &husks, &bits) }
+    collect(&g, &glints, &bits)
+    if !still_ {
+        tale(&g, &husks, &bits)
+        wonders(&g, level, &husks, &bits, dt)
+        portals(&g, dt)
+        guard(&g, level, &husks, &bits, dt)
+    }
+    g.NewsLeft = math.Most(g.NewsLeft - dt, 0.0)
+    g.Deeds[17] = g.Dark
+    storm(&g, &husks, &bits, dt)
+    haunt(&g, level, &husks, dt)
+    fall(&g, &bits, dt)
+    g.Strike = false
+    g.Jump = false
+    g.Vortex = false
+}
+
+/// The kind of cube under the feet.
+fn under_(&g Now) i32 { kindAt(g.Land, cellAt(g.Body.At.X), math.Whole(math.Floor(g.Body.At.Y - 0.1)), cellAt(g.Body.At.Z)) }
+
+/// Runs talks and scenes. Says whether the hero has to stand still.
+fn converse(&g Now, &talk actors.Talk, &facts actors.Facts, dt f64) bool {
+    const go = g.Speak || g.Strike || g.Jump
+    if g.Scene > 0 {
+        g.SceneAt += dt
+        if g.Scene == 2 && g.SceneAt >= 6.0 { homecoming(&g, dt) }
+        if g.Scene == 1 && go || g.SceneAt > sceneLong(g.Scene) {
+            const ended = g.Scene == 2
+            g.Scene = 0
+            g.SceneAt = 0.0
+            did(&g, 16)
+            if ended {
+                g.Body.At = math.Add(village(), v(0.0, 0.2, -9.0))
+                g.High = g.Body.At.Y
+                g.Dark = 0.0
+            }
+        }
+        quiet(&g)
+        return true
+    }
+    if talk.Open {
+        if go { talk.Next(&facts) }
+    } else {
+        // The voice in the ice speaks once, when its guardian is gone.
+        if has(&g, 12) && !has(&g, 39) && g.Boss.Shape == 0 && g.Body.Grounded && !isForm(&g) {
+            did(&g, 39)
+            discard talk.Start("voice", &facts)
+        } else {
+            const who = listener(&g)
+            if g.Speak && who >= 0 {
+                informed(&g, &facts)
+                discard talk.Start(person(who).Page, &facts)
+            }
+        }
+    }
+    g.Talking = talk.Open
+    g.Speaker = text.Copy(talk.Speaker)
+    g.Said = text.Copy(talk.Words)
+    if g.Talking || g.Speak { quiet(&g) }
+    g.Talking
+}
+
+/// Forgets what the player pressed.
+/// In the end the cube stands in front of the Heart and rolls up the steps. If the lost ones stay in its place, it rolls out of the village.
+fn homecoming(&g Now, dt f64) void {
+    const t = g.SceneAt
+    const free = g.Deeds[15] > 1.5
+    const up = 9.0 * math.Smooth(12.5, 16.5, t)
+    const out = 26.0 * math.Smooth(22.5, 32.0, t) if free else 0.0
+    const at = math.Add(village(), v(0.0, 0.0, up - 9.0 - out))
+    const gone = math.Least(flat(g.Body.At, at), 1.0)
+    if isForm(&g) {
+        g.Left = 0.0
+        g.Built = 0.0
+    }
+    g.Body.At = v(at.X, floorAt(g.Land, v(at.X, 15.0, at.Z)), at.Z)
+    g.Body.Speed = none()
+    g.Body.Yaw = 3.1415927 if out > 0.0 else 0.0
+    if t < 6.2 { g.High = g.Body.At.Y }
+    g.Dark = 0.0
+    if gone < 1.0 { g.Roll += gone / 0.84 * 1.5707963 }
+}
+
+fn quiet(&g Now) void {
+    g.Speak = false
+    g.Strike = false
+    g.Jump = false
+    g.Vortex = false
+    g.Want = 0
+}
+
+/// The cube turns over its edges as far as it goes. At rest it comes down on a side.
+fn rolling(&g Now, gone f64, dt f64) void {
+    const quarter = 1.5707963
+    if gone > 0.002 {
+        g.Roll += gone / 0.84 * quarter
+        g.Stride += gone * 1.35
+    } else {
+        const goal = math.Floor(g.Roll / quarter + 0.5) * quarter
+        g.Roll += (goal - g.Roll) * math.Ease(16.0, dt)
+    }
+    const pace = math.Clamp(gone / math.Most(dt, 0.001) / 5.0, 0.0, 1.0)
+    g.Pace += (pace - g.Pace) * math.Ease(9.0, dt)
+}
+
+fn powers(&g Now, &level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>, cells actors.List<Cell>, dt f64) void {
+    if isForm(&g) {
+        g.Built = math.Least(g.Built + dt / 1.35, 1.0)
+        g.Left -= dt
+        g.Force = math.Most(g.Force - dt * (0.012 if g.Shape == 3 else 0.028), 0.0)
+        if g.Left <= 0.0 || g.Force == 0.0 { crumble(&g, &bits, cells) }
+    }
+    if g.Vortex && has(&g, 1) && g.Storm < 0.0 && g.Force >= 0.2 {
+        g.Force -= 0.2
+        g.Dark = math.Least(g.Dark + 0.12, 1.0)
+        g.Storm = 0.0
+        hear(&g, 1024)
+        const yaw = g.Eye.Yaw
+        g.StormAt = math.Add(g.Body.At, v(math.Sine(yaw) * 6.0, 0.0, math.Cosine(yaw) * 6.0))
+        g.StormAt.Y = math.Most(floorAt(g.Land, math.Add(g.StormAt, v(0.0, 2.5, 0.0))), g.Body.At.Y)
+    }
+    if g.Strike {
+        if isGolem(&g) {
+            if g.Blow < 0.0 && g.Built > 0.95 { g.Blow = 0.0 }
+        } else {
+            if g.Dash == 0.0 {
+                hear(&g, 2)
+                g.Dash = 0.42 if isForm(&g) && g.Shape == 4 else 0.26
+                const yaw = g.Body.Yaw
+                g.Body.Speed = v(math.Sine(yaw) * 15.0, g.Body.Speed.Y, math.Cosine(yaw) * 15.0)
+            }
+        }
+    }
+    if g.Blow >= 0.0 {
+        const was = g.Blow
+        g.Blow += dt / 0.95
+        if was < 0.58 && g.Blow >= 0.58 { slam(&g, &level, &husks, &bits) }
+        if g.Blow >= 1.0 { g.Blow = -1.0 }
+    }
+}
+
+/// Every cube of the golem leaves the ground somewhere around the hero.
+fn summon(&g Now, cells actors.List<Cell>) void {
+    g.Left = lasts(g.Shape)
+    hear(&g, 8)
+    g.Built = 0.0
+    g.Blow = -1.0
+    g.Shake = 0.5
+    var i usize = 0
+    var n = 0
+    while i < cells.Len() && i < most() {
+        const turn = 2.3999632 * f64.From(n)
+        const far = 3.0 + 5.5 * web.Hash(n, 41)
+        var at = math.Add(g.Body.At, v(math.Sine(turn) * far, 3.0, math.Cosine(turn) * far))
+        at.Y = floorAt(g.Land, at) - 0.4
+        if at.Y < g.Body.At.Y - 6.0 { at.Y = g.Body.At.Y - 1.0 }
+        // SAFETY: The loop stays below `most`.
+        unsafe {
+            *(g.From + i) = at
+            *(g.Was + i) = web.Moved(at)
+        }
+        i += 1
+        n += 1
+    }
+}
+
+fn wasAt(&g Now, i usize) web.Rigid {
+    // SAFETY: Callers stay below `most`.
+    unsafe { return *(g.Was + i) }
+}
+
+fn fromAt(&g Now, i usize) math.Vec3 {
+    // SAFETY: Callers stay below `most`.
+    unsafe { return *(g.From + i) }
+}
+
+/// The golem falls apart into its cubes, and the hero stands alone again.
+fn crumble(&g Now, &bits actors.List<Bit>, cells actors.List<Cell>) void {
+    var i usize = 0
+    var n = 0
+    while i < cells.Len() && i < most() {
+        const was = wasAt(&g, i)
+        const out = math.Subtract(was.T, g.Body.At)
+        const push = v(out.X * 1.4, 1.5 + 2.5 * web.Hash(n, 51), out.Z * 1.4)
+        shed(&bits, was.T, push, cells[i].Size, cells[i].Tint, cells[i].Glow, 1.6 + web.Hash(n, 52), n)
+        i += 1
+        n += 1
+    }
+    g.Left = 0.0
+    g.Built = 0.0
+    g.Blow = -1.0
+    g.Shake = 0.35
+}
+
+fn shed(&bits actors.List<Bit>, at math.Vec3, speed math.Vec3, size f64, tint math.Vec3, glow math.Vec3, life f64, seed i32) void {
+    if bits.Len() >= 900 { return }
+    const spin = v(9.0 * (web.Hash(seed, 61) - 0.5), 9.0 * (web.Hash(seed, 62) - 0.5), 9.0 * (web.Hash(seed, 63) - 0.5))
+    bits.Push(Bit { At = at Speed = speed Spin = spin Size = size Tint = tint Glow = glow Life = life Was = web.Join(web.Moved(at), web.Grown(size)) })
+}
+
+/// Both fists hit the ground: the ground jumps, empty ones break and so does a cracked wall.
+fn slam(&g Now, &level actors.Level, &husks actors.List<Husk>, &bits actors.List<Bit>) void {
+    const yaw = g.Body.Yaw
+    const at = math.Add(g.Body.At, v(math.Sine(yaw) * 2.0, 0.0, math.Cosine(yaw) * 2.0))
+    g.Shake = 1.0
+    hear(&g, 4)
+    hit(&g, &husks, &bits, at, 5.2, 1.0)
+    wound(&g, &bits, at, 5.2, 3.0)
+    var i = 0
+    while i < 46 {
+        const turn = 0.1366 * f64.From(i)
+        const pace = 5.0 + 4.0 * web.Hash(i, 71)
+        const spot = math.Add(at, v(math.Sine(turn) * 1.2, 0.2, math.Cosine(turn) * 1.2))
+        shed(&bits, spot, v(math.Sine(turn) * pace, 3.0 + 4.0 * web.Hash(i, 72), math.Cosine(turn) * pace), 0.14 + 0.22 * web.Hash(i, 73), stone(0.7), none(), 1.1, i)
+        i += 1
+    }
+    if !has(&g, 5) && flat(at, gate()) < 7.5 {
+        did(&g, 5)
+        level.Switch(g.WallIds[0], false)
+        i = 0
+        while i < 192 {
+            const cube = wallCube(i)
+            const push = v((cube.X - at.X) * 1.0, 2.0 + 6.0 * web.Hash(i, 74), 7.0 + 7.0 * web.Hash(i, 75))
+            shed(&bits, cube, push, 0.98, stone(0.6 + 0.4 * web.Hash(i, 76)), none(), 2.0 + web.Hash(i, 77), i)
+            i += 1
+        }
+    }
+}
+
+fn wallCube(i i32) math.Vec3 { math.Add(gate(), v(f64.From(i % 12) - 5.5, f64.From(i / 12 % 8) + 0.5, f64.From(i / 96) - 0.5)) }
+
+/// Breaks the empty ones around a place. With a throw, the others fly.
+fn hit(&g Now, &husks actors.List<Husk>, &bits actors.List<Bit>, at math.Vec3, reach f64, throw_ f64) void {
+    var i usize = 0
+    while i < husks.Len() {
+        const spot = husks[i].Body.At
+        if flat(spot, at) < reach && math.Magnitude(spot.Y - at.Y) < 3.0 && husks[i].Drawn == 0.0 {
+            scatterHusk(&bits, spot, at, 5.0 + 4.0 * throw_, husks[i].Seed)
+            g.Shake = math.Most(g.Shake, 0.35)
+            husks.Remove(i)
+        } else { i += 1 }
+    }
+}
+
+fn dashed(&g Now, &husks actors.List<Husk>, &bits actors.List<Bit>) void {
+    const at = g.Body.At
+    const strong = isForm(&g) && g.Shape == 4
+    hit(&g, &husks, &bits, at, 2.6 if strong else 1.5, 0.6 if strong else 0.0)
+    wound(&g, &bits, at, 1.8 if strong else 0.9, 2.0 if strong else 1.0)
+}
+
+fn scatterHusk(&bits actors.List<Bit>, spot math.Vec3, from math.Vec3, force f64, seed i32) void {
+    const way = math.Unit(math.Add(math.Subtract(spot, from), v(0.0, 0.2, 0.01)))
+    var n = seed * 7
+    for part in husk() {
+        const push = v((way.X + web.Hash(n, 81) - 0.5) * force, 2.5 + 4.0 * web.Hash(n, 82), (way.Z + web.Hash(n, 83) - 0.5) * force)
+        shed(&bits, math.Add(spot, part.At), push, part.Size, part.Tint, part.Glow, 1.3 + web.Hash(n, 84), n)
+        n += 1
+    }
+}
+
+fn collect(&g Now, &glints actors.List<Glint>, &bits actors.List<Bit>) void {
+    const reach = 2.8 if isForm(&g) else 1.4
+    var i usize = 0
+    while i < glints.Len() {
+        const at = glints[i].At
+        if !glints[i].Gone && flat(at, g.Body.At) < reach && math.Magnitude(at.Y - g.Body.At.Y) < 2.6 {
+            glints[i].Gone = true
+            hear(&g, 1)
+            g.Force = math.Least(g.Force + 0.07, 1.0)
+            var n = 0
+            while n < 5 {
+                shed(&bits, at, v(3.0 * (web.Hash(n, 91) - 0.5), 3.0 + web.Hash(n, 92) * 2.0, 3.0 * (web.Hash(n, 93) - 0.5)), 0.09, orange(), v(5.0, 1.5, 0.2), 0.7, n + glints[i].Seed)
+                n += 1
+            }
+        }
+        i += 1
+    }
+}
+
+/// The two cubes with a power, and the horde that waits in the canyon.
+fn tale(&g Now, &husks actors.List<Husk>, &bits actors.List<Bit>) void {
+    if !has(&g, 0) && flat(g.Body.At, quarry()) < 1.6 {
+        did(&g, 0)
+        g.Force = 1.0
+        const news = "The cube of the stone. Tap Golem to wake it" if g.Touch else "The cube of the stone. Press 1 to become a golem"
+        tell(&g, news)
+        g.Shake = 0.6
+    }
+    if !has(&g, 1) && has(&g, 0) && flat(g.Body.At, darkPlace()) < 1.8 {
+        did(&g, 1)
+        const news = "The dark cube. Tap Vortex in the middle of them" if g.Touch else "The dark cube. Press R in the middle of them"
+        tell(&g, news)
+        g.Force = 1.0
+        g.Shake = 0.8
+        g.Horde = 1
+    }
+    if g.Horde > 0 && g.Horde <= 60 && math.Whole(g.Clock * 14.0) % 2 == 0 && husks.Len() < 60 {
+        const turn = 2.3999632 * f64.From(g.Horde)
+        call(&husks, math.Add(canyon(), v(11.0 * math.Sine(turn), 0.0, 11.0 * math.Cosine(turn))), g.Horde + 20, true)
+        g.Horde += 1
+    }
+    if g.Horde > 60 && !has(&g, 6) && nobodyLeft(&husks, canyon()) {
+        did(&g, 6)
+        g.Force = 1.0
+    }
+}
+
+/// Whether no empty one is awake around a place. The others of the world do not count.
+fn nobodyLeft(&husks actors.List<Husk>, at math.Vec3) bool {
+    var i usize = 0
+    while i < husks.Len() {
+        if husks[i].Awake && flat(husks[i].Body.At, at) < 40.0 { return false }
+        i += 1
+    }
+    true
+}
+
+fn darkPlace() math.Vec3 { math.Add(canyon(), v(0.0, 0.0, 2.0)) }
+
+/// The vortex lifts the empty ones, turns them faster and faster around itself, breaks them and at last throws everything out again.
+fn storm(&g Now, &husks actors.List<Husk>, &bits actors.List<Bit>, dt f64) void {
+    if g.Storm < 0.0 { return }
+    const was = g.Storm
+    g.Storm += dt
+    const eye = math.Add(g.StormAt, v(0.0, 3.2, 0.0))
+    const strong = math.Smooth(0.0, 0.8, g.Storm)
+    var i usize = 0
+    while i < husks.Len() {
+        const at = husks[i].Body.At
+        const far = flat(at, g.StormAt)
+        if g.Storm < stormLong() && far < 13.0 * strong {
+            husks[i].Drawn = math.Least(husks[i].Drawn + dt * 0.55, 1.0)
+            const k = husks[i].Drawn
+            const angle = math.Angle(at.X - g.StormAt.X, at.Z - g.StormAt.Z) + dt * (1.2 + 5.5 * k)
+            const r = far - dt * (1.2 + 5.0 * k)
+            husks[i].Turn += dt * (2.0 + 9.0 * k)
+            if r < 1.1 {
+                scatterHusk(&bits, at, eye, 1.0, husks[i].Seed)
+                g.Shake = math.Most(g.Shake, 0.25)
+                husks.Remove(i)
+                continue
+            }
+            husks[i].Body.At = v(g.StormAt.X + math.Sine(angle) * r, at.Y + (g.StormAt.Y + 1.0 + 2.6 * k - at.Y) * math.Ease(2.5, dt), g.StormAt.Z + math.Cosine(angle) * r)
+        }
+        i += 1
+    }
+    i = 0
+    while i < bits.Len() {
+        const to = math.Subtract(eye, bits[i].At)
+        const far = math.Length(to)
+        if g.Storm < stormLong() && far < 14.0 {
+            const pull = math.Scale(to, 26.0 * strong / math.Most(far, 1.0))
+            const round = v(-to.Z, 0.0, to.X)
+            const by = math.Scale(math.Add(pull, math.Scale(round, 9.0 / math.Most(far, 1.0))), dt)
+            bits[i].Speed = math.Add(math.Scale(bits[i].Speed, 1.0 - 1.4 * dt), math.Add(by, v(0.0, 18.0 * dt, 0.0)))
+            bits[i].Life = math.Most(bits[i].Life, 0.6)
+        }
+        i += 1
+    }
+    if was < stormLong() && g.Storm >= stormLong() {
+        g.Shake = 1.4
+        const centre = g.StormAt
+        hit(&g, &husks, &bits, centre, 9.0, 1.0)
+        wound(&g, &bits, centre, 7.0, 3.0)
+        i = 0
+        while i < husks.Len() {
+            husks[i].Drawn = 0.0
+            i += 1
+        }
+        i = 0
+        while i < bits.Len() {
+            const out = math.Subtract(bits[i].At, eye)
+            const far = math.Length(out)
+            if far < 14.0 {
+                bits[i].Speed = math.Add(math.Scale(out, 17.0 / math.Most(far, 0.6)), v(0.0, 5.0, 0.0))
+                bits[i].Life = 1.7
+            }
+            i += 1
+        }
+        var n = 0
+        while n < 90 {
+            const turn = 2.3999632 * f64.From(n)
+            const h = 1.0 - 2.0 * (f64.From(n) + 0.5) / 90.0
+            const flat_ = math.Root(1.0 - h * h)
+            const way = v(math.Sine(turn) * flat_, h, math.Cosine(turn) * flat_)
+            shed(&bits, math.Add(eye, way), math.Scale(way, 13.0 + 8.0 * web.Hash(n, 95)), 0.16 + 0.24 * web.Hash(n, 96), v(0.05, 0.02, 0.10), v(1.1, 0.25, 2.6) if n % 3 == 0 else none(), 1.2, n)
+            n += 1
+        }
+    }
+    if g.Storm > stormLong() + 0.6 { g.Storm = -1.0 }
+}
+
+fn stormLong() f64 { 4.2 }
+
+/// The empty ones come for the hero, keep apart from each other and hit.
+fn haunt(&g Now, level actors.Level, &husks actors.List<Husk>, dt f64) void {
+    const gait = huskGait()
+    var i usize = 0
+    while i < husks.Len() {
+        const at = husks[i].Body.At
+        const far = flat(at, g.Body.At)
+        if far > 60.0 {
+            husks[i].Awake = false
+            i += 1
+            continue
+        }
+        if far < 13.0 { husks[i].Awake = true }
+        if husks[i].Drawn > 0.0 && g.Storm >= 0.0 {
+            i += 1
+            continue
+        }
+        husks[i].Drawn = 0.0
+        husks[i].Rest = math.Most(husks[i].Rest - dt, 0.0)
+        var wish = none()
+        if husks[i].Awake && far < 45.0 {
+            const to = math.Subtract(g.Body.At, at)
+            wish = math.Scale(v(to.X, 0.0, to.Z), 1.0 / math.Most(far, 0.01))
+            if far < 1.0 { wish = none() }
+        }
+        var k usize = 0
+        while k < husks.Len() {
+            if k != i {
+                const gap = math.Subtract(at, husks[k].Body.At)
+                const near = gap.X * gap.X + gap.Z * gap.Z
+                if near < 1.3 { wish = math.Add(wish, v(gap.X * (1.3 - near), 0.0, gap.Z * (1.3 - near))) }
+            }
+            k += 1
+        }
+        if husks[i].Awake || math.Length(wish) > 0.05 || !husks[i].Body.Grounded { husks[i].Body.Move(level, gait, wish, dt) }
+        if far < 1.35 && math.Magnitude(at.Y - g.Body.At.Y) < 1.6 && husks[i].Rest == 0.0 && g.Dash == 0.0 {
+            husks[i].Rest = 1.1
+            const harm = 0.03 if isGolem(&g) else 0.12
+            g.Health -= harm
+            hear(&g, 32)
+            g.Hurt = 1.0
+        }
+        if at.Y < tide() - 2.0 { husks.Remove(i) } else { i += 1 }
+    }
+}
+
+fn fall(&g Now, &bits actors.List<Bit>, dt f64) void {
+    var i usize = 0
+    while i < bits.Len() {
+        bits[i].Life -= dt
+        if bits[i].Life <= 0.0 {
+            bits.Remove(i)
+            continue
+        }
+        var speed = bits[i].Speed
+        speed.Y -= 18.0 * dt
+        var at = math.Add(bits[i].At, math.Scale(speed, dt))
+        const floor = floorAt(g.Land, math.Add(bits[i].At, v(0.0, 0.3, 0.0))) + bits[i].Size * 0.5
+        if at.Y < floor && speed.Y < 0.0 && at.Y > floor - 2.0 {
+            at.Y = floor
+            speed = v(speed.X * 0.6, -speed.Y * 0.34, speed.Z * 0.6)
+            bits[i].Spin = math.Scale(bits[i].Spin, 0.55)
+        }
+        bits[i].Speed = speed
+        bits[i].At = at
+        const spin = bits[i].Spin
+        bits[i].Turn = math.Add(bits[i].Turn, math.Scale(spin, dt))
+        i += 1
+    }
+}

@@ -1,0 +1,10 @@
+format foundation.package/v1
+name strata.one
+version 0.6.0
+language 1
+native_library c
+native_name one
+source src
+dependency strata.actors 0.6.0 path ../../actors
+dependency strata.math 0.6.0 path ../../math
+dependency strata.web 0.6.0 path ../../web
