@@ -774,7 +774,8 @@ fn thing(&st Studio, i usize, x f64, y f64, w f64) f64 {
         pen += 34.0
         discard write(&st.Kit, x, pen + 10.0, 12.0, "The film moves it by itself.", grey(6))
         discard write(&st.Kit, x, pen + 26.0, 12.0, "What you change is added to that.", grey(6))
-        if t.Alone == 0 && reachOf(t.Shape) == 0.0 {
+        const here = indexOf(&st.Shown, id)
+        if t.Alone == 0 && reachOf(t.Shape) == 0.0 && here != 400 && st.Pieces[here] > 1.0 {
             discard write(&st.Kit, x, pen + 48.0, 12.0, "Press it again in the view to", grey(6))
             discard write(&st.Kit, x, pen + 64.0, 12.0, "take one piece alone.", grey(6))
             pen += 38.0

@@ -261,7 +261,13 @@ fn focus(&st Studio) void {
     st.Through = 0
 }
 
+/// Turns around what lies ahead. In a film or a level in code, which has walls, the head turns where it is.
 fn swing(&st Studio, dx f64, dy f64) void {
+    if st.Reel == 2 || st.Reel == 1 && st.MarkCount == 0 {
+        st.Yaw = st.Yaw - dx * 0.0035
+        st.Pitch = math.Clamp(st.Pitch - dy * 0.0035, -1.55, 1.55)
+        return
+    }
     const aim_ = math.Add(st.Eye, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far))
     st.Yaw = st.Yaw - dx * 0.006
     st.Pitch = math.Clamp(st.Pitch - dy * 0.006, -1.55, 1.55)

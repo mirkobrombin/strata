@@ -46,7 +46,9 @@ struct Studio {
     /// Where the piece that the hand met last stands in the film in code.
     Met math.Vec3
     /// The middle of each marked part of the film in code, and how far it reaches.
-    Heart [400][4]f64
+    Heart [400] [4]f64
+    /// How many pieces of each part the film shows.
+    Pieces [400]f64
     /// What the hand pulls in the picture: 0 nothing, 1 to 3 an axis, 4 to 6 a plane, 7 the middle and 8 a box around things.
     Grip i32
     GripOver i32

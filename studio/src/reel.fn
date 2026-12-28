@@ -192,6 +192,7 @@ fn unreel(&st Studio, &s web.Scene) void {
         if st.Shown.Things[at].Kind != reelKind() || st.Shown.Things[at].Alone == 1 { continue }
         const found = web.Middle(&s, st.Shown.Things[at].Shape + 1)
         st.Mid[at] = v(found[0], found[1], found[2])
+        st.Pieces[at] = found[3]
         if found[3] == 0.0 { st.Seen[at] = 0 }
     }
     // A piece that was taken out of its part gets a group of its own, and goes along with the part.
