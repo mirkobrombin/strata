@@ -1,5 +1,0 @@
-format foundation.lock/v1
-root strata.actors 0.6.0
-target linux
-package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../math
-edge strata.actors strata.math
