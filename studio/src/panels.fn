@@ -219,14 +219,17 @@ fn scenery(&st Studio, &s web.Scene) void {
     const did = sense(&st.Kit, 1, x, y, w, h)
     const grip = st.Grip
     if st.Kit.Press && st.Kit.Held == 1 {
-        if st.GripOver > 0 { grab(&st, &s) } else { st.Grip = 0 if st.Kit.Touch else 8 }
+        if st.GripOver > 0 { grab(&st, &s) } else { st.Grip = 8 if st.Kit.Shift else 0 }
         st.Orbit = 3 if st.Grip == 0 else 0
     }
     if did == 2 && st.Kit.Dragged {
         const dx = st.Kit.MoveX
         const dy = st.Kit.MoveY
         if grip > 0 && grip < 8 { pull(&st, &s) }
-        if st.Orbit == 3 && st.Through == 0 { swing(&st, dx, dy) }
+        if st.Orbit == 3 {
+            st.Through = 0
+            swing(&st, dx, dy)
+        }
         if grip == 8 {
             const left = math.Least(st.Kit.X, st.Kit.FromX)
             const top = math.Least(st.Kit.Y, st.Kit.FromY)
@@ -242,11 +245,15 @@ fn scenery(&st Studio, &s web.Scene) void {
         st.Grip = 0
         st.Orbit = 0
     }
-    if did == 1 && st.Kit.Wheel != 0.0 && st.Through == 0 {
+    if did == 1 && st.Kit.Wheel != 0.0 {
+        st.Through = 0
         const by = st.Kit.Wheel * 0.16
         nearer(&st, by)
     }
     if st.Doc.Count == 0 { discard write(&st.Kit, x + 24.0, y + h - 22.0, 13.0, "Pull a shape in here to begin", grey(8)) }
+    if st.Doc.Count > 0 && st.MarkCount == 0 && !st.Small && !st.Kit.Touch {
+        discard write(&st.Kit, x + 16.0, y + h - 16.0, 12.0, "Drag to look around. The wheel goes closer, the arrows fly.", grey(8))
+    }
     unclip(&st.Kit)
 }
 

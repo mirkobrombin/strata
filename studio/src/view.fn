@@ -21,15 +21,6 @@ fn aim(&st Studio, &s web.Scene) void {
     if camera == -1 {
         const time = st.Time
         camera = cameraAt(&st.Doc, time)
-        const on = indexOf(&st.Shown, camera)
-        if on != 400 {
-            // The free view goes on from here.
-            const m = upright(worldOf(&st.Shown, on))
-            st.Eye = m.T
-            st.Pitch = math.Clamp(math.Angle(-m.C.Y, math.Root(math.Most(0.0, 1.0 - m.C.Y * m.C.Y))), -1.55, 1.55)
-            st.Yaw = math.Angle(m.C.X, m.C.Z)
-            st.Far = 4.0
-        }
     }
     const at = indexOf(&st.Shown, camera)
     if at != 400 {
@@ -37,6 +28,12 @@ fn aim(&st Studio, &s web.Scene) void {
         s.Eye = m.T
         s.Frame = math.Axes { Side = m.A Up = m.B Ahead = math.Scale(m.C, -1.0) }
         s.Lens = lensOf(math.Clamp(st.Shown.Things[at].Strong, 5.0, 140.0))
+        if st.Mode != 0 return
+        // The free view goes on from here.
+        st.Eye = m.T
+        st.Pitch = math.Clamp(math.Angle(-m.C.Y, math.Root(math.Most(0.0, 1.0 - m.C.Y * m.C.Y))), -1.55, 1.55)
+        st.Yaw = math.Angle(m.C.X, m.C.Z)
+        st.Far = 4.0
         return
     }
     s.Eye = st.Eye
@@ -274,8 +271,10 @@ fn nearer(&st Studio, by f64) void {
     st.Far = next
 }
 
-/// Lets the keys carry the eye while the right button is held.
+/// Lets the keys carry the eye. It leaves the camera of the film.
 fn fly(&st Studio) void {
+    if !st.Keys[0] && !st.Keys[1] && !st.Keys[2] && !st.Keys[3] && !st.Keys[4] && !st.Keys[5] return
+    st.Through = 0
     const ahead = aheadOf(st.Yaw, st.Pitch)
     const frame = math.LookAlong(ahead)
     var go = v(0.0, 0.0, 0.0)

@@ -112,6 +112,7 @@ extern c fn Pinch(st *Studio, s *web.Scene, dx f64, dy f64, closer f64) void as 
     // SAFETY: The host owns the tables for the whole program.
     unsafe {
         if (*st).Mode == 0 {
+            (*st).Through = 0
             shift(&*st, &*s, dx, dy)
             nearer(&*st, closer)
         }
@@ -261,8 +262,8 @@ fn drive(&st Studio, &s web.Scene) void {
     if st.Orbit == 1 {
         st.Yaw = st.Yaw - dx * 0.0035
         st.Pitch = math.Clamp(st.Pitch - dy * 0.0035, -1.55, 1.55)
-        fly(&st)
     }
+    if st.Mode == 0 { fly(&st) }
     if st.Orbit == 2 { shift(&st, &s, dx, dy) }
     if st.Orbit == 3 && !st.Kit.Down { swing(&st, dx, dy) }
 }
