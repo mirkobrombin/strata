@@ -269,6 +269,54 @@ fn Measure(&p Paper, font i32, size f64, value String) f64 {
     wide / p.Scale
 }
 
+/// How wide the word is that starts at a byte of a text.
+fn word(&p Paper, font i32, size f64, value String, from u64) f64 {
+    var wide = 0.0
+    var at = from
+    const end = text.ByteLen(value)
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    while at < end {
+        const code = CodeAt(value, at)
+        if code[0] == 32 { break }
+        const i = letter(&p, font, pixels, code[0], noPath())
+        wide += Widen(p.Letters[i].Has[6])
+        const took = u64.From(code[1]) else { break }
+        at += took
+    }
+    wide / p.Scale
+}
+
+/// Writes a text between `x` and `x + wide`, with the foot of its first line at `y`. A word that does not fit goes to the
+/// next line, `line` further down. Returns the foot of the last line. With `draws` false it only says where that would be.
+fn Flow(&p Paper, x f64, y f64, wide f64, line f64, font i32, size f64, value String, color Tone, draws bool) f64 {
+    var pen = x
+    var foot = y
+    var at u64 = 0
+    var fresh = true
+    const end = text.ByteLen(value)
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    while at < end {
+        const code = CodeAt(value, at)
+        const from = pen
+        const long = word(&p, font, size, value, at) if fresh && code[0] != 32 else 0.0
+        if long > 0.0 && from > x && from + long > x + wide {
+            pen = x
+            foot += line
+        }
+        fresh = code[0] == 32
+        const start = pen
+        if draws {
+            pen = start + Glyph(&p, start, foot, font, size, code[0], color)
+        } else {
+            const i = letter(&p, font, pixels, code[0], noPath())
+            pen = start + Widen(p.Letters[i].Has[6]) / p.Scale
+        }
+        const took = u64.From(code[1]) else { return foot }
+        at += took
+    }
+    foot
+}
+
 /// Draws the sheet over the window.
 fn Print(&t Stage, &p Paper) void {
     if p.Count == 0 return
@@ -279,4 +327,19 @@ fn Print(&t Stage, &p Paper) void {
         list(&t, cString("pushP"), 1.0 / f64.From(p.W), 1.0 / f64.From(p.H), 0.0, 0.0)
         jsPaper(p.Items, math.Whole(Count(p.Count)), p.W, p.H)
     }
+}
+
+/// A box at the foot of the picture for somebody who speaks: the name, the words over as many lines as they need, and how to go on.
+fn Say(&p Paper, wide f64, high f64, speaker String, said String, hint String) void {
+    const box = math.Least(wide - 24.0, 720.0)
+    const left = (wide - box) * 0.5
+    const white = Hex(0xf6f1e8, 1.0)
+    const more = Flow(&p, 0.0, 0.0, box - 44.0, 26.0, 0, 18.0, said, white, false)
+    const tall = 102.0 + more
+    const top = high - tall - 20.0
+    Fill(&p, left, top, box, tall, 10.0, Hex(0x10131c, 0.88))
+    discard Write(&p, left + 22.0, top + 32.0, 1, 17.0, speaker, Hex(0xffb454, 1.0))
+    discard Flow(&p, left + 22.0, top + 62.0, box - 44.0, 26.0, 0, 18.0, said, white, true)
+    const long = Measure(&p, 0, 13.0, hint)
+    discard Write(&p, left + box - 22.0 - long, top + tall - 14.0, 0, 13.0, hint, Faint(white, 0.7))
 }

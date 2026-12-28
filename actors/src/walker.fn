@@ -1,0 +1,178 @@
+package strata.actors
+
+import strata.math
+
+/// How a body moves. Every kind of actor can have its own.
+struct Gait {
+    /// Meters per second.
+    Pace f64 = 4.0
+    /// Height of a jump, and of a step that needs no jump, in meters.
+    Leap f64 = 1.1
+    Step f64 = 0.4
+    Radius f64 = 0.32
+    Tall f64 = 1.7
+    /// Share of the steering that is left in the air.
+    Air f64 = 0.3
+    Gravity f64 = 19.6
+    /// How quickly the body turns towards where it goes.
+    Turn f64 = 12.0
+}
+
+/// A body that walks, climbs steps, jumps and falls.
+struct Walker {
+    /// The feet.
+    At math.Vec3
+    Speed math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    /// Direction of the body. Zero looks along Z.
+    Yaw f64 = 0.0
+    Grounded bool = false
+    /// Speed of the last landing, zero while nothing landed in this step.
+    Landed f64 = 0.0
+    /// Meters walked, for the steps of an animation or a sound.
+    Walked f64 = 0.0
+    /// The block under the feet. OnBlock is false in the air and on the ground.
+    Block usize = 0
+    OnBlock bool = false
+    air f64 = 0.0
+    wanted f64 = 0.0
+
+    /// Asks for a jump. It counts a little before the landing and a little after an edge.
+    fn Jump(&self) void { self.wanted = 0.14 }
+
+    /// Throws the body, as a hit or a spring does.
+    fn Throw(&self, by math.Vec3) void {
+        self.Speed = math.Add(self.Speed, by)
+        if by.Y > 0.0 {
+            self.Grounded = false
+            self.air = 1.0
+        }
+    }
+
+    /// Moves for a time. The wish is a direction on the ground, up to length one.
+    fn Move(&self, level Level, gait Gait, wish math.Vec3, seconds f64) void {
+        self.Landed = 0.0
+        var left = math.Least(seconds, 0.25)
+        while left > 0.0 {
+            const part = math.Least(left, 1.0 / 60.0)
+            self.move(level, gait, wish, part)
+            left -= part
+            if left < 0.0001 { break }
+        }
+    }
+
+    fn move(&self, level Level, gait Gait, wish math.Vec3, dt f64) void {
+        const size = math.Most(1.0, math.Root(wish.X * wish.X + wish.Z * wish.Z))
+        const goal = math.Scale(math.Vector(wish.X, 0.0, wish.Z), gait.Pace / size)
+        const ease = math.Ease(14.0 if self.Grounded else 14.0 * gait.Air, dt)
+        self.Speed.X += (goal.X - self.Speed.X) * ease
+        self.Speed.Z += (goal.Z - self.Speed.Z) * ease
+        self.air = 0.0 if self.Grounded else self.air + dt
+        self.wanted -= dt
+        if self.wanted > 0.0 && self.air < 0.12 {
+            self.Speed.Y = math.Root(2.0 * gait.Gravity * gait.Leap)
+            self.wanted = 0.0
+            self.air = 1.0
+            self.Grounded = false
+        }
+        const from = self.At
+        // A fast body goes in parts no longer than its own radius, so that it cannot pass through a wall.
+        const long = math.Root(self.Speed.X * self.Speed.X + self.Speed.Z * self.Speed.Z) * dt
+        const parts = math.Whole(math.Clamp(math.Floor(long / (gait.Radius * 0.8)) + 1.0, 1.0, 16.0))
+        const share = dt / f64.From(parts)
+        var i = 0
+        while i < parts {
+            self.pass(level, gait, share)
+            i += 1
+        }
+        const gone = math.Root((self.At.X - from.X) * (self.At.X - from.X) + (self.At.Z - from.Z) * (self.At.Z - from.Z))
+        if self.Grounded { self.Walked += gone }
+        if math.Root(wish.X * wish.X + wish.Z * wish.Z) > 0.05 {
+            self.Yaw += math.Wrap(math.Angle(wish.X, wish.Z) - self.Yaw) * math.Ease(gait.Turn, dt)
+        }
+    }
+
+    fn pass(&self, level Level, gait Gait, dt f64) void {
+        const step = gait.Step if self.Grounded else 0.05
+        const free = math.Vector(self.At.X + self.Speed.X * dt, self.At.Y, self.At.Z + self.Speed.Z * dt)
+        const at = level.Push(free, gait.Radius, gait.Tall, step)
+        const push = math.Subtract(at, free)
+        const long = math.Length(push)
+        if long > 0.00001 {
+            // What goes into the wall is lost, what goes along it stays.
+            const out = math.Scale(push, 1.0 / long)
+            const into = self.Speed.X * out.X + self.Speed.Z * out.Z
+            if into < 0.0 {
+                self.Speed.X -= out.X * into
+                self.Speed.Z -= out.Z * into
+            }
+        }
+        const fall = self.Speed.Y - gait.Gravity * dt
+        const roof = level.Ceiling(math.Vector(at.X, self.At.Y + gait.Tall, at.Z), gait.Radius, 4.0) - gait.Tall
+        var y = self.At.Y + fall * dt
+        self.Speed.Y = fall
+        if y > roof && fall > 0.0 {
+            y = math.Most(roof, self.At.Y)
+            self.Speed.Y = 0.0
+        }
+        const under = level.Standing(math.Vector(at.X, self.At.Y, at.Z), gait.Radius * 0.6, step)
+        // Feet stay on stairs and slopes on the way down.
+        const holds = self.Grounded && fall <= 0.0 && self.At.Y - under.At.Y < gait.Step
+        if y <= under.At.Y || holds {
+            if !self.Grounded { self.Landed = math.Most(self.Landed, -fall) }
+            y = under.At.Y
+            self.Speed.Y = 0.0
+            self.Grounded = true
+            self.Block = under.Block
+            self.OnBlock = under.Solid
+        } else {
+            self.Grounded = false
+            self.OnBlock = false
+        }
+        self.At = math.Vector(at.X, y, at.Z)
+    }
+}
+
+/// A camera at the eyes of a walker, or behind it.
+struct Eye {
+    Yaw f64 = 0.0
+    Pitch f64 = 0.0
+    /// Height of the eyes over the feet, and meters behind them. Zero looks through the eyes.
+    High f64 = 1.55
+    Behind f64 = 0.0
+    /// Meters to the right, for a look over the shoulder.
+    Side f64 = 0.0
+    near f64 = -1.0
+
+    /// Turns by angles in radians.
+    fn Turn(&self, yaw f64, pitch f64) void {
+        self.Yaw = math.Wrap(self.Yaw + yaw)
+        self.Pitch = math.Clamp(self.Pitch + pitch, -1.45, 1.45)
+    }
+
+    fn Ahead(self) math.Vec3 {
+        const flat = math.Cosine(self.Pitch)
+        math.Vector(math.Sine(self.Yaw) * flat, math.Sine(self.Pitch), math.Cosine(self.Yaw) * flat)
+    }
+
+    /// Direction on the ground for keys: how much to the right and how much ahead.
+    fn Wish(self, side f64, ahead f64) math.Vec3 {
+        const s = math.Sine(self.Yaw)
+        const c = math.Cosine(self.Yaw)
+        const frame = math.LookAlong(math.Vector(s, 0.0, c))
+        math.Add(math.Scale(frame.Side, side), math.Scale(frame.Ahead, ahead))
+    }
+
+    /// Place of the camera for a walker. Behind, it comes closer when a wall is in the way.
+    fn Place(&self, level Level, walker Walker, seconds f64) math.Vec3 {
+        const head = math.Add(walker.At, math.Vector(0.0, self.High, 0.0))
+        if self.Behind <= 0.0 { return head }
+        const frame = math.LookAlong(self.Ahead())
+        const back = math.Add(math.Scale(frame.Ahead, -self.Behind), math.Scale(frame.Side, self.Side))
+        const long = math.Length(back)
+        const way = math.Scale(back, 1.0 / long)
+        const free = math.Most(level.Ray(head, way, long + 0.25).Far - 0.25, 0.15)
+        // It jumps closer at once and goes back slowly.
+        if self.near < 0.0 || free < self.near { self.near = free } else { self.near += (free - self.near) * math.Ease(5.0, seconds) }
+        math.Add(head, math.Scale(way, self.near))
+    }
+}

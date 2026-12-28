@@ -1,0 +1,71 @@
+package strata.actors
+
+extern c fn take(size usize) *void as malloc
+
+extern c fn give(block *void) void as free
+
+/// Values in order that grow as needed, on the desktop and in a browser. It is read as `list[i]` and walked with `for`.
+@sequence(items, count)
+struct List<T> {
+    items *T
+    count usize
+    room usize
+
+    fn Len(self) usize { self.count }
+
+    fn Push(&self, $value T) void {
+        if self.count == self.room { self.grow(self.room * 2 + 8) }
+        // SAFETY: The block has room past the count.
+        unsafe { moveInto(self.items + self.count, $value) }
+        self.count += 1
+    }
+
+    /// Takes the last value away.
+    fn Pop(&self) Option<T> {
+        if self.count == 0 { return .None }
+        self.count -= 1
+        // SAFETY: The value was alive and the count no longer covers it.
+        unsafe { return .Some(moveFrom(self.items + self.count)) }
+    }
+
+    /// Takes a value away and puts the last one in its place.
+    fn Remove(&self, index usize) void {
+        if index >= self.count { panic("position past the end of the list") }
+        self.count -= 1
+        // SAFETY: Both slots are alive, and the last one is empty afterwards.
+        unsafe {
+            discard moveFrom(self.items + index)
+            if index != self.count { moveInto(self.items + index, moveFrom(self.items + self.count)) }
+        }
+    }
+
+    fn Clear(&self) void { while self.count > 0 { discard self.Pop() } }
+
+    fn grow(&self, room usize) void {
+        // SAFETY: Every value moves once into the new block, and the old block is given back empty.
+        unsafe {
+            const block = take(room * sizeOf<T>())
+            if isNull(block) { panic("out of memory") }
+            const fresh = pointerCast<*T>(block)
+            var i usize = 0
+            while i < self.count {
+                moveInto(fresh + i, moveFrom(self.items + i))
+                i += 1
+            }
+            if self.room > 0 { give(pointerCast<*void>(self.items)) }
+            self.items = fresh
+        }
+        self.room = room
+    }
+
+    fn drop(&self) void {
+        self.Clear()
+        // SAFETY: The block came from the C library and goes back once.
+        unsafe { if self.room > 0 { give(pointerCast<*void>(self.items)) } }
+    }
+}
+
+fn NewList<T>() List<T> {
+    // SAFETY: A list without room never reads its block.
+    unsafe { return List<T> { items = null<*T>() count = 0 room = 0 } }
+}

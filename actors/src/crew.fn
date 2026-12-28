@@ -1,0 +1,537 @@
+package strata.actors
+
+import strata.math
+
+/// What an actor is doing.
+enum Mood {
+    /// The game moves it with Lead. A player is like this.
+    Led
+    Stand
+    /// Walks around near its home.
+    Wander
+    /// Goes to a place and stands there.
+    Go
+    Follow
+    Chase
+    Flee
+    /// Is hitting its target.
+    Strike
+    Fallen
+}
+
+/// What an actor is like. Several actors can share one.
+struct Kind {
+    /// Actors of one team do not attack each other. Team 0 attacks nobody and nobody attacks it.
+    Team i32 = 0
+    Health f64 = 100.0
+    Gait Gait = Gait {}
+    /// Pace while it wanders.
+    Stroll f64 = 1.2
+    /// How far it sees, and the half angle of its view in radians. Closer than Near it notices everybody.
+    Sight f64 = 14.0
+    View f64 = 1.1
+    Near f64 = 2.0
+    /// How far it hits, how much that hurts, and how long it swings and rests, in seconds.
+    Reach f64 = 1.3
+    Harm f64 = 10.0
+    Swing f64 = 0.4
+    Rest f64 = 0.8
+    /// Below this share of its health it runs away.
+    Fear f64 = 0.0
+    /// Seconds until it gives up on somebody out of sight.
+    Patience f64 = 6.0
+    /// Meters around its home where it wanders.
+    Range f64 = 5.0
+}
+
+struct Actor {
+    Kind usize
+    Body Walker
+    Health f64
+    Mood Mood = Mood.Stand
+    /// What it does when nobody is in sight.
+    Habit Mood = Mood.Stand
+    Home math.Vec3
+    /// Whom it follows, hunts or flees from.
+    Target usize = 0
+    /// Seconds in this mood.
+    Clock f64 = 0.0
+    /// The game can hang a number of its own on an actor.
+    Tag i32 = 0
+    lost f64 = 0.0
+    rest f64 = 0.0
+    wish math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    goal math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    way [16]math.Vec3 = [math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }; 16]
+    ways usize = 0
+    turn usize = 0
+    plan f64 = 0.0
+    stuck f64 = 0.0
+
+    fn Alive(self) bool { self.Mood != Mood.Fallen }
+}
+
+/// Something that flies: an arrow, a spell, a snowball.
+struct Shot {
+    Owner usize
+    At math.Vec3
+    Speed math.Vec3
+    /// Meters per second that it gains downwards each second.
+    Fall f64 = 0.0
+    Radius f64 = 0.1
+    Harm f64 = 10.0
+    /// Seconds until it is gone.
+    Life f64 = 4.0
+    /// A number of the game: which spell it is.
+    Tag i32 = 0
+}
+
+enum Happening {
+    /// Who saw Whom and now hunts it.
+    Saw
+    Lost
+    /// Who began to hit Whom.
+    Swing
+    /// Who hurt Whom by Amount.
+    Hurt
+    /// Who made Whom fall.
+    Fell
+    /// Who came where Send told it to go.
+    Arrived
+    /// A shot of Who ended at a wall or at Whom. Hit says which.
+    Burst
+}
+
+struct Event {
+    What Happening
+    Who usize = 0
+    Whom usize = 0
+    Amount f64 = 0.0
+    At math.Vec3
+    Tag i32 = 0
+    /// Whether a shot ended at somebody.
+    Hit bool = false
+}
+
+/// All actors of a scene, their shots and what they do on their own.
+struct Crew {
+    Kinds List<Kind>
+    Actors List<Actor>
+    Shots List<Shot>
+    Events List<Event>
+    seed i32 = 7
+
+    /// Describes a new kind and returns its number.
+    fn Learn(&self, kind Kind) usize {
+        self.Kinds.Push(kind)
+        self.Kinds.Len() - 1
+    }
+
+    /// Puts an actor into the scene. The habit is what it does while nothing happens.
+    fn Add(&self, kind usize, at math.Vec3, habit Mood) usize {
+        self.Actors.Push(Actor { Kind = kind Body = Walker { At = at } Health = self.Kinds[kind].Health Mood = habit Habit = habit Home = at })
+        self.Actors.Len() - 1
+    }
+
+    fn At(self, who usize) math.Vec3 { self.Actors[who].Body.At }
+
+    fn Alive(self, who usize) bool { self.Actors[who].Alive() }
+
+    /// How many of a team still stand.
+    fn Standing(self, team i32) i32 {
+        var count = 0
+        for actor in self.Actors { if actor.Alive() && self.Kinds[actor.Kind].Team == team { count += 1 } }
+        count
+    }
+
+    /// Steers an actor whose mood is Led for the next step.
+    fn Lead(&self, who usize, wish math.Vec3, jump bool) void {
+        self.Actors[who].wish = wish
+        if jump { self.Actors[who].Body.Jump() }
+    }
+
+    /// Sends an actor to a place. An Arrived event tells when it is there.
+    fn Send(&self, who usize, to math.Vec3) void {
+        self.Actors[who].goal = to
+        self.feel(who, Mood.Go)
+    }
+
+    /// Lets an actor stay close to another one.
+    fn Follow(&self, who usize, whom usize) void {
+        self.Actors[who].Target = whom
+        self.Actors[who].Habit = Mood.Follow
+        self.feel(who, Mood.Follow)
+    }
+
+    /// Lets an actor hunt another one at once.
+    fn Hunt(&self, who usize, whom usize) void {
+        self.Actors[who].Target = whom
+        self.Actors[who].lost = 0.0
+        self.feel(who, Mood.Chase)
+    }
+
+    /// Takes health from an actor. It falls when none is left, and hunts who did it if they are enemies.
+    fn Hurt(&self, who usize, whom usize, amount f64) void {
+        if !self.Alive(whom) { return }
+        const at = self.At(whom)
+        self.Actors[whom].Health -= amount
+        self.Events.Push(Event { What = Happening.Hurt Who = who Whom = whom Amount = amount At = at })
+        if self.Actors[whom].Health <= 0.0 {
+            self.Actors[whom].Health = 0.0
+            self.feel(whom, Mood.Fallen)
+            self.Events.Push(Event { What = Happening.Fell Who = who Whom = whom At = at })
+            return
+        }
+        const mood = self.Actors[whom].Mood
+        if mood != Mood.Led && mood != Mood.Strike && mood != Mood.Flee && self.enemies(who, whom) { self.Hunt(whom, who) }
+    }
+
+    /// Gives health back, up to what the kind starts with.
+    fn Heal(&self, who usize, amount f64) void {
+        const most = self.Kinds[self.Actors[who].Kind].Health
+        if self.Alive(who) { self.Actors[who].Health = math.Least(self.Actors[who].Health + amount, most) }
+    }
+
+    /// Puts a fallen actor back on its feet at its home.
+    fn Revive(&self, who usize) void {
+        const kind = self.Actors[who].Kind
+        const habit = self.Actors[who].Habit
+        self.Actors[who].Health = self.Kinds[kind].Health
+        self.Actors[who].Body = Walker { At = self.Actors[who].Home }
+        self.feel(who, habit)
+    }
+
+    /// Hits every enemy in front of an actor within its reach. Returns how many.
+    fn Swing(&self, level Level, who usize, way math.Vec3) i32 {
+        const kind = self.Kinds[self.Actors[who].Kind]
+        const from = self.At(who)
+        var count = 0
+        var i usize = 0
+        while i < self.Actors.Len() {
+            const whom = i
+            i += 1
+            if !self.enemies(who, whom) || !self.Alive(whom) { continue }
+            const line = math.Subtract(self.At(whom), from)
+            const flat = math.Vector(line.X, 0.0, line.Z)
+            const far = math.Length(flat)
+            if far > kind.Reach + 0.4 || math.Magnitude(line.Y) > 1.6 { continue }
+            if far > 0.4 && math.Dot(math.Scale(flat, 1.0 / far), way) < 0.4 { continue }
+            if !level.Sees(math.Add(from, chest()), math.Add(self.At(whom), chest())) { continue }
+            self.Hurt(who, whom, kind.Harm)
+            count += 1
+        }
+        count
+    }
+
+    fn Fire(&self, shot Shot) void { self.Shots.Push(shot) }
+
+    fn enemies(self, a usize, b usize) bool {
+        const one = self.Kinds[self.Actors[a].Kind].Team
+        const two = self.Kinds[self.Actors[b].Kind].Team
+        one != two && one != 0 && two != 0
+    }
+
+    fn feel(&self, who usize, mood Mood) void {
+        self.Actors[who].Mood = mood
+        self.Actors[who].Clock = 0.0
+        self.Actors[who].ways = 0
+        self.Actors[who].plan = 0.0
+        self.Actors[who].stuck = 0.0
+    }
+
+    /// A number from zero to one.
+    fn Chance(&self) f64 {
+        self.seed = (self.seed * 211 + 1663) % 7875
+        f64.From(self.seed) / 7875.0
+    }
+
+    /// Whether an actor sees another one: near enough, in front of it, and with nothing between.
+    fn Sees(self, level Level, who usize, whom usize) bool {
+        const kind = self.Kinds[self.Actors[who].Kind]
+        const line = math.Subtract(self.At(whom), self.At(who))
+        const far = math.Length(line)
+        if far > kind.Sight { return false }
+        if far > kind.Near {
+            const yaw = self.Actors[who].Body.Yaw
+            if math.Magnitude(math.Wrap(math.Angle(line.X, line.Z) - yaw)) > kind.View { return false }
+        }
+        level.Sees(math.Add(self.At(who), chest()), math.Add(self.At(whom), chest()))
+    }
+
+    /// Moves everybody and everything that flies. The events of this step replace the ones of the step before.
+    fn Step(&self, level Level, seconds f64) void {
+        self.Events.Clear()
+        const dt = math.Least(seconds, 0.1)
+        var who usize = 0
+        while who < self.Actors.Len() {
+            if self.Alive(who) { self.act(level, who, dt) } else { self.Actors[who].Clock += dt }
+            who += 1
+        }
+        self.apart(level)
+        self.fly(level, dt)
+    }
+
+    fn act(&self, level Level, who usize, dt f64) void {
+        const kind = self.Kinds[self.Actors[who].Kind]
+        self.Actors[who].Clock += dt
+        self.Actors[who].rest = math.Most(self.Actors[who].rest - dt, 0.0)
+        self.Actors[who].plan -= dt
+        const mood = self.Actors[who].Mood
+        var gait = kind.Gait
+        var wish = math.Vector(0.0, 0.0, 0.0)
+        if mood == Mood.Led {
+            wish = self.Actors[who].wish
+        } else {
+            if mood == Mood.Stand || mood == Mood.Wander || mood == Mood.Follow { self.look(level, who) }
+        }
+        if mood == Mood.Wander {
+            gait.Pace = kind.Stroll
+            wish = self.wander(level, who, kind)
+        }
+        if mood == Mood.Go {
+            wish = self.towards(level, who, self.Actors[who].goal, 0.35)
+            if math.Length(wish) == 0.0 && self.Actors[who].Clock > 0.1 {
+                const habit = self.Actors[who].Habit
+                self.Actors[who].Home = self.Actors[who].goal
+                self.feel(who, habit)
+                self.Events.Push(Event { What = Happening.Arrived Who = who At = self.At(who) })
+            }
+        }
+        if mood == Mood.Follow { wish = self.towards(level, who, self.At(self.Actors[who].Target), 1.8) }
+        if mood == Mood.Chase { wish = self.chase(level, who, kind, dt) }
+        if mood == Mood.Flee { wish = self.flee(level, who, kind) }
+        if mood == Mood.Strike { self.strike(level, who, kind, dt) }
+        self.Actors[who].Body.Move(level, gait, wish, dt)
+    }
+
+    /// Looks for enemies and begins to hunt the nearest one.
+    fn look(&self, level Level, who usize) void {
+        const kind = self.Kinds[self.Actors[who].Kind]
+        if kind.Team == 0 || kind.Harm <= 0.0 { return }
+        var best = kind.Sight
+        var whom = self.Actors.Len()
+        var i usize = 0
+        while i < self.Actors.Len() {
+            if i != who && self.enemies(who, i) && self.Alive(i) {
+                const far = straight(self.At(who), self.At(i))
+                if far < best && self.Sees(level, who, i) {
+                    best = far
+                    whom = i
+                }
+            }
+            i += 1
+        }
+        if whom == self.Actors.Len() { return }
+        self.Events.Push(Event { What = Happening.Saw Who = who Whom = whom At = self.At(whom) })
+        self.Hunt(who, whom)
+    }
+
+    fn wander(&self, level Level, who usize, kind Kind) math.Vec3 {
+        const home = self.Actors[who].Home
+        if self.Actors[who].plan <= 0.0 {
+            const turn = self.Chance() * 6.2831853
+            const far = math.Root(self.Chance()) * kind.Range
+            const wait = 3.0 + self.Chance() * 4.0
+            self.Actors[who].goal = math.Vector(home.X + math.Sine(turn) * far, home.Y, home.Z + math.Cosine(turn) * far)
+            self.Actors[who].plan = wait
+            self.Actors[who].ways = 0
+        }
+        const goal = self.Actors[who].goal
+        if straight(self.At(who), goal) < 0.4 || !Clear(level, kind.Gait, self.At(who), goal) { return math.Vector(0.0, 0.0, 0.0) }
+        aim(self.At(who), goal)
+    }
+
+    fn chase(&self, level Level, who usize, kind Kind, dt f64) math.Vec3 {
+        const whom = self.Actors[who].Target
+        const habit = self.Actors[who].Habit
+        if !self.Alive(whom) {
+            self.feel(who, habit)
+            return math.Vector(0.0, 0.0, 0.0)
+        }
+        if self.Actors[who].Health < kind.Health * kind.Fear {
+            self.feel(who, Mood.Flee)
+            return math.Vector(0.0, 0.0, 0.0)
+        }
+        const seen = level.Sees(math.Add(self.At(who), chest()), math.Add(self.At(whom), chest()))
+        self.Actors[who].lost = 0.0 if seen else self.Actors[who].lost + dt
+        if self.Actors[who].lost > kind.Patience {
+            self.Events.Push(Event { What = Happening.Lost Who = who Whom = whom At = self.At(who) })
+            const home = self.Actors[who].Home
+            self.Send(who, home)
+            return math.Vector(0.0, 0.0, 0.0)
+        }
+        const far = straight(self.At(who), self.At(whom))
+        if seen && far < kind.Reach && math.Magnitude(self.At(who).Y - self.At(whom).Y) < 1.6 {
+            if self.Actors[who].rest == 0.0 {
+                self.feel(who, Mood.Strike)
+                self.Events.Push(Event { What = Happening.Swing Who = who Whom = whom At = self.At(who) })
+            }
+            return math.Vector(0.0, 0.0, 0.0)
+        }
+        self.towards(level, who, self.At(whom), kind.Reach * 0.8)
+    }
+
+    fn strike(&self, level Level, who usize, kind Kind, dt f64) void {
+        const whom = self.Actors[who].Target
+        const clock = self.Actors[who].Clock
+        const line = aim(self.At(who), self.At(whom))
+        const yaw = self.Actors[who].Body.Yaw
+        self.Actors[who].Body.Yaw += math.Wrap(math.Angle(line.X, line.Z) - yaw) * math.Ease(8.0, dt)
+        if clock < kind.Swing { return }
+        // Who stepped back in time is not hit.
+        if self.Alive(whom) && straight(self.At(who), self.At(whom)) < kind.Reach + 0.4 { self.Hurt(who, whom, kind.Harm) }
+        if self.Alive(who) {
+            self.feel(who, Mood.Chase)
+            self.Actors[who].rest = kind.Rest
+        }
+    }
+
+    fn flee(&self, level Level, who usize, kind Kind) math.Vec3 {
+        const from = self.At(who)
+        const danger = self.At(self.Actors[who].Target)
+        const habit = self.Actors[who].Habit
+        if straight(from, danger) > kind.Sight * 1.3 || !self.Alive(self.Actors[who].Target) {
+            self.Actors[who].Home = from
+            self.feel(who, habit)
+            return math.Vector(0.0, 0.0, 0.0)
+        }
+        const away = aim(danger, from)
+        const turn = math.Angle(away.X, away.Z)
+        for side in [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6] {
+            const way = math.Vector(math.Sine(turn + side), 0.0, math.Cosine(turn + side))
+            if Clear(level, kind.Gait, from, math.Add(from, math.Scale(way, 1.5))) { return way }
+        }
+        away
+    }
+
+    /// Direction to a place, straight or along a route. Zero means that it is there.
+    fn towards(&self, level Level, who usize, to math.Vec3, close f64) math.Vec3 {
+        const at = self.At(who)
+        if straight(at, to) < close { return math.Vector(0.0, 0.0, 0.0) }
+        const gait = self.Kinds[self.Actors[who].Kind].Gait
+        if self.Actors[who].plan <= 0.0 {
+            // Not everybody plans in the same step.
+            self.Actors[who].plan = 0.4 + 0.3 * self.Chance()
+            self.Actors[who].ways = 0
+            self.Actors[who].turn = 0
+            const way = Route(level, gait, at, to, 3000)
+            for corner in way {
+                const count = self.Actors[who].ways
+                if count < 16 {
+                    self.Actors[who].way[count] = corner
+                    self.Actors[who].ways = count + 1
+                }
+            }
+            if way.Len() == 0 { self.Actors[who].plan = 1.5 }
+        }
+        while self.Actors[who].turn < self.Actors[who].ways {
+            const corner = self.Actors[who].way[self.Actors[who].turn]
+            if straight(at, corner) > 0.25 { return aim(at, corner) }
+            self.Actors[who].turn += 1
+        }
+        // Without a way it still goes as near as it can.
+        aim(at, to)
+    }
+
+    /// Nobody stands inside somebody else.
+    fn apart(&self, level Level) void {
+        var a usize = 0
+        while a < self.Actors.Len() {
+            var b = a + 1
+            while b < self.Actors.Len() {
+                if self.Alive(a) && self.Alive(b) { self.part(level, a, b) }
+                b += 1
+            }
+            a += 1
+        }
+    }
+
+    fn part(&self, level Level, a usize, b usize) void {
+        const one = self.Kinds[self.Actors[a].Kind].Gait
+        const two = self.Kinds[self.Actors[b].Kind].Gait
+        const from = self.At(a)
+        const to = self.At(b)
+        if math.Magnitude(from.Y - to.Y) > one.Tall { return }
+        const far = straight(from, to)
+        const least = one.Radius + two.Radius
+        if far >= least { return }
+        const way = aim(from, to) if far > 0.001 else math.Vector(1.0, 0.0, 0.0)
+        const by = (least - far) * 0.5
+        self.Actors[a].Body.At = level.Push(math.Add(from, math.Scale(way, -by)), one.Radius, one.Tall, one.Step)
+        self.Actors[b].Body.At = level.Push(math.Add(to, math.Scale(way, by)), two.Radius, two.Tall, two.Step)
+    }
+
+    fn fly(&self, level Level, dt f64) void {
+        var i usize = 0
+        while i < self.Shots.Len() {
+            var shot = self.Shots[i]
+            shot.Life -= dt
+            shot.Speed.Y -= shot.Fall * dt
+            const pace = math.Length(shot.Speed)
+            const way = math.Scale(shot.Speed, 1.0 / math.Most(pace, 0.0001))
+            const wall = level.Ray(shot.At, way, pace * dt)
+            var far = wall.Far
+            var whom = self.Actors.Len()
+            var who usize = 0
+            while who < self.Actors.Len() {
+                if who != shot.Owner && self.Alive(who) && !self.friends(shot.Owner, who) {
+                    const gait = self.Kinds[self.Actors[who].Kind].Gait
+                    const near = meets(shot.At, way, far, self.At(who), gait.Radius + shot.Radius, gait.Tall)
+                    if near < far {
+                        far = near
+                        whom = who
+                    }
+                }
+                who += 1
+            }
+            shot.At = math.Add(shot.At, math.Scale(way, far))
+            const struck = whom < self.Actors.Len()
+            if struck || wall.Met || shot.Life <= 0.0 {
+                self.Shots.Remove(i)
+                if struck || wall.Met {
+                    self.Events.Push(Event { What = Happening.Burst Who = shot.Owner Whom = whom if struck else 0 At = shot.At Tag = shot.Tag Hit = struck })
+                }
+                if struck { self.Hurt(shot.Owner, whom, shot.Harm) }
+                continue
+            }
+            self.Shots[i] = shot
+            i += 1
+        }
+    }
+
+    fn friends(self, a usize, b usize) bool {
+        const one = self.Kinds[self.Actors[a].Kind].Team
+        one != 0 && one == self.Kinds[self.Actors[b].Kind].Team
+    }
+}
+
+fn NewCrew() Crew { Crew { Kinds = NewList<Kind>() Actors = NewList<Actor>() Shots = NewList<Shot>() Events = NewList<Event>() } }
+
+fn chest() math.Vec3 { math.Vector(0.0, 1.2, 0.0) }
+
+/// Direction on the ground from one place to another.
+fn aim(from math.Vec3, to math.Vec3) math.Vec3 {
+    const far = straight(from, to)
+    if far < 0.0001 { return math.Vector(0.0, 0.0, 0.0) }
+    math.Vector((to.X - from.X) / far, 0.0, (to.Z - from.Z) / far)
+}
+
+/// How far a ray goes until it enters a standing cylinder, or `far`.
+fn meets(from math.Vec3, way math.Vec3, far f64, feet math.Vec3, radius f64, tall f64) f64 {
+    const x = from.X - feet.X
+    const z = from.Z - feet.Z
+    const a = way.X * way.X + way.Z * way.Z
+    const b = x * way.X + z * way.Z
+    const c = x * x + z * z - radius * radius
+    var first = 0.0
+    if c > 0.0 {
+        if a < 0.000001 { return far }
+        const root = b * b - a * c
+        if root < 0.0 { return far }
+        first = (-b - math.Root(root)) / a
+        if first < 0.0 { return far }
+    }
+    const y = from.Y + way.Y * first - feet.Y
+    if first > far || y < -radius || y > tall + radius { return far }
+    first
+}

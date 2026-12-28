@@ -1,0 +1,83 @@
+package strata.actors
+
+import std.text
+import strata.math
+
+struct fact {
+    name String
+    value f64
+}
+
+/// Named numbers: what happened, what is in the bag, how far a quest is. A name that was never set is zero.
+struct Facts {
+    rows List<fact>
+
+    fn Get(self, name String) f64 {
+        const row = self.row(name)
+        if row == self.rows.Len() { return 0.0 }
+        self.rows[row].value
+    }
+
+    fn Has(self, name String) bool { self.Get(name) > 0.0 }
+
+    fn Set(&self, name String, value f64) void {
+        const row = self.row(name)
+        if row == self.rows.Len() { self.rows.Push(fact { name = text.Copy(name) value = value }) } else { self.rows[row].value = value }
+    }
+
+    fn Add(&self, name String, by f64) void {
+        const now = self.Get(name)
+        self.Set(name, now + by)
+    }
+
+    /// Takes a number of things away. Returns false, and takes nothing, when there are fewer.
+    fn Take(&self, name String, many f64) bool {
+        const now = self.Get(name)
+        if now < many { return false }
+        self.Set(name, now - many)
+        true
+    }
+
+    fn Len(self) usize { self.rows.Len() }
+
+    /// Name of a row, for a list of what is in the bag.
+    fn Name(self, row usize) String { text.Copy(self.rows[row].name) }
+
+    fn row(self, name String) usize {
+        var i usize = 0
+        while i < self.rows.Len() {
+            if text.Equal(self.rows[i].name, name) { return i }
+            i += 1
+        }
+        i
+    }
+
+    /// Writes everything as text, one name in a line. A game keeps it as its saved state.
+    fn Save(self) String {
+        var result = "strata.facts/1\n"
+        var i usize = 0
+        while i < self.rows.Len() {
+            result = result + self.rows[i].name + " " + number(self.rows[i].value) + "\n"
+            i += 1
+        }
+        result
+    }
+}
+
+fn NewFacts() Facts { Facts { rows = NewList<fact>() } }
+
+/// Reads what Save wrote, or says which line is wrong.
+fn ReadFacts(source String) Result<Facts, String> {
+    var made = NewFacts()
+    var lines = NewReader(source)
+    if !text.Equal(lines.Next(), "strata.facts/1") { return .Err("saved facts must begin with strata.facts/1") }
+    while !lines.Done() {
+        const line = lines.Next()
+        if line == "" { continue }
+        const halves = lastCut(line)
+        const value = readNumber(halves[1]) else { return .Err("line " + whole(lines.Line) + ": expected a name and a number") }
+        if halves[0] == "" { return .Err("line " + whole(lines.Line) + ": expected a name and a number") }
+        made.Set(halves[0], value)
+    }
+    .Ok(made)
+}

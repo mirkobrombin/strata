@@ -47,14 +47,16 @@ vec3 swung(vec3 at, float time) {
 vec3 placed(vec4 p) { vec3 at = vec3(dot(now0, p), dot(now1, p), dot(now2, p)); return p.w == 0.0 ? at : swung(at, windIs.z); }
 vec3 placedBefore(vec4 p) { return swung(vec3(dot(old0, p), dot(old1, p), dot(old2, p)), windIs.w); }
 #elif defined(BONES)
-/* Three rows for each of twenty bones. A point follows two of them. */
-uniform vec4 bones[60];
+/* Three rows for each of thirty-two bones. A point follows two of them, and two more when its shape has them: their numbers, then how much. */
+layout(location = 13) in vec4 more;
+uniform vec4 bones[96];
 
-#define ROW(list, k) (list[int(rig.y) * 3 + k] * (1.0 - rig.z / 255.0) + list[int(rig.x) * 3 + k] * (rig.z / 255.0))
+#define ROW(list, k) (list[int(rig.y) * 3 + k] * (1.0 - (rig.z + more.z + more.w) / 255.0) + list[int(rig.x) * 3 + k] * (rig.z / 255.0) \
+    + list[int(more.x) * 3 + k] * (more.z / 255.0) + list[int(more.y) * 3 + k] * (more.w / 255.0))
 #define BENT(list, p) vec3(dot(ROW(list, 0), p), dot(ROW(list, 1), p), dot(ROW(list, 2), p))
 vec3 placed(vec4 p) { return BENT(bones, p); }
 #ifndef SHADE
-uniform vec4 bonesBefore[60];
+uniform vec4 bonesBefore[96];
 
 vec3 placedBefore(vec4 p) { return BENT(bonesBefore, p); }
 #endif

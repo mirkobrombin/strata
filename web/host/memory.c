@@ -31,6 +31,24 @@ void fdn_hook_free(void *value) {
     found->next = spare[found->kind];
     spare[found->kind] = found;
 }
+void *malloc(size_t size) { return fdn_hook_alloc(size); }
+void free(void *value) { fdn_hook_free(value); }
+/* The compiler calls these for large values. */
+__attribute__((used)) void *memcpy(void *restrict to, const void *restrict from, size_t size) {
+    __asm__ volatile("local.get %0\nlocal.get %1\nlocal.get %2\nmemory.copy 0, 0" : : "r"(to), "r"(from), "r"(size) : "memory");
+    return to;
+}
+__attribute__((used)) void *memmove(void *to, const void *from, size_t size) { return memcpy(to, from, size); }
+__attribute__((used)) void *memset(void *to, int value, size_t size) {
+    __asm__ volatile("local.get %0\nlocal.get %1\nlocal.get %2\nmemory.fill 0" : : "r"(to), "r"(value), "r"(size) : "memory");
+    return to;
+}
+__attribute__((used)) int memcmp(const void *left, const void *right, size_t size) {
+    const unsigned char *a = left, *b = right;
+    for (size_t i = 0; i < size; i++)
+        if (a[i] != b[i]) return a[i] - b[i];
+    return 0;
+}
 _Noreturn void fdn_hook_panic(fdn_string message, const fdn_panic_location *location) {
     (void)message;
     (void)location;

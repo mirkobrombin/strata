@@ -80,7 +80,7 @@ fn token(&s Scene) f64 {
         if s.Actors[i].Mesh > 0 {
             weighWay(&m, s.Actors[i].Glow)
             var k usize = 0
-            while k < 240 {
+            while k < 384 {
                 weigh(&m, s.Actors[i].Bones[k])
                 weigh(&m, s.Actors[i].Before[k])
                 k += 1

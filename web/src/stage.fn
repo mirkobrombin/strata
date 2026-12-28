@@ -50,6 +50,10 @@ struct Look {
     Maps [3]i32
     /// The clear layer, how rough, how deep the relief is and how much of it is metal.
     Is [4]f64
+    /// Where the pictures begin for the least place of a point, and how far they go up to the greatest one.
+    At [4]f64
+    /// The number of the pictures in the page. Shapes with the same one share them.
+    Pictures i32
 }
 
 /// Draws a Scene with the passes of the renderer. The host owns one next to the scene.
@@ -79,11 +83,13 @@ struct Stage {
     CascadeTo [4]i32
     /// Surfaces, occlusion, light, two of history and the finished picture.
     Targets [6]i32
-    Words [320]f32
+    Words [384]f32
     /// How many materials there are.
     Many i32
-    Looks [48]Look
+    Looks [160]Look
     LookCount usize
+    /// The surface of the sea, see Water.
+    SeaMesh i32
     W i32
     H i32
     OutW i32
@@ -312,16 +318,29 @@ fn Paintings(&t Stage, paint *const u8, cut *const u8, size i32, many i32) void 
 
 /// Gives a mesh the pictures of a material of the page, in place of paint. Its points carry the place in the pictures as their ink:
 /// two numbers of sixteen bits, across and down. Coat from 0.1 to 0.4 is skin that light goes into, and higher is a clear layer.
+/// A metal below zero means that the blue of the third picture tells what is metal.
 fn Dress(&t Stage, mesh i32, material i32, coat f64, rough f64, deep f64, metal f64) void {
+    DressAt(&t, mesh, material, [coat, rough, deep, metal], [0.0, 0.0, 1.0, 1.0])
+}
+
+/// The same for a shape whose pictures repeat: `at` has the place in the pictures of the least point, across and down, and how far they
+/// go from there up to the greatest one.
+fn DressAt(&t Stage, mesh i32, material i32, is [4]f64, at [4]f64) void {
     var slot usize = 0
     while slot < t.LookCount && t.Looks[slot].Mesh != mesh { slot += 1 }
-    if slot >= 48 return
+    if slot >= 160 return
+    var maps = [0, 0, 0]
+    var i usize = 0
+    while i < t.LookCount {
+        if t.Looks[i].Pictures == material { maps = t.Looks[i].Maps }
+        i += 1
+    }
     // SAFETY: Only numbers cross.
     unsafe {
-        const color = jsPhoto(0, material, 0)
-        if color == 0 return
-        t.Looks[slot] = Look { Mesh = mesh Maps = [color, jsPhoto(0, material, 1), jsPhoto(0, material, 2)] Is = [coat, rough, deep, metal] }
+        if maps[0] == 0 { maps = [jsPhoto(0, material, 0), jsPhoto(0, material, 1), jsPhoto(0, material, 2)] }
     }
+    if maps[0] == 0 return
+    t.Looks[slot] = Look { Mesh = mesh Maps = maps Is = is At = at Pictures = material }
     if slot == t.LookCount { t.LookCount += 1 }
 }
 
@@ -339,6 +358,7 @@ fn pictured(&t Stage, &s Scene, mesh i32, plain usize, other usize, now usize, v
         give(cString("secondMap"), look.Maps[1])
         give(cString("thirdMap"), look.Maps[2])
         list(&t, cString("modelIs"), look.Is[0], look.Is[1], look.Is[2], look.Is[3])
+        list(&t, cString("modelAt"), look.At[0], look.At[1], look.At[2], look.At[3])
     }
     wanted
 }
@@ -409,6 +429,60 @@ fn Cards(&t Stage, &c Clay) void {
     t.Cube = Bake(&c)
 }
 
+/// Tells the program in use where the grid of Around lies.
+fn breath(&t Stage, &s Scene) void {
+    const a = s.Open
+    const size = a.Cell
+    // SAFETY: Names come from cString.
+    unsafe {
+        list(&t, cString("aroundLow"), a.Low.X, a.Low.Y, a.Low.Z, 1.0 if a.Image > 0 else 0.0)
+        list(&t, cString("aroundSize"), Count(a.Wide), Count(a.Tall), Count(a.Deep), size)
+        if a.Image > 0 { give(cString("aroundMap"), a.Image) }
+    }
+}
+
+/// Makes the surface of the sea: rings around the eye that get wider with the distance. The scene shows it when it has Waves.
+fn Water(&t Stage, &c Clay) void {
+    const paint = Paint(1.0, 1.0, 1.0, 0)
+    var ring = 0
+    var from = 0.0
+    var grown = 0.6
+    while ring < 72 {
+        grown *= 1.125
+        const to = grown + 0.5 * f64.From(ring)
+        var i = 0
+        while i < 96 {
+            const a = 0.0654498469 * f64.From(i)
+            const b = 0.0654498469 * f64.From(i + 1)
+            const p = math.Vector(math.Sine(a), 0.0, math.Cosine(a))
+            const q = math.Vector(math.Sine(b), 0.0, math.Cosine(b))
+            Face(&c, math.Scale(p, from), math.Scale(p, to), math.Scale(q, to), math.Scale(q, from), paint, 1.0, 1.0)
+            i += 1
+        }
+        from = to
+        ring += 1
+    }
+    // SAFETY: The browser copies the lists during the call.
+    unsafe { t.SeaMesh = jsMesh(c.Points, c.Count, c.Order, c.Used) }
+    c.Count = 0
+    c.Used = 0
+}
+
+fn sea(&t Stage, &s Scene) void {
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 30, cString("sea"), cString("sea"))
+        use(&t, 30)
+        const before = t.LastClock
+        list(&t, cString("seaIs"), s.SeaAt, s.Waves, s.Clock, before)
+        list(&t, cString("seaColor"), s.Deep.X, s.Deep.Y, s.Deep.Z, 0.0)
+        give(cString("noiseMap"), t.Noise)
+    }
+    state(1, 1, 0, 0)
+    draw(t.SeaMesh, 1)
+    state(1, 1, 0, 1)
+}
+
 /// Forgets earlier frames, so that the next one can show another place.
 fn Cut(&t Stage) void { t.Count = 0 }
 
@@ -429,13 +503,14 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
     while i < s.PieceCount {
         const p = s.Pieces[i]
         const middle = math.Between(p.Low, p.High, 0.5)
-        if seen.Holds(middle, math.Length(math.Subtract(p.High, middle))) { draw(p.Mesh, 1) }
+        if p.Mesh > 0 && seen.Holds(middle, math.Length(math.Subtract(p.High, middle))) { draw(p.Mesh, 1) }
         i += 1
     }
     if s.CopyCount > 0 {
         wear(&t, &s, many, view_, shaded)
         copies(&t, &s, shaded, view_, far)
     }
+    if shaded && t.SeaMesh > 0 && s.Waves > 0.0 { sea(&t, &s) }
     solids(&t, &s, seen, view_, 0 if shaded else 1, grain)
     if s.ActorCount > 0 { wear(&t, &s, body, view_, shaded) }
     var now = body
@@ -653,10 +728,10 @@ fn bright(&t Stage, power f64, light math.Vec3) void {
     unsafe { list(&t, cString("pushP"), power, light.X, light.Y, light.Z) }
 }
 
-/// Sends twenty bones as rows.
-fn pose(&t Stage, name *const u8, bones [240]f64) void {
+/// Sends thirty-two bones as rows.
+fn pose(&t Stage, name *const u8, bones [384]f64) void {
     var bone usize = 0
-    while bone < 20 {
+    while bone < 32 {
         var row usize = 0
         while row < 3 {
             var column usize = 0
@@ -668,8 +743,8 @@ fn pose(&t Stage, name *const u8, bones [240]f64) void {
         }
         bone += 1
     }
-    // SAFETY: The loop wrote sixty rows of four numbers.
-    unsafe { jsList(name, addressOf(t.Words[0]), 60) }
+    // SAFETY: The loop wrote ninety-six rows of four numbers.
+    unsafe { jsList(name, addressOf(t.Words[0]), 96) }
 }
 
 fn draw(mesh i32, copies i32) void { drawn(mesh, copies, 0) }
@@ -974,8 +1049,9 @@ fn Show(&t Stage, &s Scene) void {
         i = 6
         while i < 8 {
             use(&t, i)
-            modes(0, 0, inside)
-            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, 0.0, 0.0, 0.0)
+            modes(0, 1 if s.Outside == 1 && s.Waves > 0.0 else 0, inside)
+            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, s.Relief, 0.0, 0.0)
+            breath(&t, &s)
             matrixOf(&t, cString("torchView"), torch)
             rift(&t, &s)
             cover()
@@ -1034,7 +1110,8 @@ fn air(&t Stage, &s Scene, torch math.Matrix) void {
         // SAFETY: Names come from cString.
         unsafe {
             list(&t, cString("pushP"), m.X, m.Y, m.Z, thick)
-            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, 0.0, 0.0, 0.0)
+            list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, s.Relief, 0.0, 0.0)
+            breath(&t, &s)
             list(&t, cString("pushQ"), beam, s.Halo, s.Shafts if s.Outside > 0 && s.Sunlight > 0.0 else 0.0, s.Low)
         }
         cover()

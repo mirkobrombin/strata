@@ -62,8 +62,8 @@ struct Piece {
 @layout(c)
 struct Actor {
     Mesh i32
-    Bones [240]f64
-    Before [240]f64
+    Bones [384]f64
+    Before [384]f64
     At math.Vec3
     Radius f64
     /// One for what is in the hands: it casts no shadow of the torch.
@@ -71,8 +71,7 @@ struct Actor {
     Glow math.Vec3
     /// See Shift.
     Group i32
-    /// The bones as they were before Shift, when it moved them in this frame.
-    Plain [240]f64
+    /// Whether Shift moved the bones in this frame. Then Plain of the scene has them as they were.
     Shifted bool
 }
 
@@ -166,11 +165,13 @@ struct Scene {
     LaneCount usize
     Lamps [64]Lamp
     LampCount usize
-    Pieces [64]Piece
+    Pieces [320]Piece
     PieceCount usize
     /// Boxes that touch each of 64 by 64 cells of two meters, up to 31 for a cell behind their number.
     Cells *i32
     Actors [40]Actor
+    /// The bones of the actors that Shift moved, as they were before it.
+    Plain [40] [384]f64
     ActorCount usize
     Copies [600]Copy
     CopyCount usize
@@ -241,6 +242,14 @@ struct Scene {
     Sizes [96]f64
     /// The wind along the ground. It moves the points of solids that are loose, see Leaves.
     Wind math.Vec3
+    /// How deep the hollows of a surface look, from 0 to 1: the light of the sky and of the sun reaches less of them.
+    Relief f64
+    /// What Survey and Breathe found out about the place. Without it every place is as open as a field.
+    Open Around
+    /// The sea: how high it stands, how strong its waves are and the color of deep water. Without waves there is none. See Water.
+    SeaAt f64
+    Waves f64
+    Deep math.Vec3
     /// How strong the shafts of sunlight in the air are.
     Shafts f64
     /// A hole in the clouds, which turn around it: how far it is open from zero to one, the way from the eye to its middle, how wide it is
@@ -327,7 +336,7 @@ fn Renew(&s Scene) void {
     s.Group = 0
     var i usize = 0
     while i < 40 {
-        s.Actors[i].Before = s.Actors[i].Plain if s.Actors[i].Shifted else s.Actors[i].Bones
+        s.Actors[i].Before = s.Plain[i] if s.Actors[i].Shifted else s.Actors[i].Bones
         s.Actors[i].Shifted = false
         s.Actors[i].Mesh = 0
         i += 1
@@ -431,11 +440,11 @@ fn Shift(&s Scene, group i32, by Rigid, tint math.Vec3, hidden bool) void {
             const grown = math.Most(math.Length(by.A), math.Most(math.Length(by.B), math.Length(by.C)))
             s.Actors[i].Radius = s.Actors[i].Radius * grown
             var bones = s.Actors[i].Bones
-            s.Actors[i].Plain = bones
+            s.Plain[i] = bones
             s.Actors[i].Shifted = true
             var before = s.Actors[i].Before
             var b usize = 0
-            while b < 20 {
+            while b < 32 {
                 var k usize = 0
                 while k < 4 {
                     const n = b * 12 + k * 3
@@ -549,9 +558,9 @@ fn Shine(&s Scene, at math.Vec3, color math.Vec3, reach f64) void {
     s.LightCount += 1
 }
 
-/// Sets one of the twenty bones of an actor.
+/// Sets one of the thirty-two bones of an actor.
 fn Bend(&a Actor, bone usize, m Rigid) void {
-    if bone >= 20 return
+    if bone >= 32 return
     const at = bone * 12
     a.Bones[at] = m.A.X
     a.Bones[at + 1] = m.A.Y

@@ -1,0 +1,172 @@
+package strata.web
+
+import strata.math
+
+/// How open the air is at the points of a grid, and how much light of the sun comes back from the walls around. The light pass reads it, so
+/// that corners, arches and everything that moves under them get darker, and sunny walls light what stands near.
+@layout(c)
+struct Around {
+    Low math.Vec3
+    /// Meters between two points of the grid, and how many there are along each axis.
+    Cell f64
+    Wide usize
+    Tall usize
+    Deep usize
+    /// How many points are done, the image, and room of the host for sixteen numbers for each point.
+    Done usize
+    Image i32
+    Room usize
+    Points *f32
+}
+
+extern c fn jsVolume(old i32, points *const f32, wide usize, tall usize, deep usize) i32 as js_volume
+
+/// Begins the grid of a scene over a place. Call it after Sort, then Breathe until it returns true.
+fn Survey(&s Scene, low math.Vec3, high math.Vec3, cell f64) void {
+    s.Open.Low = low
+    s.Open.Cell = cell
+    s.Open.Wide = Place((high.X - low.X) / cell) + 1
+    s.Open.Tall = Place((high.Y - low.Y) / cell) + 1
+    s.Open.Deep = Place((high.Z - low.Z) / cell) + 1
+    s.Open.Done = 0
+    if s.Open.Wide * s.Open.Tall * s.Open.Deep * 16 > s.Open.Room { s.Open.Cell = 0.0 }
+}
+
+/// Follows rays from the next points of the grid. Returns true when all are done.
+fn Breathe(&s Scene, many usize) bool {
+    const all = s.Open.Wide * s.Open.Tall * s.Open.Deep
+    if s.Open.Cell == 0.0 return true
+    var n usize = 0
+    while n < many && s.Open.Done < all {
+        const next = s.Open.Done
+        breathe(&s, next)
+        s.Open.Done += 1
+        n += 1
+    }
+    if s.Open.Done < all return false
+    mend(&s)
+    mend(&s)
+    const old = s.Open.Image
+    const wide = s.Open.Wide
+    const tall = s.Open.Tall
+    const deep = s.Open.Deep
+    const points = s.Open.Points
+    // SAFETY: The host owns sixteen numbers for each point. The page reads the first eight.
+    unsafe { s.Open.Image = jsVolume(old, points, wide, tall, deep) }
+    true
+}
+
+fn keepAt(&s Scene, at usize, value f64) void {
+    // SAFETY: Survey made sure that the grid fits in the room of the host.
+    unsafe { *(s.Open.Points + at) = Narrow(value) }
+}
+
+fn heldAt(&s Scene, at usize) f64 {
+    // SAFETY: Survey made sure that the grid fits in the room of the host.
+    unsafe { return f64.From(*(s.Open.Points + at)) }
+}
+
+/// Where the numbers of a point begin: first how open it is with the way to the open side, and in the upper half the light that comes back.
+fn firstOf(&s Scene, which usize) usize {
+    const x = which % s.Open.Wide
+    const y = which / s.Open.Wide % s.Open.Tall
+    const z = which / s.Open.Wide / s.Open.Tall
+    (z * s.Open.Tall * 2 + y) * s.Open.Wide * 4 + x * 4
+}
+
+fn breathe(&s Scene, which usize) void {
+    const x = which % s.Open.Wide
+    const y = which / s.Open.Wide % s.Open.Tall
+    const z = which / s.Open.Wide / s.Open.Tall
+    const cell = s.Open.Cell
+    const from = math.Add(s.Open.Low, math.Scale(math.Vector(Count(x), Count(y), Count(z)), cell))
+    const at = firstOf(&s, which)
+    const upper = at + s.Open.Tall * s.Open.Wide * 4
+    if inside(&s, from) {
+        keepAt(&s, at, -1.0)
+        return
+    }
+    const sun = s.Sun
+    var open = 0.0
+    var lean = math.Vector(0.0, 0.0, 0.0)
+    var back = math.Vector(0.0, 0.0, 0.0)
+    var i i32 = 0
+    while i < 28 {
+        const h = 1.0 - (f64.From(i) + 0.5) / 14.0
+        const turn = 2.3999632 * f64.From(i) + 6.2831853 * Hash(math.Whole(Count(which)), 11)
+        const r = math.Root(1.0 - h * h)
+        const way = math.Vector(math.Sine(turn) * r, h, math.Cosine(turn) * r)
+        const far = Hit(&s, from, way, 40.0)
+        if far >= 40.0 {
+            open += 1.0
+            lean = math.Add(lean, way)
+        } else {
+            const face = math.Dot(s.HitNormal, sun)
+            const color = s.HitAlbedo
+            const spot = math.Add(s.HitAt, math.Scale(s.HitNormal, 0.05))
+            if face > 0.0 && Hit(&s, spot, sun, 60.0) >= 60.0 { back = math.Add(back, math.Scale(color, face)) }
+        }
+        i += 1
+    }
+    const share = 1.0 / 28.0
+    keepAt(&s, at, open * share)
+    keepAt(&s, at + 1, lean.X * share)
+    keepAt(&s, at + 2, lean.Y * share)
+    keepAt(&s, at + 3, lean.Z * share)
+    keepAt(&s, upper, back.X * share)
+    keepAt(&s, upper + 1, back.Y * share)
+    keepAt(&s, upper + 2, back.Z * share)
+    keepAt(&s, upper + 3, 1.0)
+}
+
+/// Points inside a wall take what their neighbours know, so that nothing dark leaks out of it.
+fn mend(&s Scene) void {
+    const wide = s.Open.Wide
+    const tall = s.Open.Tall
+    const deep = s.Open.Deep
+    const all = wide * tall * deep
+    var i usize = 0
+    while i < all {
+        const at = firstOf(&s, i)
+        if heldAt(&s, at) < 0.0 {
+            const x = i % wide
+            const y = i / wide % tall
+            const z = i / wide / tall
+            var sum = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            var many = 0.0
+            var side = 0
+            while side < 6 {
+                const fits = side == 0 && x > 0 || side == 1 && x + 1 < wide || side == 2 && y > 0 || side == 3 && y + 1 < tall || side == 4 && z > 0 || side == 5 && z + 1 < deep
+                if fits {
+                    var next = i
+                    if side == 0 { next -= 1 }
+                    if side == 1 { next += 1 }
+                    if side == 2 { next -= wide }
+                    if side == 3 { next += wide }
+                    if side == 4 { next -= wide * tall }
+                    if side == 5 { next += wide * tall }
+                    const other = firstOf(&s, next)
+                    if heldAt(&s, other) >= 0.0 {
+                        var k usize = 0
+                        while k < 4 {
+                            sum[k] += heldAt(&s, other + k)
+                            sum[k + 4] += heldAt(&s, other + tall * wide * 4 + k)
+                            k += 1
+                        }
+                        many += 1.0
+                    }
+                }
+                side += 1
+            }
+            if many > 0.0 {
+                var k usize = 0
+                while k < 4 {
+                    keepAt(&s, at + k, sum[k] / many)
+                    keepAt(&s, at + tall * wide * 4 + k, sum[k + 4] / many)
+                    k += 1
+                }
+            }
+        }
+        i += 1
+    }
+}

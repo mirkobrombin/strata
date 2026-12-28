@@ -14,6 +14,10 @@ extern c fn newWords(count usize, size usize) *u32 as still_words
 
 extern c fn newReals(count usize, size usize) *f32 as still_reals
 
+extern c fn newPaper(count usize, size usize) *Paper as still_paper
+
+extern c fn newItems(count usize, size usize) *f32 as still_items
+
 extern c fn newCells(count usize, size usize) *i32 as still_cells
 
 fn at(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
@@ -310,3 +314,61 @@ test "a frame can be drawn without a browser" {
         expect((*s).PieceCount == 0)
     }
 }
+
+/// The letters of the host are half as wide as high, so a letter of size 10 moves the pen by 5.
+test "a text goes to the next line at a word that does not fit" {
+    // SAFETY: The sheet lives as long as the tests, with room for the items that the package asks for.
+    unsafe {
+        const p = newPaper(1, 400000)
+        (*p).Items = newItems(480000, 4)
+        Blank(&*p, 400, 400, 1.0)
+        const ink = Hex(0xffffff, 1.0)
+        expect(near(Flow(&*p, 20.0, 100.0, 40.0, 12.0, 0, 10.0, "one two", ink, false), 100.0, 0.001))
+        expect(near(Flow(&*p, 20.0, 100.0, 40.0, 12.0, 0, 10.0, "one two three", ink, false), 112.0, 0.001))
+        expect(near(Flow(&*p, 20.0, 100.0, 40.0, 12.0, 0, 10.0, "one two three four", ink, false), 124.0, 0.001))
+        expect(near(Flow(&*p, 20.0, 100.0, 40.0, 12.0, 0, 10.0, "unbreakable", ink, false), 100.0, 0.001))
+        expect((*p).Count == 0)
+        expect(near(Flow(&*p, 20.0, 100.0, 40.0, 12.0, 0, 10.0, "one two three", ink, true), 112.0, 0.001))
+        expect((*p).Count > 0)
+    }
+}
+
+/// Puts words of 32 bits after each other, as a file has them.
+fn words(at *u32, list [19]u32) void {
+    var i usize = 0
+    while i < 19 {
+        // SAFETY: The caller has room for nineteen words.
+        unsafe { *(at + i) = list[i] }
+        i += 1
+    }
+}
+
+test "a pose bends a leg around its hip, and cloth goes half of the way" {
+    // SAFETY: The blocks are large enough and last as long as the tests.
+    unsafe {
+        const file = newWords(19, 4)
+        // Three bones: the hips, a leg that hangs from them at 0.5, and cloth between the two. Parent, other, share and place of each.
+        words(file, [3, 0, 0, 0, 0, 1065353216, 0, 0, 0, 0, 0, 1065353216, 0, 0, 1, 1056964608, 0, 1065353216, 0])
+        const s = sceneOf()
+        var pose = upright()
+        pose.Hips = at(0.0, 1.0, 0.0)
+        Twist(&pose, 1, Spun(at(1.0, 0.0, 0.0), -1.5707963267948966))
+        Hold(&(*s).Actors[0], Skeleton { At = pointerCast<*const u8>(file) }, pose, at(5.0, 0.0, 0.0), 0.0)
+        // What hangs a meter under the hip goes forward, and the hem goes half of the way.
+        expect(math.Length(math.Subtract(Carried(&(*s).Actors[0], 1, at(0.0, 0.0, 0.0)), at(5.0, 1.0, 1.0))) < 0.001)
+        const half = math.Root(0.5)
+        expect(math.Length(math.Subtract(Carried(&(*s).Actors[0], 2, at(0.0, 0.0, 0.0)), at(5.0, 1.0 - half, half))) < 0.001)
+    }
+}
+
+test "a pose between two others is as far from both" {
+    const axis = at(0.0, 1.0, 0.0)
+    var a = upright()
+    var b = upright()
+    Twist(&b, 3, Spun(axis, 1.0))
+    b.Hips = at(2.0, 0.0, 0.0)
+    const c = Blend(a, b, 0.5)
+    expect(math.Magnitude(c.Spins[3].Y - math.Sine(0.25)) < 0.0001)
+    expect(math.Magnitude(c.Hips.X - 1.0) < 0.0001)
+}
+

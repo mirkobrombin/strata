@@ -9,7 +9,7 @@ Strata draws the world, handles the physics and plays the sound, and you write t
 Linux and Windows, and there is a version for the browser too.
 
 On the desktop Strata is made for driving games for now: it comes with a car, computer drivers and a mountain
-valley. The browser version is for games in first person and for films: [Nightmare](https://lang.foundation/play/nightmare/),
+valley. The browser version is for games with characters and for films: [Nightmare](https://lang.foundation/play/nightmare/),
 a short horror game, is made with it. [lang.foundation/strata](https://lang.foundation/strata/) shows more.
 
 A game needs only code. If you prefer to put a scene together by hand, [Strata Studio](studio) is an editor that runs in a
@@ -25,6 +25,7 @@ browser, and the desktop version has one for driving games.
 | `strata.play` | `play` | Projects: gameplay graphs, scenes, materials, camera moves, a menu, a map and the editor |
 | `strata.render` | `render` | Terrain, cars, plants, lamps, sky and shadows, drawn small and made sharp over several frames |
 | `strata.web` | `web` | The renderer in a browser with WebGL 2: rooms with computed light, sculpted shapes, stains, a torch, smoke and collisions |
+| `strata.actors` | `actors` | Characters: walking, finding the way, guards that see and chase, shots, conversations and quest facts |
 | `strata.studio` | `studio` | An editor for games and films that runs in a browser, with its panels drawn by `strata.web` |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
@@ -39,7 +40,7 @@ Install the [Foundation SDK](https://lang.foundation/getting-started/) and add t
 your project:
 
 ```text
-dependency strata.game ^0.5.1 registry foundation
+dependency strata.game ^0.6.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -75,11 +76,93 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.5.1/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.6.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
 Bold from `/usr/share/fonts/inter`.
+
+## Your own ground
+
+Games made with `strata.game` start in a valley with a road and a river. To use another place, give the height of every
+point:
+
+```foundation
+fn island(x f64, z f64) f64 { 14.0 - math.Root(x * x + z * z) / 30.0 }
+
+var land = runtime.NewRelief(513, 3.0, 0.0, island)
+land.Woods = 0.2
+world.Found(land)
+const car = world.AddCarAt(game.StrataGT(), game.Place { Position = math.Vector(0.0, 0.0, 0.0) })
+```
+
+This makes an island of 420 meters from the middle to the beach. The numbers are 513 heights along each side, 3 meters
+between them and the level of the sea. `Woods` says how many trees grow. Heights can also come from a picture or from a
+file, because the function is yours. Your own ground has no road, so cars go where the player steers or, with
+`world.Seek`, to a point that you choose. [demos/island](demos/island) shows all of it.
+
+## Characters
+
+For a game with people instead of cars there is `strata.actors`. You describe a level as boxes and add a hero and
+opponents. The package walks them around walls and up stairs, lets guards see, chase and strike, and tells your
+game what happened. It also runs conversations and remembers facts, such as who has the key. It draws nothing, so
+you can use it with `strata.web` or with a renderer of your own.
+
+Here a guard finds somebody who comes out from behind a wall:
+
+```foundation
+package mygame
+
+import strata.actors
+import strata.math
+
+fn at(x f64, z f64) math.Vec3 { math.Vec3 { X = x Y = 0.0 Z = z } }
+
+fn main() i32 {
+    var level = actors.NewLevel()
+    discard level.Add(actors.Block { Center = at(0.0, -4.0) Half = math.Vec3 { X = 2.0 Y = 3.0 Z = 0.2 } })
+    var crew = actors.NewCrew()
+    const hero = crew.Learn(actors.Kind { Team = 1 Health = 25.0 })
+    const guard = crew.Learn(actors.Kind { Team = 2 Harm = 10.0 })
+    const me = crew.Add(hero, at(0.0, 0.0), actors.Mood.Led)
+    discard crew.Add(guard, at(0.0, -8.0), actors.Mood.Stand)
+    while crew.Alive(me) {
+        // Walk out from behind the wall and stop there.
+        crew.Lead(me, at(1.0 if crew.At(me).X < 6.0 else 0.0, 0.0), false)
+        crew.Step(level, 1.0 / 60.0)
+        for event in crew.Events {
+            if event.What == actors.Happening.Saw { print("The guard saw you") }
+            if event.What == actors.Happening.Hurt { print("The guard hit you") }
+            if event.What == actors.Happening.Fell { print("You fell") }
+        }
+    }
+    0
+}
+```
+
+[demos/one](demos/one) is a whole game made with it, for the browser: a small cube crosses eight lands, talks to the
+people of a village, beats guardians and learns to take their shapes. You can
+[play it here](https://lang.foundation/play/one/).
+
+To show your own character there, export it from Blender or another tool as a `.glb` file with bones and moves, and
+convert it:
+
+```sh
+tools/person knight.glb page/people knight Idle Walk Run
+```
+
+This writes the shape, its pictures and the three moves. `person` and `load` in `strata.js` bring them into the page, and
+these functions of `strata.web` move the character in every frame:
+
+```foundation
+web.Play(&motion, 1)
+web.Advance(&motion, moves, seconds, 1.0, 0.25, true)
+web.Hold(&scene.Actors[0], bones, motion.Now, place, yaw)
+```
+
+`Play` starts the second move, `Advance` goes on with it and takes a quarter of a second to get there from the move before,
+and `Hold` puts the body into the scene. A character can have up to 32 bones. If yours has more, `tools/person` joins the
+fingers and other small ones to the bone that holds them.
 
 ## Projects
 
@@ -111,6 +194,32 @@ python3 -m http.server -d build/room
 a film of two and a half minutes without words. The build script and the shader translator are in this repository, not in the
 registry package.
 
+### Phones
+
+`tools/web` puts `touch.js` next to every page. It gives a game a stick for the left thumb and buttons for the right one, fills
+the screen and keeps the picture on the long side, even when the phone is locked upright:
+
+```js
+import { gate, icons, touch } from './touch.js'
+
+const pad = touch(view, {
+  actions: [{ key: 0, name: 'Strike', icon: icons.strike }, { key: 1, name: 'Jump', icon: icons.jump }],
+  press: key => game.press(key),
+  look: (x, y) => { turn += x * 0.005; tilt += y * 0.004 },
+})
+await gate('My game')
+```
+
+In every frame `pad.stick` says where the thumb pushes, and `pad.set` hides a button or lights it. To make the controls look
+like your game, give them a `skin`, and draw icons of your own with `squares` or `lines`:
+
+```js
+touch(view, { skin: { accent: '#3fb6a8', round: '26%', glass: '#102020cc', ink: '#dff' } })
+```
+
+For everything else write CSS for `.pad` in your page, which wins over the rules of `touch.js`. A button takes `at` and `wide`
+to lie somewhere else. If you would rather make the controls yourself, call `wide()` alone: it does the screen and nothing more.
+
 ## Strata Studio
 
 ```sh
@@ -126,7 +235,7 @@ builds the editor with one inside. [studio](studio) has the keys and the file fo
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.5.1/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.6.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 
@@ -134,7 +243,7 @@ tools/game demos/nightrun
 
 ## Requirements
 
-Foundation 1.7.2, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
+Foundation 1.7.4 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
 `tools/windows demos/player build/play.exe` builds one for Windows. The scripts in `tools` also use Zig as C
 compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a browser with WebGL 2.
 `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS.

@@ -72,40 +72,12 @@ extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) void as
     // SAFETY: The host owns the tables for the whole program.
     unsafe {
         web.Open(&*t)
-        web.Materials(&*t, paintText(), cutText(), 64)
+        web.Matte(&*t)
         web.Cards(&*t, &*c)
-        chamfered(&*c, half(), 0.02)
+        web.Cube(&*c, half(), 0.02, web.Paint(1.0, 1.0, 1.0, 1))
         (*model).Mesh = web.Bake(&*c)
         ground(&*s, &*c)
         figures(&*model)
-    }
-}
-
-/// A box whose edges are cut, so that they catch the light.
-fn chamfered(&c web.Clay, h f64, cut f64) void {
-    const k = h - cut
-    for s in [-1.0, 1.0] {
-        side(&c, at(s * h, -k, -k), at(s * h, k, -k), at(s * h, k, k), at(s * h, -k, k), at(s, 0.0, 0.0))
-        side(&c, at(-k, s * h, -k), at(k, s * h, -k), at(k, s * h, k), at(-k, s * h, k), at(0.0, s, 0.0))
-        side(&c, at(-k, -k, s * h), at(k, -k, s * h), at(k, k, s * h), at(-k, k, s * h), at(0.0, 0.0, s))
-        for r in [-1.0, 1.0] {
-            side(&c, at(-k, s * h, r * k), at(k, s * h, r * k), at(k, s * k, r * h), at(-k, s * k, r * h), at(0.0, s, r))
-            side(&c, at(s * h, -k, r * k), at(s * h, k, r * k), at(s * k, k, r * h), at(s * k, -k, r * h), at(s, 0.0, r))
-            side(&c, at(s * h, r * k, -k), at(s * h, r * k, k), at(s * k, r * h, k), at(s * k, r * h, -k), at(s, r, 0.0))
-            for q in [-1.0, 1.0] {
-                side(&c, at(s * h, r * k, q * k), at(s * k, r * h, q * k), at(s * k, r * k, q * h), at(s * k, r * k, q * h), at(s, r, q))
-            }
-        }
-    }
-}
-
-/// A flat face with its front towards `out`.
-fn side(&c web.Clay, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, out math.Vec3) void {
-    const skin = web.Paint(1.0, 1.0, 1.0, 1)
-    if math.Dot(math.Cross(math.Subtract(b, a), math.Subtract(d, a)), out) > 0.0 {
-        web.Face(&c, a, b, d, e, skin, 1.0, 1.0)
-    } else {
-        web.Face(&c, e, d, b, a, skin, 1.0, 1.0)
     }
 }
 

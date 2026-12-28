@@ -1,0 +1,214 @@
+package strata.actors
+
+import strata.math
+
+fn close(a f64, b f64) bool { math.Magnitude(a - b) < 0.02 }
+
+fn at(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn box(x f64, y f64, z f64, wide f64, high f64, deep f64) Block { Block { Center = at(x, y, z) Half = at(wide, high, deep) } }
+
+fn walked(level Level, start math.Vec3, wish math.Vec3, seconds f64) Walker {
+    var walker = Walker { At = start Grounded = true }
+    var clock = 0.0
+    while clock < seconds {
+        walker.Move(level, Gait {}, wish, 1.0 / 60.0)
+        clock += 1.0 / 60.0
+    }
+    walker
+}
+
+test "a walker keeps its pace and turns to where it goes" {
+    const level = NewLevel()
+    const walker = walked(level, at(0.0, 0.0, 0.0), at(1.0, 0.0, 0.0), 2.0)
+    expect(walker.At.X > 7.4 && walker.At.X < 8.0 && close(walker.At.Y, 0.0))
+    expect(close(walker.Yaw, 1.5708) && walker.Grounded)
+}
+
+test "a wall stops a walker and lets it slide" {
+    var level = NewLevel()
+    discard level.Add(box(3.0, 1.0, 0.0, 0.5, 1.0, 20.0))
+    const stopped = walked(level, at(0.0, 0.0, 0.0), at(1.0, 0.0, 0.0), 3.0)
+    expect(close(stopped.At.X, 2.5 - 0.32))
+    const slid = walked(level, at(0.0, 0.0, 0.0), at(0.7, 0.0, 0.7), 3.0)
+    expect(slid.At.X < 2.2 && slid.At.Z > 7.0)
+}
+
+test "a turned wall stops at its own side" {
+    var level = NewLevel()
+    var wall = box(0.0, 1.0, 5.0, 10.0, 1.0, 0.2)
+    wall.Yaw = 0.7853981633974483
+    discard level.Add(wall)
+    const walker = walked(level, at(0.0, 0.0, 0.0), at(0.0, 0.0, 1.0), 0.8)
+    expect(walker.At.Z < 5.0 - (0.32 + 0.2) * 1.41 + 0.05)
+}
+
+test "a fast walker does not pass through a thin wall" {
+    var level = NewLevel()
+    discard level.Add(box(0.0, 1.0, 5.0, 10.0, 1.0, 0.05))
+    var walker = Walker { At = at(0.0, 0.0, 0.0) Grounded = true }
+    var i = 0
+    while i < 20 {
+        walker.Speed = at(0.0, walker.Speed.Y, 60.0)
+        walker.Move(level, Gait { Pace = 60.0 }, at(0.0, 0.0, 1.0), 1.0 / 60.0)
+        i += 1
+    }
+    expect(walker.At.Z < 4.7)
+}
+
+test "a walker climbs steps and stops before a high one" {
+    var level = NewLevel()
+    var i = 0
+    while i < 6 {
+        const high = 0.15 * f64.From(i + 1)
+        discard level.Add(box(0.0, high * 0.5, 2.25 + 0.5 * f64.From(i), 1.0, high * 0.5, 0.25))
+        i += 1
+    }
+    const top = walked(level, at(0.0, 0.0, 0.0), at(0.0, 0.0, 1.0), 1.15)
+    expect(top.At.Y > 0.7 && top.OnBlock)
+    var high = NewLevel()
+    discard high.Add(box(0.0, 0.35, 3.0, 5.0, 0.35, 0.5))
+    expect(walked(high, at(0.0, 0.0, 0.0), at(0.0, 0.0, 1.0), 2.0).At.Z < 2.3)
+}
+
+test "a ramp carries a walker up and down" {
+    var level = NewLevel()
+    var ramp = box(0.0, 0.0, 5.0, 2.0, 1.0, 3.0)
+    ramp.Rise = 2.0
+    discard level.Add(ramp)
+    const up = walked(level, at(0.0, 0.0, 0.0), at(0.0, 0.0, 1.0), 1.3)
+    expect(up.At.Z > 4.0 && close(up.At.Y, 1.0 + (up.At.Z - 5.0) / 3.0) && up.Grounded)
+    var down = Walker { At = at(0.0, 2.0, 7.8) Grounded = true }
+    var i = 0
+    while i < 40 {
+        down.Move(level, Gait {}, at(0.0, 0.0, -1.0), 1.0 / 60.0)
+        expect(down.Grounded)
+        i += 1
+    }
+}
+
+test "a jump reaches its height and lands" {
+    const level = NewLevel()
+    var walker = Walker { At = at(0.0, 0.0, 0.0) Grounded = true }
+    walker.Jump()
+    var high = 0.0
+    var landed = 0.0
+    var i = 0
+    while i < 90 {
+        walker.Move(level, Gait {}, at(0.0, 0.0, 0.0), 1.0 / 60.0)
+        high = math.Most(high, walker.At.Y)
+        landed = math.Most(landed, walker.Landed)
+        i += 1
+    }
+    expect(high > 0.95 && high < 1.15 && walker.Grounded && landed > 5.0)
+}
+
+test "a jump ends at a low ceiling" {
+    var level = NewLevel()
+    discard level.Add(box(0.0, 2.2, 0.0, 2.0, 0.2, 2.0))
+    var walker = Walker { At = at(0.0, 0.0, 0.0) Grounded = true }
+    walker.Jump()
+    var high = 0.0
+    var i = 0
+    while i < 60 {
+        walker.Move(level, Gait {}, at(0.0, 0.0, 0.0), 1.0 / 60.0)
+        high = math.Most(high, walker.At.Y)
+        i += 1
+    }
+    expect(high < 0.32 && walker.Grounded)
+}
+
+test "the ground follows its grid" {
+    var level = NewLevel()
+    level.Ground.Shape(65, 65, 1.0, fn(x f64, z f64) f64 { x * 0.1 + z * z * 0.01 })
+    expect(close(level.Floor(at(10.0, 9.0, 10.0), 0.4), 2.0))
+    expect(close(level.Floor(at(10.5, 9.0, -3.0), 0.4), 1.14))
+    const hit = level.Ray(at(0.0, 5.0, 0.0), at(0.0, -1.0, 0.0), 20.0)
+    expect(hit.Met && !hit.Solid && close(hit.Far, 5.0) && hit.Normal.Y > 0.9)
+    expect(!level.Ground.Covers(40.0, 0.0) && level.Ground.Covers(30.0, -30.0))
+}
+
+test "rays meet the nearest block and its side" {
+    var level = NewLevel()
+    const far = level.Add(box(20.0, 1.0, 0.0, 0.5, 1.0, 5.0))
+    const near = level.Add(box(9.0, 1.0, 0.0, 0.5, 1.0, 0.5))
+    var hit = level.Ray(at(0.0, 1.0, 0.0), at(1.0, 0.0, 0.0), 50.0)
+    expect(hit.Solid && hit.Block == near && close(hit.Far, 8.5) && close(hit.Normal.X, -1.0))
+    level.Switch(near, false)
+    hit = level.Ray(at(0.0, 1.0, 0.0), at(1.0, 0.0, 0.0), 50.0)
+    expect(hit.Block == far && close(hit.Far, 19.5))
+    expect(!level.Sees(at(0.0, 1.0, 0.0), at(25.0, 1.0, 0.0)) && level.Sees(at(0.0, 1.0, 0.0), at(15.0, 1.0, 0.0)))
+    expect(level.Sees(at(0.0, 3.0, 0.0), at(25.0, 3.0, 0.0)))
+}
+
+test "a block that moves is found at its new place" {
+    var level = NewLevel()
+    const door = level.Add(box(5.0, 1.0, 0.0, 0.2, 1.0, 1.0))
+    expect(!level.Sees(at(0.0, 1.0, 0.0), at(10.0, 1.0, 0.0)))
+    level.Change(door, box(105.0, 1.0, 40.0, 0.2, 1.0, 1.0))
+    expect(level.Sees(at(0.0, 1.0, 0.0), at(10.0, 1.0, 0.0)))
+    expect(!level.Sees(at(100.0, 1.0, 40.0), at(110.0, 1.0, 40.0)))
+}
+
+test "a camera behind a walker stays in front of the wall" {
+    var level = NewLevel()
+    discard level.Add(box(0.0, 2.0, -2.0, 5.0, 2.0, 0.2))
+    var eye = Eye { Behind = 4.0 }
+    const place = eye.Place(level, Walker { At = at(0.0, 0.0, 0.0) }, 1.0 / 60.0)
+    expect(place.Z > -1.8 && place.Z < -1.0)
+    var free = Eye { Behind = 4.0 Yaw = 3.14159265 }
+    expect(close(free.Place(level, Walker { At = at(0.0, 0.0, 0.0) }, 1.0 / 60.0).Z, 4.0))
+}
+
+test "a level grows and works again after a clear" {
+    var level = NewLevel()
+    var i = 0
+    while i < 6000 {
+        discard level.Add(box(f64.From(i % 80) * 5.0, 1.0, f64.From(i / 80) * 5.0, 0.5, 1.0, 0.5))
+        i += 1
+    }
+    expect(level.Len() == 6000 && !level.Sees(at(-3.0, 1.0, 0.0), at(20.0, 1.0, 0.0)))
+    level.Clear()
+    expect(level.Len() == 0 && level.Sees(at(-3.0, 1.0, 0.0), at(20.0, 1.0, 0.0)))
+}
+
+/// A floor of cubes two high, with a wall of three more at x 5, a step at x 2 and a roof over z 6.
+fn cubes() Level {
+    var level = NewLevel()
+    // SAFETY: The block has a byte for each of the 10 by 10 by 10 cells, and the test keeps it.
+    unsafe {
+        const cells = pointerCast<*u8>(calloc(1000, 1))
+        var i usize = 0
+        while i < 1000 {
+            const x = i % 10
+            const z = i / 10 % 10
+            const y = i / 100
+            const full = y < 2 || x == 5 && y < 5 && z < 5 || x == 2 && y == 2 || z == 6 && y == 4
+            if full { *(cells + i) = 130 }
+            i += 1
+        }
+        level.Cubes = Cubes { Cells = cells Wide = 10 Tall = 10 Deep = 10 X = -1.0 Y = -2.0 Z = -1.0 }
+    }
+    level
+}
+
+extern c fn calloc(many usize, size usize) *void as calloc
+
+test "cubes carry, stop and cover a walker" {
+    const level = cubes()
+    // The corner of the grid is at -1, -2, -1, so the floor lies at zero and the wall between 4 and 5.
+    expect(close(level.Floor(at(0.5, 0.5, 0.5), 0.4), 0.0))
+    expect(close(level.Floor(at(1.5, 0.5, 0.5), 0.6), 1.0))
+    expect(level.Floor(at(1.5, 0.3, 0.5), 0.4) < -100.0)
+    const free = level.Push(at(3.9, 0.0, 1.5), 0.3, 1.7, 0.4)
+    expect(close(free.X, 3.7))
+    expect(close(level.Push(at(1.5, 1.0, 1.5), 0.3, 1.7, 0.4).X, 1.5))
+    expect(close(level.Ceiling(at(0.5, 0.2, 5.5), 0.3, 4.0), 2.0))
+    const hit = level.Ray(at(3.0, 0.5, 1.5), at(1.0, 0.0, 0.0), 10.0)
+    expect(hit.Met)
+    expect(close(hit.Far, 1.0))
+    expect(close(hit.Normal.X, -1.0))
+    const down = level.Ray(at(0.5, 3.0, 0.5), at(0.0, -1.0, 0.0), 10.0)
+    expect(close(down.Far, 3.0))
+    expect(close(down.Normal.Y, 1.0))
+}

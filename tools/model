@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Turns a model that stands still into the files that strata.web draws.
+
+usage: tools/model MODEL.gltf FOLDER NAME [--most TRIANGLES] [--size PIXELS] [--only PART,PART] [--apart]
+example: tools/model cannon_01.gltf page/models cannon --most 12000 --size 1024
+
+It writes NAME.json with the list of shapes, NAME.bin with their points, and for each material NAMEkc, NAMEkn and NAMEko.webp with the
+pictures, where k counts the materials. The model is a glTF 2.0 file, .gltf or .glb. A shape is all that has one material, or with
+--apart each part of the model for itself, around its own middle point as the file has it. --only takes some parts and leaves the rest.
+--most is how many triangles all shapes together may have, and --size how wide the largest picture is.
+--lit names a material that shines by itself.
+Needs numpy, scipy and Pillow."""
+import argparse, base64, io, json, os, struct, sys
+import numpy as np
+from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+for one in ('source', 'folder', 'name'): ask.add_argument(one)
+ask.add_argument('--most', type=int, default=20000); ask.add_argument('--size', type=int, default=1024)
+ask.add_argument('--only', default=''); ask.add_argument('--lit', default=''); ask.add_argument('--apart', action='store_true')
+want = ask.parse_args()
+data, beside = open(want.source, 'rb').read(), os.path.dirname(os.path.abspath(want.source))
+if data[:4] == b'glTF':
+    length = struct.unpack('<I', data[12:16])[0]
+    model, inner = json.loads(data[20:20 + length]), data[28 + length:]
+else: model, inner = json.loads(data), b''
+KINDS = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
+WIDE = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
+
+
+def fetch(uri):
+    if uri.startswith('data:'): return base64.b64decode(uri.split(',', 1)[1])
+    path = os.path.normpath(os.path.join(beside, uri))
+    if not path.startswith(beside + os.sep): sys.exit(f'{want.source}: {uri} lies outside the folder of the model')
+    return open(path, 'rb').read()
+
+
+buffers = [fetch(b['uri']) if 'uri' in b else inner for b in model['buffers']]
+
+
+def read(which):
+    a = model['accessors'][which]
+    if 'sparse' in a or 'bufferView' not in a: sys.exit(f'{want.source}: sparse lists are not supported')
+    view, kind, wide = model['bufferViews'][a['bufferView']], np.dtype(KINDS[a['componentType']]), WIDE[a['type']]
+    step, at = view.get('byteStride', kind.itemsize * wide), view.get('byteOffset', 0) + a.get('byteOffset', 0)
+    rows = np.ndarray((a['count'], wide), kind, buffers[view['buffer']], at, (step, kind.itemsize))
+    return rows / float(np.iinfo(kind).max) if a.get('normalized') else rows.astype(np.int64 if kind.kind in 'iu' else float)
+
+
+def matrix(node):
+    if 'matrix' in node: return np.array(node['matrix'], float).reshape(4, 4).T
+    x, y, z, w = node.get('rotation', [0, 0, 0, 1])
+    m = np.eye(4)
+    m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * node.get('scale', [1, 1, 1])
+    m[:3, 3] = node.get('translation', [0, 0, 0])
+    return m
+
+
+def unit(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def grouped(p, n, u, cell, near=True):
+    """The group of each point: the same small box, facing about the same way, and near each other in the picture unless seen from afar."""
+    way = np.argmax(np.abs(n), 1) * 2 + (np.take_along_axis(n, np.argmax(np.abs(n), 1)[:, None], 1)[:, 0] > 0)
+    keys = np.column_stack([np.floor((p - p.min(0)) / cell).astype(np.int64), way, np.floor(u * 6).astype(np.int64) if near else np.zeros((len(p), 0), np.int64)])
+    return np.unique(keys, axis=0, return_inverse=True)[1].ravel()
+
+
+def whole(f):
+    """Triangles that still have three corners, each one once."""
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+    first = np.argmin(f, 1)
+    f = np.stack([np.take_along_axis(f, ((first + k) % 3)[:, None], 1)[:, 0] for k in range(3)], 1)
+    return np.unique(f, axis=0)
+
+
+def pieces(count, f):
+    """The parts of the surface that hang together in the picture: a file has its points twice where the picture is cut."""
+    links = coo_matrix((np.ones(len(f) * 2), (np.concatenate([f[:, 0], f[:, 1]]), np.concatenate([f[:, 1], f[:, 2]]))), (count, count))
+    return connected_components(links, directed=False)[1]
+
+
+def lighter(p, n, u, f, cell):
+    """Fewer points: every small box becomes the point that lies best on the planes of its triangles, once for each side and each part
+    of the picture, so that no crack opens between them."""
+    split = np.unique(np.column_stack([grouped(p, n, u, cell, False), island]), axis=0, return_inverse=True)[1].ravel()
+    g = np.unique(np.floor((p - p.min(0)) / cell).astype(np.int64), axis=0, return_inverse=True)[1].ravel()
+    many = g.max() + 1; count = np.bincount(g, minlength=many)[:, None]
+    mean = lambda v, g=g, count=count: np.stack([np.bincount(g, v[:, k], len(count)) for k in range(v.shape[1])], 1) / count
+    a, b, c = p[f[:, 0]], p[f[:, 1]], p[f[:, 2]]
+    side = np.cross(b - a, c - a); area = np.linalg.norm(side, axis=1); side = unit(side)
+    middle, A, B = mean(p), np.zeros((many, 9)), np.zeros((many, 3))
+    outer = (side[:, :, None] * side[:, None, :]).reshape(-1, 9) * area[:, None]
+    for k in range(3):
+        who = g[f[:, k]]; off = np.einsum('ij,ij->i', side, a - middle[who]) * area
+        for j in range(9): A[:, j] += np.bincount(who, outer[:, j], many)
+        for j in range(3): B[:, j] += np.bincount(who, side[:, j] * off, many)
+    A = A.reshape(-1, 3, 3); A = A + np.eye(3) * (np.trace(A, axis1=1, axis2=2)[:, None, None] * 0.02 + 1e-12)
+    move = np.linalg.solve(A, B[:, :, None])[:, :, 0]; far = np.linalg.norm(move, axis=1, keepdims=True)
+    place = middle + move * np.minimum(1, cell * 0.4 / np.maximum(far, 1e-12)); share = np.bincount(split)[:, None]
+    box = np.zeros(len(share), np.int64); box[split] = g
+    f = f[(g[f[:, 0]] != g[f[:, 1]]) & (g[f[:, 1]] != g[f[:, 2]]) & (g[f[:, 0]] != g[f[:, 2]])]
+    return place[box], unit(mean(n, split, share)), mean(u, split, share), whole(split[f])
+
+
+def coarser(p, n, u, f, cell):
+    """The same points with fewer triangles: every group stands on the one of its points that lies nearest to its middle."""
+    g = grouped(p, n, u, cell, False); many = g.max() + 1; count = np.bincount(g, minlength=many)[:, None]
+    middle = np.stack([np.bincount(g, p[:, k], many) for k in range(3)], 1) / count
+    order = np.lexsort((np.linalg.norm(p - middle[g], axis=1), g)); first = np.ones(len(order), bool); first[1:] = g[order][1:] != g[order][:-1]
+    return whole(order[first][g][f])
+
+
+def fit(p, n, u, f, most):
+    if len(f) <= most: return p, n, u, f
+    low, high, best = 0.0, float(np.max(np.ptp(p, 0))) / 4, None
+    for _ in range(12):
+        cell = (low + high) / 2; made = lighter(p, n, u, f, cell)
+        if len(made[3]) > most: low = cell
+        else: high, best = cell, made
+    return best or lighter(p, n, u, f, high)
+
+
+# Every part of the model, where the file puts it.
+found, only = [], [o for o in want.only.split(',') if o]
+
+
+def walk(i, above):
+    node = model['nodes'][i]; m = above @ matrix(node); name = node.get('name', str(i))
+    if 'mesh' in node and (not only or any(name == o or name.endswith('_' + o) for o in only)):
+        for piece in model['meshes'][node['mesh']]['primitives']:
+            if piece.get('mode', 4) != 4: continue
+            has = piece['attributes']; p = read(has['POSITION']); turn = m.copy()
+            if want.apart: turn[:3, 3] = 0
+            f = read(piece['indices'])[:, 0].reshape(-1, 3) if 'indices' in piece else np.arange(len(p)).reshape(-1, 3)
+            if np.linalg.det(m[:3, :3]) < 0: f = f[:, ::-1]
+            q = p @ turn[:3, :3].T + turn[:3, 3]
+            if 'NORMAL' in has: n = unit(read(has['NORMAL']) @ np.linalg.inv(turn[:3, :3]))
+            else:
+                n = np.zeros_like(q); a = q[f]
+                for k in range(3): np.add.at(n, f[:, k], np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]))
+                n = unit(n)
+            found.append((name, piece.get('material', -1), q, n, read(has['TEXCOORD_0']) if 'TEXCOORD_0' in has else np.zeros((len(p), 2)), f))
+    for child in node.get('children', []): walk(child, m)
+
+
+for root in model['scenes'][model.get('scene', 0)]['nodes']: walk(root, np.eye(4))
+if not found: sys.exit(f'{want.source}: no shape')
+if want.apart:
+    # The parts share the first words of their names, which say nothing.
+    shared = os.path.commonprefix([name for name, *_ in found]) if len({name for name, *_ in found}) > 1 else ''
+    shared = shared[:shared.rfind('_') + 1]
+    found = [(want.name + '/' + name[len(shared):], *rest) for name, *rest in found]
+groups = {}
+for name, look, *rest in found: groups.setdefault((name if want.apart else want.name, look), []).append(rest)
+total = sum(len(r[3]) for rows in groups.values() for r in rows)
+used = sorted({look for _, look in groups})
+shapes, blob = [], bytearray()
+for (name, look), rows in groups.items():
+    base = np.cumsum([0] + [len(r[0]) for r in rows])
+    p, n, u = (np.concatenate([r[k] for r in rows]) for k in range(3)); f = np.concatenate([r[3] + base[i] for i, r in enumerate(rows)])
+    kind = model['materials'][look] if look >= 0 else {}
+    twice = kind.get('doubleSided', False) and kind.get('alphaMode', 'OPAQUE') != 'OPAQUE'
+    share = max(24, int(want.most * len(f) / total / (2 if twice else 1)))
+    island = pieces(len(p), f)
+    p, n, u, f = fit(p, n, u, f, share)
+    kept, back = np.unique(f, return_inverse=True); p, n, u, f = p[kept], n[kept], u[kept], back.reshape(-1, 3)
+    wide = float(np.max(np.ptp(p, 0))); levels, cells = [f], []
+    for part in (0.35, 0.10, 0.03):
+        if len(levels[-1]) < 150: break
+        low, high, best = 0.0, wide / 3, None
+        for _ in range(10):
+            cell = (low + high) / 2; made = coarser(p, n, u, f, cell)
+            if len(made) > len(f) * part: low = cell
+            else: high, best = cell, made
+        if best is None or len(best) < 12: break
+        levels.append(best); cells.append(high)
+    if twice:
+        count = len(p); p, u, n = np.concatenate([p, p]), np.concatenate([u, u]), np.concatenate([n, -n])
+        orders = [np.concatenate([l, l[:, ::-1] + count]) for l in levels]
+    else: orders = levels
+    low, spread = u.min(0), np.maximum(np.ptp(u, 0), 1e-6)
+    points = np.zeros(len(p), np.dtype([('place', '<f4', 3), ('side', 'i1', 4), ('spot', '<u2', 2), ('rig', 'u1', 4)]))
+    points['place'] = p; points['side'][:, :3] = np.round(n * 127); points['side'][:, 3] = 127; points['spot'] = np.round((u - low) / spread * 65535)
+    slim = np.zeros(19); slim[0] = np.linalg.norm(p, axis=1).max(); slim[1] = len(cells); first = orders[0].size
+    slim[14] = levels[0].size
+    for i, cell in enumerate(cells):
+        slim[2 + i], slim[6 + i], slim[10 + i], slim[15 + i] = cell, first, orders[i + 1].size, levels[i + 1].size; first += orders[i + 1].size
+    shapes.append({'name': name, 'material': used.index(look), 'at': len(blob), 'points': len(points), 'order': int(sum(o.size for o in orders)), 'full': int(orders[0].size),
+                   'spread': [round(float(v), 6) for v in (*low, *spread)], 'slim': [round(float(v), 5) for v in slim],
+                   'low': [round(float(v), 3) for v in p.min(0)], 'high': [round(float(v), 3) for v in p.max(0)]})
+    blob += points.tobytes() + b''.join(o.astype('<u4').tobytes() for o in orders)
+    print(f'{name} {kind.get("name", "")}: {len(points)} points, triangles {", ".join(str(len(l)) for l in levels)}')
+
+
+def picture(slot):
+    if not slot: return None
+    image = model['images'][model['textures'][slot['index']]['source']]
+    if 'uri' in image: raw = fetch(image['uri'])
+    else:
+        view = model['bufferViews'][image['bufferView']]; at = view.get('byteOffset', 0)
+        raw = buffers[view['buffer']][at:at + view['byteLength']]
+    shown = Image.open(io.BytesIO(raw)); shown = shown.convert('RGBA' if 'A' in shown.mode or 'transparency' in shown.info else 'RGB')
+    grown = min(1, want.size / max(shown.size))
+    return shown.resize([max(1, round(v * grown)) for v in shown.size], Image.LANCZOS) if grown < 1 else shown
+
+
+os.makedirs(want.folder, exist_ok=True)
+for k, look in enumerate(used):
+    m = model['materials'][look] if look >= 0 else {}
+    base = m.get('pbrMetallicRoughness', {}); plain = (8, 8); path = os.path.join(want.folder, f'{want.name}{k}')
+    color = picture(base.get('baseColorTexture')) or Image.new('RGB', plain, (255,) * 3)
+    tint = np.array(base.get('baseColorFactor', [1, 1, 1, 1]), float)
+    tint[:3] = np.where(tint[:3] <= 0.0031308, tint[:3] * 12.92, 1.055 * np.maximum(tint[:3], 0) ** (1 / 2.4) - 0.055)
+    if want.lit and want.lit in m.get('name', ''): color = Image.new('RGB', plain, (255, 178, 92))
+    if m.get('alphaMode', 'OPAQUE') == 'OPAQUE': color = color.convert('RGB')
+    rows = np.asarray(color).astype(float) * tint[:np.asarray(color).shape[2]]
+    if rows.shape[2] == 4: rows[..., 3] = np.clip((rows[..., 3] / 255 - m.get('alphaCutoff', 0.5)) * 2 + 0.5, 0, 1) * 255
+    Image.fromarray(np.clip(rows + 0.5, 0, 255).astype('uint8')).save(path + 'c.webp', quality=84, method=6)
+    slope = picture(m.get('normalTexture')) or Image.new('RGB', plain, (128, 128, 255))
+    surface = picture(base.get('metallicRoughnessTexture')); shut = picture(m.get('occlusionTexture'))
+    full = Image.new('L', slope.size, 255); part = lambda image, which: image.convert('RGB').getchannel(which).resize(slope.size, Image.LANCZOS) if image else full
+    level = lambda image, by: image.point(lambda v: min(255, round(v * by)))
+    r, g, _ = slope.convert('RGB').split()
+    Image.merge('RGB', (r, g, level(part(surface, 1), base.get('roughnessFactor', 1.0)))).save(path + 'n.webp', quality=88, method=6)
+    open_ = Image.merge('RGB', (part(shut or surface, 0), Image.new('L', slope.size, 255 if want.lit and want.lit in m.get('name', '') else 0), level(part(surface, 2), base.get('metallicFactor', 1.0)) if surface else Image.new('L', slope.size)))
+    open_.resize([max(1, v // 2) for v in slope.size], Image.LANCZOS).save(path + 'o.webp', quality=82, method=6)
+open(os.path.join(want.folder, want.name + '.bin'), 'wb').write(bytes(blob))
+json.dump({'materials': len(used), 'shapes': shapes}, open(os.path.join(want.folder, want.name + '.json'), 'w'), separators=(',', ':'))
+size = sum(os.path.getsize(os.path.join(want.folder, f)) for f in os.listdir(want.folder) if f == want.name + '.bin' or f.startswith(want.name) and f.endswith('.webp'))
+print(f'{want.name}: {len(shapes)} shapes, {len(used)} materials, {size / 1e6:.1f} MB')

@@ -1,0 +1,161 @@
+package strata.actors
+
+import strata.math
+
+fn run(&crew Crew, level Level, seconds f64, what Happening) i32 {
+    var seen = 0
+    var clock = 0.0
+    while clock < seconds {
+        crew.Step(level, 1.0 / 60.0)
+        for event in crew.Events { if event.What == what { seen += 1 } }
+        clock += 1.0 / 60.0
+    }
+    seen
+}
+
+/// A room with a wall across it and a door at one end.
+fn divided() Level {
+    var level = NewLevel()
+    discard level.Add(box(-1.0, 1.5, 5.0, 9.0, 1.5, 0.2))
+    discard level.Add(box(-10.0, 1.5, 5.0, 0.2, 1.5, 10.0))
+    discard level.Add(box(12.0, 1.5, 5.0, 0.2, 1.5, 10.0))
+    level
+}
+
+test "a route goes around a wall" {
+    const level = divided()
+    const from = at(0.0, 0.0, 0.0)
+    const to = at(0.0, 0.0, 9.0)
+    expect(!Clear(level, Gait {}, from, to))
+    const way = Route(level, Gait {}, from, to, 4000)
+    expect(way.Len() >= 2 && way.Len() < 7)
+    var last = from
+    for corner in way {
+        expect(Clear(level, Gait {}, last, corner))
+        last = corner
+    }
+    expect(close(last.Z, 9.0))
+}
+
+test "a route says when there is no way" {
+    var level = NewLevel()
+    for x in [-3.0, 3.0] { discard level.Add(box(x, 1.5, 0.0, 0.2, 1.5, 3.2)) }
+    for z in [-3.0, 3.0] { discard level.Add(box(0.0, 1.5, z, 3.2, 1.5, 0.2)) }
+    expect(Route(level, Gait {}, at(0.0, 0.0, 0.0), at(10.0, 0.0, 0.0), 4000).Len() == 0)
+}
+
+test "a route climbs stairs" {
+    var level = NewLevel()
+    var i = 0
+    while i < 10 {
+        const high = 0.3 * f64.From(i + 1)
+        discard level.Add(box(0.0, high * 0.5, 2.25 + 0.5 * f64.From(i), 1.0, high * 0.5, 0.25))
+        i += 1
+    }
+    discard level.Add(box(0.0, 1.5, 9.0, 4.0, 1.5, 2.0))
+    const way = Route(level, Gait {}, at(6.0, 0.0, 9.0), at(0.0, 3.0, 9.0), 6000)
+    expect(way.Len() >= 2)
+}
+
+test "a guard sees, hunts and strikes, and the hunted one falls" {
+    const level = divided()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 Health = 25.0 })
+    const guard = crew.Learn(Kind { Team = 2 Harm = 10.0 })
+    const me = crew.Add(hero, at(0.0, 0.0, 0.0), Mood.Led)
+    const foe = crew.Add(guard, at(0.0, 0.0, -8.0), Mood.Stand)
+    expect(run(&crew, level, 1.0, Happening.Saw) == 1)
+    expect(run(&crew, level, 9.0, Happening.Fell) == 1)
+    expect(!crew.Alive(me) && crew.Actors[foe].Mood != Mood.Strike && crew.Standing(1) == 0)
+    crew.Revive(me)
+    expect(crew.Alive(me) && crew.Actors[me].Health == 25.0)
+}
+
+test "a guard does not see through a wall or behind its back" {
+    const level = divided()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 })
+    const guard = crew.Learn(Kind { Team = 2 })
+    discard crew.Add(hero, at(0.0, 0.0, 0.0), Mood.Led)
+    const behind = crew.Add(guard, at(0.0, 0.0, 9.0), Mood.Stand)
+    const turned = crew.Add(guard, at(0.0, 0.0, -6.0), Mood.Stand)
+    crew.Actors[behind].Body.Yaw = 3.14159
+    crew.Actors[turned].Body.Yaw = 3.14159
+    expect(run(&crew, level, 2.0, Happening.Saw) == 0)
+}
+
+test "a hunter finds the door and gives up in the end" {
+    const level = divided()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 Health = 10000.0 })
+    const guard = crew.Learn(Kind { Team = 2 Patience = 30.0 })
+    const short = crew.Learn(Kind { Team = 2 Patience = 1.0 })
+    const me = crew.Add(hero, at(0.0, 0.0, 0.0), Mood.Led)
+    const foe = crew.Add(guard, at(0.0, 0.0, 9.0), Mood.Stand)
+    crew.Hunt(foe, me)
+    expect(run(&crew, level, 12.0, Happening.Hurt) > 0)
+    const other = crew.Add(short, at(-5.0, 0.0, 9.0), Mood.Stand)
+    crew.Actors[other].Body.Yaw = 0.0
+    crew.Hunt(other, me)
+    expect(run(&crew, level, 1.5, Happening.Lost) == 1)
+}
+
+test "a friend follows and somebody who is sent arrives" {
+    const level = divided()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 })
+    const me = crew.Add(hero, at(0.0, 0.0, 0.0), Mood.Led)
+    const friend = crew.Add(hero, at(-3.0, 0.0, -3.0), Mood.Stand)
+    crew.Follow(friend, me)
+    crew.Lead(me, at(1.0, 0.0, 0.0), false)
+    discard run(&crew, level, 2.0, Happening.Hurt)
+    crew.Lead(me, at(0.0, 0.0, 0.0), false)
+    discard run(&crew, level, 2.0, Happening.Hurt)
+    expect(straight(crew.At(friend), crew.At(me)) < 2.2)
+    const other = crew.Add(hero, at(0.0, 0.0, -8.0), Mood.Stand)
+    crew.Send(other, at(0.0, 0.0, 9.0))
+    expect(run(&crew, level, 9.0, Happening.Arrived) == 1 && straight(crew.At(other), at(0.0, 0.0, 9.0)) < 0.6)
+}
+
+test "somebody afraid runs away" {
+    const level = NewLevel()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 Harm = 80.0 })
+    const thief = crew.Learn(Kind { Team = 2 Fear = 0.5 })
+    const me = crew.Add(hero, at(0.0, 0.0, 0.0), Mood.Led)
+    const foe = crew.Add(thief, at(0.0, 0.0, 1.2), Mood.Stand)
+    expect(crew.Swing(level, me, at(0.0, 0.0, 1.0)) == 1)
+    discard run(&crew, level, 4.0, Happening.Lost)
+    expect(crew.Alive(foe) && straight(crew.At(foe), at(0.0, 0.0, 0.0)) > 10.0)
+}
+
+test "a shot hits an enemy, spares a friend and ends at a wall" {
+    const level = divided()
+    var crew = NewCrew()
+    const hero = crew.Learn(Kind { Team = 1 })
+    const target = crew.Learn(Kind { Team = 2 Health = 5.0 Harm = 0.0 })
+    const me = crew.Add(hero, at(0.0, 0.0, -9.0), Mood.Led)
+    const friend = crew.Add(hero, at(0.0, 0.0, -6.0), Mood.Stand)
+    const foe = crew.Add(target, at(0.0, 0.0, -2.0), Mood.Stand)
+    crew.Fire(Shot { Owner = me At = at(0.0, 1.3, -8.5) Speed = at(0.0, 0.0, 30.0) Tag = 4 })
+    var hits = 0
+    var i = 0
+    while i < 30 {
+        crew.Step(level, 1.0 / 60.0)
+        for event in crew.Events { if event.What == Happening.Burst && event.Hit && event.Whom == foe && event.Tag == 4 { hits += 1 } }
+        i += 1
+    }
+    expect(hits == 1 && !crew.Alive(foe) && crew.Actors[friend].Health == 100.0)
+    crew.Fire(Shot { Owner = me At = at(0.0, 1.3, -8.5) Speed = at(0.0, 0.0, 30.0) })
+    expect(run(&crew, level, 1.0, Happening.Burst) == 1 && crew.Shots.Len() == 0)
+}
+
+test "actors do not stand inside each other" {
+    const level = NewLevel()
+    var crew = NewCrew()
+    const one = crew.Learn(Kind {})
+    const a = crew.Add(one, at(0.0, 0.0, 0.0), Mood.Stand)
+    const b = crew.Add(one, at(0.1, 0.0, 0.0), Mood.Stand)
+    discard run(&crew, level, 0.5, Happening.Hurt)
+    expect(straight(crew.At(a), crew.At(b)) > 0.6)
+}

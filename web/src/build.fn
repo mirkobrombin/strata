@@ -95,7 +95,7 @@ fn Seal(&s Scene, &c Clay) void {
         first = last.First + last.Points
         from = last.From + last.Order
     }
-    if c.Used == from || s.PieceCount >= 64 return
+    if c.Used == from || s.PieceCount >= 320 return
     var low = math.Vector(9999.0, 9999.0, 9999.0)
     var high = math.Vector(-9999.0, -9999.0, -9999.0)
     var i = first
@@ -131,6 +131,27 @@ fn Ship(&s Scene, &c Clay) void {
         }
         i += 1
     }
+    c.Count = 0
+    c.Used = 0
+}
+
+/// Makes one part of the world out of the table, in the place of the one that had this number, and clears the table. A world that is too
+/// large for one time grows and changes with it while somebody walks. An empty table leaves that part empty.
+fn Lay(&s Scene, &c Clay, part usize) void {
+    if part >= 320 return
+    while s.PieceCount <= part {
+        s.Pieces[s.PieceCount] = Piece { Mesh = 0 First = 0 Points = 0 From = 0 Order = 0 Low = math.Vector(0.0, 0.0, 0.0) High = math.Vector(0.0, 0.0, 0.0) }
+        s.PieceCount += 1
+    }
+    const old = s.Pieces[part].Mesh
+    const around = span(&c)
+    // SAFETY: The browser copies the lists during the call, and nothing draws the old shape any more.
+    unsafe {
+        if old > 0 { jsDrop(old) }
+        s.Pieces[part].Mesh = jsMesh(c.Points, c.Count, c.Order, c.Used) if c.Used > 0 else 0
+    }
+    s.Pieces[part].Low = around[0]
+    s.Pieces[part].High = around[1]
     c.Count = 0
     c.Used = 0
 }

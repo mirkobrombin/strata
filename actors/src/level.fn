@@ -1,0 +1,653 @@
+package strata.actors
+
+import strata.math
+
+/// A solid box. Actors walk on its top and cannot enter its sides.
+struct Block {
+    /// Middle and half extents. Yaw turns it around the vertical axis.
+    Center math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Half math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Yaw f64 = 0.0
+    /// Height that the top gains from the back to the front, along the direction of Yaw. Zero is flat.
+    Rise f64 = 0.0
+    /// A number of the game: a door, a floor that burns.
+    Tag i32 = 0
+    /// A block that is off lets everything through.
+    Off bool = false
+
+    /// A point along the axes of the block, from its middle.
+    fn inside(self, at math.Vec3) math.Vec3 {
+        const s = math.Sine(self.Yaw)
+        const c = math.Cosine(self.Yaw)
+        const x = at.X - self.Center.X
+        const z = at.Z - self.Center.Z
+        math.Vector(c * x - s * z, at.Y - self.Center.Y, s * x + c * z)
+    }
+
+    fn outside(self, way math.Vec3) math.Vec3 { math.Offset(math.Vector(0.0, 0.0, 0.0), self.Yaw, way) }
+
+    /// Height of the top at a point along its own axes.
+    fn top(self, z f64) f64 {
+        const share = math.Clamp(z / math.Most(self.Half.Z, 0.0001), -1.0, 1.0)
+        self.Center.Y + self.Half.Y + self.Rise * 0.5 * share
+    }
+}
+
+/// What a ray meets first.
+struct Hit {
+    Far f64
+    At math.Vec3
+    Normal math.Vec3
+    /// Whether it met anything, and whether that is a block. Otherwise it is the ground.
+    Met bool = false
+    Solid bool = false
+    Block usize = 0
+}
+
+/// Heights of the ground on a square grid, in rows along X. Without points the ground is flat at zero.
+struct Ground {
+    heights List<f64>
+    columns i32 = 0
+    rows i32 = 0
+    /// Place of the first height and meters between two of them.
+    X f64 = 0.0
+    Z f64 = 0.0
+    Spacing f64 = 1.0
+
+    /// Whether the grid covers a point.
+    fn Covers(self, x f64, z f64) bool {
+        if self.columns < 2 || self.rows < 2 { return false }
+        const u = (x - self.X) / self.Spacing
+        const v = (z - self.Z) / self.Spacing
+        u >= 0.0 && v >= 0.0 && u <= f64.From(self.columns - 1) && v <= f64.From(self.rows - 1)
+    }
+
+    /// Height between the four nearest points of the grid. Outside, the nearest edge goes on.
+    fn Height(self, x f64, z f64) f64 {
+        if self.columns < 2 || self.rows < 2 { return 0.0 }
+        const u = math.Clamp((x - self.X) / self.Spacing, 0.0, f64.From(self.columns - 1))
+        const v = math.Clamp((z - self.Z) / self.Spacing, 0.0, f64.From(self.rows - 1))
+        const column = math.Whole(math.Least(math.Floor(u), f64.From(self.columns - 2)))
+        const row = math.Whole(math.Least(math.Floor(v), f64.From(self.rows - 2)))
+        const across = u - f64.From(column)
+        const down = v - f64.From(row)
+        const first = row * self.columns + column
+        const near = self.at(first) * (1.0 - across) + self.at(first + 1) * across
+        const far = self.at(first + self.columns) * (1.0 - across) + self.at(first + self.columns + 1) * across
+        near * (1.0 - down) + far * down
+    }
+
+    fn at(self, i i32) f64 { self.heights[index(i)] }
+
+    /// Asks for the height of every point, with the middle of the grid at zero.
+    fn Shape(&self, columns i32, rows i32, spacing f64, height fn(f64, f64) f64) void {
+        self.heights.Clear()
+        self.columns = columns
+        self.rows = rows
+        self.Spacing = spacing
+        self.X = -0.5 * spacing * f64.From(columns - 1)
+        self.Z = -0.5 * spacing * f64.From(rows - 1)
+        var row = 0
+        while row < rows {
+            var column = 0
+            while column < columns {
+                self.heights.Push(height(self.X + spacing * f64.From(column), self.Z + spacing * f64.From(row)))
+                column += 1
+            }
+            row += 1
+        }
+    }
+}
+
+/// A world of cubes, one meter wide each: a byte for every cube, in layers from the bottom up and each layer in rows along X. Zero is air,
+/// and the highest bit does not count. The game owns the bytes. Without them the grid is empty.
+struct Cubes {
+    Cells *const u8
+    Wide i32 = 0
+    Tall i32 = 0
+    Deep i32 = 0
+    /// Place of the first corner.
+    X f64 = 0.0
+    Y f64 = 0.0
+    Z f64 = 0.0
+
+    /// Whether a cube fills a cell. Outside there is only air.
+    fn Full(self, x i32, y i32, z i32) bool {
+        if x < 0 || y < 0 || z < 0 || x >= self.Wide || y >= self.Tall || z >= self.Deep { return false }
+        const at = index((y * self.Deep + z) * self.Wide + x)
+        // SAFETY: The cell lies inside of the grid, and the game owns a byte for each.
+        unsafe { return (i32.From(*(self.Cells + at)) & 127) > 0 }
+    }
+
+    fn column(self, x f64) i32 { math.Whole(math.Floor(x - self.X)) }
+
+    fn row(self, z f64) i32 { math.Whole(math.Floor(z - self.Z)) }
+
+    fn layer(self, y f64) i32 { math.Whole(math.Floor(y - self.Y)) }
+
+    /// Whether a circle on the ground touches a column.
+    fn touches(self, at math.Vec3, radius f64, x i32, z i32) bool {
+        const px = at.X - self.X
+        const pz = at.Z - self.Z
+        const dx = px - math.Clamp(px, f64.From(x), f64.From(x + 1))
+        const dz = pz - math.Clamp(pz, f64.From(z), f64.From(z + 1))
+        dx * dx + dz * dz <= radius * radius
+    }
+
+    /// Highest top under a round foot that is no higher than `limit`, or a height far below.
+    fn under(self, at math.Vec3, radius f64, limit f64) f64 {
+        var best = -100000.0
+        if self.Wide == 0 { return best }
+        var z = self.row(at.Z - radius)
+        while z <= self.row(at.Z + radius) {
+            var x = self.column(at.X - radius)
+            while x <= self.column(at.X + radius) {
+                if self.touches(at, radius, x, z) {
+                    var y = self.layer(math.Least(limit, self.Y + f64.From(self.Tall)) + 0.001)
+                    if y >= self.Tall { y = self.Tall - 1 }
+                    // A cube that goes on over the limit is a wall, not a floor.
+                    while y >= 0 {
+                        const top = self.Y + f64.From(y + 1)
+                        if top <= best { break }
+                        if self.Full(x, y, z) && top <= limit && !self.Full(x, y + 1, z) {
+                            best = top
+                            break
+                        }
+                        y -= 1
+                    }
+                }
+                x += 1
+            }
+            z += 1
+        }
+        best
+    }
+
+    /// Lowest bottom over a head, below `limit`.
+    fn over(self, at math.Vec3, radius f64, limit f64) f64 {
+        if self.Wide == 0 { return limit }
+        var best = limit
+        var z = self.row(at.Z - radius)
+        while z <= self.row(at.Z + radius) {
+            var x = self.column(at.X - radius)
+            while x <= self.column(at.X + radius) {
+                if self.touches(at, radius, x, z) {
+                    var y = math.Whole(-math.Floor(0.05 + self.Y - at.Y))
+                    while self.Y + f64.From(y) < best {
+                        if self.Full(x, y, z) {
+                            best = self.Y + f64.From(y)
+                            break
+                        }
+                        y += 1
+                    }
+                }
+                x += 1
+            }
+            z += 1
+        }
+        best
+    }
+
+    /// Whether a column stops a body: something in it stands higher than a step and lower than the head.
+    fn stops(self, x i32, z i32, low f64, high f64) bool {
+        var y = self.layer(low + 0.001)
+        while self.Y + f64.From(y) < high - 0.001 {
+            if self.Full(x, y, z) { return true }
+            y += 1
+        }
+        false
+    }
+
+    /// Moves a standing cylinder out of the columns that stop it.
+    fn push(self, at math.Vec3, radius f64, tall f64, step f64) math.Vec3 {
+        var p = at
+        if self.Wide == 0 { return p }
+        var turn = 0
+        while turn < 3 {
+            // The nearest column goes first, so that an edge between two of them does not catch the body.
+            var deepest = 0.0001
+            var by = math.Vector(0.0, 0.0, 0.0)
+            var z = self.row(p.Z - radius)
+            while z <= self.row(p.Z + radius) {
+                var x = self.column(p.X - radius)
+                while x <= self.column(p.X + radius) {
+                    if self.touches(p, radius, x, z) && self.stops(x, z, at.Y + step, at.Y + tall) {
+                        const px = p.X - self.X
+                        const pz = p.Z - self.Z
+                        const ex = px - math.Clamp(px, f64.From(x), f64.From(x + 1))
+                        const ez = pz - math.Clamp(pz, f64.From(z), f64.From(z + 1))
+                        const far = math.Root(ex * ex + ez * ez)
+                        const deep = radius - far
+                        if deep > deepest {
+                            deepest = deep
+                            if far > 0.0001 { by = math.Vector(ex * deep / far, 0.0, ez * deep / far) } else {
+                                const gx = px - f64.From(x) - 0.5
+                                const gz = pz - f64.From(z) - 0.5
+                                if math.Magnitude(gx) > math.Magnitude(gz) {
+                                    const out = 0.5 - math.Magnitude(gx) + radius
+                                    by = math.Vector(out if gx > 0.0 else -out, 0.0, 0.0)
+                                } else {
+                                    const out = 0.5 - math.Magnitude(gz) + radius
+                                    by = math.Vector(0.0, 0.0, out if gz > 0.0 else -out)
+                                }
+                            }
+                        }
+                    }
+                    x += 1
+                }
+                z += 1
+            }
+            if deepest <= 0.0001 { break }
+            p = math.Add(p, by)
+            turn += 1
+        }
+        p
+    }
+
+    /// Follows a ray from cube to cube.
+    fn ray(self, from math.Vec3, way math.Vec3, &best Hit) void {
+        if self.Wide == 0 { return }
+        const at = [from.X - self.X, from.Y - self.Y, from.Z - self.Z]
+        const go = [way.X, way.Y, way.Z]
+        var cell = [math.Whole(math.Floor(at[0])), math.Whole(math.Floor(at[1])), math.Whole(math.Floor(at[2]))]
+        var next = [1000000000.0, 1000000000.0, 1000000000.0]
+        var every = next
+        var i usize = 0
+        while i < 3 {
+            if math.Magnitude(go[i]) > 0.000001 {
+                every[i] = 1.0 / math.Magnitude(go[i])
+                const side = f64.From(cell[i] + 1) - at[i] if go[i] > 0.0 else at[i] - f64.From(cell[i])
+                next[i] = side * every[i]
+            }
+            i += 1
+        }
+        var gone = 0.0
+        var axis usize = 1
+        while gone < best.Far {
+            if self.Full(cell[0], cell[1], cell[2]) {
+                best.Far = gone
+                best.At = math.Add(from, math.Scale(way, gone))
+                const back = -1.0 if go[axis] > 0.0 else 1.0
+                best.Normal = math.Vector(back if axis == 0 else 0.0, back if axis == 1 else 0.0, back if axis == 2 else 0.0)
+                best.Met = true
+                best.Solid = false
+                return
+            }
+            axis = 0
+            if next[1] < next[axis] { axis = 1 }
+            if next[2] < next[axis] { axis = 2 }
+            gone = next[axis]
+            next[axis] += every[axis]
+            cell[axis] += 1 if go[axis] > 0.0 else -1
+        }
+    }
+}
+
+/// Meters of a cell that sorts the blocks, and cells along each side before they repeat.
+fn cellSize() f64 { 4.0 }
+
+fn cellRow() i32 { 64 }
+
+/// The solid part of a scene: the ground and the blocks. It knows nothing of how they look.
+struct Level {
+    Ground Ground
+    /// See Cubes. A level can have blocks and cubes at the same time.
+    Cubes Cubes
+    blocks List<Block>
+    /// For each cell its first link, and for each link its block and the next link. Links count from one, zero ends the row.
+    firsts List<usize>
+    links List<usize>
+    nexts List<usize>
+    /// Links that nobody uses any more, in a row.
+    spare usize = 0
+    /// Blocks over many cells, which every question looks at.
+    wide List<usize>
+
+    fn Len(self) usize { self.blocks.Len() }
+
+    fn Block(self, block usize) Block { self.blocks[block] }
+
+    /// Adds a block and returns its number.
+    fn Add(&self, block Block) usize {
+        const id = self.blocks.Len()
+        self.blocks.Push(block)
+        self.sort(id)
+        id
+    }
+
+    /// Takes all blocks away and keeps the ground.
+    fn Clear(&self) void {
+        var cell usize = 0
+        while cell < self.firsts.Len() {
+            self.firsts[cell] = 0
+            cell += 1
+        }
+        self.blocks.Clear()
+        self.links.Clear()
+        self.nexts.Clear()
+        self.wide.Clear()
+        self.spare = 0
+    }
+
+    /// Moves or changes a block, such as a door or a lift.
+    fn Change(&self, id usize, block Block) void {
+        self.unsort(id)
+        self.blocks[id] = block
+        self.sort(id)
+    }
+
+    /// Lets everything through a block, or makes it solid again.
+    fn Switch(&self, id usize, on bool) void { self.blocks[id].Off = !on }
+
+    fn sort(&self, id usize) void {
+        const block = self.blocks[id]
+        const reach = around(block)
+        if reach > 24.0 {
+            self.wide.Push(id)
+            return
+        }
+        var z = cellOf(block.Center.Z - reach)
+        while z <= cellOf(block.Center.Z + reach) {
+            var x = cellOf(block.Center.X - reach)
+            while x <= cellOf(block.Center.X + reach) {
+                self.join(cellAt(x, z), id)
+                x += 1
+            }
+            z += 1
+        }
+    }
+
+    fn join(&self, cell usize, id usize) void {
+        const next = self.firsts[cell]
+        if self.spare == 0 {
+            self.links.Push(id)
+            self.nexts.Push(next)
+            self.firsts[cell] = self.links.Len()
+            return
+        }
+        const link = self.spare
+        self.spare = self.nexts[link - 1]
+        self.links[link - 1] = id
+        self.nexts[link - 1] = next
+        self.firsts[cell] = link
+    }
+
+    fn unsort(&self, id usize) void {
+        const block = self.blocks[id]
+        const reach = around(block)
+        if reach > 24.0 {
+            var i usize = 0
+            while i < self.wide.Len() { if self.wide[i] == id { self.wide.Remove(i) } else { i += 1 } }
+            return
+        }
+        var z = cellOf(block.Center.Z - reach)
+        while z <= cellOf(block.Center.Z + reach) {
+            var x = cellOf(block.Center.X - reach)
+            while x <= cellOf(block.Center.X + reach) {
+                self.leave(cellAt(x, z), id)
+                x += 1
+            }
+            z += 1
+        }
+    }
+
+    fn leave(&self, cell usize, id usize) void {
+        var before usize = 0
+        var link = self.firsts[cell]
+        while link > 0 {
+            const next = self.nexts[link - 1]
+            if self.links[link - 1] == id {
+                if before == 0 { self.firsts[cell] = next } else { self.nexts[before - 1] = next }
+                self.nexts[link - 1] = self.spare
+                self.spare = link
+            } else { before = link }
+            link = next
+        }
+    }
+
+    /// Blocks that may touch a circle on the ground. Each appears once.
+    fn near(self, x f64, z f64, radius f64) List<usize> {
+        var found = NewList<usize>()
+        for id in self.wide { found.Push(id) }
+        var row = cellOf(z - radius)
+        while row <= cellOf(z + radius) {
+            var column = cellOf(x - radius)
+            while column <= cellOf(x + radius) {
+                var link = self.firsts[cellAt(column, row)]
+                while link > 0 {
+                    addOnce(&found, self.links[link - 1])
+                    link = self.nexts[link - 1]
+                }
+                column += 1
+            }
+            row += 1
+        }
+        found
+    }
+
+    /// Highest place to stand under a point, or up to a step above it. The ground counts everywhere.
+    fn Floor(self, at math.Vec3, step f64) f64 { self.Standing(at, 0.0, step).At.Y }
+
+    /// Like Floor for a round foot, with the block that carries it.
+    fn Standing(self, at math.Vec3, radius f64, step f64) Hit {
+        const cubes = self.Cubes.under(at, radius, at.Y + step)
+        const ground = math.Most(self.Ground.Height(at.X, at.Z), cubes) if self.Cubes.Wide == 0 || self.Ground.columns > 1 else cubes
+        var best = Hit { Far = at.Y - ground At = math.Vector(at.X, ground, at.Z) Normal = math.Vector(0.0, 1.0, 0.0) Met = true }
+        const blocks = self.near(at.X, at.Z, radius)
+        for id in blocks {
+            const block = self.Block(id)
+            if block.Off { continue }
+            const p = block.inside(at)
+            if math.Magnitude(p.X) > block.Half.X + radius || math.Magnitude(p.Z) > block.Half.Z + radius { continue }
+            const top = block.top(p.Z)
+            if top <= best.At.Y || top > at.Y + step { continue }
+            best.At.Y = top
+            best.Far = at.Y - top
+            best.Block = id
+            best.Solid = true
+        }
+        best
+    }
+
+    /// Lowest thing over a head, or `far` above it when nothing is there.
+    fn Ceiling(self, at math.Vec3, radius f64, far f64) f64 {
+        var best = self.Cubes.over(at, radius * 0.7, at.Y + far)
+        const blocks = self.near(at.X, at.Z, radius)
+        for id in blocks {
+            const block = self.Block(id)
+            if block.Off { continue }
+            const p = block.inside(at)
+            if math.Magnitude(p.X) > block.Half.X + radius * 0.7 || math.Magnitude(p.Z) > block.Half.Z + radius * 0.7 { continue }
+            const low = block.Center.Y - block.Half.Y
+            if low >= at.Y - 0.05 && low < best { best = low }
+        }
+        best
+    }
+
+    /// Moves a standing cylinder out of the sides of the blocks. What is lower than a step does not stop it.
+    fn Push(self, at math.Vec3, radius f64, tall f64, step f64) math.Vec3 {
+        const free = self.Cubes.push(at, radius, tall, step)
+        var x = free.X
+        var z = free.Z
+        const blocks = self.near(at.X, at.Z, radius + 0.5)
+        var turn = 0
+        while turn < 3 {
+            var moved = false
+            for id in blocks {
+                const block = self.Block(id)
+                if block.Off || block.Center.Y - block.Half.Y >= at.Y + tall { continue }
+                const p = block.inside(math.Vector(x, at.Y, z))
+                const nx = math.Clamp(p.X, -block.Half.X, block.Half.X)
+                const nz = math.Clamp(p.Z, -block.Half.Z, block.Half.Z)
+                if block.top(nz) <= at.Y + step { continue }
+                const ex = p.X - nx
+                const ez = p.Z - nz
+                const far = math.Root(ex * ex + ez * ez)
+                if far >= radius { continue }
+                var out = math.Vector(0.0, 0.0, 0.0)
+                if far > 0.0001 {
+                    out = math.Vector(ex * (radius - far) / far, 0.0, ez * (radius - far) / far)
+                } else {
+                    const gapX = block.Half.X - math.Magnitude(p.X) + radius
+                    const gapZ = block.Half.Z - math.Magnitude(p.Z) + radius
+                    if gapX < gapZ { out.X = gapX if p.X > 0.0 else -gapX } else { out.Z = gapZ if p.Z > 0.0 else -gapZ }
+                }
+                const by = block.outside(out)
+                x += by.X
+                z += by.Z
+                moved = true
+            }
+            if !moved { break }
+            turn += 1
+        }
+        math.Vector(x, at.Y, z)
+    }
+
+    /// Follows a ray of unit length `way` until something stops it.
+    fn Ray(self, from math.Vec3, way math.Vec3, far f64) Hit {
+        var best = Hit { Far = far At = math.Add(from, math.Scale(way, far)) Normal = math.Scale(way, -1.0) }
+        // The ray goes from cell to cell, so that a long one does not ask every block.
+        const flat = math.Root(way.X * way.X + way.Z * way.Z)
+        const stride = far if flat < 0.0001 else math.Least(far, cellSize() / flat)
+        var gone = 0.0
+        while gone <= best.Far {
+            const middle = math.Add(from, math.Scale(way, gone + stride * 0.5))
+            const blocks = self.near(middle.X, middle.Z, stride * flat * 0.5 + 0.01)
+            for id in blocks {
+                const block = self.Block(id)
+                if !block.Off { enter(block, id, from, way, &best) }
+            }
+            gone += math.Most(stride, 0.01)
+        }
+        self.Cubes.ray(from, way, &best)
+        if self.Cubes.Wide == 0 || self.Ground.columns > 1 { self.meetGround(from, way, &best) }
+        best
+    }
+
+    fn meetGround(self, from math.Vec3, way math.Vec3, &best Hit) void {
+        const stride = math.Clamp(self.Ground.Spacing * 0.5, 0.25, 2.0)
+        var before = 0.0
+        var above = from.Y - self.Ground.Height(from.X, from.Z)
+        if above < 0.0 { return }
+        while before < best.Far {
+            const now = math.Least(before + stride, best.Far)
+            const p = math.Add(from, math.Scale(way, now))
+            const gap = p.Y - self.Ground.Height(p.X, p.Z)
+            if gap < 0.0 {
+                const share = above / math.Most(above - gap, 0.000001)
+                best.Far = before + (now - before) * share
+                best.At = math.Add(from, math.Scale(way, best.Far))
+                const e = 0.1
+                const across = self.Ground.Height(best.At.X - e, best.At.Z) - self.Ground.Height(best.At.X + e, best.At.Z)
+                const down = self.Ground.Height(best.At.X, best.At.Z - e) - self.Ground.Height(best.At.X, best.At.Z + e)
+                best.Normal = math.Unit(math.Vector(across, 2.0 * e, down))
+                best.Solid = false
+                best.Met = true
+                return
+            }
+            above = gap
+            before = now
+        }
+    }
+
+    /// Whether nothing stands between two points.
+    fn Sees(self, from math.Vec3, to math.Vec3) bool {
+        const line = math.Subtract(to, from)
+        const far = math.Length(line)
+        if far < 0.05 { return true }
+        !self.Ray(from, math.Scale(line, 1.0 / far), far - 0.03).Met
+    }
+}
+
+fn NoCubes() Cubes {
+    // SAFETY: Nobody reads the bytes of a grid without a width.
+    unsafe { return Cubes { Cells = cString("") } }
+}
+
+fn NewLevel() Level {
+    var level = Level {
+        Ground = Ground { heights = NewList<f64>() } Cubes = NoCubes() blocks = NewList<Block>() firsts = NewList<usize>() links = NewList<usize>()
+        nexts = NewList<usize>() wide = NewList<usize>()
+    }
+    while level.firsts.Len() < 4096 { level.firsts.Push(0) }
+    level
+}
+
+fn addOnce(&all List<usize>, value usize) void {
+    for other in all { if other == value { return } }
+    all.Push(value)
+}
+
+fn cellOf(value f64) i32 { math.Whole(math.Floor(value / cellSize())) }
+
+/// Cells repeat, so a level has no edge.
+fn cellAt(x i32, z i32) usize { index((z & (cellRow() - 1)) * cellRow() + (x & (cellRow() - 1))) }
+
+fn index(value i32) usize {
+    const place = usize.From(value) else { return 0 }
+    place
+}
+
+/// Radius of a circle around a block, seen from above.
+fn around(block Block) f64 { math.Root(block.Half.X * block.Half.X + block.Half.Z * block.Half.Z) }
+
+/// Where a ray enters a block. A sloping top counts as its highest box, cut by its plane.
+fn enter(block Block, id usize, from math.Vec3, way math.Vec3, &best Hit) void {
+    const o = block.inside(from)
+    const turned = block.inside(math.Add(block.Center, way))
+    const high = block.Half.Y + math.Magnitude(block.Rise) * 0.5
+    const start = [o.X, o.Y, o.Z]
+    const step = [turned.X, turned.Y, turned.Z]
+    const low = [-block.Half.X, -block.Half.Y, -block.Half.Z]
+    const top = [block.Half.X, high, block.Half.Z]
+    var first = 0.0
+    var last = best.Far
+    var normal = math.Vector(0.0, 0.0, 0.0)
+    var axis usize = 0
+    while axis < 3 {
+        if math.Magnitude(step[axis]) < 0.000001 {
+            if start[axis] < low[axis] || start[axis] > top[axis] { return }
+        } else {
+            var a = (low[axis] - start[axis]) / step[axis]
+            var b = (top[axis] - start[axis]) / step[axis]
+            var side = -1.0
+            if a > b {
+                const swap = a
+                a = b
+                b = swap
+                side = 1.0
+            }
+            if a > first {
+                first = a
+                normal = math.Vector(side if axis == 0 else 0.0, side if axis == 1 else 0.0, side if axis == 2 else 0.0)
+            }
+            if b < last { last = b }
+        }
+        axis += 1
+    }
+    if block.Rise != 0.0 {
+        // The plane of the top: y = half + rise / 2 * z / deep.
+        const slope = block.Rise * 0.5 / math.Most(block.Half.Z, 0.0001)
+        const over = o.Y - block.Half.Y - slope * o.Z
+        const sink = turned.Y - slope * turned.Z
+        if math.Magnitude(sink) < 0.000001 {
+            if over > 0.0 { return }
+        } else {
+            const cross = -over / sink
+            if sink < 0.0 {
+                if cross > first {
+                    first = cross
+                    normal = math.Unit(math.Vector(0.0, 1.0, -slope))
+                }
+            } else { last = math.Least(last, cross) }
+        }
+    }
+    if first > last || last < 0.0 || first >= best.Far { return }
+    if first <= 0.0 && math.Length(normal) < 0.5 { return }
+    best.Far = first
+    best.At = math.Add(from, math.Scale(way, first))
+    best.Normal = block.outside(normal)
+    best.Block = id
+    best.Solid = true
+    best.Met = true
+}

@@ -55,3 +55,5 @@ void *still_points(size_t count, size_t size) { return calloc(count, size); }
 void *still_words(size_t count, size_t size) { return calloc(count, size); }
 void *still_reals(size_t count, size_t size) { return calloc(count, size); }
 void *still_cells(size_t count, size_t size) { return calloc(count, size); }
+void *still_paper(size_t count, size_t size) { return calloc(count, size); }
+void *still_items(size_t count, size_t size) { return calloc(count, size); }

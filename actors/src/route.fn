@@ -1,0 +1,181 @@
+package strata.actors
+
+import strata.math
+
+/// Meters between two places that a route may pass.
+fn routeGap() f64 { 0.5 }
+
+struct spot {
+    X i32
+    Z i32
+    /// Height of the floor there, and meters walked so far.
+    y f64
+    walked f64
+    /// The place before this one, and whether all ways from here are known.
+    before usize
+    done bool = false
+}
+
+/// Whether a body can walk straight from one place to another.
+fn Clear(level Level, gait Gait, from math.Vec3, to math.Vec3) bool {
+    math.Magnitude(cross(level, gait, from, to) - to.Y) < gait.Step + 0.3
+}
+
+/// Height of the feet after a straight walk, or below -9000 when something stops it.
+fn cross(level Level, gait Gait, from math.Vec3, to math.Vec3) f64 {
+    const parts = math.Whole(math.Floor(straight(from, to) / 0.25)) + 1
+    var y = from.Y
+    var i = 1
+    while i <= parts {
+        const share = f64.From(i) / f64.From(parts)
+        y = footing(level, gait, math.Vector(from.X + (to.X - from.X) * share, y, from.Z + (to.Z - from.Z) * share))
+        if y < -9000.0 { return y }
+        i += 1
+    }
+    y
+}
+
+/// Height of the floor at a place where the body fits, coming from a height. Without such a floor it is below -9000.
+fn footing(level Level, gait Gait, at math.Vec3) f64 {
+    const under = level.Standing(at, gait.Radius * 0.6, gait.Step)
+    if at.Y - under.At.Y > gait.Step + 0.2 { return -10000.0 }
+    const feet = math.Vector(at.X, under.At.Y, at.Z)
+    const pushed = level.Push(feet, gait.Radius, gait.Tall, gait.Step)
+    if math.Length(math.Subtract(pushed, feet)) > 0.02 { return -10000.0 }
+    if level.Ceiling(math.Vector(at.X, feet.Y + 0.5, at.Z), gait.Radius, gait.Tall) < feet.Y + gait.Tall { return -10000.0 }
+    feet.Y
+}
+
+/// Finds the corners of a way around walls and up stairs, the goal included. The list is empty when there is no way within
+/// `limit` places of half a meter.
+fn Route(level Level, gait Gait, from math.Vec3, to math.Vec3, limit usize) List<math.Vec3> {
+    var way = NewList<math.Vec3>()
+    if Clear(level, gait, from, to) {
+        way.Push(to)
+        return way
+    }
+    const gap = routeGap()
+    var spots = NewList<spot>()
+    var heads = NewList<usize>()
+    var nexts = NewList<usize>()
+    while heads.Len() < 256 { heads.Push(0) }
+    // The heap holds places by their shortest possible way to the goal.
+    var heap = NewList<usize>()
+    var costs = NewList<f64>()
+    spots.Push(spot { X = 0 Z = 0 y = from.Y walked = 0.0 before = 0 })
+    nexts.Push(0)
+    heads[bucket(0, 0)] = 1
+    pushHeap(&heap, &costs, 0, straight(from, to))
+    const sideX = [1, -1, 0, 0, 1, 1, -1, -1]
+    const sideZ = [0, 0, 1, -1, 1, -1, 1, -1]
+    var last usize = 0
+    var found = false
+    while heap.Len() > 0 && spots.Len() < limit {
+        const now = popHeap(&heap, &costs)
+        if spots[now].done { continue }
+        spots[now].done = true
+        const here = spots[now]
+        const place = math.Vector(from.X + gap * f64.From(here.X), here.y, from.Z + gap * f64.From(here.Z))
+        if straight(place, to) < gap * 1.1 && math.Magnitude(place.Y - to.Y) < gait.Step + 0.3 {
+            last = now
+            found = true
+            break
+        }
+        var side usize = 0
+        while side < 8 {
+            const x = here.X + sideX[side]
+            const z = here.Z + sideZ[side]
+            const long = gap if side < 4 else gap * 1.41421
+            side += 1
+            const known = lookup(spots, heads, nexts, x, z)
+            const walked = here.walked + long
+            if known > 0 {
+                if spots[known - 1].done || spots[known - 1].walked <= walked { continue }
+            }
+            const next = math.Vector(from.X + gap * f64.From(x), here.y, from.Z + gap * f64.From(z))
+            const floor = cross(level, gait, place, next)
+            if floor < -9000.0 { continue }
+            var id = known
+            if known > 0 {
+                spots[known - 1].walked = walked
+                spots[known - 1].before = now
+                spots[known - 1].y = floor
+            } else {
+                spots.Push(spot { X = x Z = z y = floor walked = walked before = now })
+                id = spots.Len()
+                nexts.Push(heads[bucket(x, z)])
+                heads[bucket(x, z)] = id
+            }
+            pushHeap(&heap, &costs, id - 1, walked + straight(next, to))
+        }
+    }
+    if !found { return way }
+    var back = NewList<math.Vec3>()
+    back.Push(to)
+    while last != 0 {
+        const here = spots[last]
+        back.Push(math.Vector(from.X + gap * f64.From(here.X), here.y, from.Z + gap * f64.From(here.Z)))
+        last = here.before
+    }
+    // Only the corners stay: from each one the way goes to the furthest place that is still clear.
+    var at = from
+    var left = back.Len()
+    while left > 0 {
+        var pick usize = 0
+        while pick + 1 < left && !Clear(level, gait, at, back[pick]) { pick += 1 }
+        at = back[pick]
+        way.Push(at)
+        left = pick
+    }
+    way
+}
+
+fn straight(a math.Vec3, b math.Vec3) f64 { math.Root((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z)) }
+
+fn bucket(x i32, z i32) usize { index((z & 15) * 16 + (x & 15)) }
+
+/// Number of a place counted from one, or zero.
+fn lookup(spots List<spot>, heads List<usize>, nexts List<usize>, x i32, z i32) usize {
+    var id = heads[bucket(x, z)]
+    while id > 0 {
+        if spots[id - 1].X == x && spots[id - 1].Z == z { return id }
+        id = nexts[id - 1]
+    }
+    0
+}
+
+fn pushHeap(&heap List<usize>, &costs List<f64>, id usize, cost f64) void {
+    heap.Push(id)
+    costs.Push(cost)
+    var at = heap.Len() - 1
+    while at > 0 {
+        const up = (at - 1) / 2
+        if costs[up] <= costs[at] { break }
+        swap(&heap, &costs, up, at)
+        at = up
+    }
+}
+
+fn popHeap(&heap List<usize>, &costs List<f64>) usize {
+    const first = heap[0]
+    heap.Remove(0)
+    costs.Remove(0)
+    var at usize = 0
+    while true {
+        var least = at
+        for child in [at * 2 + 1, at * 2 + 2] { if child < heap.Len() && costs[child] < costs[least] { least = child } }
+        if least == at { break }
+        swap(&heap, &costs, least, at)
+        at = least
+    }
+    first
+}
+
+fn swap(&heap List<usize>, &costs List<f64>, a usize, b usize) void {
+    const id = heap[a]
+    const cost = costs[a]
+    heap[a] = heap[b]
+    costs[a] = costs[b]
+    heap[b] = id
+    costs[b] = cost
+}

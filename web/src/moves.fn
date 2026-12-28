@@ -1,0 +1,217 @@
+package strata.web
+
+import strata.math
+
+/// A turn in space as four numbers of length one together.
+@layout(c)
+struct Spin {
+    X f64
+    Y f64
+    Z f64
+    W f64
+}
+
+/// How a body with up to 32 bones is held: the turn of every bone from its rest, and the place of the first one.
+@layout(c)
+struct Pose {
+    Spins [32]Spin
+    Hips math.Vec3
+}
+
+/// The bones of a shape at rest, as they stand in its file: a parent, a second bone to follow, how much, and a place.
+@layout(c)
+struct Skeleton {
+    At *const u8
+}
+
+/// Recorded moves: a list of clips with thirty poses for every second.
+@layout(c)
+struct Moves {
+    At *const u8
+}
+
+fn wordAt(at *const u8, n usize) u32 {
+    // SAFETY: The file has as many words as its first ones tell.
+    unsafe { return *(pointerCast<*const u32>(at) + n) }
+}
+
+fn shareAt(at *const u8, n usize) f64 {
+    // SAFETY: The file has as many words as its first ones tell.
+    unsafe { return Widen(*(pointerCast<*const f32>(at) + n)) }
+}
+
+fn upright() Pose { Pose { Spins = [Spin { X = 0.0 Y = 0.0 Z = 0.0 W = 1.0 }; 32] Hips = math.Vector(0.0, 0.0, 0.0) } }
+
+/// How many moves there are, and how long one of them lasts in seconds.
+fn ClipCount(m Moves) usize { Wide(wordAt(m.At, 0)) }
+
+fn Lasts(m Moves, clip usize) f64 {
+    if clip >= ClipCount(m) { return 0.0 }
+    (Count(Wide(wordAt(m.At, clip * 2 + 4))) - 1.0) / 30.0
+}
+
+/// The pose of a move after some seconds. A move that goes round starts again, any other keeps its last pose.
+fn Sample(m Moves, clip usize, seconds f64, round bool) Pose {
+    var pose = upright()
+    if clip >= ClipCount(m) { return pose }
+    const bones = Wide(wordAt(m.At, 1))
+    const count = Wide(wordAt(m.At, clip * 2 + 4))
+    const first = Wide(wordAt(m.At, clip * 2 + 3))
+    const last = Count(count) - 1.0
+    var at = math.Most(seconds, 0.0) * 30.0
+    if round && last > 0.0 { at -= math.Floor(at / last) * last }
+    at = math.Clamp(at, 0.0, last)
+    const from = Place(math.Floor(at))
+    const to = from + 1 if from + 1 < count else from
+    const share = at - math.Floor(at)
+    const wide = bones * 4 + 3
+    // SAFETY: The turns follow the list of clips, and both frames belong to this clip.
+    unsafe {
+        const rows = pointerCast<*const i16>(m.At + 12 + ClipCount(m) * 8)
+        const a = rows + (first + from) * wide
+        const b = rows + (first + to) * wide
+        var i usize = 0
+        while i < bones && i < 32 {
+            pose.Spins[i] = between(spinAt(a + i * 4), spinAt(b + i * 4), share)
+            i += 1
+        }
+        pose.Hips = math.Scale(math.Between(hipsAt(a + bones * 4), hipsAt(b + bones * 4), share), 0.001)
+    }
+    pose
+}
+
+fn spinAt(at *const i16) Spin {
+    // SAFETY: Sample gives the place of four numbers.
+    unsafe { return Spin { X = f64.From(*at) / 32767.0 Y = f64.From(*(at + 1)) / 32767.0 Z = f64.From(*(at + 2)) / 32767.0 W = f64.From(*(at + 3)) / 32767.0 } }
+}
+
+fn hipsAt(at *const i16) math.Vec3 {
+    // SAFETY: Sample gives the place of three numbers.
+    unsafe { return math.Vector(f64.From(*at), f64.From(*(at + 1)), f64.From(*(at + 2))) }
+}
+
+/// The turn between two others, by the shorter way.
+fn between(a Spin, b Spin, share f64) Spin {
+    const other = -share if a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W < 0.0 else share
+    const left = 1.0 - share
+    const x = a.X * left + b.X * other
+    const y = a.Y * left + b.Y * other
+    const z = a.Z * left + b.Z * other
+    const w = a.W * left + b.W * other
+    const long = math.Most(math.Root(x * x + y * y + z * z + w * w), 0.000001)
+    Spin { X = x / long Y = y / long Z = z / long W = w / long }
+}
+
+/// A pose between two others. Share 0 is the first and 1 the second.
+fn Blend(a Pose, b Pose, share f64) Pose {
+    var pose = a
+    var i usize = 0
+    while i < 32 {
+        pose.Spins[i] = between(a.Spins[i], b.Spins[i], share)
+        i += 1
+    }
+    pose.Hips = math.Between(a.Hips, b.Hips, share)
+    pose
+}
+
+/// Turns one bone further and leaves the others, as for a head that looks around.
+fn Twist(&p Pose, bone usize, by Spin) void {
+    if bone >= 32 return
+    const a = by
+    const b = p.Spins[bone]
+    p.Spins[bone] = Spin {
+        X = a.W * b.X + a.X * b.W + a.Y * b.Z - a.Z * b.Y
+        Y = a.W * b.Y - a.X * b.Z + a.Y * b.W + a.Z * b.X
+        Z = a.W * b.Z + a.X * b.Y - a.Y * b.X + a.Z * b.W
+        W = a.W * b.W - a.X * b.X - a.Y * b.Y - a.Z * b.Z
+    }
+}
+
+/// A turn around an axis of length one.
+fn Spun(axis math.Vec3, angle f64) Spin {
+    const s = math.Sine(angle * 0.5)
+    Spin { X = axis.X * s Y = axis.Y * s Z = axis.Z * s W = math.Cosine(angle * 0.5) }
+}
+
+fn rigidOf(q Spin) Rigid {
+    Rigid {
+        A = math.Vector(1.0 - 2.0 * (q.Y * q.Y + q.Z * q.Z), 2.0 * (q.X * q.Y + q.Z * q.W), 2.0 * (q.X * q.Z - q.Y * q.W))
+        B = math.Vector(2.0 * (q.X * q.Y - q.Z * q.W), 1.0 - 2.0 * (q.X * q.X + q.Z * q.Z), 2.0 * (q.Y * q.Z + q.X * q.W))
+        C = math.Vector(2.0 * (q.X * q.Z + q.Y * q.W), 2.0 * (q.Y * q.Z - q.X * q.W), 1.0 - 2.0 * (q.X * q.X + q.Y * q.Y))
+        T = math.Vector(0.0, 0.0, 0.0)
+    }
+}
+
+/// Where a bone is at rest.
+fn RestOf(k Skeleton, bone usize) math.Vec3 {
+    const at = bone * 6 + 1
+    math.Vector(shareAt(k.At, at + 3), shareAt(k.At, at + 4), shareAt(k.At, at + 5))
+}
+
+/// Holds an actor in a pose, with its feet at `at`. A bone that follows two others takes a turn between theirs, as the skirt of a coat
+/// does between the hips and a leg.
+fn Hold(&a Actor, k Skeleton, pose Pose, at math.Vec3, yaw f64) void {
+    const count = math.Least(Count(Wide(wordAt(k.At, 0))), 32.0)
+    const stand = Join(Moved(at), TurnY(yaw))
+    var spins = pose.Spins
+    var places = [math.Vector(0.0, 0.0, 0.0); 32]
+    var i usize = 0
+    while Count(i) < count {
+        const rest = RestOf(k, i)
+        const parent = Wide(wordAt(k.At, i * 6 + 1)) if i > 0 else 0
+        const share = shareAt(k.At, i * 6 + 3)
+        if share > 0.0 { spins[i] = between(spins[parent], spins[Wide(wordAt(k.At, i * 6 + 2))], share) }
+        places[i] = pose.Hips if i == 0 else math.Add(places[parent], Aim(rigidOf(spins[parent]), math.Subtract(rest, RestOf(k, parent))))
+        var turn = rigidOf(spins[i])
+        turn.T = math.Subtract(places[i], Aim(turn, rest))
+        Bend(&a, i, Join(stand, turn))
+        i += 1
+    }
+    a.At = math.Add(at, math.Vector(0.0, 1.0, 0.0))
+    a.Radius = 1.6
+}
+
+/// Where something is that a bone of an actor carries. `spot` is its place while the body is at rest.
+fn Carried(&a Actor, bone usize, spot math.Vec3) math.Vec3 { Apply(Carrier(&a, bone), spot) }
+
+/// What a bone of an actor does to everything that it carries.
+fn Carrier(&a Actor, bone usize) Rigid {
+    const k = bone * 12 if bone < 32 else 0
+    Rigid {
+        A = math.Vector(a.Bones[k], a.Bones[k + 1], a.Bones[k + 2])
+        B = math.Vector(a.Bones[k + 3], a.Bones[k + 4], a.Bones[k + 5])
+        C = math.Vector(a.Bones[k + 6], a.Bones[k + 7], a.Bones[k + 8])
+        T = math.Vector(a.Bones[k + 9], a.Bones[k + 10], a.Bones[k + 11])
+    }
+}
+
+/// A body that goes from one move to another without a jump.
+@layout(c)
+struct Motion {
+    Clip usize
+    /// Seconds since the move began.
+    Clock f64
+    /// The last pose, the one that the new move started from, and how much of that one is left.
+    Now Pose
+    From Pose
+    Left f64
+}
+
+fn NewMotion() Motion { Motion { Clip = 0 Clock = 0.0 Now = upright() From = upright() Left = 0.0 } }
+
+/// Starts a move, unless the body already does it. The body flows into it from the pose that it has now.
+fn Play(&m Motion, clip usize) void {
+    if m.Clip == clip return
+    m.From = m.Now
+    m.Left = 1.0
+    m.Clip = clip
+    m.Clock = 0.0
+}
+
+/// Goes on for some seconds. Pace 2 is twice as fast, and `ease` is how many seconds the change to a new move takes.
+fn Advance(&m Motion, moves Moves, seconds f64, pace f64, ease f64, round bool) void {
+    m.Clock += seconds * pace
+    m.Left = math.Most(m.Left - seconds / math.Most(ease, 0.001), 0.0)
+    const fresh = Sample(moves, m.Clip, m.Clock, round)
+    m.Now = Blend(fresh, m.From, m.Left * m.Left * (3.0 - 2.0 * m.Left)) if m.Left > 0.0 else fresh
+}

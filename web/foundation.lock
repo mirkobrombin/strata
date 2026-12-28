@@ -1,6 +1,6 @@
 format foundation.lock/v1
-root strata.web 0.5.1
+root strata.web 0.6.0
 target linux
 native c strata_web - sha256:59b77c489ad6e69c816db7b9e403510f9c9b9cfaa9fafe84d5d1c886f31ce33a
-package strata.math 0.5.1 sha256:edae8015356fef19ef8b6358a1511064ef3dc20751663d29d06cf4078717fa84 path ../math
+package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../math
 edge strata.web strata.math

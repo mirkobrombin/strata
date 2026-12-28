@@ -1,0 +1,97 @@
+package strata.web
+
+import std.text
+import strata.math
+
+/// The shapes of models that the page has loaded, each under its name. See model in web/host/strata.js.
+struct Props {
+    Keys [256]i32
+    Meshes [256]i32
+    Lows [256]math.Vec3
+    Highs [256]math.Vec3
+    Count usize
+}
+
+/// Things that stand still. They are laid out once, and Dwell shows them in every frame.
+struct Scenery {
+    Things [900]Solid
+    Count usize
+}
+
+/// Makes a shape known under the number of its name, which the page finds the same way as KeyOf. Shapes with one name go together: a
+/// model has one for each of its materials.
+fn Learn(&t Stage, &all Props, key i32, mesh i32, material i32, at [4]f64, low math.Vec3, high math.Vec3) void {
+    if all.Count >= 256 return
+    all.Keys[all.Count] = key
+    all.Meshes[all.Count] = mesh
+    all.Lows[all.Count] = low
+    all.Highs[all.Count] = high
+    all.Count += 1
+    DressAt(&t, mesh, material, [0.0, 1.0, 1.0, -1.0], at)
+}
+
+/// The number of a name.
+fn KeyOf(name String) i32 {
+    var sum = 7
+    var i u64 = 0
+    while i < text.ByteLen(name) {
+        const byte = text.ByteAt(name, i) else { return sum }
+        const value = i32.From(byte) else { return sum }
+        sum = (sum * 31 + value) % 16777213
+        i += 1
+    }
+    sum
+}
+
+/// The mesh of the first shape with this name, or 0.
+fn MeshOf(&all Props, name String) i32 {
+    const key = KeyOf(name)
+    var i usize = 0
+    while i < all.Count {
+        if all.Keys[i] == key { return all.Meshes[i] }
+        i += 1
+    }
+    0
+}
+
+fn thing(mesh i32, now Rigid, before Rigid, tint math.Vec3, quiet i32) Solid {
+    Solid { Mesh = mesh Material = -1 Now = now Before = before Tint = tint Glow = math.Vector(0.0, 0.0, 0.0) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = quiet }
+}
+
+/// Adds a model to the scenery. With `quiet` 1 it casts no shadow.
+fn Furnish(&c Scenery, &all Props, name String, now Rigid, tint math.Vec3, quiet i32) void {
+    const key = KeyOf(name)
+    var i usize = 0
+    while i < all.Count {
+        if all.Keys[i] == key && c.Count < 900 {
+            // Things of one shape lie next to each other, so that they are drawn together.
+            var at = c.Count
+            while at > 0 && c.Things[at - 1].Mesh > all.Meshes[i] {
+                c.Things[at] = c.Things[at - 1]
+                at -= 1
+            }
+            c.Things[at] = thing(all.Meshes[i], now, now, tint, quiet)
+            c.Count += 1
+        }
+        i += 1
+    }
+}
+
+/// Shows the scenery in this frame.
+fn Dwell(&s Scene, &c Scenery) void {
+    var i usize = 0
+    while i < c.Count {
+        Stand(&s, c.Things[i])
+        i += 1
+    }
+}
+
+/// Shows a model in this frame that may move: where it is now and where it was in the frame before.
+fn Carry(&s Scene, &all Props, name String, now Rigid, before Rigid, tint math.Vec3) void {
+    const key = KeyOf(name)
+    var i usize = 0
+    while i < all.Count {
+        if all.Keys[i] == key { Stand(&s, thing(all.Meshes[i], now, before, tint, 0)) }
+        i += 1
+    }
+}

@@ -62,8 +62,8 @@ void main() {
     vec3 n = normalize(normal), albedo = mix(skin.rgb / 12.92, pow((skin.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), skin.rgb)) * tint;
     vec2 tilt = (look.xy * 255.0 - 128.0) / 127.0;
     vec3 m = bent(n, tilt / sqrt(max(1.0 - dot(tilt, tilt), 0.05)) * modelIs.z);
-    vec2 third = texture(thirdMap, where).rg;
-    float rough = clamp(look.b * modelIs.y, 0.05, 1.0), shut = third.r, metal = modelIs.w, coat = modelIs.x;
+    vec3 third = texture(thirdMap, where).rgb;
+    float rough = clamp(look.b * modelIs.y, 0.05, 1.0), shut = third.r, metal = modelIs.w < 0.0 ? third.b : modelIs.w, coat = modelIs.x;
     const bool body = true;
     /* The green of the third picture is how much of a place is light itself. */
     bool lit = third.g > 0.06;

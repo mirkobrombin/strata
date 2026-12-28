@@ -1,0 +1,70 @@
+package strata.web
+
+import strata.math
+
+/// Gives every material the same matte skin with a fine grain, for a world that is made of cubes.
+fn Matte(&t Stage) void {
+    // SAFETY: The texts live as long as the program.
+    unsafe { Materials(&t, matteText(), matteCut(), 64) }
+}
+
+/// A cube whose edges are cut, so that they catch the light. It is `h` wide from its middle to each side.
+fn Cube(&c Clay, h f64, cut f64, paint u32) void {
+    const k = h - cut
+    for s in [-1.0, 1.0] {
+        bevel(&c, paint, math.Vector(s * h, -k, -k), math.Vector(s * h, k, -k), math.Vector(s * h, k, k), math.Vector(s * h, -k, k), math.Vector(s, 0.0, 0.0))
+        bevel(&c, paint, math.Vector(-k, s * h, -k), math.Vector(k, s * h, -k), math.Vector(k, s * h, k), math.Vector(-k, s * h, k), math.Vector(0.0, s, 0.0))
+        bevel(&c, paint, math.Vector(-k, -k, s * h), math.Vector(k, -k, s * h), math.Vector(k, k, s * h), math.Vector(-k, k, s * h), math.Vector(0.0, 0.0, s))
+        for r in [-1.0, 1.0] {
+            bevel(&c, paint, math.Vector(-k, s * h, r * k), math.Vector(k, s * h, r * k), math.Vector(k, s * k, r * h), math.Vector(-k, s * k, r * h), math.Vector(0.0, s, r))
+            bevel(&c, paint, math.Vector(s * h, -k, r * k), math.Vector(s * h, k, r * k), math.Vector(s * k, k, r * h), math.Vector(s * k, -k, r * h), math.Vector(s, 0.0, r))
+            bevel(&c, paint, math.Vector(s * h, r * k, -k), math.Vector(s * h, r * k, k), math.Vector(s * k, r * h, k), math.Vector(s * k, r * h, -k), math.Vector(s, r, 0.0))
+            for q in [-1.0, 1.0] {
+                bevel(&c, paint, math.Vector(s * h, r * k, q * k), math.Vector(s * k, r * h, q * k), math.Vector(s * k, r * k, q * h), math.Vector(s * k, r * k, q * h), math.Vector(s, r, q))
+            }
+        }
+    }
+}
+
+/// A flat face with its front towards `out`.
+fn bevel(&c Clay, paint u32, a math.Vec3, b math.Vec3, d math.Vec3, e math.Vec3, out math.Vec3) void {
+    if math.Dot(math.Cross(math.Subtract(b, a), math.Subtract(d, a)), out) > 0.0 {
+        Face(&c, a, b, d, e, paint, 1.0, 1.0)
+    } else {
+        Face(&c, e, d, b, a, paint, 1.0, 1.0)
+    }
+}
+
+/// Paints the matte skin of the blocks and the floor.
+fn matteText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+void main() {
+    float grain = hash(floor(spot * 512.0));
+    result = vec4(sqrt(vec3(0.5) * (0.97 + 0.06 * grain)), 1);
+#ifdef HEIGHT
+    result = vec4(0.5, modes.x == 0 ? 0.92 : 0.5, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// The skin is flat, so its slopes are too.
+fn matteCut() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+void main() { result = vec4(0.5, 0.5, 1, texture(firstMap, spot).g); }
+")
+    }
+}

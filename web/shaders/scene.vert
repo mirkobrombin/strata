@@ -13,6 +13,8 @@ flat out vec4 finish;
 #endif
 #ifdef MODEL
 out vec2 where;
+/* Where the pictures begin for this shape, and how far they go. */
+uniform vec4 modelAt;
 #endif
 
 void main() {
@@ -20,7 +22,7 @@ void main() {
     tint = ink.rgb * ink.rgb * 4.0;
     bright = tint;
 #ifdef MODEL
-    where = (ink.xz + ink.yw * 256.0) * 255.0 / 65535.0;
+    where = modelAt.xy + (ink.xz + ink.yw * 256.0) * 255.0 / 65535.0 * modelAt.zw;
     tint = vec3(1);
 #endif
     stuff = floor(ink.a * 255.0 + 0.5);

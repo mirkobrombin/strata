@@ -1,9 +1,9 @@
 format foundation.package/v1
 name strata.web
-version 0.5.1
+version 0.6.0
 language 1
 native_library c
 native_name strata_web
 source src
 test_source tests
-dependency strata.math 0.5.1 path ../math
+dependency strata.math 0.6.0 path ../math

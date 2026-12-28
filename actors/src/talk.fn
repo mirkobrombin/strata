@@ -1,0 +1,186 @@
+package strata.actors
+
+import std.text
+
+/// A line of a talk file after it was read. Kind is the first word of the line.
+struct row {
+    kind String
+    /// A page to go to, a speaker, or the name of a fact.
+    name String
+    words String
+    value f64 = 0.0
+}
+
+/// An answer that the player can choose.
+struct Answer {
+    Words String
+    page String
+}
+
+/// A conversation with pages and answers, written as text:
+///
+///     strata.talk/1
+///     page start
+///     if lantern > thanks
+///     say Ava: It is dark in there.
+///     ask Can I take your lantern? > lend
+///     ask Goodbye. > end
+///     page lend
+///     say Ava: Bring it back.
+///     add lantern 1
+///     page thanks
+///     say Ava: You still have it. Good.
+///
+/// `if` goes to a page when a fact is above zero, `ifnot` when it is not. `set` and `add` change a fact, `go` leads on to
+/// another page. A page without answers ends the talk, and so does the page `end`.
+struct Talk {
+    rows List<row>
+    at usize = 0
+    Open bool = false
+    /// Who speaks and what, while the talk is open.
+    Speaker String = ""
+    Words String = ""
+    Answers List<Answer>
+
+    /// Begins at a page. Facts decide which way it goes and remember what happened.
+    fn Start(&self, page String, &facts Facts) bool {
+        const found = self.find(page)
+        if found == self.rows.Len() { return false }
+        self.at = found + 1
+        self.Open = true
+        self.Next(&facts)
+        true
+    }
+
+    /// Goes on to the next line. With answers on the screen it waits for Choose.
+    fn Next(&self, &facts Facts) void {
+        if !self.Open || self.Answers.Len() > 0 { return }
+        var steps = 0
+        while self.at < self.rows.Len() && steps < 1000 {
+            steps += 1
+            const now = self.at
+            const kind = text.Copy(self.rows[now].kind)
+            const name = text.Copy(self.rows[now].name)
+            const value = self.rows[now].value
+            if kind == "page" { break }
+            self.at += 1
+            if kind == "say" {
+                self.Speaker = name
+                self.Words = text.Copy(self.rows[now].words)
+                self.gather()
+                return
+            }
+            if kind == "set" { facts.Set(name, value) }
+            if kind == "add" { facts.Add(name, value) }
+            var leads = kind == "go"
+            if kind == "if" { leads = facts.Has(name) }
+            if kind == "ifnot" { leads = !facts.Has(name) }
+            if leads {
+                const page = text.Copy(self.rows[now].words)
+                const found = self.find(page)
+                if found == self.rows.Len() { break }
+                self.at = found + 1
+            }
+        }
+        self.Close()
+    }
+
+    /// Takes the answers that stand right after a line.
+    fn gather(&self) void {
+        while self.at < self.rows.Len() && self.rows[self.at].kind == "ask" {
+            const words = text.Copy(self.rows[self.at].words)
+            const page = text.Copy(self.rows[self.at].name)
+            self.Answers.Push(Answer { Words = words page = page })
+            self.at += 1
+        }
+    }
+
+    fn Choose(&self, answer usize, &facts Facts) void {
+        if !self.Open || answer >= self.Answers.Len() { return }
+        const page = text.Copy(self.Answers[answer].page)
+        self.Answers.Clear()
+        const found = self.find(page)
+        if found == self.rows.Len() {
+            self.Close()
+            return
+        }
+        self.at = found + 1
+        self.Next(&facts)
+    }
+
+    fn Close(&self) void {
+        self.Open = false
+        self.Answers.Clear()
+        self.Words = ""
+        self.Speaker = ""
+    }
+
+    /// Row of a page, or the number of rows.
+    fn find(self, page String) usize {
+        var i usize = 0
+        while i < self.rows.Len() {
+            if self.rows[i].kind == "page" && text.Equal(self.rows[i].name, page) { return i }
+            i += 1
+        }
+        i
+    }
+}
+
+/// Reads a talk, or says which line is wrong. Pages that are missing count as mistakes.
+fn ReadTalk(source String) Result<Talk, String> {
+    var talk = Talk { rows = NewList<row>() Answers = NewList<Answer>() }
+    var lines = NewReader(source)
+    if !text.Equal(lines.Next(), "strata.talk/1") { return .Err("a talk must begin with strata.talk/1") }
+    while !lines.Done() {
+        const line = lines.Next()
+        const where = "line " + whole(lines.Line) + ": "
+        if line == "" || text.StartsWith(line, "#") { continue }
+        const halves = firstCut(line)
+        const kind = text.Copy(halves[0])
+        const rest = text.Copy(halves[1])
+        if rest == "" { return .Err(where + "expected something after " + kind) }
+        var known = false
+        if kind == "page" {
+            if talk.find(rest) < talk.rows.Len() { return .Err(where + "there is already a page " + rest) }
+            talk.rows.Push(row { kind = kind name = text.Copy(rest) words = "" })
+            continue
+        }
+        if talk.rows.Len() == 0 { return .Err(where + "expected a page first") }
+        if kind == "say" {
+            const colon = text.Find(rest, ":") else { return .Err(where + "expected a name, a colon and words") }
+            talk.rows.Push(row { kind = "say" name = cut(rest, 0, colon) words = cut(rest, colon + 1, text.ByteLen(rest)) })
+            known = true
+        }
+        if kind == "ask" || kind == "if" || kind == "ifnot" {
+            const arrow = text.Find(rest, ">") else { return .Err(where + "expected > and a page") }
+            const left = cut(rest, 0, arrow)
+            const page = cut(rest, arrow + 1, text.ByteLen(rest))
+            if left == "" || page == "" { return .Err(where + "expected words, > and a page") }
+            if kind == "ask" { talk.rows.Push(row { kind = "ask" name = page words = left }) } else {
+                talk.rows.Push(row { kind = text.Copy(kind) name = left words = page })
+            }
+            known = true
+        }
+        if kind == "set" || kind == "add" {
+            const parts = lastCut(rest)
+            const value = readNumber(parts[1]) else { return .Err(where + "expected a name and a number") }
+            if parts[0] == "" { return .Err(where + "expected a name and a number") }
+            talk.rows.Push(row { kind = text.Copy(kind) name = text.Copy(parts[0]) words = "" value = value })
+            known = true
+        }
+        if kind == "go" {
+            talk.rows.Push(row { kind = "go" name = "" words = text.Copy(rest) })
+            known = true
+        }
+        if !known { return .Err(where + "a line cannot begin with " + kind) }
+    }
+    var i usize = 0
+    while i < talk.rows.Len() {
+        const kind = text.Copy(talk.rows[i].kind)
+        const page = text.Copy(talk.rows[i].name) if kind == "ask" else text.Copy(talk.rows[i].words)
+        i += 1
+        if kind == "page" || kind == "say" || kind == "set" || kind == "add" || page == "end" { continue }
+        if talk.find(page) == talk.rows.Len() { return .Err("there is no page " + page) }
+    }
+    .Ok(talk)
+}

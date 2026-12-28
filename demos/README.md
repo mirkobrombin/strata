@@ -3,16 +3,18 @@
 | Demo | Start | About |
 |---|---|---|
 | Night Run | `tools/game demos/nightrun` | A night race against four cars, made with `strata.game` |
+| Island | `tools/game demos/island` | A drive around an island in the sea. The ground is made by the demo itself, with `strata.game` |
 | Player | `tools/game demos/player projects/valley` | Opens a project with its graph and the editor, made with `strata.play` |
 | Valley | `tools/valley` | Free drive through the valley, made with `strata.render` |
 | Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
 | Blocks | `tools/web demos/blocks build/blocks` | Blocks that build figures and a car chase, the scene of the [Strata page](https://lang.foundation/strata/) |
+| One | `tools/web demos/one build/one` | An adventure through eight lands made of cubes, on a computer or a phone, made with `strata.actors` and `strata.web` |
 | Hold On | `tools/web demos/holdon build/holdon` | A film without words, drawn while you watch, made with `strata.web` |
 | Strata Studio with a film | `tools/web demos/holdon/edit build/holdon-edit`, or `demos/blocks/edit` | The editor with Hold On or the car chase opened in it |
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
 
-Night Run, Player and Valley need the asset archive, see the [README](../README.md#demos). The other scripts need
+Night Run, Island, Player and Valley need the asset archive, see the [README](../README.md#demos). The other scripts need
 `TMPDIR` set to a private folder. `tools/package-linux all` builds the four games as archives.
 
 ## Controls
@@ -23,8 +25,10 @@ W A S D or the arrows drive or walk, and Escape quits, except in Player. A contr
 |---|---|
 | Player | Space handbrake, H automatic driver, R restart, Tab editor, Escape menu, F11 full screen |
 | Night Run | Space handbrake, H automatic driver, R restart |
+| Island | Space handbrake, H automatic driver, R restart |
 | Valley | Space brake, H automatic driver, R restart |
 | Room | A drag looks around |
+| One | The mouse looks, a click strikes, Space jumps, E talks, R opens the vortex, 1 to 4 change the form |
 | Valley road | Space follows the road, T time trial, E endurance, C last gate, L load, R free drive |
 | Relay | W, Up or Space jump, R restart |
 | Vault | Space stuns the sentry, L last checkpoint, R restart |

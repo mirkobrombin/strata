@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Turns a model with bones into the files that strata.web draws and moves.
+
+usage: tools/person MODEL.glb FOLDER NAME [CLIP...]     example: tools/person knight.glb page/people knight Idle Walk Run
+
+It writes NAME.bin with the shape and its bones, NAMEc, NAMEn and NAMEo.webp with the pictures, and NAME.moves with the clips in the order
+that you give, or all of them. The model is a glTF 2.0 file in one piece that looks along Z, with places of its pictures from zero to one.
+A shape can have up to 32 bones. With more, the ones that move the least of it join their parents, so fingers go first.
+Needs numpy and Pillow."""
+import io, json, os, struct, sys
+import numpy as np
+from PIL import Image
+
+if len(sys.argv) < 4: sys.exit(__doc__)
+source, folder, name, wanted = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+MOST, RATE = 32, 30
+data = open(source, 'rb').read()
+if data[:4] != b'glTF': sys.exit(f'{source}: not a glTF file in one piece (.glb)')
+length = struct.unpack('<I', data[12:16])[0]
+model, body = json.loads(data[20:20 + length]), data[28 + length:]
+nodes = model['nodes']
+KINDS = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
+WIDE = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
+
+
+def read(which):
+    a = model['accessors'][which]
+    if 'sparse' in a or 'bufferView' not in a: sys.exit(f'{source}: sparse lists are not supported')
+    view, kind, wide = model['bufferViews'][a['bufferView']], np.dtype(KINDS[a['componentType']]), WIDE[a['type']]
+    step, at = view.get('byteStride', kind.itemsize * wide), view.get('byteOffset', 0) + a.get('byteOffset', 0)
+    rows = np.ndarray((a['count'], wide), kind, body, at, (step, kind.itemsize))
+    return rows / float(np.iinfo(kind).max) if a.get('normalized') else rows.astype(float)
+
+
+def turned(q):
+    """Turns as four numbers to matrices."""
+    x, y, z, w = np.moveaxis(q / np.linalg.norm(q, axis=-1, keepdims=True), -1, 0)
+    rows = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+            2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+    return np.stack(rows, -1).reshape(q.shape[:-1] + (3, 3))
+
+
+def numbers(turns):
+    """Matrices to turns as four numbers."""
+    out = np.zeros((len(turns), 4))
+    for i, m in enumerate(turns):
+        k = np.array([[m[0, 0] - m[1, 1] - m[2, 2], 0, 0, 0], [m[0, 1] + m[1, 0], m[1, 1] - m[0, 0] - m[2, 2], 0, 0],
+                      [m[0, 2] + m[2, 0], m[1, 2] + m[2, 1], m[2, 2] - m[0, 0] - m[1, 1], 0],
+                      [m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1], np.trace(m)]])
+        out[i] = np.linalg.eigh(k)[1][:, -1]
+    return out
+
+
+def straight(m):
+    """The nearest turn without any stretch."""
+    u, _, v = np.linalg.svd(m)
+    return u @ (np.array([1, 1, 1])[:, None] * v) if np.linalg.det(u @ v) > 0 else u @ (np.array([1, 1, -1])[:, None] * v)
+
+
+up = {child: i for i, node in enumerate(nodes) for child in node.get('children', [])}
+
+
+def world(count, tracks):
+    """Where every node is in every frame."""
+    known = {}
+
+    def at(i):
+        if i in known: return known[i]
+        node, m = nodes[i], np.tile(np.eye(4), (count, 1, 1))
+        if 'matrix' in node: m[:] = np.array(node['matrix']).reshape(4, 4).T
+        else:
+            get = lambda path, plain: tracks.get((i, path), np.tile(np.array(node.get(path, plain), float), (count, 1)))
+            m[:, :3, :3] = turned(get('rotation', [0, 0, 0, 1])) * get('scale', [1, 1, 1])[:, None]
+            m[:, :3, 3] = get('translation', [0, 0, 0])
+        known[i] = at(up[i]) @ m if i in up else m
+        return known[i]
+
+    return at
+
+
+# The shape at rest, with the bones of its skin.
+parts = [(i, n) for i, n in enumerate(nodes) if 'mesh' in n and 'skin' in n]
+if not parts: sys.exit(f'{source}: no shape with bones')
+if len({n['skin'] for _, n in parts}) > 1: sys.exit(f'{source}: more than one skeleton')
+skin = model['skins'][parts[0][1]['skin']]
+joints = skin['joints']
+inverse = read(skin['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1) if 'inverseBindMatrices' in skin else np.tile(np.eye(4), (len(joints), 1, 1))
+# In the file a model can lie on its back or be a hundred times too large, and the node above its bones puts that right.
+still = world(1, {})
+rest = np.stack([np.linalg.inv(m) for m in inverse])
+fix = still(joints[0])[0] @ inverse[0]
+rest = np.stack([fix @ m for m in rest])
+places, sides, spots, ties, order, looks, count = [], [], [], [], [], [], 0
+for _, node in parts:
+    for piece in model['meshes'][node['mesh']]['primitives']:
+        if piece.get('mode', 4) != 4: continue
+        has = piece['attributes']
+        p = read(has['POSITION'])
+        w = np.zeros((len(p), len(joints)))
+        for k in range(2):
+            if f'JOINTS_{k}' in has:
+                who, much = read(has[f'JOINTS_{k}']).astype(int), read(has[f'WEIGHTS_{k}'])
+                for c in range(4): np.add.at(w, (np.arange(len(p)), who[:, c]), much[:, c])
+        f = read(piece['indices'])[:, 0].astype(int).reshape(-1, 3) if 'indices' in piece else np.arange(len(p)).reshape(-1, 3)
+        places.append(p @ fix[:3, :3].T + fix[:3, 3])
+        if 'NORMAL' in has: n = read(has['NORMAL']) @ np.linalg.inv(fix[:3, :3])
+        else:
+            n, a = np.zeros_like(p), places[-1][f]
+            for c in range(3): np.add.at(n, f[:, c], np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]))
+        sides.append(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12))
+        spots.append(read(has['TEXCOORD_0']) if 'TEXCOORD_0' in has else np.full((len(p), 2), 0.5))
+        ties.append(w); order.append(f + count); looks.append((piece.get('material', -1), count, count + len(p))); count += len(p)
+places, sides, spots, ties, order = np.concatenate(places), np.concatenate(sides), np.concatenate(spots), np.concatenate(ties), np.concatenate(order)
+
+# The parent of each bone, past nodes that are no bones, and parents before their children.
+index = {joint: i for i, joint in enumerate(joints)}
+
+
+def parent(i):
+    at = up.get(joints[i])
+    while at is not None and at not in index: at = up.get(at)
+    return -1 if at is None else index[at]
+
+
+above = [parent(i) for i in range(len(joints))]
+kept = list(range(len(joints)))
+# A bone under everything that holds no skin and one other bone only marks the ground. The one that it holds moves the body.
+while True:
+    base = [i for i in kept if above[i] < 0]
+    held = [i for i in kept if above[i] == base[0]]
+    if len(base) != 1 or len(held) != 1 or ties[:, base[0]].any(): break
+    kept.remove(base[0]); above[held[0]] = -1
+while len(kept) > MOST:
+    ends = [i for i in kept if i not in [above[k] for k in kept] and above[i] >= 0]
+    least = min(ends, key=lambda i: ties[:, i].sum())
+    ties[:, above[least]] += ties[:, least]; ties[:, least] = 0; kept.remove(least)
+deep = lambda i: 0 if above[i] < 0 else 1 + deep(above[i])
+kept.sort(key=lambda i: (deep(i), i))
+roots = [i for i in kept if above[i] < 0]
+if len(roots) != 1: sys.exit(f'{source}: the skeleton has {len(roots)} roots and needs one')
+slot = {i: k for k, i in enumerate(kept)}
+ties = ties[:, kept]
+
+# Four bones for a point, with shares that make 255 together.
+best = np.argsort(-ties, 1)[:, :4]
+if best.shape[1] < 4: best = np.pad(best, ((0, 0), (0, 4 - best.shape[1])))
+share = np.take_along_axis(ties, best, 1); share[:, min(4, len(kept)):] = 0
+share /= np.maximum(share.sum(1, keepdims=True), 1e-9)
+parts_ = np.floor(share * 255 + 0.5).astype(int); parts_[:, 0] += 255 - parts_.sum(1)
+
+# One sheet of pictures for all materials.
+used = sorted({m for m, _, _ in looks}); side = int(np.ceil(np.sqrt(len(used)))); size = 2048; cell = size // side
+color, bumps, open_ = Image.new('RGBA', (size, size)), Image.new('RGB', (size, size), (128, 128, 204)), Image.new('RGB', (size, size), (255, 0, 0))
+
+
+def picture(slot_, mode):
+    if not slot_: return None
+    image = model['images'][model['textures'][slot_['index']]['source']]
+    if 'bufferView' not in image: sys.exit(f'{source}: its pictures must be inside the file')
+    view = model['bufferViews'][image['bufferView']]; at = view.get('byteOffset', 0)
+    return Image.open(io.BytesIO(body[at:at + view['byteLength']])).convert(mode).resize((cell, cell), Image.LANCZOS)
+
+
+for k, which in enumerate(used):
+    m = model['materials'][which] if which >= 0 else {}
+    base, corner = m.get('pbrMetallicRoughness', {}), (k % side * cell, k // side * cell)
+    tint = np.array(base.get('baseColorFactor', [1, 1, 1, 1]), float)
+    tint[:3] = np.where(tint[:3] <= 0.0031308, tint[:3] * 12.92, 1.055 * np.maximum(tint[:3], 0) ** (1 / 2.4) - 0.055)
+    shown = picture(base.get('baseColorTexture'), 'RGBA') or Image.new('RGBA', (cell, cell), (255,) * 4)
+    shown = np.asarray(shown).astype(float) * tint
+    if m.get('alphaMode', 'OPAQUE') == 'OPAQUE': shown[..., 3] = 255
+    color.paste(Image.fromarray(np.clip(shown + 0.5, 0, 255).astype('uint8')), corner)
+    slope = np.asarray(picture(m.get('normalTexture'), 'RGB') or Image.new('RGB', (cell, cell), (128, 128, 255))).copy()
+    rough = picture(base.get('metallicRoughnessTexture'), 'RGB')
+    rough = np.asarray(rough)[..., 1] if rough else np.full((cell, cell), 255.0)
+    slope[..., 2] = np.clip(rough * base.get('roughnessFactor', 1.0), 0, 255)
+    bumps.paste(Image.fromarray(slope), corner)
+    shut = picture(m.get('occlusionTexture'), 'RGB')
+    if shut: open_.paste(Image.merge('RGB', (shut.getchannel(0), Image.new('L', (cell, cell)), Image.new('L', (cell, cell)))), corner)
+    for own, a, b in looks:
+        if own == which:
+            if spots[a:b].min() < -0.01 or spots[a:b].max() > 1.01: print(f'{source}: pictures that repeat are cut at their edge', file=sys.stderr)
+            spots[a:b] = (np.array(corner) + np.clip(spots[a:b], 0.5 / cell, 1 - 0.5 / cell) * cell) / size
+
+points = np.zeros(len(places), np.dtype([('place', '<f4', 3), ('side', 'i1', 4), ('spot', '<u2', 2), ('rig', 'u1', 4)]))
+points['place'] = places; points['side'][:, :3] = np.round(sides * 127); points['side'][:, 3] = 127; points['spot'] = np.round(np.clip(spots, 0, 1) * 65535)
+points['rig'][:, 0], points['rig'][:, 1], points['rig'][:, 2] = best[:, 0], best[:, 1], parts_[:, 0]
+more = np.stack([best[:, 2], best[:, 3], parts_[:, 2], parts_[:, 3]], 1).astype('u1')
+at_rest = np.stack([rest[i][:3, 3] for i in kept])
+bones = b''.join(struct.pack('<iif3f', slot[above[i]] if above[i] >= 0 else 0, 0, 0.0, *at_rest[k]) for k, i in enumerate(kept))
+os.makedirs(folder, exist_ok=True)
+with open(os.path.join(folder, name + '.bin'), 'wb') as file:
+    file.write(struct.pack('<II', len(points), order.size) + points.tobytes() + more.tobytes() + order.astype('<u4').tobytes() + struct.pack('<I', len(kept)) + bones)
+color.save(os.path.join(folder, name + 'c.webp'), quality=86, method=6)
+bumps.save(os.path.join(folder, name + 'n.webp'), quality=86, method=6)
+open_.resize((size // 2, size // 2)).save(os.path.join(folder, name + 'o.webp'), quality=80, method=6)
+print(f'{name}: {len(points)} points, {len(order)} triangles, {len(kept)} of {len(joints)} bones, {len(used)} materials')
+
+# The moves: how far every bone is turned from its rest, and where the first one is.
+clips = {a.get('name', str(i)): a for i, a in enumerate(model.get('animations', []))}
+for one in wanted:
+    if one not in clips: sys.exit(f'{source}: no clip {one}. It has {", ".join(clips) or "none"}')
+table, rows, first = [], [], 0
+for one in wanted or clips:
+    clip = clips[one]; end = max(read(s['input'])[-1, 0] for s in clip['samplers'])
+    times = np.arange(int(round(end * RATE)) + 1) / RATE; tracks = {}
+    for channel in clip['channels']:
+        s, path = clip['samplers'][channel['sampler']], channel['target']['path']
+        if path not in ('rotation', 'translation', 'scale') or 'node' not in channel['target']: continue
+        t, v = read(s['input'])[:, 0], read(s['output'])
+        if s.get('interpolation') == 'CUBICSPLINE': v = v[1::3]
+        if path == 'rotation':
+            v = v.copy()
+            for k in range(1, len(v)):
+                if v[k] @ v[k - 1] < 0: v[k] *= -1
+        if s.get('interpolation') == 'STEP': tracks[channel['target']['node'], path] = v[np.clip(np.searchsorted(t, times + 1e-6) - 1, 0, len(t) - 1)]
+        else: tracks[channel['target']['node'], path] = np.stack([np.interp(times, t, v[:, k]) for k in range(v.shape[1])], 1)
+    where = world(len(times), tracks); out = []
+    for i in kept:
+        now, back = where(joints[i]), np.linalg.inv(straight(rest[i][:3, :3]))
+        q = numbers([straight(m[:3, :3]) @ back for m in now])
+        for k in range(1, len(q)):
+            if q[k] @ q[k - 1] < 0: q[k] *= -1
+        out.append(np.round(q * 32767))
+    out.append(np.clip(np.round(where(joints[kept[0]])[:, :3, 3] * 1000), -32768, 32767))
+    rows.append(np.concatenate(out, 1).astype('<i2')); table.append((first, len(times))); first += len(times)
+if table:
+    with open(os.path.join(folder, name + '.moves'), 'wb') as file:
+        file.write(struct.pack('<III', len(table), len(kept), first) + np.array(table, '<u4').tobytes() + np.concatenate(rows).tobytes())
+    print(f'{name}: ' + ', '.join(f'{i} {one}' for i, one in enumerate(wanted or clips)))
