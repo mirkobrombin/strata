@@ -2,7 +2,7 @@ format foundation.lock/v1
 root strata.holdon.edit 0.6.0
 target linux
 native c edit - sha256:3787497a30c476ee94078c6f6eaaa828a76021994b37ed9eb51cadb3ce38e66d
-package strata.holdon 0.6.0 sha256:c7b226474cd7676f5ac1c761e7d411d00d16281a9104669895754d3d628c7393 path ..
+package strata.holdon 0.6.0 sha256:e40d2cbc5ee5f9135786d5de099ef004690a69fb3919edef1bbc5731f2dae3fb path ..
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../../math
 package strata.studio 0.6.0 sha256:6a47daaf6411e9bcfb2f74af084ff1048a62dfdc2f3c268375f3080f03c4fd04 path ../../../studio
 package strata.web 0.6.0 sha256:2c4e977bb793421f611073b248982923f2ee3692383d0f1ff4521873c3f78e90 path ../../../web
