@@ -19,6 +19,10 @@ fn play(&s web.Scene, m Model, t f64, aspect f64) void {
     discard aspect
     const shot = shotAt(t)
     const u = t - shotStart(web.Place(f64.From(shot)))
+    if t >= 200.0 {
+        beyond(&s, m, shot - firstShot(2), t, u)
+        return
+    }
     weather(&s, t)
     if shot < 6 {
         together(&s, m, shot, t, u)

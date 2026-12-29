@@ -23,6 +23,7 @@ fn cliff() f64 { 66.0 }
 
 /// The height of the ground.
 fn land(x f64, z f64) f64 {
+    if wooded(z) return woodLand(x, z)
     const side = math.Magnitude(x - pathX(math.Clamp(z, -20.0, 70.0)))
     const hills = 1.5 * math.Sine(x * 0.11 + 1.3) * math.Sine(z * 0.09 + 0.5) + 0.55 * math.Sine(x * 0.27 + z * 0.21)
     const rise = math.Smooth(5.0, 26.0, side)
@@ -42,6 +43,7 @@ fn landOut(x f64, z f64) math.Vec3 {
 }
 
 fn landPaint(x f64, z f64, out math.Vec3) u32 {
+    if wooded(z) return woodPaint(x, z, out)
     const n = web.Fog(x * 0.35, 3.0, z * 0.35)
     const far = math.Smooth(cliff() - 1.0, cliff() + 3.0, z)
     const near = math.Magnitude(x - pathX(z)) + (n - 0.5) * 0.7
@@ -53,11 +55,11 @@ fn landPaint(x f64, z f64, out math.Vec3) u32 {
     made(green.X, green.Y, green.Z, 1)
 }
 
-/// The ground, finer near the path.
-fn sculptLand(&s web.Scene, &c web.Clay) void {
+/// The ground, finer near the path, in strips of 28 meters.
+fn sculptLand(&s web.Scene, &c web.Clay, from f64, strips i32) void {
     var strip i32 = 0
-    while strip < 7 {
-        const z0 = -28.0 + f64.From(strip) * 28.0
+    while strip < strips {
+        const z0 = from + f64.From(strip) * 28.0
         const first = c.Count
         var j i32 = 0
         while j <= 70 {
@@ -65,7 +67,7 @@ fn sculptLand(&s web.Scene, &c web.Clay) void {
             var i i32 = 0
             while i <= 130 {
                 const u = f64.From(i) / 65.0 - 1.0
-                const x = pathX(math.Clamp(z, -20.0, 70.0)) + u * 9.0 + u * u * u * 62.0
+                const x = pathX(z if wooded(z) else math.Clamp(z, -20.0, 70.0)) + u * 9.0 + u * u * u * 62.0
                 const p = onLand(x, z)
                 const out = landOut(x, z)
                 // Fingers have pressed the clay everywhere.
@@ -250,8 +252,8 @@ fn sculptHouse(&c web.Clay) i32 {
 }
 
 fn put(&m Model, kind i32, x f64, z f64, size f64, yaw f64, tint math.Vec3, seed f64) void {
-    if m.ThingCount >= 1500 return
-    // SAFETY: The host owns room for 1500 things.
+    if m.ThingCount >= 2400 return
+    // SAFETY: The host owns room for 2400 things.
     unsafe { *(m.Things + m.ThingCount) = Thing { Kind = kind At = onLand(x, z) Size = size Yaw = yaw Tint = tint Seed = seed } }
     m.ThingCount += 1
 }
@@ -286,7 +288,7 @@ fn lawn(&s web.Scene, m Model, gloom f64) void {
                 const gap = math.Root(dx * dx + dz * dz)
                 if gap > reach || pass == 1 && gap < 10.5 || pass == 2 && gap < 24.0 { continue }
                 if dx * s.Frame.Ahead.X + dz * s.Frame.Ahead.Z < -cell { continue }
-                if math.Magnitude(z - cliff() - 1.6) < 1.0 + cell * 0.6 { continue }
+                if math.Magnitude(z - cliff() - 1.6) < 1.0 + cell * 0.6 || z > brink() - 0.4 - cell * 0.5 { continue }
                 const off = math.Magnitude(x - pathX(z))
                 if off < 0.86 + cell * 0.5 { continue }
                 const here = land(x, z)
@@ -298,7 +300,8 @@ fn lawn(&s web.Scene, m Model, gloom f64) void {
                 const lay = web.Rigid { A = at(1.0, (land(x + e, z) - here) / e, 0.0) B = at(0.0, 0.8 + 0.45 * k, 0.0) C = at(0.0, (land(x, z + e) - here) / e, 1.0) T = at(x, here, z) }
                 const turn = web.TurnY(math.Floor(k * 3.99) * 1.5707963)
                 const dead = math.Smooth(cliff() - 2.0, cliff() + 3.0, z)
-                const tint = math.Between(math.Between(at(0.86, 0.94, 0.80), at(1.16, 1.06, 0.94), web.Fog(x * 0.16, 2.0, z * 0.16)), at(0.50, 0.42, 0.60), dead)
+                const woods = math.Between(at(0.40, 0.62, 0.60), at(0.62, 0.78, 0.62), web.Fog(x * 0.2, 5.0, z * 0.2))
+                const tint = woods if wooded(z) else math.Between(math.Between(at(0.86, 0.94, 0.80), at(1.16, 1.06, 0.94), web.Fog(x * 0.16, 2.0, z * 0.16)), at(0.50, 0.42, 0.60), dead)
                 field_(&s, m, mesh, web.Join(lay, turn), math.Between(tint, math.Scale(tint, 0.75), gloom), cell * 0.9)
             }
             j += 1

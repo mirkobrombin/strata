@@ -1,0 +1,593 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The second episode: the wood behind the mist, the cliff at its end, and the hollow in the mountain.
+
+/// Where the wood ends.
+fn brink() f64 { 508.0 }
+
+/// Whether a place belongs to the wood. It lies far behind the valley, so that both can share one map.
+fn wooded(z f64) bool { z > 300.0 }
+
+fn woodLand(x f64, z f64) f64 {
+    const side = math.Magnitude(x - pathX(z))
+    const rise = math.Smooth(1.8, 10.0, side)
+    const rolls = 0.75 * math.Sine(x * 0.23 + 0.7) * math.Sine(z * 0.19) + 0.38 * math.Sine(x * 0.51 + z * 0.37)
+    const y = (rolls + 1.4 * rise) * rise + 3.0 * math.Smooth(8.0, 40.0, side) + 0.07 * math.Sine(z * 0.4) * (1.0 - rise)
+    const edge = brink() + 1.1 * math.Sine(x * 0.42) + 0.5 * math.Sine(x * 1.2)
+    web.Mix(y, -46.0, math.Smooth(edge, edge + 2.4, z))
+}
+
+fn woodPaint(x f64, z f64, out math.Vec3) u32 {
+    const n = web.Fog(x * 0.45, 7.0, z * 0.45)
+    const near = math.Magnitude(x - pathX(z)) + (n - 0.5) * 0.9
+    if out.Y < 0.70 return made(0.25, 0.25, 0.29, 11)
+    if near < 0.80 return made(0.30, 0.215, 0.145, 4)
+    const moss = math.Between(at(0.055, 0.120, 0.035), at(0.110, 0.190, 0.045), n)
+    made(moss.X, moss.Y, moss.Z, 1)
+}
+
+/// An old trunk with roots that hold the ground, and a few bare branches high above.
+fn sculptOld(&c web.Clay, kind i32) i32 {
+    const bark = made(0.30, 0.235, 0.190, 12)
+    const seed = 30 + kind * 17
+    const lean = (web.Hash(seed, 1) - 0.5) * 1.6
+    const turn = web.Hash(seed, 2) * 6.2832
+    const high = [-0.3, 0.25, 0.8, 1.7, 3.4, 6.0, 9.0, 13.0, 17.0, 21.0]
+    const wide = [1.18, 0.92, 0.74, 0.63, 0.57, 0.52, 0.46, 0.39, 0.30, 0.18]
+    var way = web.StartWay(at(0.0, high[0], 0.0), wide[0])
+    var i usize = 1
+    while i < 10 {
+        const h = high[i]
+        way.At[i] = at(math.Sine(turn) * lean * h * h * 0.006 + 0.16 * math.Sine(h * 0.55 + turn), h, math.Cosine(turn) * lean * h * h * 0.006 + 0.13 * math.Cosine(h * 0.48 + turn))
+        way.Wide[i] = wide[i]
+        i += 1
+    }
+    way.Many = 10
+    web.Tube(&c, way, 34, 0.085, seed, bark, 0.92)
+    var r i32 = 0
+    while r < 8 {
+        const a = f64.From(r) * 0.7854 + 0.5 * web.Hash(r, seed + 3)
+        const far = 1.5 + 1.3 * web.Hash(r, seed + 4)
+        const bow = 0.5 * (web.Hash(r, seed + 5) - 0.5)
+        var root = web.StartWay(at(math.Sine(a) * 0.45, 1.15, math.Cosine(a) * 0.45), 0.24)
+        const out = [0.62, 0.95, 1.35, 1.80, 2.30]
+        const up = [0.72, 0.36, 0.17, 0.05, -0.12]
+        const fat = [0.28, 0.24, 0.19, 0.13, 0.07]
+        i = 0
+        while i < 5 {
+            const go = 0.45 + (out[i] - 0.45) * far / 1.9
+            const b = a + bow * go
+            root.At[i + 1] = at(math.Sine(b) * go, up[i], math.Cosine(b) * go)
+            root.Wide[i + 1] = fat[i]
+            i += 1
+        }
+        root.Many = 6
+        web.Tube(&c, root, 14, 0.13, seed + r * 5, bark, 0.80)
+        r += 1
+    }
+    r = 0
+    while r < 6 {
+        const a = web.Hash(r, seed + 6) * 6.2832
+        const h = 6.5 + 1.9 * f64.From(r)
+        const long = 2.4 + 2.2 * web.Hash(r, seed + 7)
+        var arm = web.StartWay(at(math.Sine(turn) * lean * h * h * 0.006, h, math.Cosine(turn) * lean * h * h * 0.006), 0.17)
+        for k in [1.0, 2.0, 3.0] {
+            const n = web.Place(k)
+            arm.At[n] = math.Add(arm.At[0], at(math.Sine(a + 0.2 * k) * long * k / 3.0, 0.28 * k * k * 0.5 + 0.3 * (web.Hash(r, seed + 8 + math.Whole(k)) - 0.5), math.Cosine(a + 0.2 * k) * long * k / 3.0))
+            arm.Wide[n] = 0.17 - 0.052 * k
+        }
+        arm.Many = 4
+        web.Tube(&c, arm, 9, 0.10, seed + 90 + r, bark, 0.9)
+        r += 1
+    }
+    web.Bake(&c)
+}
+
+/// The hat of a mushroom with its gills. Its radius is one, and its rim lies at zero.
+fn sculptCap(&c web.Clay) i32 {
+    const plain = made(1.0, 1.0, 1.0, 5)
+    c.Fray = 0.0
+    web.Egg(&c, 0, plain, at(0.0, 0.02, 0.0), at(1.0, 0.66, 1.0), 0.0)
+    web.Brick(&c, 0, plain, at(0.0, -0.80, 0.0), at(1.5, 0.76, 1.5), 0.0, 0.0, 0.07)
+    web.Carve(&c)
+    web.Egg(&c, 0, plain, at(0.0, -0.10, 0.0), at(0.88, 0.34, 0.88), 0.05)
+    web.Carve(&c)
+    var i i32 = 0
+    while i < 26 {
+        const a = f64.From(i) * 0.24166
+        web.Limb(&c, 0, made(1.0, 0.95, 0.82, 5), at(math.Sine(a) * 0.14, 0.16, math.Cosine(a) * 0.14), at(math.Sine(a) * 0.86, 0.02, math.Cosine(a) * 0.86), 0.034, 0.026, 0.02)
+        i += 1
+    }
+    i = 0
+    while i < 11 {
+        const a = f64.From(i) * 2.399
+        const r = 0.20 + 0.060 * f64.From(i)
+        const y = 0.02 + 0.66 * math.Root(math.Most(0.0, 1.0 - r * r))
+        web.Stain(&c, made(1.45, 1.40, 1.25, 5), at(math.Sine(a) * r, y, math.Cosine(a) * r), 0.05 + 0.06 * web.Hash(i, 52), 0.015, 0.0)
+        i += 1
+    }
+    web.Sculpt(&c, at(-1.08, -0.14, -1.08), at(1.08, 0.76, 1.08), 0.036)
+    web.Bake(&c)
+}
+
+/// The stalk under it, one high.
+fn sculptStalk(&c web.Clay) i32 {
+    const pale = made(0.95, 0.88, 0.74, 5)
+    c.Fray = 0.0
+    web.Limb(&c, 0, pale, at(0.0, -0.05, 0.0), at(0.03, 0.55, 0.0), 0.20, 0.125, 0.0)
+    web.Limb(&c, 0, pale, at(0.03, 0.55, 0.0), at(0.0, 1.06, 0.0), 0.125, 0.135, 0.06)
+    web.Ring(&c, 0, pale, at(0.012, 0.74, 0.0), at(0.0, 1.0, 0.0), 0.15, 0.035, 0.05)
+    web.Sculpt(&c, at(-0.26, -0.10, -0.26), at(0.26, 1.16, 0.26), 0.020)
+    web.Bake(&c)
+}
+
+/// A fern: fronds that bow, each with two rows of leaves.
+fn sculptFern(&c web.Clay) i32 {
+    var f i32 = 0
+    while f < 10 {
+        const a = f64.From(f) * 0.6283 + 0.35 * web.Hash(f, 61)
+        const long = 0.62 + 0.30 * web.Hash(f, 62)
+        const rise = 0.62 + 0.25 * web.Hash(f, 63)
+        const out = at(math.Sine(a), 0.0, math.Cosine(a))
+        const side = at(math.Cosine(a), 0.0, -math.Sine(a))
+        var i i32 = 1
+        while i < 18 {
+            const u = f64.From(i) / 18.0
+            const here = math.Add(math.Scale(out, long * (0.08 + 0.92 * u)), at(0.0, rise * (1.7 * u - 1.45 * u * u), 0.0))
+            const next = math.Add(math.Scale(out, long * (0.08 + 0.92 * (u + 0.056))), at(0.0, rise * (1.7 * (u + 0.056) - 1.45 * (u + 0.056) * (u + 0.056)), 0.0))
+            const leaf = 0.205 * math.Sine(math.Clamp(0.16 + 0.88 * u, 0.0, 1.0) * 3.14159)
+            const tone = math.Between(at(0.055, 0.150, 0.035), at(0.170, 0.330, 0.070), u)
+            const ink = made(tone.X, tone.Y, tone.Z, 9)
+            const rig = web.PackBytes(0.0, 0.0, 1.0, 0.30 * u)
+            for k in [-1.0, 1.0] {
+                const tip = math.Add(math.Between(here, next, 0.9), math.Add(math.Scale(side, k * leaf), at(0.0, -0.28 * leaf, 0.0)))
+                const n = math.Unit(at(out.X * 0.35, 1.0, out.Z * 0.35))
+                const p = web.Spot(&c, here, n, 0.55, ink, rig)
+                discard web.Spot(&c, next, n, 0.55, ink, rig)
+                discard web.Spot(&c, tip, n, 1.0, ink, rig)
+                web.Trace(&c, p, p + 1, p + 2)
+                web.Trace(&c, p, p + 2, p + 1)
+            }
+            i += 1
+        }
+        f += 1
+    }
+    web.Bake(&c)
+}
+
+/// A bead with few faces, for the hundreds of lights.
+fn sculptDot(&c web.Clay) i32 {
+    var ring i32 = 0
+    while ring <= 5 {
+        const a = 3.14159265 * f64.From(ring) / 5.0
+        var i i32 = 0
+        while i <= 8 {
+            const b = f64.From(i) * 0.78539816
+            const n = at(math.Sine(a) * math.Sine(b), math.Cosine(a), math.Sine(a) * math.Cosine(b))
+            discard web.Spot(&c, n, n, 1.0, made(1.0, 1.0, 1.0, 2), 0)
+            i += 1
+        }
+        ring += 1
+    }
+    weave(&c, 5, 8)
+}
+
+/// Where the hollow in the mountain is, and the way from its middle to the window.
+fn den() math.Vec3 { at(400.0, 20.0, 440.0) }
+
+fn window() math.Vec3 { math.Unit(at(-0.52, 0.60, 0.61)) }
+
+/// How far the rock is in a direction. The hollow is higher than it is wide, and ribs of stone run up its walls.
+fn hollow(way math.Vec3) f64 {
+    const turn = math.Angle(way.X, way.Z)
+    const ribs = math.Magnitude(math.Sine(turn * 5.0 + 1.6 * way.Y + 2.0 * web.Fog(way.X * 2.0 + 5.0, way.Y * 1.5, way.Z * 2.0 + 5.0)))
+    const rough = web.Fog(way.X * 4.0 + 9.0, way.Y * 4.0 + 3.0, way.Z * 4.0 + 7.0) - 0.5
+    const fine = web.Fog(way.X * 13.0 + 9.0, way.Y * 13.0 + 3.0, way.Z * 13.0 + 7.0) - 0.5
+    5.4 + 1.7 * way.Y - 0.85 * ribs * (1.0 - 0.6 * way.Y) + 1.5 * rough + 0.45 * fine
+}
+
+/// The rock from inside, with a hole where the moon looks in.
+fn sculptDen(&c web.Clay) i32 {
+    const wide i32 = 180
+    const rows i32 = 80
+    const hole = window()
+    const first = c.Count
+    var j i32 = 0
+    while j <= rows {
+        // The rows start below the ground.
+        const up = -0.10 + 1.6708 * f64.From(j) / f64.From(rows)
+        var i i32 = 0
+        while i <= wide {
+            const a = 6.2831853 * f64.From(i % wide) / f64.From(wide)
+            const way = at(math.Cosine(up) * math.Sine(a), math.Sine(up), math.Cosine(up) * math.Cosine(a))
+            const e = 0.03
+            const o = math.Scale(way, hollow(way))
+            const p = math.Unit(at(way.X + e * math.Cosine(a), way.Y, way.Z - e * math.Sine(a)))
+            const q = math.Unit(at(way.X - e * math.Sine(up) * math.Sine(a), way.Y + e * math.Cosine(up), way.Z - e * math.Sine(up) * math.Cosine(a)))
+            const n = math.Unit(math.Cross(math.Subtract(math.Scale(q, hollow(q)), o), math.Subtract(math.Scale(p, hollow(p)), o)))
+            const inward = n if math.Dot(n, way) < 0.0 else math.Scale(n, -1.0)
+            const tone = 0.62 + 0.55 * web.Fog(way.X * 5.0 + 2.0, way.Y * 7.0, way.Z * 5.0)
+            discard web.Spot(&c, o, inward, 0.85, made(0.30 * tone, 0.30 * tone, 0.36 * tone, 11), 0)
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < rows {
+        var i i32 = 0
+        while i < wide {
+            const up = -0.10 + 1.6708 * (f64.From(j) + 0.5) / f64.From(rows)
+            const a = 6.2831853 * (f64.From(i) + 0.5) / f64.From(wide)
+            const way = at(math.Cosine(up) * math.Sine(a), math.Sine(up), math.Cosine(up) * math.Cosine(a))
+            const p = first + web.Place(f64.From(j * (wide + 1) + i))
+            const step = web.Place(f64.From(wide + 1))
+            i += 1
+            const ragged = 0.955 + 0.022 * web.Fog(way.X * 9.0 + 4.0, way.Y * 9.0, way.Z * 9.0 + 4.0)
+            if math.Dot(way, hole) > ragged { continue }
+            web.Quad(&c, p, p + step, p + step + 1, p + 1, false)
+            web.Quad(&c, p, p + step, p + step + 1, p + 1, true)
+        }
+        j += 1
+    }
+    web.Bake(&c)
+}
+
+/// The ground of the hollow.
+fn sculptDenFloor(&c web.Clay) i32 {
+    const first = c.Count
+    var j i32 = 0
+    while j <= 90 {
+        var i i32 = 0
+        while i <= 90 {
+            const x = (f64.From(i) - 45.0) * 0.16
+            const z = (f64.From(j) - 45.0) * 0.16
+            const e = 0.05
+            const n = math.Unit(at(denFloor(x - e, z) - denFloor(x + e, z), 2.0 * e, denFloor(x, z - e) - denFloor(x, z + e)))
+            const tone = 0.70 + 0.5 * web.Fog(x * 1.4 + 8.0, 1.0, z * 1.4 + 8.0)
+            discard web.Spot(&c, at(x, denFloor(x, z), z), n, 0.95, made(0.26 * tone, 0.26 * tone, 0.31 * tone, 11), 0)
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < 90 {
+        var i i32 = 0
+        while i < 90 {
+            const p = first + web.Place(f64.From(j * 91 + i))
+            web.Quad(&c, p, p + 91, p + 92, p + 1, false)
+            i += 1
+        }
+        j += 1
+    }
+    web.Bake(&c)
+}
+
+fn denFloor(x f64, z f64) f64 {
+    const r = math.Root(x * x + z * z)
+    (0.34 * (web.Fog(x * 0.9 + 3.0, 4.0, z * 0.9 + 3.0) - 0.5) + 0.10 * (web.Fog(x * 3.1 + 3.0, 2.0, z * 3.1 + 3.0) - 0.5)) * math.Smooth(0.9, 2.6, r) + 0.5 * math.Smooth(3.0, 6.0, r)
+}
+
+/// A stone that stands up from the ground like a tooth.
+fn sculptTooth(&c web.Clay) i32 {
+    const rock = made(0.31, 0.31, 0.37, 11)
+    c.Fray = 0.0
+    web.Limb(&c, 0, rock, at(0.0, -0.2, 0.0), at(0.05, 1.55, 0.02), 0.34, 0.035, 0.0)
+    web.Limb(&c, 0, rock, at(0.30, -0.2, 0.10), at(0.33, 0.80, 0.12), 0.22, 0.03, 0.08)
+    web.Limb(&c, 0, rock, at(-0.22, -0.2, 0.18), at(-0.27, 0.52, 0.22), 0.20, 0.04, 0.08)
+    web.Sculpt(&c, at(-0.55, -0.12, -0.42), at(0.62, 1.64, 0.55), 0.030)
+    web.Bake(&c)
+}
+
+/// The kinds of things in the wood: 20 to 22 are old trunks, 23 a mushroom that can shine, 24 a fern, 25 a crown of leaves, and 26 a stone.
+fn plantWood(&m Model) void {
+    // The ones that the story needs come first.
+    put(&m, 21, pathX(434.0) - 2.75, 434.0, 0.95, 0.4, at(1.0, 1.0, 1.0), 0.2)
+    put(&m, 23, sleepAt().X + 0.62, sleepAt().Z + 0.40, 1.30, 0.3, glowTint(0.10), 0.72)
+    var i i32 = 0
+    while i < 150 {
+        const z = 398.0 + web.Hash(i, 101) * 108.0
+        const side = -1.0 if web.Hash(i, 102) < 0.5 else 1.0
+        const off = 4.4 + web.Hash(i, 103) * web.Hash(i, 103) * 40.0
+        const x = pathX(z) + side * off
+        const k = i
+        i += 1
+        // The story needs room at some places.
+        if off < 6.2 && (z > 430.0 && z < 446.0) || off < 9.0 && z > 494.0 || side < 0.0 && off < 9.5 && z > 445.0 && z < 478.0 { continue }
+        if side < 0.0 && off < 9.0 && z > 411.5 && z < 416.0 { continue }
+        if math.Magnitude(z - 410.0) < 4.5 && off < 6.0 { continue }
+        const size = web.Mix(0.70, 1.35, web.Hash(k, 104))
+        put(&m, 20 + math.Whole(web.Hash(k, 105) * 2.99), x, z, size, web.Hash(k, 106) * 6.28, at(1.0, 1.0, 1.0), web.Hash(k, 107))
+        put(&m, 25, x, z, size * (4.0 + 1.6 * web.Hash(k, 108)), web.Hash(k, 109) * 6.28, math.Between(at(0.055, 0.120, 0.060), at(0.080, 0.170, 0.070), web.Hash(k, 110)), web.Hash(k, 111))
+    }
+    i = 0
+    while i < 330 {
+        const z = 398.0 + web.Hash(i, 121) * 108.0
+        const side = -1.0 if web.Hash(i, 122) < 0.5 else 1.0
+        const off = 1.15 + web.Hash(i, 123) * web.Hash(i, 123) * 20.0
+        const x = pathX(z) + side * off
+        const k = i
+        i += 1
+        if math.Magnitude(z - 410.0) < 2.8 && off < 4.0 || math.Magnitude(z - 436.0) < 3.6 && off < 3.8 || stage(z, side, off) { continue }
+        const small = web.Hash(k, 124)
+        put(&m, 23, x, z, web.Mix(0.09, 0.42, small * small) + (0.55 if off > 6.0 && small > 0.8 else 0.0), web.Hash(k, 125) * 6.28, glowTint(web.Hash(k, 126)), web.Hash(k, 127))
+    }
+    i = 0
+    while i < 420 {
+        const z = 398.0 + web.Hash(i, 131) * 108.0
+        const side = -1.0 if web.Hash(i, 132) < 0.5 else 1.0
+        const off = 1.45 + web.Hash(i, 133) * web.Hash(i, 133) * 16.0
+        const x = pathX(z) + side * off
+        const k = i
+        i += 1
+        if math.Magnitude(z - 410.0) < 3.4 && off < 4.4 || math.Magnitude(z - 437.0) < 3.2 && off < 3.4 || stage(z, side, off) { continue }
+        put(&m, 24, x, z, web.Mix(0.7, 1.7, web.Hash(k, 134)), web.Hash(k, 135) * 6.28, math.Between(at(0.8, 0.9, 0.9), at(1.2, 1.1, 0.9), web.Hash(k, 136)), web.Hash(k, 137))
+    }
+    i = 0
+    while i < 90 {
+        const z = 398.0 + web.Hash(i, 141) * 109.0
+        const side = -1.0 if web.Hash(i, 142) < 0.5 else 1.0
+        const off = 1.3 + web.Hash(i, 143) * 12.0
+        const k = i
+        i += 1
+        if stage(z, side, off) || off < 3.0 && z > 494.0 { continue }
+        put(&m, 26, pathX(z) + side * off, z, web.Mix(0.3, 1.3, web.Hash(k, 144) * web.Hash(k, 144)), web.Hash(k, 145) * 6.28, at(0.34, 0.36, 0.40), web.Hash(k, 146))
+    }
+    // Grass at the edge of the path.
+    i = 0
+    while i < 760 {
+        const z = 398.0 + web.Hash(i, 171) * 109.0
+        const side = -1.0 if web.Hash(i, 172) < 0.5 else 1.0
+        put(&m, 27, pathX(z) + side * (0.80 + web.Hash(i, 173) * 0.62), z, web.Mix(0.8, 1.5, web.Hash(i, 174)), web.Hash(i, 175) * 6.28, math.Between(at(0.42, 0.62, 0.55), at(0.60, 0.76, 0.58), web.Hash(i, 176)), web.Hash(i, 177))
+        i += 1
+    }
+}
+
+/// Whether the camera looks at the story through this place.
+fn stage(z f64, side f64, off f64) bool { z > 497.5 && (side < 0.0 && off < 5.5 || off < 2.6) || side < 0.0 && off < 4.0 && z > 445.0 && z < 478.0 }
+
+/// Mostly the color of deep water, sometimes violet, and here and there gold.
+fn glowTint(k f64) math.Vec3 {
+    if k < 0.58 return at(0.14, 0.62, 0.66)
+    if k < 0.82 return at(0.42, 0.34, 0.86)
+    at(0.95, 0.58, 0.20)
+}
+
+/// Where he sleeps.
+fn sleepAt() math.Vec3 { trail(410.0, 1.9) }
+
+/// How far the wood has woken up at a place: the light runs out from one point. In the dark it goes back to sleep the same way.
+struct Wake {
+    From math.Vec3
+    /// How far the light has come, and how far the dark behind it.
+    Lit f64
+    Dark f64
+    /// How much the hats glow by themselves before that.
+    Rest f64
+}
+
+fn wokenAt(w Wake, place math.Vec3) f64 {
+    const far = math.Length(at(place.X - w.From.X, (place.Y - w.From.Y) * 0.4, place.Z - w.From.Z))
+    math.Smooth(far, far + 3.5, w.Lit) * (1.0 - math.Smooth(far, far + 3.0, w.Dark))
+}
+
+/// Everything that stands in the wood.
+fn grove(&s web.Scene, m Model, now f64, w Wake) void {
+    lawn(&s, m, 0.75)
+    var kind i32 = 20
+    while kind < 28 {
+        s.Group = 6 if kind < 23 || kind == 25 else 7 if kind == 23 else 8
+        // A mushroom has two parts, so the hats come in a second round.
+        const rounds i32 = 2 if kind == 23 else 1
+        var round i32 = 0
+        while round < rounds {
+            var i usize = 0
+            while i < m.ThingCount {
+                const t = thingAt(m, i)
+                i += 1
+                if t.Kind != kind { continue }
+                const gap = math.Subtract(t.At, s.Eye)
+                const away = math.Length(gap)
+                if math.Dot(gap, s.Frame.Ahead) < -9.0 { continue }
+                if away > 34.0 && (kind == 24 || kind == 26 || kind == 27) || away > 62.0 && kind == 23 { continue }
+                if kind == 23 {
+                    hat(&s, m, t, round == 1, now, 1.0, w)
+                    continue
+                }
+                const mesh = m.Old[web.Place(f64.From(kind - 20))] if kind < 23 else m.Fern if kind == 24 else m.Trees[3] if kind == 25 else m.Shapes[1] if kind == 26 else m.Shapes[0]
+                const up = 9.5 if kind == 25 else -0.05
+                const place = web.Join(web.Moved(math.Add(t.At, at(0.0, up, 0.0))), web.Join(web.TurnY(t.Yaw), web.Grown(t.Size)))
+                const reach = 22.0 if kind < 23 else 4.6 * t.Size if kind == 25 else 1.2 * t.Size
+                web.Stand(&s, web.Solid {
+                    Mesh = mesh Material = -1 Now = place Before = place Tint = t.Tint Glow = none() Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = reach
+                    Quiet = 1 if kind == 24 || kind == 27 || kind == 26 && t.Size < 0.6 else 0
+                })
+            }
+            round += 1
+        }
+        kind += 1
+    }
+}
+
+/// The hats nearest to the eye throw their light on what is around them.
+fn lanterns(&s web.Scene, m Model, now f64, w Wake) void {
+    var many i32 = 0
+    var last f64 = 0.0
+    while many < 7 {
+        // The next one after the last, by its distance.
+        var best f64 = 30.0
+        var which usize = 0
+        var i usize = 0
+        while i < m.ThingCount {
+            const t = thingAt(m, i)
+            if t.Kind == 23 && t.Size > 0.26 {
+                const gap = math.Subtract(t.At, s.Eye)
+                const far = math.Length(gap)
+                if far > last + 0.001 && far < best && math.Dot(gap, s.Frame.Ahead) > 0.5 {
+                    best = far
+                    which = i
+                }
+            }
+            i += 1
+        }
+        if best >= 30.0 return
+        const t = thingAt(m, which)
+        const lit = wokenAt(w, t.At)
+        last = best
+        many += 1
+        if lit > 0.03 { web.Shine(&s, math.Add(t.At, at(0.0, t.Size * (0.75 + 0.75 * t.Seed), 0.0)), math.Scale(t.Tint, 9.5 * lit * t.Size * (0.9 + 0.1 * math.Sine(now * 1.6 + t.Seed * 20.0))), 2.0 + 5.0 * t.Size) }
+    }
+}
+
+/// One mushroom. It gives in when somebody lands on it: `tall` is below one then.
+fn hat(&s web.Scene, m Model, t Thing, cap bool, now f64, tall f64, w Wake) void {
+    const high = t.Size * (1.05 + 0.75 * t.Seed)
+    const sway = web.Turned(0.03 * math.Sine(now * 0.9 + t.Seed * 9.0) + 0.10 * (t.Seed - 0.5), t.Yaw, 0.03 * math.Cosine(now * 0.8 + t.Seed * 7.0))
+    const base = web.Join(web.Moved(t.At), sway)
+    const lit = wokenAt(w, t.At)
+    const pulse_ = 0.88 + 0.12 * math.Sine(now * 1.6 + t.Seed * 20.0)
+    const glow = (w.Rest * (0.22 if t.Seed < 0.6 else 0.03) + 0.42 * lit) * pulse_
+    var place = web.Join(base, spread(t.Size * 0.85 / math.Root(tall), high * tall, t.Size * 0.85 / math.Root(tall)))
+    var mesh = m.Stalk
+    var tint = math.Between(at(0.50, 0.50, 0.48), t.Tint, 0.35)
+    var light = math.Scale(t.Tint, 0.28 * glow)
+    if cap {
+        place = web.Join(base, web.Join(web.Moved(at(0.0, high * tall, 0.0)), spread(t.Size * (1.0 + 0.35 * (1.0 - tall)), t.Size * (0.55 + 0.45 * tall), t.Size * (1.0 + 0.35 * (1.0 - tall)))))
+        mesh = m.Cap
+        tint = t.Tint
+        light = math.Scale(t.Tint, glow)
+    }
+    web.Stand(&s, web.Solid { Mesh = mesh Material = -1 Now = place Before = place Tint = tint Glow = light Rough = 0.8 Coat = 0.3 Metal = -1.0 Marked = 0 Reach = 1.3 * t.Size Quiet = 1 if t.Size < 0.25 else 0 })
+}
+
+/// Stars over the mountain.
+fn stars(&s web.Scene, m Model, now f64) void {
+    s.Group = 11
+    var i i32 = 0
+    while i < 260 {
+        const a = (web.Hash(i, 181) - 0.5) * 2.6
+        const up = 0.16 + 1.05 * web.Hash(i, 182)
+        const size = 0.20 + 0.28 * web.Hash(i, 183) * web.Hash(i, 183)
+        const place = math.Add(s.Eye, math.Scale(at(math.Sine(a) * math.Cosine(up), math.Sine(up), math.Cosine(a) * math.Cosine(up)), 320.0))
+        const light = (0.55 + 0.45 * math.Sine(now * (1.0 + 2.0 * web.Hash(i, 184)) + f64.From(i))) * 3.2
+        i += 1
+        web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = web.Join(web.Moved(place), web.Grown(size)) Before = web.Join(web.Moved(place), web.Grown(size)) Tint = none() Glow = math.Scale(at(0.75, 0.85, 1.1), light) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 2.0 Quiet = 1 })
+    }
+}
+
+/// The hollow with its teeth of stone. Light comes only from the window.
+fn hall_(&s web.Scene, m Model) void {
+    s.Group = 9
+    const o = den()
+    const white = at(1.0, 1.0, 1.0)
+    const flat_ = at(0.0, 0.0, 0.0)
+    cast(&s, m, m.Den, web.Moved(o), white, flat_)
+    cast(&s, m, m.DenFloor, web.Moved(o), white, flat_)
+    // The sky behind the window with the moon in it, and broken stone around the hole. The light of the moon passes through them.
+    const way = window()
+    const side = math.Unit(math.Cross(at(0.0, 1.0, 0.0), way))
+    const up = math.Cross(way, side)
+    const reach_ = hollow(way)
+    for k in [0.0, 1.0] {
+        const wide = 4.2 if k == 0.0 else 0.42
+        const place = math.Add(math.Add(o, math.Scale(way, reach_ + 1.3 - 0.4 * k)), math.Scale(side, 0.30 * k))
+        const plate = web.Rigid { A = math.Scale(side, wide) B = math.Scale(up, wide) C = math.Scale(way, 0.08) T = place }
+        if k == 0.0 { web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = plate Before = plate Tint = none() Glow = at(0.012, 0.022, 0.060) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 8.0 Quiet = 1 }) }
+        if k == 1.0 {
+            web.Blow(&s, math.Subtract(place, math.Scale(way, 0.3)), at(1.5, 1.7, 2.1), 0.9, 0.50, 1, 0.0)
+            web.Blow(&s, math.Subtract(place, math.Scale(way, 0.4)), at(0.30, 0.38, 0.60), 0.5, 1.7, 1, 0.0)
+        }
+    }
+    var i i32 = 0
+    while i < 30 {
+        const a = f64.From(i) * 0.20944
+        const ring = math.Unit(math.Add(way, math.Add(math.Scale(side, math.Sine(a) * 0.268), math.Scale(up, math.Cosine(a) * 0.268))))
+        const size = 0.55 + 0.5 * web.Hash(i, 155)
+        cast(&s, m, m.Shapes[1], web.Join(web.Moved(math.Add(o, math.Scale(ring, hollow(ring) - 0.05))), web.Join(web.Turned(a * 2.0, a * 3.0, a), web.Grown(size))), at(0.30, 0.30, 0.37), flat_)
+        i += 1
+    }
+    i = 0
+    while i < 17 {
+        const a = f64.From(i) * 0.3696 + 0.3 * web.Hash(i, 151)
+        const r = 3.2 + 1.3 * web.Hash(i, 152)
+        const x = math.Sine(a) * r
+        const z = math.Cosine(a) * r
+        const size = 0.55 + 0.85 * web.Hash(i, 153)
+        i += 1
+        // The way of the moonlight stays free.
+        if x < -1.0 && z > 1.0 { continue }
+        cast(&s, m, m.Tooth, web.Join(web.Moved(math.Add(o, at(x, denFloor(x, z) - 0.05, z))), web.Join(web.TurnY(a * 3.0), spread(size, size * 1.3, size))), white, flat_)
+    }
+}
+
+/// The cage: thorns of ink that bow over her and meet. `open` lets them part.
+fn cage(&s web.Scene, m Model, now f64) void {
+    s.Group = 3
+    var n i32 = 0
+    const front = math.Angle(window().X, window().Z)
+    while n < 9 {
+        // One gap is wider than the others, and through it one sees her.
+        const a = front + 0.52 + f64.From(n) * 0.6554
+        var old = none()
+        var i i32 = 0
+        while i <= 20 {
+            const u = f64.From(i) / 20.0
+            const r = 0.98 * math.Root(math.Most(0.0, 1.0 - u * u * u)) + 0.05
+            const b = a + 0.45 * u * u + 0.05 * math.Sine(now * 0.9 + u * 4.0 + f64.From(n))
+            const next = math.Add(den(), at(math.Sine(b) * r, -0.06 + 1.92 * u, math.Cosine(b) * r))
+            if i > 0 { bar(&s, m, old, next, 0.050 * (1.15 - 0.62 * u)) }
+            old = next
+            i += 1
+        }
+        n += 1
+    }
+}
+
+/// One link of something that is made of ink.
+fn bar(&s web.Scene, m Model, from math.Vec3, to math.Vec3, thick f64) void {
+    const line = math.Subtract(to, from)
+    const long = math.Most(math.Length(line), 0.001)
+    const f = math.LookAlong(math.Scale(line, 1.0 / long))
+    cast(&s, m, m.Pieces[15], web.Rigid { A = math.Scale(f.Side, -thick) B = math.Scale(f.Up, thick) C = math.Scale(f.Ahead, long * 1.25 + thick * 0.4) T = math.Between(from, to, 0.5) }, at(1.0, 1.0, 1.0), none())
+}
+
+/// A shape so far away that its shadow would only be a stain.
+fn still(&s web.Scene, mesh i32, now web.Rigid, tint math.Vec3, glow math.Vec3) void {
+    web.Stand(&s, web.Solid { Mesh = mesh Material = -1 Now = now Before = now Tint = tint Glow = glow Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 12.0 Quiet = 1 })
+}
+
+fn thorn(&s web.Scene, m Model, from math.Vec3, to math.Vec3, thick f64) void {
+    const line = math.Subtract(to, from)
+    const long = math.Most(math.Length(line), 0.001)
+    const f = math.LookAlong(math.Scale(line, 1.0 / long))
+    still(&s, m.Pieces[15], web.Rigid { A = math.Scale(f.Side, -thick) B = math.Scale(f.Up, thick) C = math.Scale(f.Ahead, long * 0.62 + thick * 0.4) T = math.Between(from, to, 0.5) }, at(0.10, 0.11, 0.16), none())
+}
+
+/// Where the window is on the mountain, seen from the end of the wood.
+fn high() math.Vec3 { at(pathX(506.0) + 3.0, 15.5, 548.2) }
+
+/// The mountain across the gap, with the one window behind which she sits.
+fn summit(&s web.Scene, m Model, now f64, warm f64) void {
+    s.Group = 11
+    const h = high()
+    cast(&s, m, m.Shapes[7], web.Join(web.Moved(at(h.X - 2.0, -62.0, 592.0)), web.Join(web.TurnY(0.4), spread(112.0, 158.0, 112.0))), at(0.075, 0.075, 0.115), none())
+    for k in [-1.0, 1.0] { cast(&s, m, m.Shapes[7], web.Join(web.Moved(at(h.X + k * 92.0, -62.0, 640.0 + 14.0 * k)), web.Join(web.TurnY(1.7 + k), spread(105.0, 104.0 + 12.0 * k, 105.0))), at(0.085, 0.090, 0.135), none()) }
+    var i i32 = 0
+    while i < 15 {
+        const a = f64.From(i) * 0.41888
+        const size = 1.0 + 0.5 * web.Hash(i, 161)
+        still(&s, m.Shapes[1], web.Join(web.Moved(math.Add(h, at(math.Sine(a) * 3.1, math.Cosine(a) * 3.8, 0.25))), web.Join(web.Turned(a, a * 2.0, a), web.Join(spread(1.0, 1.0, 1.0), web.Grown(size * 1.9)))), at(0.16, 0.17, 0.22), none())
+        i += 1
+    }
+    // The light behind the hole. It throws no shadow on the valley.
+    const light = math.Scale(at(0.62, 0.78, 1.15), 1.0 + 0.05 * math.Sine(now * 1.3) + 0.7 * warm)
+    const plate = web.Join(web.Moved(math.Add(h, at(0.0, 0.0, 0.35))), spread(2.9, 3.6, 0.30))
+    still(&s, m.Dot, plate, none(), light)
+    web.Blow(&s, math.Add(h, at(0.0, 0.0, -0.6)), at(0.10, 0.14, 0.23), 0.5, 5.5, 1, 0.0)
+    // A thorn at each side, and between them her small shape with two long ears.
+    for k in [-1.0, 1.0] { thorn(&s, m, math.Add(h, at(k * 2.0, -3.4, -0.35)), math.Add(h, at(k * 1.5, 3.4, -0.35)), 0.10) }
+    still(&s, m.Pieces[15], web.Join(web.Moved(math.Add(h, at(0.0, -2.1, -0.4))), spread(1.25, 1.45, 0.20)), at(0.10, 0.11, 0.16), none())
+    for k in [-1.0, 1.0] { thorn(&s, m, math.Add(h, at(0.40 * k, -1.2, -0.4)), math.Add(h, at(0.72 * k, 1.5, -0.4)), 0.32) }
+}

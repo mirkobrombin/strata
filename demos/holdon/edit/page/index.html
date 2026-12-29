@@ -31,7 +31,7 @@ const reel = {
   async make(app) {
     const step = part => { note.textContent = `The film is being made, ${Math.round(part * 100)}%` }
     hear(await tapeOf(app, notes, sounds, i => step(i * .0029))).then(music => { reel.music = music })
-    for (let i = 0, left = 1; left > 0; i++) { left = app.make(); step(.22 + i * .028); await breath() }
+    for (let i = 0, left = 1; left > 0; i++) { left = app.make(1); step(.22 + i * .028); await breath() }
   }
 }
 studio({

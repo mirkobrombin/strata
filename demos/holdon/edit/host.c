@@ -4,7 +4,7 @@
 #include "holdon.h"
 
 static holdon_Model model;
-static holdon_Thing things[1500];
+static holdon_Thing things[2400];
 
 void studio_reel_play(studio_Scene *s, double time) { holdon_play((holdon_Scene *)s, (holdon_Stage *)&stage, &model, time); }
 double studio_reel_shot(int32_t which) { return holdon_shot(which); }
@@ -18,7 +18,7 @@ int32_t studio_reel_letter(int32_t kind, int32_t which, int32_t at) {
 }
 
 /* Makes one more shape of the film and returns how many are left. The editor starts after the last one. */
-EXPORT("make") int make(void) {
+EXPORT("make") int make(int episode) {
     clay.Points = points;
     clay.Order = order;
     clay.Field = field;
@@ -30,8 +30,9 @@ EXPORT("make") int make(void) {
     scene.SolidRoom = sizeof solids / sizeof *solids;
     model.Things = things;
     studio.Reel = 1;
-    return holdon_make((holdon_Scene *)&scene, (holdon_Stage *)&stage, (holdon_Clay *)&clay, &model);
+    return holdon_make((holdon_Scene *)&scene, (holdon_Stage *)&stage, (holdon_Clay *)&clay, &model, episode);
 }
 EXPORT("sound") int sound(int which) { return holdon_sound(field, which); }
-EXPORT("score") void score(void) { holdon_score(); }
-EXPORT("length") double length(void) { return holdon_long(); }
+EXPORT("score") void score(int episode) { holdon_score(episode); }
+EXPORT("opens") double opens(int episode) { return holdon_opens(episode); }
+EXPORT("length") double length(int episode) { return holdon_long(episode); }

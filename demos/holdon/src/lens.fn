@@ -3,26 +3,32 @@ package strata.holdon
 import strata.math
 import strata.web
 
+/// Where each shot starts. The second episode lies on the same clock, from 200 on.
 fn shotStart(n usize) f64 {
     const starts = [
-        0.0, 7.5, 13.0, 17.0, 26.0, 32.0, 38.5, 42.5, 51.0, 54.0, 61.62, 66.38, 73.53, 76.44, 80.6, 90.1, 96.1, 102.1, 112.1, 121.6, 129.04, 152.0
+        0.0, 7.5, 13.0, 17.0, 26.0, 32.0, 38.5, 42.5, 51.0, 54.0, 61.62, 66.38, 73.53, 76.44, 80.6, 90.1, 96.1, 102.1, 112.1, 121.6, 129.04, 152.0, 200.0, 209.0,
+        216.0, 222.5, 229.0, 236.5, 245.0, 250.5, 256.5, 266.5, 276.0, 287.56, 298.44, 306.5, 313.5, 321.0, 329.0, 337.0, 342.0, 346.5, 349.0, 353.0, 362.0, 371.0, 380.0
     ]
     starts[n]
 }
 
-/// How long the film is.
-extern c fn Long() f64 as holdon_long { 152.0 }
+/// The first shot of an episode, and the one after its last.
+fn firstShot(episode i32) i32 { 22 if episode == 2 else 0 }
+
+fn lastShot(episode i32) i32 { 46 if episode == 2 else 21 }
+
+/// Where an episode starts on the clock, and how long it is.
+extern c fn Opens(episode i32) f64 as holdon_opens { shotStart(web.Place(f64.From(firstShot(episode)))) }
+
+extern c fn Long(episode i32) f64 as holdon_long { shotStart(web.Place(f64.From(lastShot(episode)))) - Opens(episode) }
 
 /// One beat of the chase. The cuts, the hops and the drums share it.
 fn pulse() f64 { 0.47636 }
 
 fn shotAt(time f64) i32 {
-    var n usize = 0
-    var shot i32 = 0
-    while n < 20 && time >= shotStart(n + 1) {
-        n += 1
-        shot += 1
-    }
+    const episode i32 = 2 if time >= 200.0 else 1
+    var shot = firstShot(episode)
+    while shot < lastShot(episode) - 1 && time >= shotStart(web.Place(f64.From(shot + 1))) { shot += 1 }
     shot
 }
 

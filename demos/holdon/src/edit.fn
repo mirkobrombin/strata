@@ -21,7 +21,7 @@ extern c fn Play(s *web.Scene, t *web.Stage, model *Model, time f64) void as hol
 
 /// When a shot starts, or the length of the film after the last one.
 extern c fn Shot(which i32) f64 as holdon_shot {
-    if which > 20 return Long()
+    if which > 20 return Long(1)
     shotStart(web.Place(f64.From(which)))
 }
 

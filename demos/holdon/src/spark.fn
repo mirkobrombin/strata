@@ -1,0 +1,157 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+/// The little light, in one moment. It is as large as a walnut and never still.
+struct Spark {
+    At math.Vec3
+    Yaw f64
+    /// How bright it shines, from zero to one and above.
+    Power f64
+    Tall f64 = 1.0
+    Lean f64 = 0.0
+    Roll f64 = 0.0
+    /// How far its eyes are shut, and its mouth as in Face.
+    Lid f64 = 0.0
+    Mouth i32 = 0
+    Sad f64 = 0.0
+    LookX f64 = 0.0
+    LookY f64 = 0.0
+    Size f64 = 1.0
+}
+
+/// A drop with a tip that curls like a flame.
+fn sculptSpark(&c web.Clay) i32 {
+    const warm = made(1.6, 1.25, 0.62, 2)
+    c.Fray = 0.0
+    web.Egg(&c, 0, warm, none(), at(0.100, 0.094, 0.096), 0.0)
+    web.Limb(&c, 0, warm, at(0.0, 0.055, -0.010), at(0.012, 0.125, -0.030), 0.060, 0.030, 0.035)
+    web.Limb(&c, 0, warm, at(0.012, 0.125, -0.030), at(0.038, 0.175, -0.020), 0.030, 0.007, 0.012)
+    for k in [-1.0, 1.0] { web.Egg(&c, 0, warm, at(k * 0.100, -0.014, 0.020), at(0.030, 0.020, 0.022), 0.022) }
+    web.Sculpt(&c, at(-0.15, -0.11, -0.12), at(0.15, 0.20, 0.12), 0.0058)
+    web.Bake(&c)
+}
+
+fn sculptPetal(&c web.Clay) i32 {
+    web.Egg(&c, 0, clay(1.0, 1.0, 1.0), none(), at(0.036, 0.013, 0.040), 0.0)
+    web.Sculpt(&c, at(-0.05, -0.02, -0.05), at(0.05, 0.02, 0.05), 0.0045)
+    web.Bake(&c)
+}
+
+fn gold() math.Vec3 { at(1.0, 0.56, 0.17) }
+
+/// Shows the little light with its face, the glow in the air around it, and the light that falls on everything near it.
+fn shining(&s web.Scene, m Model, p Spark, now f64) void {
+    s.Group = 15
+    const beat = 1.0 + 0.05 * math.Sine(now * 9.0) + 0.03 * math.Sine(now * 23.0)
+    const power = p.Power * beat
+    const thin = 1.0 / math.Root(p.Tall)
+    const base = web.Join(web.Moved(p.At), web.Join(web.Turned(p.Lean, p.Yaw, p.Roll), spread(p.Size * thin, p.Size * p.Tall, p.Size * thin)))
+    polish(&s, m, m.Spark, base, math.Between(at(0.45, 0.42, 0.40), at(1.0, 1.0, 1.0), math.Clamp(power, 0.0, 1.0)), math.Scale(at(1.05, 0.54, 0.13), 0.42 * power), 1.0, 0.4)
+    const open = math.Clamp(1.0 - p.Lid, 0.06, 1.0)
+    for k in [-1.0, 1.0] {
+        const eye = web.Join(base, web.Join(web.Moved(at(k * 0.038 + 0.008 * p.LookX, 0.012 + 0.006 * p.LookY, 0.087)), web.Join(web.Turned(0.0, k * 0.36, k * 0.35 * p.Sad), spread(0.0155, 0.0225 * open, 0.010))))
+        polish(&s, m, m.Pieces[15], eye, at(1.0, 1.0, 1.0), none(), 0.3, 1.0)
+        if open > 0.4 { glint(&s, m, base, at(k * 0.038 + 0.008 * p.LookX + 0.006, 0.021 + 0.006 * p.LookY, 0.0965), 0.0055) }
+    }
+    const mouth = web.Place(9.0 + math.Clamp(f64.From(p.Mouth), 0.0, 5.0))
+    cast(&s, m, m.Pieces[mouth], web.Join(base, web.Join(web.Moved(at(0.0, -0.026, 0.0925)), web.Grown(0.46))), at(1.0, 1.0, 1.0), none())
+    if power < 0.03 return
+    web.Blow(&s, p.At, math.Scale(gold(), 0.75 * power), 0.32, 0.34 * p.Size, 1, 0.0)
+    web.Blow(&s, p.At, math.Scale(gold(), 0.20 * power), 0.16, 0.95 * p.Size, 1, 0.0)
+    // In the light of the lens it stands before its own lamp, so that the lamp falls on the faces and not on its back.
+    const near = math.Unit(math.Subtract(s.Eye, p.At))
+    web.Shine(&s, math.Add(p.At, math.Scale(near, 0.16)), math.Scale(at(1.0, 0.50, 0.15), 3.2 * power), 6.5)
+}
+
+/// The gold dust that it leaves on its way. The way tells where it was a while ago.
+fn trailing(&s web.Scene, way [8]math.Vec3, now f64, power f64) void {
+    s.Group = 15
+    var i i32 = 0
+    while i < 42 {
+        const u = f64.From(i) / 42.0 * 6.99
+        const n = web.Place(math.Floor(u))
+        const place = math.Between(way[n], way[n + 1], u - math.Floor(u))
+        const age = u / 7.0
+        const r = 0.02 + 0.16 * age
+        const spot = math.Add(place, at((web.Hash(i, 911) - 0.5) * r * 2.0, (web.Hash(i, 912) - 0.5) * r * 2.0 - 0.22 * age * age, (web.Hash(i, 913) - 0.5) * r * 2.0))
+        const twinkle = 0.55 + 0.45 * math.Sine(now * 13.0 + f64.From(i) * 2.3)
+        web.Blow(&s, spot, math.Scale(at(1.7, 1.05, 0.36), power), (1.0 - age) * twinkle, 0.010 + 0.012 * web.Hash(i, 914), 1, 0.0)
+        i += 1
+    }
+}
+
+/// A thread of ink that holds something. It hangs when it is long enough, and it is thin in the middle when it is stretched.
+fn thread_(&s web.Scene, m Model, from math.Vec3, to math.Vec3, thick f64, slack f64, now f64, seed f64) void {
+    s.Group = 3
+    const gap = math.Length(math.Subtract(to, from))
+    var old = from
+    var i i32 = 1
+    while i <= 16 {
+        const u = f64.From(i) / 16.0
+        const w = 4.0 * u * (1.0 - u)
+        const next = math.Add(math.Between(from, to, u), at(0.05 * w * gap * math.Sine(now * 2.1 + seed), -slack * w * gap + 0.02 * w * math.Sine(now * 3.7 + seed * 2.0 + u * 5.0), 0.05 * w * gap * math.Cosine(now * 1.8 + seed)))
+        bar(&s, m, old, next, thick * (1.0 - 0.62 * w))
+        old = next
+        i += 1
+    }
+}
+
+/// The small lights that live in the wood, and that the dark had put to sleep. `up` is how far they have risen from where they sat, and
+/// `calls` how far they are on their way to the bridge.
+struct Swarm {
+    Wake Wake
+    Up f64
+    Calls f64 = 0.0
+}
+
+fn swarm(&s web.Scene, m Model, now f64, w Swarm) void {
+    s.Group = 16
+    var i i32 = 0
+    while i < 2600 {
+        const k = i
+        i += 1
+        const z = 400.0 + 106.0 * web.Hash(k, 921)
+        const side = (web.Hash(k, 922) - 0.5) * 2.0
+        const x = pathX(z) + side * (1.2 + 20.0 * math.Magnitude(side))
+        const seed = web.Hash(k, 923) * 40.0
+        const low = land(x, z)
+        const home = at(x, low + 0.12, z)
+        const lit = wokenAt(w.Wake, home)
+        if lit < 0.02 { continue }
+        const high = web.Hash(k, 924)
+        const rise = (0.5 + 9.0 * high * high) * math.Smooth(0.0, 1.0, w.Up)
+        var place = math.Add(home, at(0.7 * math.Sine(now * 0.5 + seed), rise + 0.35 * math.Sine(now * 0.7 + seed * 1.7), 0.7 * math.Cosine(now * 0.43 + seed)))
+        var size = 0.020 + 0.026 * web.Hash(k, 925)
+        var bright = 0.55 + 0.45 * math.Sine(now * (1.2 + web.Hash(k, 926)) + seed)
+        if w.Calls > 0.0 && k % 5 < 4 {
+            // They leave one after the other and find their place on the bridge.
+            const u = web.Hash(k, 927)
+            const go = math.Smooth(0.0, 1.0, (w.Calls - 0.62 * u) / 0.38)
+            const spot = bridgeAt(u, (web.Hash(k, 928) - 0.5) * 2.0)
+            const arc = math.Add(math.Between(place, spot, go), at(0.0, 3.0 * go * (1.0 - go) * (1.0 + high), 0.0))
+            place = math.Add(arc, at(0.0, 0.03 * math.Sine(now * 2.3 + seed) * go, 0.0))
+            size += 0.026 * go
+            bright = web.Mix(bright, 0.90 + 0.10 * math.Sine(now * 2.0 + seed), go)
+        }
+        const gap = math.Subtract(place, s.Eye)
+        const away = math.Length(gap)
+        if math.Dot(gap, s.Frame.Ahead) < 0.3 || away > 75.0 { continue }
+        // A point far away stays at least as large as a dot on the screen.
+        const seen = math.Most(size, away * 0.0014) * math.Smooth(0.5, 1.4, away)
+        const tone = gold() if k % 7 > 1 else at(0.35, 0.85, 0.95)
+        web.Stand(&s, web.Solid {
+            Mesh = m.Dot Material = -1 Now = web.Join(web.Moved(place), web.Grown(seen)) Before = web.Join(web.Moved(place), web.Grown(seen)) Tint = at(0.0, 0.0, 0.0) Glow = math.Scale(tone, 3.0 * lit * math.Most(bright, 0.12))
+            Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.2 Quiet = 1
+        })
+    }
+}
+
+/// A place on the bridge of lights, from the end of the wood to the window.
+fn bridgeAt(u f64, side f64) math.Vec3 {
+    const from = onLand(pathX(505.6), 505.6)
+    const to = math.Add(high(), at(0.0, -2.6, -1.2))
+    const sag = -4.2 * u * (1.0 - u)
+    math.Add(math.Between(from, to, u), at(side * 0.95, 0.02 + sag, 0.0))
+}

@@ -21,6 +21,8 @@ struct Face {
     Blush f64
     /// How much wider than usual the pupils are. Love opens them and fear shuts them.
     Pupil f64 = 0.0
+    /// How far both eyes turn to the nose.
+    Cross f64 = 0.0
 }
 
 /// A soft body without bones: it leans, stretches and rolls, and two paws come out of it.
@@ -49,15 +51,33 @@ struct Pose {
 }
 
 /// The two are alike: he is the color of a peach and has small ears, she is white and has long ones.
-fn coatOf(she bool) math.Vec3 { at(1.0, 0.80, 0.77) if she else at(1.0, 0.45, 0.150) }
+fn coatOf(m Model, she bool) math.Vec3 { m.Coats[1] if she else m.Coats[0] }
 
-fn creamOf(she bool) math.Vec3 { at(1.0, 0.93, 0.90) if she else at(1.0, 0.84, 0.62) }
+fn creamOf(m Model, she bool) math.Vec3 { m.Creams[1] if she else m.Creams[0] }
+
+fn coats() [2]math.Vec3 { [at(1.0, 0.45, 0.150), at(1.0, 0.80, 0.77)] }
+
+fn creams() [2]math.Vec3 { [at(1.0, 0.84, 0.62), at(1.0, 0.93, 0.90)] }
+
+fn ash() math.Vec3 { at(0.34, 0.35, 0.42) }
+
+fn paleAsh() math.Vec3 { at(0.46, 0.47, 0.54) }
+
+/// The one that sits inside the shadow. It has the shape of her, and no color left.
+fn ashen(m Model) Model {
+    var g = m
+    g.Bodies[1] = m.Ash
+    g.Coats[1] = ash()
+    g.Creams[1] = paleAsh()
+    g.Pieces[3] = m.AshEye
+    g
+}
 
 fn dough(c math.Vec3) u32 { made(c.X, c.Y, c.Z, 5) }
 
-fn sculptBody(&c web.Clay, &m Model, she bool) i32 {
+fn sculptBody(&c web.Clay, &m Model, she bool, coat math.Vec3, cream math.Vec3, inner math.Vec3) i32 {
     const who usize = 1 if she else 0
-    const main = dough(coatOf(she))
+    const main = dough(coat)
     const front = at(0.0, 0.0, -1.0)
     c.Fray = 0.0
     web.Egg(&c, 7, main, at(0.0, 0.42, 0.0), at(0.405, 0.400, 0.385), 0.0)
@@ -65,7 +85,7 @@ fn sculptBody(&c web.Clay, &m Model, she bool) i32 {
     web.Brick(&c, 0, main, at(0.0, -0.30, 0.0), at(1.0, 0.31, 1.0), 0.0, 0.0, 0.10)
     web.Carve(&c)
     // The ears grow out of the head as one piece, hollow and rosy in front. Each has joints of its own.
-    const rosy = dough(at(1.0, 0.36, 0.38) if she else at(0.80, 0.20, 0.10))
+    const rosy = dough(inner)
     for k in [-1.0, 1.0] {
         const first = 1 if k > 0.0 else 4
         if she {
@@ -94,7 +114,7 @@ fn sculptBody(&c web.Clay, &m Model, she bool) i32 {
         }
     }
     // A pale tummy.
-    web.Egg(&c, 0, dough(creamOf(she)), at(0.0, 0.17, 0.33), at(0.250, 0.170, 0.22), 0.06)
+    web.Egg(&c, 0, dough(cream), at(0.0, 0.17, 0.33), at(0.250, 0.170, 0.22), 0.06)
     web.Dye(&c)
 
     m.Eyes[who] = web.Meet(&c, at(0.158, 0.475, 0.9), front)
@@ -113,8 +133,7 @@ fn sculptBody(&c web.Clay, &m Model, she bool) i32 {
 }
 
 /// A ball whose front has a wide iris. The pupil is a piece of its own, so that it can open.
-fn sculptEye(&c web.Clay, she bool) i32 {
-    const warm = at(0.40, 0.15, 0.52) if she else at(0.72, 0.25, 0.03)
+fn sculptEye(&c web.Clay, warm math.Vec3) i32 {
     var ring i32 = 0
     while ring <= 44 {
         const a = 1.5708 * f64.From(ring) / 44.0
@@ -222,7 +241,7 @@ fn sculptPiece(&c web.Clay, which i32) i32 {
         web.Limb(&c, 0, ink, at(-0.034, -0.002, 0.0), at(0.034, 0.002, 0.0), 0.0090, 0.0070, 0.0)
         web.Sculpt(&c, at(-0.05, -0.02, -0.015), at(0.05, 0.02, 0.015), 0.0030)
     }
-    if which == 2 || which == 3 return sculptEye(&c, which == 3)
+    if which == 2 || which == 3 return sculptEye(&c, at(0.40, 0.15, 0.52) if which == 3 else at(0.72, 0.25, 0.03))
     if which == 4 || which == 5 return sculptLid(&c, which == 5)
     if which == 6 {
         // One soft bump: it is wide where it leaves the body and ends round. Its length is one.
@@ -234,10 +253,10 @@ fn sculptPiece(&c web.Clay, which i32) i32 {
     }
     if which == 7 return sculptPupil(&c)
     if which == 8 {
-        const main = dough(coatOf(false))
+        const main = dough(coats()[0])
         web.Limb(&c, 0, main, at(0.0, 0.0, 0.0), at(0.0, 0.17, 0.0), 0.060, 0.118, 0.0)
         web.Limb(&c, 0, main, at(0.0, 0.17, 0.0), at(0.0, 0.38, 0.0), 0.118, 0.020, 0.05)
-        web.Egg(&c, 0, dough(creamOf(false)), at(0.0, 0.40, 0.0), at(0.13, 0.17, 0.13), 0.02)
+        web.Egg(&c, 0, dough(creams()[0]), at(0.0, 0.40, 0.0), at(0.13, 0.17, 0.13), 0.02)
         web.Dye(&c)
         web.Sculpt(&c, at(-0.14, -0.07, -0.14), at(0.14, 0.42, 0.14), 0.0110)
     }
@@ -263,11 +282,11 @@ fn sculptPiece(&c web.Clay, which i32) i32 {
     web.Bake(&c)
 }
 
-/// A flower with a stalk. Its petals take the tint.
-fn sculptFlower(&c web.Clay) i32 {
+/// A flower with a stalk and up to five petals, which take the tint.
+fn sculptFlower(&c web.Clay, petals i32) i32 {
     c.Fray = 0.0
     var i i32 = 0
-    while i < 5 {
+    while i < petals {
         const a = f64.From(i) * 1.2566
         web.Egg(&c, 0, clay(1.0, 1.0, 1.0), at(math.Sine(a) * 0.052, 0.21 + math.Cosine(a) * 0.052, 0.0), at(0.036, 0.036, 0.013), 0.006)
         i += 1
@@ -290,7 +309,7 @@ fn blendFace(a Face, b Face, t f64) Face {
     Face {
         Lid = web.Mix(a.Lid, b.Lid, t) Joy = web.Mix(a.Joy, b.Joy, t) Brow = web.Mix(a.Brow, b.Brow, t) Sad = web.Mix(a.Sad, b.Sad, t)
         LookX = web.Mix(a.LookX, b.LookX, t) LookY = web.Mix(a.LookY, b.LookY, t) Mouth = a.Mouth if t < 0.5 else b.Mouth
-        Wet = web.Mix(a.Wet, b.Wet, t) Blush = web.Mix(a.Blush, b.Blush, t) Pupil = web.Mix(a.Pupil, b.Pupil, t)
+        Wet = web.Mix(a.Wet, b.Wet, t) Blush = web.Mix(a.Blush, b.Blush, t) Pupil = web.Mix(a.Pupil, b.Pupil, t) Cross = web.Mix(a.Cross, b.Cross, t)
     }
 }
 
@@ -369,7 +388,7 @@ fn act(&s web.Scene, m Model, she bool, p Pose) web.Rigid {
     const base = frameOf(p)
     const head = headOf(p)
     wearing(&s, m, she, base, head, p)
-    if she { polish(&s, m, m.Pieces[0], web.Join(base, web.Join(web.Moved(at(0.0, 0.215, -0.425)), web.Grown(0.085))), creamOf(true), none(), 2.4, 0.38) } else {
+    if she { polish(&s, m, m.Pieces[0], web.Join(base, web.Join(web.Moved(at(0.0, 0.215, -0.425)), web.Grown(0.085))), creamOf(m, true), none(), 2.4, 0.38) } else {
         const swing = 0.28 * math.Sine(m.Now * 4.2) * (1.0 - p.Droop)
         const tail = web.Join(web.Moved(at(0.0, 0.170, -0.385)), web.Turned(-web.Mix(0.62, 1.52, p.Droop) - 0.5 * p.Flap, 0.0, swing))
         cast(&s, m, m.Pieces[8], web.Join(base, tail), plain, none())
@@ -407,7 +426,7 @@ fn paw(&s web.Scene, m Model, she bool, p Pose, k f64) void {
     const line = math.Subtract(w.End, w.Root)
     const long = math.Most(math.Length(line), 0.01)
     const way = math.LookAlong(math.Scale(line, 1.0 / long))
-    cast(&s, m, m.Pieces[6], web.Rigid { A = math.Scale(way.Side, -0.076) B = math.Scale(way.Up, 0.070) C = math.Scale(way.Ahead, long) T = w.Root }, coatOf(she), none())
+    cast(&s, m, m.Pieces[6], web.Rigid { A = math.Scale(way.Side, -0.076) B = math.Scale(way.Up, 0.070) C = math.Scale(way.Ahead, long) T = w.Root }, coatOf(m, she), none())
 }
 
 /// Eyes are never quite still: they jump to another place nearby and rest there.
@@ -438,7 +457,7 @@ fn express(&s web.Scene, m Model, base web.Rigid, she bool, f Face) void {
         const shell = web.Join(socket, web.Join(web.Moved(at(0.0, 0.0, -0.030 - 0.025 * shut)), spread(0.087 * large, 0.112 * large, 0.068 * (1.0 - 0.10 * shut))))
         if shut < 0.97 {
             // Both look at the same place, so each one turns back what its socket turns away.
-            const ball = web.Join(shell, web.Turned(-0.42 * lookY, 0.46 * lookX - 0.15 * k, 0.0))
+            const ball = web.Join(shell, web.Turned(-0.42 * lookY, 0.46 * lookX - (0.15 + 0.42 * f.Cross) * k, 0.0))
             polish(&s, m, m.Pieces[3 if she else 2], ball, plain, none(), 0.25, 1.0)
             const open = math.Clamp(1.0 + 0.30 * f.Pupil, 0.62, 1.32)
             const rim = pupilWide() * open
@@ -455,8 +474,8 @@ fn express(&s web.Scene, m Model, base web.Rigid, she bool, f Face) void {
         // The lids are skin that slides over the eye. Sorrow lifts their inner ends, and anger the outer ones.
         const cover = web.Join(shell, web.Grown(1.10))
         const tilt = -k * 0.30 * f.Sad * (1.0 - 0.6 * shut)
-        cast(&s, m, m.Pieces[5], web.Join(cover, web.Join(web.TurnZ(tilt), web.TurnX(-upper))), coatOf(she), none())
-        cast(&s, m, m.Pieces[4], web.Join(cover, web.Join(web.TurnZ(3.14159265), web.TurnX(lower))), coatOf(she), none())
+        cast(&s, m, m.Pieces[5], web.Join(cover, web.Join(web.TurnZ(tilt), web.TurnX(-upper))), coatOf(m, she), none())
+        cast(&s, m, m.Pieces[4], web.Join(cover, web.Join(web.TurnZ(3.14159265), web.TurnX(lower))), coatOf(m, she), none())
         const brow = math.Smooth(0.10, 0.30, math.Most(math.Magnitude(f.Sad), f.Brow - 0.2))
         if brow > 0.02 {
             const y = eye.Y + 0.150 + 0.022 * f.Brow
@@ -464,7 +483,7 @@ fn express(&s web.Scene, m Model, base web.Rigid, she bool, f Face) void {
         }
         // The cheeks glow through the skin.
         const cheek = m.Cheeks[who]
-        const warm = math.Between(coatOf(she), at(1.0, 0.20, 0.20), math.Clamp(f.Blush, 0.0, 1.0))
+        const warm = math.Between(coatOf(m, she), at(1.0, 0.20, 0.20), math.Clamp(f.Blush, 0.0, 1.0))
         polish(&s, m, m.Pieces[0], web.Join(base, web.Join(web.Moved(at(cheek.X * k, cheek.Y, cheek.Z - 0.0135)), web.Join(web.Turned(0.12, k * 0.70, 0.0), spread(0.056, 0.036, 0.020)))), warm, none(), 2.4, 0.38)
     }
     const lips = m.Lips[who]
@@ -483,7 +502,7 @@ fn weep(&s web.Scene, m Model, base web.Rigid, she bool, now f64, heavy f64, pul
     s.Group = 2 if she else 1
     if heavy <= 0.02 return
     const first usize = 6 if she else 0
-    const clear = math.Between(coatOf(she), at(0.55, 0.82, 1.0), 0.72)
+    const clear = math.Between(coatOf(m, she), at(0.55, 0.82, 1.0), 0.72)
     const inner = at(0.05, 0.09, 0.14)
     for k in [-1.0, 1.0] {
         var i i32 = 0

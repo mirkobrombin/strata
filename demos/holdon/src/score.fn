@@ -232,7 +232,11 @@ fn storm(from f64, till f64, loud f64) void {
 }
 
 /// The whole music and every sound of the film.
-extern c fn Score() void as holdon_score {
+extern c fn Score(episode i32) void as holdon_score {
+    if episode == 2 {
+        second_()
+        return
+    }
     morning()
     dusk()
     theft()

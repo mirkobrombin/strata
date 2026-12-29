@@ -1,0 +1,418 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The second episode: The Little Light. Shots are counted from its own first one.
+
+/// Shows one moment of the second episode.
+fn beyond(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    night(&s, shot, t, u)
+    if inDen(shot) {
+        hollowed(&s, m, shot, t, u)
+        hall_(&s, m)
+        cage(&s, m, t)
+        motes(&s, t)
+        return
+    }
+    if shot < 6 { asleep(&s, m, shot, t, u) }
+    if shot > 5 && shot < 12 { found(&s, m, shot, t, u) }
+    if shot > 11 && shot < 15 { called(&s, m, shot, t, u) }
+    if shot > 14 && shot < 21 { held(&s, m, shot, t, u) }
+    if shot > 20 { crossing(&s, m, shot, t, u) }
+    const w = wakeOf(shot, u)
+    grove(&s, m, t, w.Wake)
+    if shot > 9 && shot < 12 { steps(&s, m, t, u if shot == 11 else -9.0, w.Wake) }
+    lanterns(&s, m, t, w.Wake)
+    swarm(&s, m, t, w)
+    if shot > 11 {
+        summit(&s, m, t, 0.0)
+        stars(&s, m, t)
+    }
+    if shot == 10 { web.Shine(&s, math.Add(trail(444.0, 0.0), at(0.0, 7.0, 0.0)), math.Scale(gold(), 55.0 * math.Smooth(3.6, 7.0, u)), 30.0) }
+    if shot == 11 {
+        const above = math.Add(s.Eye, at(4.0, 6.0, 0.0))
+        web.Shine(&s, above, math.Scale(gold(), 40.0), 26.0)
+    }
+    vapor(&s, shot, t)
+}
+
+fn inDen(shot i32) bool { shot < 2 || shot == 13 || shot == 23 }
+
+/// The two places where the little light hangs, and where he comes to it.
+fn snare() math.Vec3 { math.Add(trail(437.2, 1.25), at(0.0, 0.46, 0.0)) }
+
+/// How far the wood is awake.
+fn wakeOf(shot i32, u f64) Swarm {
+    var w = Wake { From = trail(439.0, 0.0) Lit = -9.0 Dark = -9.0 Rest = 0.10 }
+    if shot == 10 { return Swarm { Wake = Wake { From = w.From Lit = 15.0 * math.Most(0.0, u - 3.4) + 1.4 * math.Most(0.0, u - 3.4) * math.Most(0.0, u - 3.4) - 4.0 Dark = -9.0 Rest = 0.10 } Up = math.Smooth(3.4, 11.0, u) } }
+    if shot > 10 && shot < 14 { return Swarm { Wake = Wake { From = w.From Lit = 400.0 Dark = -9.0 Rest = 0.10 } Up = 1.0 } }
+    if shot == 14 { return Swarm { Wake = Wake { From = trail(400.0, 0.0) Lit = 400.0 Dark = 26.0 * math.Most(0.0, u - 4.9) - 5.0 Rest = 0.10 } Up = 1.0 } }
+    if shot == 15 { return Swarm { Wake = Wake { From = trail(400.0, 0.0) Lit = 400.0 Dark = 70.0 + 9.0 * u Rest = 0.05 } Up = 1.0 } }
+    if shot > 20 { return Swarm { Wake = Wake { From = trail(503.0, 0.0) Lit = 14.0 * math.Most(0.0, u - 5.2) if shot == 21 else 400.0 Dark = -9.0 Rest = 0.05 } Up = 0.35 if shot == 21 else 1.0 Calls = math.Smooth(-1.5, 8.0, u) if shot == 22 else 0.0 } }
+    Swarm { Wake = w Up = 0.0 }
+}
+
+/// Where the moon stands over each shot of the night.
+fn nightMoon(shot i32) math.Vec3 {
+    if inDen(shot) return window()
+    if shot == 2 || shot == 3 return at(-0.45, 0.62, -0.60)
+    if shot == 4 return at(0.62, 0.52, 0.42)
+    if shot == 5 || shot == 6 return at(-0.58, 0.55, 0.45)
+    if shot > 6 && shot < 10 return at(-0.55, 0.62, 0.35)
+    if shot == 14 || shot == 19 return at(-0.55, 0.60, 0.35)
+    if shot == 16 || shot == 17 return at(-0.45, 0.55, 0.55)
+    if shot == 18 || shot == 20 return at(-0.50, 0.62, -0.40)
+    at(-0.60, 0.52, 0.45)
+}
+
+fn night(&s web.Scene, shot i32, t f64, u f64) void {
+    const den_ = inDen(shot)
+    s.Clock = t
+    s.Sun = math.Unit(nightMoon(shot))
+    s.Sunlight = 0.15
+    s.Rift = 0.0
+    const white = 6.0 * math.Smooth(0.0, 0.10, u) * math.Exponential(-math.Most(0.0, u - 0.30) * 2.6) if shot == 17 else 0.0
+    s.Exposure = -(4.7 if den_ else 4.5) * math.Smooth(-0.3, 1.4, t - Opens(2)) * (1.0 - 0.999 * math.Smooth(178.6, 179.7, t - Opens(2))) * (1.0 + white)
+    s.Mist = at(0.030, 0.042, 0.072) if shot < 12 else at(0.012, 0.019, 0.040)
+    s.Thick = 0.013
+    s.Low = 9.0
+    s.Shafts = 1.5
+    s.Vivid = 0.26
+    s.Contrast = 0.58
+    s.Shade = at(-0.08, 0.0, 0.14)
+    s.Glare = at(0.05, 0.02, 0.0)
+    s.Wind = at(0.28, 0.0, 0.16)
+    s.Air = at(0.030, 0.038, 0.055)
+    s.Outside = 1
+    s.Sky = none()
+    s.Direct = 3.4
+    if shot > 11 {
+        // The sky over the cliff is dark, so that the lamps and the window rule it.
+        s.Sunlight = 0.050
+        s.Direct = 10.0
+        s.Shafts = 0.6
+    }
+    if den_ {
+        s.Outside = 2
+        s.Sky = at(0.010, 0.014, 0.026)
+        s.Sunlight = 0.10
+        s.Direct = 11.0
+        s.Shafts = 3.0
+        s.Thick = 0.055
+        s.Low = 0.0
+        s.Mist = at(0.012, 0.016, 0.030)
+        s.Wind = none()
+    }
+}
+
+/// Mist that lies between the trunks, and later the sea of it below the cliff.
+fn vapor(&s web.Scene, shot i32, t f64) void {
+    s.Group = 13
+    var i i32 = 0
+    const deep = shot > 11
+    while i < 70 {
+        const a = web.Hash(i, 941)
+        const far = 5.0 + 30.0 * a
+        const side = (web.Hash(i, 942) - 0.5) * far * 1.9
+        const ahead = math.Unit(at(s.Frame.Ahead.X, 0.0, s.Frame.Ahead.Z))
+        const x = math.Floor(s.Eye.X * 0.05) * 20.0 + ahead.X * far + ahead.Z * side + 1.6 * math.Sine(t * 0.10 + f64.From(i))
+        const z = math.Floor(s.Eye.Z * 0.05) * 20.0 + ahead.Z * far - ahead.X * side
+        const over = deep && z > brink() - 1.0
+        const y = -9.0 + 5.0 * web.Hash(i, 943) if over else land(x, z) + 0.35 + 0.9 * web.Hash(i, 943)
+        const size = 5.5 if over else 1.9 + 1.6 * web.Hash(i, 944)
+        web.Blow(&s, at(x, y, z), at(0.10, 0.15, 0.27) if over else at(0.42, 0.55, 0.85), 0.10 if over else 0.050, size, 0, web.Hash(i, 945) * 6.28 + t * 0.02)
+        i += 1
+    }
+}
+
+/// Dust in the moonlight of the hollow.
+fn motes(&s web.Scene, t f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 120 {
+        const along = 5.0 * web.Hash(i, 951)
+        const drop = web.Hash(i, 954) + t * 0.012 * (0.5 + web.Hash(i, 955))
+        const spot = math.Add(math.Add(den(), math.Scale(window(), along)), at((web.Hash(i, 952) - 0.5) * 2.2 + 0.2 * math.Sine(t * 0.3 + f64.From(i)), 1.0 - 2.0 * (drop - math.Floor(drop)), (web.Hash(i, 953) - 0.5) * 2.2))
+        if spot.Y < den().Y + 0.05 {
+            i += 1
+            continue
+        }
+        web.Blow(&s, spot, at(0.55, 0.72, 1.10), 0.35 * (0.4 + 0.6 * math.Sine(t * 0.8 + f64.From(i) * 2.0) * math.Sine(t * 0.8 + f64.From(i) * 2.0)), 0.007 + 0.006 * web.Hash(i, 956), 1, 0.0)
+        i += 1
+    }
+}
+
+/// A lens for the night: the light beside it is cold and weak, so that small lamps rule the picture.
+fn nightLens(&s web.Scene, l Lens, now f64, shake f64) void { aimAt(&s, l, now, shake) }
+
+/// The flower on his head, as he wears it since she is gone.
+fn wear(his web.Rigid, he Pose, t f64) web.Rigid {
+    web.Join(his, web.Join(web.Moved(at(-0.050, 0.760, -0.010)), web.Join(web.Turned(-0.12 + 0.10 * he.Flap, 0.25, 0.16 + 0.05 * math.Sine(t * 3.1)), web.Grown(1.35))))
+}
+
+/// How open a mouth is that calls three times: one note after the other.
+fn calling(u f64, from f64, pace f64) f64 {
+    const v = (u - from) / pace
+    if v < 0.0 || v > 5.0 return 0.0
+    if v > 2.0 return 1.0 - math.Smooth(4.0, 5.0, v)
+    bump(0.0, 1.0, v - math.Floor(v))
+}
+
+/// She sits in the hollow. Shot 0 and 1 open the film, in 13 she hears him, and 23 is the last one.
+fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const o = den()
+    const to = window()
+    const away = math.Angle(to.X, to.Z)
+    var she = resting(o, away)
+    she.Droop = 0.80
+    she.Tall = 0.92
+    she.Face = crying(0.0)
+    she.Face.Wet = 0.8
+    breathe(&she, t, 0.3)
+    var g = Gloom { At = math.Add(o, at(-1.0, 0.0, -3.5)) Out = 0.80 Size = 1.15 Yaw = 0.50 Lean = 0.55 Tilt = 0.10 EyeL = 0.0 EyeR = 0.0 Squint = 0.35 Speed = 0.0 Rim = 0.16 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.0 Roll = 0.0 }
+    var tears f64 = 0.0
+    var petal = web.Moved(at(0.0, -60.0, 0.0))
+    const front = web.TurnY(away)
+    if shot == 0 {
+        // From the dark up there down to her, small in the only light.
+        const k = math.Smooth(0.0, 8.5, u)
+        she.Head.X = 0.26 - 0.40 * math.Smooth(5.4, 6.8, u)
+        she.Face.LookY = -0.5 + 1.1 * math.Smooth(5.2, 5.6, u)
+        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(4.3, 2.3, 0.2), at(3.35, 0.80, 0.75), k)))
+        lens.To = math.Add(o, web.Aim(front, math.Between(at(-0.4, 2.3, 1.7), at(-0.1, 1.00, 0.45), k)))
+        lens.Zoom = web.Mix(1.35, 1.75, k)
+        g.EyeL = 0.55 * math.Smooth(7.3, 7.7, u)
+        g.EyeR = g.EyeL
+    }
+    if shot == 1 {
+        // She looks up to the window and sings the first three notes, and nobody is there.
+        const look = math.Smooth(0.4, 1.2, u)
+        const note_ = calling(u, 2.0, 0.55)
+        she.Head.X = 0.16 - 0.34 * look - 0.06 * note_ + 0.30 * math.Smooth(5.6, 6.6, u)
+        she.Face = blendFace(crying(0.0), Face { Lid = 0.0 Joy = 0.0 Brow = 0.7 Sad = 0.9 LookX = 0.0 LookY = 0.6 Mouth = 2 Wet = 1.0 Blush = 0.55 Pupil = 0.6 }, look)
+        if note_ > 0.15 { she.Face.Mouth = 4 }
+        she.Face.Lid = 0.75 * bump(5.7, 7.0, u)
+        she.Tall += 0.06 * note_ + 0.03 * math.Smooth(1.4, 1.9, u)
+        she.Droop = 0.80 - 0.35 * bump(1.0, 5.8, u)
+        const mine = frameOf(she)
+        she.GoalL = web.Apply(mine, at(0.24, 0.66, 0.70))
+        she.ReachL = math.Smooth(1.5, 2.2, u) * (1.0 - math.Smooth(5.4, 6.2, u))
+        lens.Eye = math.Add(o, web.Aim(front, at(-0.62 + 0.03 * u, 0.74, 2.75 - 0.07 * u)))
+        lens.To = math.Add(o, web.Aim(front, at(0.02, 0.62, 0.0)))
+        lens.Zoom = 2.9
+        tears = math.Smooth(3.0, 4.2, u)
+    }
+    if shot == 13 {
+        // Out of nowhere three notes. The ears know them before she does.
+        const hear = math.Smooth(1.0, 1.25, u)
+        const sure = math.Smooth(2.3, 2.7, u)
+        const note_ = calling(u, 3.7, 0.5)
+        she.Droop = 0.85 - 0.45 * hear - 0.40 * sure
+        she.Flap += -0.5 * bump(1.0, 1.4, u)
+        she.Tall = 0.88 + 0.10 * hear + 0.08 * bump(1.0, 1.5, u) + 0.05 * note_ + 0.10 * bump(2.4, 2.9, u)
+        she.Head.X = 0.30 - 0.45 * hear - 0.05 * note_
+        glance(&she, 0.6, 0.1, 1.15, u)
+        glance(&she, -0.6, 0.0, 2.05, u)
+        she.Face = blendFace(she.Face, Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.5 LookX = she.Face.LookX LookY = 0.6 Mouth = 4 Wet = 1.0 Blush = 0.6 Pupil = 1.0 }, hear)
+        if u > 2.5 {
+            she.Face = blendFace(she.Face, Face { Lid = 0.0 Joy = 0.25 Brow = 0.9 Sad = 0.35 LookX = 0.0 LookY = 0.6 Mouth = 1 Wet = 1.0 Blush = 0.95 Pupil = 1.0 }, sure)
+            if note_ > 0.15 { she.Face.Mouth = 4 }
+        }
+        const mine = frameOf(she)
+        const cheer = math.Smooth(2.4, 2.8, u)
+        she.GoalL = web.Apply(mine, at(0.40, 0.62, 0.50))
+        she.GoalR = web.Apply(mine, at(-0.40, 0.62, 0.50))
+        she.ReachL = cheer
+        she.ReachR = cheer
+        if u > 2.5 && u < 3.5 { she.At.Y += 0.16 * 4.0 * (u - 2.5) * (3.5 - u) }
+        lens.Eye = math.Add(o, web.Aim(front, at(0.55 - 0.03 * u, 0.62, 2.9 - 0.06 * u)))
+        lens.To = math.Add(o, web.Aim(front, at(-0.10, 0.70, 0.0)))
+        lens.Zoom = 2.8
+        tears = 0.7 * math.Smooth(2.6, 3.4, u)
+        // Behind her, somebody else heard it too.
+        g.At = math.Add(o, web.Aim(front, at(-1.35, 0.0, -3.0)))
+        g.Yaw = away + 0.35
+        g.EyeL = 1.0 * math.Smooth(5.5, 5.75, u)
+        g.EyeR = 1.0 * math.Smooth(5.75, 6.0, u)
+        g.Squint = 0.5 * math.Smooth(6.2, 6.7, u)
+    }
+    if shot == 23 {
+        // It sits with its back to her and looks at what it holds. She watches it, and she is no longer afraid.
+        g.At = math.Add(o, web.Aim(front, at(1.62, 0.0, 0.75)))
+        g.Yaw = away - 0.30
+        g.Size = 0.60
+        g.Out = 0.90
+        g.Lean = 0.72
+        g.Tilt = 0.16 * math.Sine(t * 0.7)
+        g.Squint = -0.75
+        g.EyeL = 0.50 - 0.50 * bump(2.6, 3.3, u)
+        g.EyeR = g.EyeL
+        const seat = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(-0.12, 0.78 + 0.03 * math.Sine(t * 1.6), 1.10)))
+        petal = web.Join(web.Moved(seat), web.Join(web.Turned(0.5 + 0.2 * math.Sine(t * 0.9), t * 0.35, 0.3), web.Grown(1.9)))
+        thread_(&s, m, math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(0.42, 0.62, 0.30))), math.Subtract(seat, at(0.0, 0.03, 0.0)), 0.060, 0.18, t, 1.0)
+        web.Shine(&s, math.Add(seat, at(0.0, 0.25, 0.1)), math.Scale(at(1.0, 0.35, 0.45), 0.55), 2.2)
+        she.Yaw = away + 0.55
+        she.Droop = 0.80 - 0.45 * math.Smooth(2.0, 4.0, u)
+        she.Head.X = 0.06
+        she.Head.Z = 0.20 * math.Smooth(2.4, 3.4, u)
+        she.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.8 LookX = 0.45 LookY = 0.15 Mouth = 2 Wet = 0.8 Blush = 0.5 Pupil = 0.7 }
+        if u > 5.8 { she.Face.Mouth = 0 }
+        const reach_ = math.Smooth(4.2, 5.8, u)
+        she.Lean.X = 0.16 * reach_
+        she.GoalL = math.Add(g.At, at(0.0, 0.95, 0.0))
+        she.ReachL = reach_
+        const k = math.Smooth(0.0, 9.0, u)
+        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(-1.5, 0.95, 3.9), at(-1.15, 0.80, 3.2), k)))
+        lens.To = math.Add(o, web.Aim(front, at(0.62, 0.72, 0.4)))
+        lens.Zoom = 2.25
+    }
+    blink(&she.Face, t, 0.55)
+    discard loom(&s, m, g, t)
+    const hers = act(&s, m, true, she)
+    weep(&s, m, hers, true, t, tears, none())
+    if shot == 23 {
+        s.Group = 4
+        cast(&s, m, m.Petal, petal, at(1.0, 0.32, 0.42), none())
+    }
+    nightLens(&s, lens, t, 0.03)
+    if shot == 23 { s.Focus = 3.5 }
+}
+
+/// He sleeps, hears her, and goes into the wood.
+fn asleep(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    var lens = Lens { Eye = none() To = none() Zoom = 2.6 Roll = 0.0 }
+    var shake f64 = 0.03
+    const bed = sleepAt()
+    var he = resting(bed, -2.25)
+    var slip f64 = 0.0
+    if shot == 2 {
+        // Under the hat of a mushroom, below trees as old as the mountain. Three notes come through the mist.
+        const deep = math.Sine(t * 1.7)
+        he.Tall = 0.82 + 0.035 * deep
+        he.Face = Face { Lid = 1.0 Joy = 0.0 Brow = 0.0 Sad = 0.3 LookX = 0.0 LookY = 0.0 Mouth = 2 Wet = 0.2 Blush = 0.6 }
+        he.Head.X = 0.24 + 0.03 * deep
+        he.Head.Z = 0.16
+        he.Droop = 0.75 - 0.60 * math.Smooth(4.6, 4.8, u) + 0.35 * math.Smooth(4.95, 5.2, u) - 0.50 * math.Smooth(5.6, 5.8, u)
+        const k = math.Smooth(0.2, 5.8, u)
+        lens.Eye = math.Add(bed, math.Between(at(-5.6, 4.4, -6.4), at(-2.0, 0.72, -2.7), k))
+        lens.To = math.Add(bed, math.Between(at(0.6, 4.6, 3.0), at(0.10, 0.52, 0.0), k))
+        lens.Zoom = web.Mix(1.55, 2.3, k)
+    }
+    if shot == 3 {
+        // Awake at once. The flower slides over his eyes, and he blows it up again.
+        const up = spring(0.05, 0.45, u)
+        he.Tall = 0.84 + 0.14 * up + 0.10 * bump(0.05, 0.5, u)
+        he.Droop = 0.5 * (1.0 - up)
+        he.Head.X = 0.22 * (1.0 - up) - 0.10 * up
+        he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.0 LookX = 0.0 LookY = 0.2 Mouth = 4 Wet = 0.35 Blush = 0.5 Pupil = 0.4 }
+        glance(&he, 0.9, 0.2, 0.75, u)
+        glance(&he, -1.7, 0.1, 1.35, u)
+        glance(&he, 0.8, 0.5, 2.05, u)
+        slip = math.Smooth(2.10, 2.35, u) * (1.0 - math.Smooth(3.42, 3.55, u))
+        // Eyes up to what hangs there, cheeks full, and out with it.
+        he.Face.LookY += 0.5 * bump(2.4, 3.4, u)
+        he.Face.Cross = 0.8 * bump(2.35, 3.45, u)
+        if u > 2.9 && u < 3.42 { he.Face.Mouth = 5 }
+        he.Tall += 0.07 * bump(2.9, 3.4, u) - 0.09 * bump(3.38, 3.7, u)
+        he.Head.X -= 0.18 * bump(2.9, 3.35, u) - 0.14 * bump(3.38, 3.7, u)
+        if u > 3.7 {
+            // It was her voice. He is sure of it.
+            const k = math.Smooth(3.7, 4.0, u)
+            he.Face = blendFace(he.Face, Face { Lid = 0.0 Joy = 0.0 Brow = 0.5 Sad = 0.2 LookX = 0.2 LookY = 0.6 Mouth = 1 Wet = 0.6 Blush = 0.8 Pupil = 1.0 }, k)
+        }
+        if u > 4.9 { he.Face = blendFace(he.Face, firm(), math.Smooth(4.9, 5.1, u)) }
+        hopTurn(&he, 2.25, 5.35, u)
+        lens.Eye = math.Add(bed, at(-1.62 - 0.02 * u, 0.62, -2.05))
+        lens.To = math.Add(bed, at(0.02, 0.56, 0.0))
+        lens.Zoom = 2.7
+    }
+    if shot == 4 {
+        // Very small between the trunks.
+        const c = u / 0.68
+        he = along(414.0, c, 0.0, 0.62, 0.17, 0.42)
+        he.Face = firm()
+        glance(&he, -0.8, 0.5, 1.5, u)
+        glance(&he, 1.5, -0.1, 3.2, u)
+        glance(&he, -0.7, -0.4, 5.2, u)
+        const d = 414.0 + c * 0.62
+        lens.Eye = math.Add(trail(d - 0.6 + 0.10 * u, -8.2), at(0.0, 1.25, 0.0))
+        lens.To = math.Add(trail(d + 0.35, 0.0), at(0.0, 1.95, 0.0))
+        lens.Zoom = 1.75
+        puffsOf(&s, he, c)
+        // The moon finds him.
+        web.Shine(&s, math.Add(he.At, at(0.9, 2.4, 0.8)), math.Scale(at(0.45, 0.60, 1.0), 9.0), 5.0)
+    }
+    if shot == 5 {
+        // Something looks at him. When he turns around, nothing does.
+        const c = math.Least(u / 0.62, 2.0)
+        const run = math.Most(0.0, (u - 7.3) / 0.36)
+        he = along(422.8, c, 0.0, 0.60, 0.17, 0.42)
+        he.Face = firm()
+        const freeze = math.Smooth(1.85, 2.0, u)
+        he.Face = blendFace(he.Face, Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.6 LookX = 0.0 LookY = 0.1 Mouth = 5 Wet = 0.3 Blush = 0.3 Pupil = -0.6 }, freeze)
+        he.Tall += 0.10 * bump(1.85, 2.3, u) + 0.010 * math.Sine(t * 40.0) * freeze
+        glance(&he, -1.0, 0.0, 2.05, u)
+        glance(&he, 1.0, 0.0, 2.55, u)
+        hopTurn(&he, 3.14159, 2.75, u)
+        glance(&he, 0.8, 0.1, 3.3, u)
+        glance(&he, -1.6, 0.0, 3.75, u)
+        glance(&he, 0.8, -0.1, 4.15, u)
+        hopTurn(&he, 3.14159, 4.45, u)
+        // Relief. Then his eyes go to the side by themselves.
+        const ease_ = bump(4.95, 6.0, u)
+        he.Tall -= 0.09 * ease_
+        if u > 4.95 && u < 5.8 { he.Face.Lid = 0.9 * bump(4.95, 5.8, u)
+            he.Face.Mouth = 4 }
+        he.Face.LookX += -1.0 * math.Smooth(6.0, 6.15, u) * (1.0 - math.Smooth(6.7, 6.8, u)) + 1.0 * math.Smooth(6.7, 6.8, u)
+        if u > 6.95 {
+            he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 1.0 LookX = 0.0 LookY = 0.0 Mouth = 3 Wet = 0.4 Blush = 0.2 Pupil = -1.0 }
+            he.Tall += 0.20 * bump(6.95, 7.35, u)
+            he.At.Y += 0.16 * bump(6.95, 7.3, u)
+            he.Flap = 0.8 * bump(6.95, 7.4, u)
+        }
+        if run > 0.0 {
+            const looks = he.Face
+            he = along(424.0, run, -0.55 * math.Smooth(0.0, 1.2, run), 1.25, 0.34, 0.60)
+            he.Face = looks
+        }
+        const o = trail(424.0, 0.0)
+        lens.Eye = math.Add(o, at(0.40 - 0.03 * u, 0.60, 2.75 - 0.04 * u))
+        lens.To = math.Add(o, at(0.06, 0.66, 0.0))
+        lens.Zoom = 2.35
+        watching(&s, m, u, t)
+    }
+    if shot != 5 || u < 6.95 { blink(&he.Face, t, 0.1) }
+    const his = act(&s, m, false, he)
+    const crown = wear(his, he, t)
+    const low = web.Join(his, web.Join(web.Moved(at(0.030, 0.800, 0.100)), web.Join(web.Turned(1.72, 0.2, 0.10), web.Grown(1.35))))
+    var flower = crown
+    if slip > 0.0 { flower = web.Rigid { A = math.Between(crown.A, low.A, slip) B = math.Between(crown.B, low.B, slip) C = math.Between(crown.C, low.C, slip) T = math.Between(crown.T, low.T, slip) } }
+    token(&s, m, flower)
+    nightLens(&s, lens, t, shake)
+    if shot == 3 { s.Focus = 2.5 }
+}
+
+/// Pairs of small lights in the dark behind him. They shut whenever he looks.
+fn watching(&s web.Scene, m Model, u f64, t f64) void {
+    s.Group = 16
+    const o = trail(424.0, 0.0)
+    var i i32 = 0
+    while i < 13 {
+        const first = i == 0
+        const x = -1.15 if first else (web.Hash(i, 961) - 0.5) * 9.0
+        const y = 0.62 if first else 0.30 + 2.6 * web.Hash(i, 962)
+        const z = -2.6 if first else -3.4 - 4.5 * web.Hash(i, 963)
+        const seed = f64.From(i)
+        const again = 4.98 + 0.15 * seed
+        var open = math.Smooth(again, again + 0.12, u) * (1.0 - 0.95 * bump(again + 0.9, again + 1.08, u))
+        if first { open += math.Smooth(1.15, 1.3, u) * (1.0 - math.Smooth(2.92, 3.0, u)) * (1.0 - 0.95 * bump(1.55, 1.72, u)) }
+        i += 1
+        if open < 0.03 || math.Magnitude(x) < 0.62 && y < 1.3 { continue }
+        const middle = math.Add(o, at(x, y + 0.02 * math.Sine(t * 2.0 + seed), z))
+        const wide = 0.085 + 0.045 * web.Hash(i, 964)
+        for k in [-1.0, 1.0] { cast(&s, m, m.Dot, web.Join(web.Moved(math.Add(middle, at(k * wide, 0.0, 0.0))), spread(wide * 0.52, wide * 0.70 * math.Clamp(open, 0.0, 1.0), wide * 0.4)), none(), math.Scale(gold(), 1.9)) }
+        web.Blow(&s, middle, gold(), 0.035 * open, 0.42, 1, 0.0)
+    }
+}

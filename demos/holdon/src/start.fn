@@ -15,7 +15,7 @@ struct Model {
     Pieces [16]i32
     Trees [6]i32
     Shapes [8]i32
-    /// Room for 1500 of them. The host owns it.
+    /// Room for 2400 of them. The host owns it.
     Things *Thing
     ThingCount usize
     /// The moment that is shown, and the shot.
@@ -32,10 +32,27 @@ struct Model {
     Lips [2]math.Vec3
     Cheeks [2]math.Vec3
     Tears [12]math.Vec3
+    /// The colors of the skin and the tummy of each.
+    Coats [2]math.Vec3
+    Creams [2]math.Vec3
+    /// What only the second episode needs, see wood.fn and spark.fn.
+    Old [3]i32
+    Fern i32
+    Cap i32
+    Stalk i32
+    Dot i32
+    Spark i32
+    Den i32
+    DenFloor i32
+    Tooth i32
+    Ash i32
+    AshEye i32
+    Torn i32
+    Petal i32
 }
 
 /// Makes one more shape and tells how many are left, so that the page can show how far it is.
-extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) i32 as holdon_make {
+extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model, episode i32) i32 as holdon_make {
     // SAFETY: The host owns the tables for the whole program.
     unsafe {
         const n = (*model).Ready
@@ -43,9 +60,11 @@ extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) i32 as h
             web.Open(&*t)
             web.Materials(&*t, paintText(), cutText(), 512)
             web.Cards(&*t, &*c)
-            (*model).Bodies[0] = sculptBody(&*c, &*model, false)
+            (*model).Coats = coats()
+            (*model).Creams = creams()
+            (*model).Bodies[0] = sculptBody(&*c, &*model, false, coats()[0], creams()[0], at(0.80, 0.20, 0.10))
         }
-        if n == 1 { (*model).Bodies[1] = sculptBody(&*c, &*model, true) }
+        if n == 1 { (*model).Bodies[1] = sculptBody(&*c, &*model, true, coats()[1], creams()[1], at(1.0, 0.36, 0.38)) }
         if n == 2 { (*model).Dark = sculptGloom(&*c) }
         if n > 2 && n < 13 { (*model).Pieces[web.Place(f64.From(n - 3))] = sculptPiece(&*c, n - 3) }
         if n == 12 {
@@ -56,7 +75,7 @@ extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) i32 as h
             }
         }
         if n == 13 {
-            (*model).Flower = sculptFlower(&*c)
+            (*model).Flower = sculptFlower(&*c, 5)
             (*model).Heart = sculptHeart(&*c)
             // The coarse square of meadow comes right after it.
             discard sculptGrass(&*c, 2.9, 760, 0.0150, 151)
@@ -68,16 +87,43 @@ extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model) i32 as h
         }
         // The table of the meadow keeps rocks and mushrooms behind the grass.
         if n > 16 && n < 25 { (*model).Shapes[web.Place(f64.From(n - 17))] = sculptThing(&*c, n - 17) }
-        if n == 25 { (*model).House = sculptHouse(&*c) }
-        if n == 26 {
-            sculptLand(&*s, &*c)
+        const last i32 = 34 if episode == 2 else 26
+        if n == 25 && episode != 2 { (*model).House = sculptHouse(&*c) }
+        if episode == 2 && n > 24 && n < last { sculptSecond(&*c, &*model, n - 25) }
+        if n == last {
+            if episode == 2 { sculptLand(&*s, &*c, 396.0, 5) } else { sculptLand(&*s, &*c, -28.0, 7) }
             web.Sort(&*s)
             web.Ship(&*s, &*c)
-            plant(&*model)
+            if episode == 2 { plantWood(&*model) } else { plant(&*model) }
             settle(&*s)
         }
         (*model).Ready = n + 1
-        return 26 - n
+        return last - n
+    }
+}
+
+/// The shapes of the second episode, one or two for each step.
+fn sculptSecond(&c web.Clay, &m Model, which i32) void {
+    if which < 3 { m.Old[web.Place(f64.From(which))] = sculptOld(&c, which) }
+    if which == 3 {
+        m.Cap = sculptCap(&c)
+        m.Stalk = sculptStalk(&c)
+    }
+    if which == 4 {
+        m.Fern = sculptFern(&c)
+        m.Dot = sculptDot(&c)
+        m.Spark = sculptSpark(&c)
+    }
+    if which == 5 { m.Den = sculptDen(&c) }
+    if which == 6 {
+        m.DenFloor = sculptDenFloor(&c)
+        m.Tooth = sculptTooth(&c)
+    }
+    if which == 7 { m.Ash = sculptBody(&c, &m, true, ash(), paleAsh(), at(0.40, 0.33, 0.40)) }
+    if which == 8 {
+        m.AshEye = sculptEye(&c, at(0.80, 0.66, 0.36))
+        m.Torn = sculptFlower(&c, 4)
+        m.Petal = sculptPetal(&c)
     }
 }
 
@@ -86,13 +132,13 @@ fn settle(&s web.Scene) void {
     s.Lens = 3.0
     s.Power = 1.0
     s.Fine = 1
-    const repeat = [1.5, 1.1, 1.0, 0.8, 0.8, 1.3, 1.6, 2.0, 7.0, 2.0, 1.6]
-    const deep = [0.3, 1.0, 0.1, 0.35, 1.4, 0.0, 0.3, 0.4, 0.9, 0.2, 0.3]
-    const coat = [0.22, 0.0, 0.9, 0.7, 0.0, 0.30, 0.20, 0.0, 0.0, 0.0, 0.20]
+    const repeat = [1.5, 1.1, 1.0, 0.8, 0.8, 1.3, 1.6, 2.0, 7.0, 2.0, 1.6, 0.55, 0.80]
+    const deep = [0.3, 1.0, 0.1, 0.35, 1.4, 0.0, 0.3, 0.4, 0.9, 0.2, 0.3, 1.1, 1.3]
+    const coat = [0.22, 0.0, 0.9, 0.7, 0.0, 0.30, 0.20, 0.0, 0.0, 0.0, 0.20, 0.35, 0.10]
     // How much light passes through each: fur, leaves and grass.
-    const thin = [0.0, 0.0, 0.0, 0.0, 0.0, -0.25, -0.45, -0.85, 0.0, -0.75, -0.35]
+    const thin = [0.0, 0.0, 0.0, 0.0, 0.0, -0.25, -0.45, -0.85, 0.0, -0.75, -0.35, 0.0, 0.0]
     var i usize = 0
-    while i < 11 {
+    while i < 13 {
         s.Sizes[i * 4] = repeat[i]
         s.Sizes[i * 4 + 1] = deep[i]
         s.Sizes[i * 4 + 2] = thin[i]
