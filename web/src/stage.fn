@@ -23,6 +23,8 @@ extern c fn jsTriangle() void as js_triangle
 extern c fn jsSolids(mesh i32, from *const f32, copies i32, level i32) void as js_solids
 extern c fn jsSlim(mesh i32, to *f32) void as js_slim
 extern c fn jsShow(target i32, x i32, y i32, w i32, h i32) void as js_show
+extern c fn jsKeep(target i32, w i32, h i32) void as js_keep
+extern c fn jsMelt(x i32, y i32, w i32, h i32, much f32) void as js_melt
 
 /// Kinds of images that the host makes.
 fn halfImage() i32 { 0 }
@@ -485,6 +487,19 @@ fn sea(&t Stage, &s Scene) void {
 
 /// Forgets earlier frames, so that the next one can show another place.
 fn Cut(&t Stage) void { t.Count = 0 }
+
+/// Keeps the picture that is shown now. Call it before Show draws the next place.
+fn Freeze(&t Stage) void {
+    // SAFETY: Only numbers cross.
+    unsafe { jsKeep(t.Targets[5], t.OutW, t.OutH) }
+}
+
+/// Lays the kept picture over the one that Show has just drawn: one hides the new place, zero hides the old one.
+fn Melt(&t Stage, much f64) void {
+    if much <= 0.0 { return }
+    // SAFETY: Only numbers cross.
+    unsafe { jsMelt(t.OutX, t.OutY, t.OutW, t.OutH, Narrow(math.Least(much, 1.0))) }
+}
 
 /// How large one dot of a picture is in the world, in meters: everywhere, and for each meter of distance.
 struct Dot_ {
@@ -1127,8 +1142,8 @@ fn bare(&t Stage, now i32, old i32, at_ math.Vec3, reach f64) void {
     state(0, 0, 1, 0)
     // SAFETY: Names come from cString.
     unsafe {
-        ready(&t, 28, cString("screen"), cString("bare"))
-        use(&t, 28)
+        ready(&t, 31, cString("screen"), cString("bare"))
+        use(&t, 31)
         list(&t, cString("pushP"), at_.X, at_.Y, at_.Z, reach)
     }
     modes(now, old, 0)
@@ -1191,6 +1206,13 @@ fn sizes(&t Stage, &s Scene) void {
     }
     // SAFETY: The loop wrote 24 rows of four numbers.
     unsafe { jsList(cString("sizes"), addressOf(t.Words[0]), 24) }
+    i = 0
+    while i < 24 {
+        t.Words[i] = Narrow(s.Calm[i])
+        i += 1
+    }
+    // SAFETY: The loop wrote six rows of four numbers.
+    unsafe { jsList(cString("calms"), addressOf(t.Words[0]), 6) }
 }
 
 /// Computes the sky and its light again when the sun has changed.

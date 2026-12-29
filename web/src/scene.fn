@@ -179,7 +179,7 @@ struct Scene {
     Solids *Solid
     SolidRoom usize
     SolidCount usize
-    Puffs [700]Puff
+    Puffs [1200]Puff
     PuffCount usize
     /// The oldest stain makes room for a new one, but the first ones that the world was built with stay.
     Marks [220]Mark
@@ -240,6 +240,9 @@ struct Scene {
     Reach f64
     /// Each material: how often it repeats in a meter, its relief, its share of metal and its clear layer.
     Sizes [96]f64
+    /// Each material: how many times its relief is halved in detail where its pattern is finer than the pixels. Threads and nets
+    /// need it, or they draw rings on a far cloth. Zero leaves the relief as it is.
+    Calm [24]f64
     /// The wind along the ground. It moves the points of solids that are loose, see Leaves.
     Wind math.Vec3
     /// How deep the hollows of a surface look, from 0 to 1: the light of the sky and of the sun reaches less of them.
@@ -509,14 +512,14 @@ fn SolidAt(&s Scene, at usize) Solid {
 
 /// Shows smoke, a spark or a crumb in this frame.
 fn Blow(&s Scene, at math.Vec3, color math.Vec3, alpha f64, size f64, kind i32, turn f64) void {
-    if s.PuffCount >= 700 return
+    if s.PuffCount >= 1200 return
     s.Puffs[s.PuffCount] = Puff { Way = math.Vector(0.0, 0.0, 0.0) At = at Color = color Alpha = alpha Size = size Kind = kind Turn = turn Group = s.Group }
     s.PuffCount += 1
 }
 
 /// Shows something that is drawn out along a way, as a drop that falls. The way is half of its length.
 fn Streak(&s Scene, at math.Vec3, way math.Vec3, color math.Vec3, alpha f64, size f64, kind i32) void {
-    if s.PuffCount >= 700 return
+    if s.PuffCount >= 1200 return
     s.Puffs[s.PuffCount] = Puff { Way = way At = at Color = color Alpha = alpha Size = size Kind = kind Turn = 0.0 Group = s.Group }
     s.PuffCount += 1
 }

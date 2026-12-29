@@ -216,6 +216,15 @@ fn scenery(&st Studio, &s web.Scene) void {
             tip(&st.Kit, 120, "Back to the free view")
         }
     }
+    if !st.Small && st.Mode == 0 {
+        const wide = 78.0
+        const special = st.Kit.Popup == 118 || st.Look > 0 || st.Flat > 0
+        if button(&st.Kit, 118, x + w - wide - 12.0, y + 14.0, wide, 30.0, "View", 8, 2, special) {
+            st.Kit.Popup = 0 if st.Kit.Popup == 118 else 118
+            st.Kit.PopupBox = [x + w - 202.0, y + 50.0, 190.0, 8.0 + 28.0 * 10.0]
+        }
+        tip(&st.Kit, 118, "Outlines, clay, without light, isometric")
+    }
     const did = sense(&st.Kit, 1, x, y, w, h)
     const grip = st.Grip
     if st.Kit.Press && st.Kit.Held == 1 {
@@ -983,7 +992,7 @@ fn film(&st Studio, x f64, y f64, w f64, h f64) void {
     pen += 58.0
     discard write(&st.Kit, pen, y + 23.6, 12.5, "s", grey(6))
     pen += 18.0
-    const chosen = usize.From(st.Moment) else { 1200 }
+    const chosen = usize.From(st.Moment) else { 2400 }
     if chosen < st.Doc.MomentCount && x + w - pen > 250.0 {
         const ease = st.Doc.Moments[chosen].Ease
         chooser(&st.Kit, 505, pen, y + 6.0, 92.0, easeName(ease), -1, 3)
@@ -1225,11 +1234,27 @@ fn popups(&st Studio) void {
         if choice(&st.Kit, last + 1, "Full screen", 8, false) { st.Wish = 6 }
         endMenu(&st.Kit)
     }
+    if open_ == 118 {
+        beginMenu(&st.Kit)
+        const look = st.Look
+        const flat = st.Flat
+        if choice(&st.Kit, 0, "Finished", 36, look == 0) { st.Look = 0 }
+        if choice(&st.Kit, 1, "Without light", 36, look == 1) { st.Look = 1 }
+        if choice(&st.Kit, 2, "Clay", 36, look == 2) { st.Look = 2 }
+        if choice(&st.Kit, 3, "Normals", 36, look == 3) { st.Look = 3 }
+        if choice(&st.Kit, 4, "Outlines", 36, look == 4) { st.Look = 4 }
+        if choice(&st.Kit, 5, "Perspective", 26, flat == 0) { turned(&st, 0) }
+        if choice(&st.Kit, 6, "Isometric", 43, false) { turned(&st, 1) }
+        if choice(&st.Kit, 7, "From above", 43, false) { turned(&st, 2) }
+        if choice(&st.Kit, 8, "From the front", 43, false) { turned(&st, 3) }
+        if choice(&st.Kit, 9, "From the side", 43, false) { turned(&st, 4) }
+        endMenu(&st.Kit)
+    }
     const main = st.Main
     const i = indexOf(&st.Shown, main)
     if open_ == 505 {
         beginMenu(&st.Kit)
-        const at = usize.From(st.Moment) else { 1200 }
+        const at = usize.From(st.Moment) else { 2400 }
         var e i32 = 0
         while e < 3 {
             const on = at < st.Doc.MomentCount && st.Doc.Moments[at].Ease == e

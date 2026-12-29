@@ -27,6 +27,8 @@ void js_draw(int32_t mesh, int32_t copies) { (void)mesh; (void)copies; }
 void js_copies(const float *from, int32_t floats) { (void)from; (void)floats; }
 void js_triangle(void) {}
 void js_show(int32_t target, int32_t x, int32_t y, int32_t w, int32_t h) { (void)target; (void)x; (void)y; (void)w; (void)h; }
+void js_keep(int32_t target, int32_t w, int32_t h) { (void)target; (void)w; (void)h; }
+void js_melt(int32_t x, int32_t y, int32_t w, int32_t h, float much) { (void)x; (void)y; (void)w; (void)h; (void)much; }
 void js_solids(int32_t mesh, const float *from, int32_t copies) { (void)mesh; (void)from; (void)copies; }
 /* Every letter is half as wide as it is high. */
 int32_t js_letter(int32_t font, int32_t size, int32_t code, float *out) {

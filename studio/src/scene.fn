@@ -58,7 +58,7 @@ struct Project {
     Things [400]Thing
     Count usize
     Next i32
-    Moments [1200]Moment
+    Moments [2400]Moment
     MomentCount usize
     Name Words
     /// Length of the film in seconds.
@@ -295,7 +295,7 @@ fn keep(&d Project, id i32, track i32, time f64, value math.Vec3) void {
         }
         i += 1
     }
-    if d.MomentCount >= 1200 return
+    if d.MomentCount >= 2400 return
     // They stay in the order of time.
     i = d.MomentCount
     while i > 0 && d.Moments[i - 1].Time > time {
@@ -334,7 +334,7 @@ fn hasTrack(&d Project, id i32, track i32) bool {
 
 /// What a track says at a time. Smooth moments pass through their values without a corner.
 fn trackAt(&d Project, id i32, track i32, time f64, rest math.Vec3) math.Vec3 {
-    var found [4]usize = [1200, 1200, 1200, 1200]
+    var found [4]usize = [2400, 2400, 2400, 2400]
     var i usize = 0
     while i < d.MomentCount {
         const m = d.Moments[i]
@@ -344,14 +344,14 @@ fn trackAt(&d Project, id i32, track i32, time f64, rest math.Vec3) math.Vec3 {
                 found[0] = one
                 found[1] = i
             } else {
-                if found[2] == 1200 { found[2] = i } else { if found[3] == 1200 { found[3] = i } }
+                if found[2] == 2400 { found[2] = i } else { if found[3] == 2400 { found[3] = i } }
             }
         }
         i += 1
     }
-    if found[1] == 1200 && found[2] == 1200 return rest
-    if found[1] == 1200 return d.Moments[found[2]].Value
-    if found[2] == 1200 return d.Moments[found[1]].Value
+    if found[1] == 2400 && found[2] == 2400 return rest
+    if found[1] == 2400 return d.Moments[found[2]].Value
+    if found[2] == 2400 return d.Moments[found[1]].Value
     const a = d.Moments[found[1]]
     const b = d.Moments[found[2]]
     if a.Ease == 2 return a.Value
@@ -361,8 +361,8 @@ fn trackAt(&d Project, id i32, track i32, time f64, rest math.Vec3) math.Vec3 {
     // A track with an end on either side starts and stops softly there.
     var into = v(0.0, 0.0, 0.0)
     var out = v(0.0, 0.0, 0.0)
-    if found[0] != 1200 { into = math.Scale(math.Subtract(b.Value, d.Moments[found[0]].Value), gap / math.Most(b.Time - d.Moments[found[0]].Time, 0.0001)) }
-    if found[3] != 1200 { out = math.Scale(math.Subtract(d.Moments[found[3]].Value, a.Value), gap / math.Most(d.Moments[found[3]].Time - a.Time, 0.0001)) }
+    if found[0] != 2400 { into = math.Scale(math.Subtract(b.Value, d.Moments[found[0]].Value), gap / math.Most(b.Time - d.Moments[found[0]].Time, 0.0001)) }
+    if found[3] != 2400 { out = math.Scale(math.Subtract(d.Moments[found[3]].Value, a.Value), gap / math.Most(d.Moments[found[3]].Time - a.Time, 0.0001)) }
     const t2 = t * t
     const t3 = t2 * t
     math.Add(math.Add(math.Scale(a.Value, 2.0 * t3 - 3.0 * t2 + 1.0), math.Scale(into, t3 - 2.0 * t2 + t)), math.Add(math.Scale(b.Value, 3.0 * t2 - 2.0 * t3), math.Scale(out, t3 - t2)))

@@ -7,15 +7,22 @@ static studio_Project past[40];
 static studio_Scene scene;
 static studio_Stage stage;
 static studio_Clay clay;
-static studio_Point points[400000];
-static studio_Solid solids[4000];
+/* A film in code may need more room than the editor does. */
+#ifndef POINTS
+#define POINTS 400000
+#endif
+#ifndef SOLIDS
+#define SOLIDS 4000
+#endif
+static studio_Point points[POINTS];
+static studio_Solid solids[SOLIDS];
 static studio_Line line;
 #ifndef ORDER
 #define ORDER 1200000
 #endif
-static uint32_t order[ORDER], cells[4000000], corners[400000];
+static uint32_t order[ORDER], cells[1 << 22], corners[400000];
 static double places[360000];
-static float field[4000000], batch[2400], paper[480000];
+static float field[1 << 22], batch[2400], paper[480000];
 static int32_t boxes[131072];
 static char text[1 << 20];
 static int32_t end, at;
@@ -64,7 +71,7 @@ EXPORT("start") void start(int size) {
     scene.Cells = boxes;
     scene.Batch = batch;
     scene.Solids = solids;
-    scene.SolidRoom = 4000;
+    scene.SolidRoom = SOLIDS;
     studio.Past = past;
     studio.Moulds.Points = places;
     studio.Moulds.Order = corners;
