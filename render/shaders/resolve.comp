@@ -5,8 +5,10 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 vec3 toYcc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
 vec3 toRgb(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
-vec3 squash(vec3 c) { return c / (1.0 + luma(c)); }
-vec3 expand(vec3 c) { return c / max(1.0 - luma(c), 1e-4); }
+/* Colors are averaged as bright as they will be seen, or an edge between dark and bright turns into steps. */
+float seen = 1.0;
+vec3 squash(vec3 c) { c *= seen; return c / (1.0 + luma(c)); }
+vec3 expand(vec3 c) { return c / (max(1.0 - luma(c), 1e-4) * seen); }
 
 #ifdef WEB
 /* For how many frames nothing has moved. */
@@ -31,6 +33,10 @@ vec3 past(vec2 uv) {
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
+#ifdef WEB
+    float metered = texelFetch(exposureMap, ivec2(0), 0).x;
+    if (metered > 0.0) seen = clamp(metered, 0.01, 1000.0);
+#endif
     vec2 uv = (vec2(pixel) + 0.5) * frame.target.zw;
     vec2 source = uv * frame.size.xy + frame.jitter.xy;
     ivec2 center = ivec2(floor(source));
@@ -55,11 +61,12 @@ void main() {
         float m = mx[x + 1] * my[y + 1];
         mean += c * m; power += c * c * m; mass += m;
     }
-    /* The nearest of the four pixels around the point carries the motion. */
-    vec2 between = floor(source - 0.5) + 1.0;
-    vec4 near4 = textureGather(sampler2D(images[DEPTH], CLAMP), between * frame.size.zw, 0);
-    const ivec2 four[4] = ivec2[4](ivec2(-1, 0), ivec2(0, 0), ivec2(0, -1), ivec2(-1, -1));
-    for (int i = 0; i < 4; ++i) if (near4[i] > nearest) { nearest = near4[i]; front = clamp(ivec2(between) + four[i], ivec2(0), last); }
+    /* The nearest of the nine pixels around the point carries the motion, so the smooth rim of a thing moves with it. */
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+        ivec2 q = clamp(center + ivec2(x, y), ivec2(0), last);
+        float n = texelFetch(images[DEPTH], q, 0).r;
+        if (n > nearest) { nearest = n; front = q; }
+    }
     vec3 current = sum / total;
     mean /= mass;
     vec3 spread = sqrt(max(power / mass - mean * mean, vec3(0)));
@@ -72,6 +79,10 @@ void main() {
     moved = moved.zwxy;
 #endif
     if (moved.x != 0.0 || moved.y != 0.0) before = uv - moved.xy;
+#ifdef WEB
+    /* In a still scene each pixel takes over its own past. A place that is off by a trace of a pixel would sharpen the edges again in every frame. */
+    if (calmIs.x > 3.0) before = uv;
+#endif
     vec3 color = current;
     if (all(greaterThan(before, vec2(0))) && all(lessThan(before, vec2(1))) && frame.weather.z > 0.0) {
         vec3 history = toYcc(squash(past(before)));

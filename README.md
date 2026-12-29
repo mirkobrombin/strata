@@ -220,6 +220,19 @@ touch(view, { skin: { accent: '#3fb6a8', round: '26%', glass: '#102020cc', ink: 
 For everything else write CSS for `.pad` in your page, which wins over the rules of `touch.js`. A button takes `at` and `wide`
 to lie somewhere else. If you would rather make the controls yourself, call `wide()` alone: it does the screen and nothing more.
 
+`sharp.js`, which `tools/web` copies too, finds how sharp the picture can be on each machine. It draws more points while the game
+stays quick, and fewer when it gets slow. Give it the steps from light to sharp, the one to begin with, and what a step does:
+
+```js
+import { sharp } from './sharp.js'
+
+const fine = sharp([0.5, 0.6, 0.8, 1], 1, share => game.fit(view.width, view.height, share))
+
+function frame(now) {
+  fine.tick(now - last)
+}
+```
+
 ## Strata Studio
 
 ```sh

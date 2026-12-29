@@ -1061,6 +1061,7 @@ fn Show(&t Stage, &s Scene) void {
         const odd usize = 1 if t.Count % 2 == 1 else 0
         give(cString("firstMap"), t.Images[6])
         give(cString("secondMap"), t.Images[8 - odd])
+        give(cString("exposureMap"), t.Metered[1 - odd])
         bind(t.Targets[3 + odd], t.OutW, t.OutH, 0)
         use(&t, 8)
         const calm = f64.From(t.Calm)

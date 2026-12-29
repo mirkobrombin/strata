@@ -46,7 +46,7 @@ zig cc $flags -c "$work/game.ll" -o "$work/game.o"
 zig cc $flags -nostdlib -Wl,--no-entry -Wl,--strip-all -Wl,--import-symbols -Wl,-z,stack-size=1048576 -I"$runtime/include" \
     -I"$work/library/include" -I"$work/web/host" "$work/game.o" "$work/$game/host.c" "$work"/library/lib/*.a -o "$output/game.wasm"
 "$root/tools/webshaders" "$output/shaders.js"
-cp "$root/web/host/strata.js" "$root/web/host/touch.js" "$output"
+cp "$root"/web/host/*.js "$output"
 # A page may use what the pages of its packages are made of, but it opens its own.
 for folder in $(find "$work" -name page -type d -not -path "$work/$game/*"); do
     find "$folder" -mindepth 1 -maxdepth 1 -not -name index.html -exec cp -r {} "$output" \;
