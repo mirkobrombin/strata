@@ -19,6 +19,14 @@ fn play(&s web.Scene, m Model, t f64, aspect f64) void {
     discard aspect
     const shot = shotAt(t)
     const u = t - shotStart(web.Place(f64.From(shot)))
+    if t >= 3000.0 {
+        crossingSea(&s, m, shot - firstShot(4), t, u)
+        return
+    }
+    if t >= 2000.0 {
+        later(&s, m, shot - firstShot(3), t, u)
+        return
+    }
     if t >= 200.0 {
         beyond(&s, m, shot - firstShot(2), t, u)
         return
@@ -43,6 +51,16 @@ fn play(&s web.Scene, m Model, t f64, aspect f64) void {
     if shot < 10 { drift(&s, t, dark) }
 }
 
+/// How the first episode goes over into each shot.
+fn firstPassage(n usize) Passage {
+    const glide = [0.0, 2.0, 1.6, 1.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 1.4, 0.0, 0.0]
+    const melt = [0.0, 0.0, 0.0, 0.0, 0.8, 1.0, 0.8, 0.6, 0.5, 0.5, 0.5, 0.5, 0.4, 0.4, 0.0, 0.8, 0.8, 1.2, 0.0, 1.0, 1.4]
+    Passage {
+        Glide = glide[n]
+        Melt = melt[n]
+    }
+}
+
 /// The two of them on their way, until the light goes.
 fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     // Two hops take 1.36 seconds. She is a little later than he.
@@ -59,8 +77,8 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     var late = c - 0.10
     if shot == 3 || shot == 5 { late = math.Least(c, c - 0.10 + 0.10 * math.Smooth(3.0, 4.5, u)) }
     if shot == 4 { late = c }
-    var he = along(from, math.Most(c, 0.0), -0.47, stride, 0.17, 0.42)
-    var she = along(from, math.Most(late, 0.0), 0.47, stride, 0.20, 0.46)
+    var he = along(from, math.Most(c, 0.0), -0.53, stride, 0.17, 0.42)
+    var she = along(from, math.Most(late, 0.0), 0.53, stride, 0.20, 0.46)
     he.Face = happy()
     she.Face = happy()
     if shot > 2 {
@@ -100,9 +118,9 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         lens.Zoom = 3.1
     }
     if shot == 2 {
-        // Close to the ground, from the side: two round things that hop out of time.
-        lens.Eye = math.Add(calm_, at(-1.15 + 0.10 * u, 0.30, 3.0 - 0.10 * u))
-        lens.To = math.Add(calm_, at(0.0, 0.48, 0.15))
+        // From the side, just above the grass: two round things that hop out of time.
+        lens.Eye = math.Add(calm_, at(-0.95 + 0.10 * u, 0.74, 3.1 - 0.10 * u))
+        lens.To = math.Add(calm_, at(0.0, 0.50, 0.15))
         lens.Zoom = 2.6
         he.Face.Joy = 1.0
         puffsOf(&s, he, c)
@@ -110,7 +128,7 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     }
     if shot == 3 {
         // He finds a flower, pulls it out and gives it to her. The eyes go first, then the head, and the body follows with a hop.
-        const spot = along(from, math.Floor(stop) + 2.0, -0.47, stride, 0.17, 0.42)
+        const spot = along(from, math.Floor(stop) + 2.0, -0.53, stride, 0.17, 0.42)
         const root = onLand(beside(spot, -0.34, 0.0, 0.66).X, beside(spot, -0.34, 0.0, 0.66).Z)
         const free = 2.72
         he.Face.Pupil = 0.7 * math.Smooth(0.7, 0.9, u)
@@ -121,7 +139,7 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const bow = math.Smooth(1.72, 2.05, u) * (1.0 - math.Smooth(free, free + 0.16, u))
         const tug = bump(2.12, 2.36, u) + 1.25 * bump(2.42, free + 0.02, u)
         he.Tall += 0.08 * bump(1.60, 1.86, u) - 0.13 * bow + 0.10 * tug
-        he.Lean.X += -0.10 * bump(1.60, 1.84, u) + 0.44 * bow - 0.17 * tug
+        he.Lean.X += -0.10 * bump(1.60, 1.84, u) + 0.27 * bow - 0.17 * tug
         he.Head.X += 0.20 * bow - 0.18 * tug
         he.Lean.Z += 0.07 * math.Sine(u * 34.0) * tug * bow
         he.Face.Lid = 0.45 * tug * bow
@@ -152,10 +170,10 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         he.Head.Z -= 0.13 * spring(4.4, 5.0, u)
         he.Face.Blush = 0.5 + 0.45 * math.Smooth(4.1, 4.7, u)
         const grip = math.Add(root, at(0.0, 0.115, 0.0))
-        const near = beside(he, 0.02, 0.240, 0.70)
-        const out = beside(he, 0.44, 0.330, 0.66)
+        const near = beside(he, 0.02, 0.130, 0.72)
+        const out = beside(he, 0.40, 0.170, 0.68)
         const hand = math.Between(math.Between(grip, near, math.Smooth(free, free + 0.30, u)), out, math.Clamp(give, 0.0, 1.1))
-        const side = math.Scale(web.Aim(web.TurnY(he.Yaw), at(1.0, 0.0, 0.0)), 0.045)
+        const side = math.Scale(web.Aim(web.TurnY(he.Yaw), at(1.0, 0.0, 0.0)), 0.105)
         he.GoalL = math.Add(hand, side)
         he.GoalR = math.Subtract(hand, side)
         // Once it is loose he holds it before his chest, and he gives it with the paw that is nearer to her.
@@ -218,11 +236,13 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         } else {
             const a = pawAt(he, 1.0)
             const b = pawAt(he, -1.0)
-            const held = math.Add(math.Between(math.Between(a.End, b.End, 0.5), a.End, math.Smooth(free - 0.02, free + 0.25, u)), web.Aim(web.TurnY(he.Yaw), at(0.0, 0.03, 0.055)))
+            const held = math.Add(math.Between(math.Between(a.End, b.End, 0.5), a.End, math.Smooth(free - 0.02, free + 0.25, u)), web.Aim(web.TurnY(he.Yaw), at(0.0, 0.05, 0.15 - 0.03 * math.Clamp(give, 0.0, 1.0))))
             const turn = 0.15 + (he.Yaw - spot.Yaw) * 0.45
             flower = web.Join(inPaw(held, turn, 0.10 + 0.35 * smell - 0.5 * swing), spread(1.0, 1.0 + 0.14 * swing, 1.0))
         }
         crumbs(&s, m, math.Add(root, at(0.0, 0.0, -0.3)), t, 0.8 * bump(2.2, 3.3, u))
+        // He does not touch it. His light goes around it, pulls, and carries it.
+        magic(&s, he, math.Add(flower.T, at(0.0, 0.17, 0.0)), 0.13, hisLight(), t, math.Smooth(1.85, 2.25, u))
         const back = web.Aim(web.TurnY(pathYaw(gone)), at(-0.45 + 0.05 * u, 0.74, 3.4 - 0.10 * u))
         lens.Eye = math.Add(flat_, back)
         lens.To = math.Add(flat_, at(0.0, 0.46, 0.0))
@@ -233,8 +253,8 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         he.Yaw += 1.05
         she.Yaw -= 0.55
         const lean = math.Smooth(1.5, 2.2, u) * (1.0 - math.Smooth(3.2, 3.9, u))
-        he.At = math.Between(he.At, she.At, 0.17 * lean)
-        he.Lean.X = 0.20 * lean - 0.10 * bump(0.9, 1.5, u)
+        he.At = math.Between(he.At, she.At, 0.205 * lean - 0.01)
+        he.Lean.X = 0.17 * lean - 0.10 * bump(0.9, 1.5, u)
         he.Head.X += 0.10 * lean
         he.Head.Z += 0.20 * math.Smooth(1.2, 2.0, u) * (1.0 - math.Smooth(3.2, 3.9, u))
         glance(&he, 0.25, 0.25, 0.1, u)
@@ -272,6 +292,7 @@ fn together(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         lens.Eye = math.Add(flat_, web.Aim(web.TurnY(pathYaw(gone)), at(-0.10 + 0.05 * u, 0.80, 2.55)))
         lens.To = math.Add(flat_, at(0.0, 0.62, 0.0))
         lens.Zoom = 3.0
+        charm(&s, math.Add(flat_, at(0.62, 0.86, 0.20)), 0.13, hisLight(), t, 1.0 - math.Smooth(0.2, 1.1, u))
         hearts(&s, m, math.Add(flat_, at(0.0, 1.10, 0.0)), u - 2.2)
     }
     if shot == 5 {
@@ -319,8 +340,10 @@ fn taken(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     const o = trail(d0, 0.0)
     const yaw = pathYaw(d0)
     const turn = web.TurnY(yaw)
-    var he = resting(trail(d0, -0.44), yaw)
-    var she = resting(trail(d0, 0.44), yaw)
+    // As flat as the fright makes them, they touch and no more.
+    const wide = 0.545 if shot < 9 else 0.44
+    var he = resting(trail(d0, -wide), yaw)
+    var she = resting(trail(d0, wide), yaw)
     he.Face = afraid()
     she.Face = afraid()
     she.Droop = 0.45
@@ -354,10 +377,10 @@ fn taken(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         she.Tall += 0.13 * fright
         he.Face.Brow = 1.0
         she.Face.Brow = 1.0
-        // She presses against him, until both are flat between them.
+        // She comes close to him.
         const near = math.Smooth(1.2, 2.0, u)
-        she.At = math.Between(she.At, he.At, 0.12 * near)
-        she.Lean.Z += 0.10 * near
+        she.At = math.Between(she.At, he.At, 0.045 * near)
+        she.Lean.Z += 0.03 * near
         lens.Eye = math.Add(o, web.Aim(turn, at(0.0, 0.42, 3.0 - 0.14 * u)))
         lens.To = math.Add(o, at(0.0, 0.62, 0.0))
         lens.Roll = 0.03 * u
@@ -428,8 +451,8 @@ fn taken(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         hold = math.Add(math.Between(low, lifted, up), at(0.0, 0.42 * bump(2.1, 3.3, u), 0.0))
         feelers(&s, m, seat, 0.80, 0.85 * math.Smooth(0.0, 1.1, u) * (1.0 - math.Smooth(2.0, 2.8, u)), t)
         const look = yaw - 0.45 - 2.45 * up
-        const root = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(web.Mix(0.35, 0.0, turned), web.Mix(1.75, 1.50, turned) * g.Size, web.Mix(0.35, -0.35 * g.Size * g.Speed, turned))))
-        ribbon(&s, m, Ribbon { From = root Around = hold Yaw = look Share = math.Smooth(0.4, 1.8, u) Tight = grab Thick = web.Mix(0.080, 0.085, turned) Seed = 1.0 }, t)
+        const root = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(web.Mix(-0.10, 0.0, turned), web.Mix(0.95, 1.50, turned) * g.Size, web.Mix(0.62, -0.35 * g.Size * g.Speed, turned))))
+        ribbon(&s, m, Ribbon { From = root Around = hold Yaw = look Share = math.Smooth(0.4, 1.8, u) Tight = grab Thick = web.Mix(0.080, 0.085, turned) Seed = 1.0 Arch = web.Mix(0.05, 0.62, turned) }, t)
         if u > 1.35 {
             const old = she
             she = captive(hold, look, t, math.Smooth(2.0, 2.8, u))

@@ -190,8 +190,8 @@ python3 -m http.server -d build/room
 ```
 
 [demos/room](demos/room) is a small room to walk through and shows all the parts a page needs.
-[demos/blocks](demos/blocks) is the scene of the Strata page and a car chase of 30 seconds, and [demos/holdon](demos/holdon) is
-a film of two and a half minutes without words. The build script and the shader translator are in this repository, not in the
+[demos/blocks](demos/blocks) is the scene of the Strata page and a car chase of 30 seconds, and [demos/holdon](demos/holdon) has
+the first four episodes of a film without words. The build script and the shader translator are in this repository, not in the
 registry package.
 
 ### Phones

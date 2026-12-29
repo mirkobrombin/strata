@@ -1,0 +1,366 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// What the old one knows, told with shadows on the sail. The shapes are thin and black, as if cut from paper.
+
+fn paper() u32 { made(0.012, 0.010, 0.012, 3) }
+
+/// Cuts the shape on the table out of paper that is a finger thick.
+fn cutOut(&c web.Clay, low math.Vec3, high math.Vec3) i32 {
+    web.Brick(&c, 0, paper(), at(0.0, 0.0, 1.012), at(4.0, 4.0, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Brick(&c, 0, paper(), at(0.0, 0.0, -1.012), at(4.0, 4.0, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Sculpt(&c, at(low.X, low.Y, -0.02), at(high.X, high.Y, 0.02), 0.0075)
+    web.Bake(&c)
+}
+
+fn sculptPapers(&c web.Clay, &m Model) void {
+    const ink = paper()
+    c.Fray = 0.0
+    // He: short ears, and the flower on his head.
+    web.Egg(&c, 0, ink, at(0.0, 0.10, 0.0), at(0.115, 0.115, 0.08), 0.0)
+    for k in [-1.0, 1.0] { web.Limb(&c, 0, ink, at(0.055 * k, 0.17, 0.0), at(0.088 * k, 0.250, 0.0), 0.032, 0.008, 0.012) }
+    web.Limb(&c, 0, ink, at(0.0, 0.20, 0.0), at(0.012, 0.300, 0.0), 0.010, 0.010, 0.0)
+    for a in [0.0, 1.2566, 2.5133, 3.7699, 5.0265] { web.Ball(&c, 0, ink, at(0.012 + 0.036 * math.Sine(a), 0.335 + 0.036 * math.Cosine(a), 0.0), 0.023, 0.0) }
+    m.Props[13] = cutOut(&c, at(-0.15, -0.03, 0.0), at(0.15, 0.41, 0.0))
+    // The one with long ears.
+    web.Egg(&c, 0, ink, at(0.0, 0.10, 0.0), at(0.115, 0.115, 0.08), 0.0)
+    for k in [-1.0, 1.0] { web.Limb(&c, 0, ink, at(0.045 * k, 0.18, 0.0), at(0.095 * k, 0.36, 0.0), 0.028, 0.026, 0.010) }
+    m.Props[14] = cutOut(&c, at(-0.15, -0.03, 0.0), at(0.15, 0.41, 0.0))
+    // A house on poles, with a window cut out.
+    web.Brick(&c, 0, ink, at(0.0, 0.20, 0.0), at(0.15, 0.115, 0.05), 0.0, 0.0, 0.0)
+    for k in [-1.0, 1.0] {
+        web.Limb(&c, 0, ink, at(0.21 * k, 0.30, 0.0), at(0.0, 0.47, 0.0), 0.020, 0.020, 0.0)
+        web.Limb(&c, 0, ink, at(0.14 * k, 0.29, 0.0), at(0.0, 0.40, 0.0), 0.050, 0.050, 0.0)
+        web.Limb(&c, 0, ink, at(0.11 * k, 0.12, 0.0), at(0.12 * k, -0.02, 0.0), 0.014, 0.014, 0.0)
+    }
+    web.Brick(&c, 0, ink, at(0.0, 0.22, 0.0), at(0.045, 0.050, 0.2), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    m.Props[15] = cutOut(&c, at(-0.25, -0.05, 0.0), at(0.25, 0.51, 0.0))
+    // The mountain with its hole.
+    web.Limb(&c, 0, ink, at(0.0, -0.55, 0.0), at(0.03, 0.72, 0.0), 0.62, 0.035, 0.0)
+    web.Limb(&c, 0, ink, at(0.34, -0.50, 0.0), at(0.30, 0.26, 0.0), 0.40, 0.030, 0.0)
+    web.Ball(&c, 0, ink, at(-0.02, 0.42, 0.0), 0.058, 0.0)
+    web.Carve(&c)
+    web.Brick(&c, 0, ink, at(0.0, -0.55, 0.0), at(2.0, 0.55, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    m.Props[16] = cutOut(&c, at(-0.70, -0.02, 0.0), at(0.80, 0.78, 0.0))
+    // The shadow: horns, a long neck, and a body that ends in threads. Its eyes are holes.
+    web.Limb(&c, 0, ink, at(0.0, 0.0, 0.0), at(0.02, 0.50, 0.0), 0.21, 0.090, 0.04)
+    web.Egg(&c, 0, ink, at(0.02, 0.60, 0.0), at(0.135, 0.120, 0.08), 0.05)
+    for k in [-1.0, 1.0] {
+        web.Limb(&c, 0, ink, at(0.02 + 0.08 * k, 0.68, 0.0), at(0.02 + 0.13 * k, 0.79, 0.0), 0.030, 0.018, 0.02)
+        web.Limb(&c, 0, ink, at(0.02 + 0.13 * k, 0.79, 0.0), at(0.02 + 0.10 * k, 0.88, 0.0), 0.018, 0.003, 0.01)
+    }
+    for n in [-2.0, -1.0, 0.0, 1.0, 2.0] { web.Limb(&c, 0, ink, at(0.075 * n, -0.10, 0.0), at(0.13 * n + 0.02, -0.34 - 0.04 * math.Cosine(n * 2.0), 0.0), 0.055, 0.003, 0.03) }
+    for k in [-1.0, 1.0] {
+        web.Ball(&c, 0, ink, at(0.02 + 0.052 * k, 0.61, 0.0), 0.026, 0.0)
+        web.Carve(&c)
+    }
+    m.Props[17] = cutOut(&c, at(-0.32, -0.42, 0.0), at(0.34, 0.91, 0.0))
+    // A boat with nobody in it.
+    web.Limb(&c, 0, ink, at(-0.20, 0.03, 0.0), at(0.20, 0.03, 0.0), 0.075, 0.075, 0.0)
+    web.Limb(&c, 0, ink, at(0.20, 0.06, 0.0), at(0.32, 0.14, 0.0), 0.05, 0.010, 0.03)
+    web.Limb(&c, 0, ink, at(-0.20, 0.06, 0.0), at(-0.29, 0.12, 0.0), 0.05, 0.010, 0.03)
+    web.Brick(&c, 0, ink, at(0.0, 0.20, 0.0), at(1.0, 0.115, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Limb(&c, 0, ink, at(0.10, 0.04, 0.0), at(0.10, 0.52, 0.0), 0.011, 0.009, 0.0)
+    web.Limb(&c, 0, ink, at(0.125, 0.26, 0.0), at(0.125, 0.46, 0.0), 0.012, 0.012, 0.0)
+    web.Limb(&c, 0, ink, at(0.16, 0.28, 0.0), at(0.14, 0.42, 0.0), 0.055, 0.020, 0.0)
+    m.Props[18] = cutOut(&c, at(-0.34, -0.08, 0.0), at(0.36, 0.56, 0.0))
+    // The old one: the cap with its ball, and the beard that stands out on the side he looks to.
+    web.Egg(&c, 0, ink, at(0.0, 0.115, 0.0), at(0.130, 0.130, 0.08), 0.0)
+    for k in [-1.0, 1.0] { web.Limb(&c, 0, ink, at(0.080 * k, 0.19, 0.0), at(0.135 * k, 0.275, 0.0), 0.030, 0.007, 0.012) }
+    web.Egg(&c, 0, ink, at(0.0, 0.235, 0.0), at(0.080, 0.062, 0.05), 0.0)
+    web.Ball(&c, 0, ink, at(0.0, 0.318, 0.0), 0.028, 0.0)
+    for n in [0.0, 1.0, 2.0, 3.0] { web.Limb(&c, 0, ink, at(0.085, 0.135 - 0.018 * n, 0.0), at(0.215 - 0.030 * n, 0.075 - 0.032 * n, 0.0), 0.034, 0.006, 0.012) }
+    m.Props[38] = cutOut(&c, at(-0.17, -0.05, 0.0), at(0.25, 0.37, 0.0))
+    // The hill they come from, with a tree on it.
+    web.Egg(&c, 0, ink, at(0.0, -0.13, 0.0), at(0.40, 0.23, 0.2), 0.0)
+    web.Limb(&c, 0, ink, at(-0.25, 0.02, 0.0), at(-0.23, 0.34, 0.0), 0.024, 0.014, 0.01)
+    web.Limb(&c, 0, ink, at(-0.24, 0.19, 0.0), at(-0.33, 0.29, 0.0), 0.012, 0.008, 0.01)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0] { web.Ball(&c, 0, ink, at([-0.33, -0.23, -0.13, -0.28, -0.18][web.Place(n)], [0.36, 0.40, 0.36, 0.46, 0.46][web.Place(n)], 0.0), 0.075, 0.02) }
+    web.Brick(&c, 0, ink, at(0.0, -0.40, 0.0), at(1.0, 0.24, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    m.Props[39] = cutOut(&c, at(-0.44, -0.18, 0.0), at(0.44, 0.58, 0.0))
+    // One petal.
+    web.Limb(&c, 0, ink, at(-0.032, 0.0, 0.0), at(0.030, 0.012, 0.0), 0.012, 0.026, 0.0)
+    m.Props[40] = cutOut(&c, at(-0.07, -0.05, 0.0), at(0.08, 0.06, 0.0))
+    // A few waves. The sail is round, so a long row of them would go through the cloth.
+    for n in [-1.0, 0.0, 1.0] {
+        web.Limb(&c, 0, ink, at(0.17 * n - 0.075, -0.02, 0.0), at(0.17 * n, 0.055, 0.0), 0.040, 0.026, 0.02)
+        web.Limb(&c, 0, ink, at(0.17 * n, 0.055, 0.0), at(0.17 * n + 0.062, 0.045, 0.0), 0.026, 0.006, 0.02)
+    }
+    web.Brick(&c, 0, ink, at(0.0, -0.08, 0.0), at(0.262, 0.065, 0.05), 0.0, 0.0, 0.0)
+    m.Props[19] = cutOut(&c, at(-0.31, -0.16, 0.0), at(0.31, 0.10, 0.0))
+}
+
+/// Puts a paper shape on the sail. X goes from -1 to 1 for who sits in the boat and looks at the bow, and Y from the lower edge up.
+fn shade(&s web.Scene, m Model, b Ship, which usize, x f64, y f64, size f64, tilt f64) void {
+    if size < 0.01 return
+    // Who looks to the bow has the larger X on the left.
+    const across = -x
+    const p = sailAt(across, y)
+    const ahead = sailAt(across + 0.02, y)
+    const turn = -(ahead.Z - p.Z) / (ahead.X - p.X)
+    // The cloth is round from below to the top as well: the paper leans as the cloth does where its middle lies.
+    const half = [0.18, 0.18, 0.24, 0.36, 0.26, 0.24, 0.0, 0.16, 0.20, 0.0][which - 13 if which < 20 else which - 31] * size
+    const low = sailAt(across, y + 0.5 * half - 0.02)
+    const high = sailAt(across, y + 0.5 * half + 0.02)
+    const slope = (high.Z - low.Z) / (high.Y - low.Y)
+    const place = web.Join(web.Moved(at(p.X, p.Y, low.Z - slope * (low.Y - p.Y) - 0.050 - 0.045 * size)), web.Join(web.TurnY(3.14159 + turn), web.Join(web.Turned(-slope, 0.0, tilt), web.Grown(size))))
+    polish(&s, m, m.Props[which], web.Join(b.Frame, place), at(0.55, 0.55, 0.55), none(), 4.0, 0.0)
+}
+
+/// The sea of the theater.
+fn paperSea(&s web.Scene, m Model, b Ship, from f64, rise f64, storm f64, v f64) void {
+    var x = from
+    while x < 0.66 {
+        for n in [0.0, 1.0] {
+            const pace = v * (1.5 + 1.9 * storm) + x * 5.0 + n * 2.6
+            shade(&s, m, b, 19, x + 0.03 * math.Sine(pace) + 0.09 * n, 0.045 + 0.030 * n + (0.010 + 0.085 * storm) * math.Magnitude(math.Sine(pace * 0.8)), 0.82 * rise, (0.04 + 0.16 * storm) * math.Sine(pace * 1.3))
+        }
+        x += 0.36
+    }
+}
+
+/// Where petal number n of the paper bridge lies: 0 on the hill, 17 at the mountain.
+fn spanAt(n f64) math.Vec3 {
+    const k = n / 17.0
+    at(web.Mix(-0.34, 0.46, k), 0.205 + 0.05 * k + 0.115 * math.Sine(k * 3.14159), 0.0)
+}
+
+/// The tale itself, by its own clock. From 0 to 14 he tells what happened to him, on foot and over a bridge of petals. From 14 to 25 the old
+/// one answers with what happened to him, long ago.
+fn tale(&s web.Scene, m Model, b Ship, v f64) void {
+    s.Group = 15
+    const flick = 0.006 * math.Sine(v * 11.0) + 0.004 * math.Sine(v * 17.0)
+    if v < 14.0 {
+        const grow = spring(0.2, 1.0, v)
+        shade(&s, m, b, 39, -0.64, 0.085, 0.92 * grow, 0.3 * flick)
+        shade(&s, m, b, 16, 0.60, 0.10, 0.86 * spring(0.6, 1.6, v), 0.0)
+        paperSea(&s, m, b, -0.16, grow, 0.0, v)
+        // The two of them dance on their hill.
+        const still = 1.0 - math.Smooth(3.7, 4.2, v)
+        const out = math.Smooth(3.5, 5.4, v)
+        const back = math.Smooth(7.3, 9.3, v)
+        const taken = math.Smooth(6.5, 9.0, v)
+        const hop = 0.032 * math.Magnitude(math.Sine(v * 4.2 + 1.2)) * still
+        const lx = web.Mix(-0.42, 0.57, taken)
+        const ly = 0.175 + hop + 0.24 * taken + 0.24 * math.Sine(taken * 3.14159)
+        shade(&s, m, b, 14, lx, ly, 0.62 * spring(1.4, 2.0, v) * (1.0 - math.Smooth(0.80, 1.0, taken)), 0.15 * math.Sine(v * 4.2 + 1.2) * still + 0.35 * math.Sine(v * 9.0) * bump(6.2, 9.0, v))
+        // Something comes out of the mountain, bends over them, and draws her away.
+        const far = out * (1.0 - back)
+        shade(&s, m, b, 17, web.Mix(0.56, 0.02, far), web.Mix(0.34, 0.50, far), (0.20 + 0.66 * far) * math.Smooth(3.2, 3.8, v) * (1.0 - math.Smooth(8.9, 9.5, v)), 0.30 * far + 0.05 * math.Sine(v * 2.0))
+        // He runs to the edge, and cannot follow.
+        const run = math.Smooth(7.2, 8.2, v)
+        const down = math.Smooth(8.6, 9.2, v) * (1.0 - math.Smooth(9.9, 10.3, v))
+        const walk = math.Clamp((v - 10.4) / 2.3, 0.0, 1.0)
+        const breaks = 12.55
+        const fell = math.Most(0.0, v - breaks - 0.15)
+        const step = spanAt(10.2 * walk)
+        var hx = web.Mix(web.Mix(-0.60, -0.38, run), step.X, math.Smooth(0.0, 0.10, walk))
+        var hy = 0.180 + 0.032 * math.Magnitude(math.Sine(v * 4.2)) * still + 0.03 * math.Magnitude(math.Sine(run * 9.42))
+        if walk > 0.0 { hy = math.Between(at(0.0, hy, 0.0), at(0.0, step.Y + 0.012 + 0.030 * math.Magnitude(math.Sine(walk * 22.0)), 0.0), math.Smooth(0.0, 0.10, walk)).Y }
+        hy = hy - 0.62 * fell * fell
+        hx += 0.05 * fell
+        shade(&s, m, b, 13, hx, hy, 0.62 * spring(1.2, 1.8, v) * (1.0 - math.Smooth(0.10, 0.02, hy)), 0.15 * math.Sine(v * 4.2) * still - 0.22 * bump(7.2, 8.4, v) + 0.24 * down - 1.7 * fell)
+        // Then the bridge: petal after petal, until it breaks under him.
+        var n f64 = 0.0
+        while n < 17.5 {
+            const place = spanAt(n)
+            const from = 9.5 + 0.055 * n
+            const drop = math.Most(0.0, v - breaks - 0.045 * math.Magnitude(n - 10.0))
+            const y = place.Y - 0.42 * drop * drop
+            shade(&s, m, b, 40, place.X + 0.03 * math.Sine(v * 5.0 + n) * drop, y, 1.05 * spring(from, from + 0.35, v) * math.Smooth(0.03, 0.09, y), 0.30 * math.Sine(n * 2.4) + 3.0 * drop * (1.0 if n < 10.0 else -1.0))
+            n += 1.0
+        }
+        return
+    }
+    // The old one, when he was younger. He lived in a house by the sea, and he was not alone either.
+    const w = v - 14.0
+    const grow = spring(0.0, 0.6, w)
+    const storm = math.Smooth(5.6, 6.8, w) * (1.0 - math.Smooth(8.4, 9.6, w))
+    shade(&s, m, b, 15, -0.82, 0.12, 0.82 * grow, flick)
+    shade(&s, m, b, 39, -0.62, 0.055, 0.0, 0.0)
+    shade(&s, m, b, 16, 0.60, 0.10, 0.86, 0.0)
+    paperSea(&s, m, b, -0.36, 1.0, storm, v)
+    const calm_ = 1.0 - math.Smooth(1.3, 1.7, w)
+    const taken = math.Smooth(2.5, 4.2, w)
+    const first = math.Smooth(1.1, 2.3, w) * (1.0 - math.Smooth(3.2, 4.5, w))
+    // A small one with long ears was with him. The dark took it as well.
+    shade(&s, m, b, 14, web.Mix(-0.42, 0.57, taken), 0.125 + 0.026 * math.Magnitude(math.Sine(w * 4.4 + 1.0)) * calm_ + 0.28 * taken + 0.24 * math.Sine(taken * 3.14159), 0.46 * spring(0.3, 0.8, w) * (1.0 - math.Smooth(0.80, 1.0, taken)), 0.14 * math.Sine(w * 4.4) * calm_ + 0.35 * math.Sine(w * 9.0) * bump(2.4, 4.2, w))
+    shade(&s, m, b, 17, web.Mix(0.56, 0.02, first), web.Mix(0.34, 0.50, first), (0.20 + 0.66 * first) * math.Smooth(0.9, 1.3, w) * (1.0 - math.Smooth(4.2, 4.7, w)), 0.30 * first)
+    // He went after it with his boat, until the storm threw him back.
+    const board = math.Smooth(4.3, 4.8, w)
+    const go = math.Smooth(4.7, 7.0, w)
+    const thrown = math.Smooth(7.5, 8.9, w)
+    const leaves = math.Smooth(9.1, 9.6, w)
+    const bx = web.Mix(web.Mix(-0.26, 0.24, go), -0.26, thrown)
+    const by = 0.135 + (0.010 + 0.075 * storm) * math.Sine(w * 3.1) + 0.26 * math.Sine(thrown * 3.14159)
+    const roll = 0.05 * math.Sine(w * 2.0) + 0.30 * storm * math.Sine(w * 3.1 + 1.0) + 0.9 * math.Sine(thrown * 3.14159)
+    shade(&s, m, b, 18, bx, by, 0.78 * spring(0.3, 0.9, w), roll)
+    shade(&s, m, b, 17, 0.46, 0.50, 0.74 * storm, 0.26 + 0.10 * math.Sine(w * 2.4))
+    const ashore = -0.60
+    const inside = board * (1.0 - leaves)
+    const jump = 0.12 * math.Sine(board * 3.14159) + 0.12 * math.Sine(leaves * 3.14159)
+    const alone = math.Smooth(9.8, 10.5, w)
+    shade(&s, m, b, 38, web.Mix(ashore, bx - 0.05 - 0.10 * roll, inside), web.Mix(0.120 + 0.026 * math.Magnitude(math.Sine(w * 4.4)) * calm_, by + 0.040, inside) + jump, 0.72 * spring(0.1, 0.6, w), 0.12 * math.Sine(w * 4.4) * calm_ + roll * inside - 0.30 * alone)
+}
+
+/// The scenes around the tale. Shots are counted from the first one of them.
+fn telling(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const b = afloat(0.0, 0.0, 0.5, t, s.Waves)
+    const seat = heSits()
+    const other = oldSits()
+    var he = aboard(b, seat.X, seat.Y, seat.Z, 0.0)
+    var old = aboard(b, other.X, other.Y, other.Z, 2.95)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    old.Droop = 0.22
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    var it = Spark { At = web.Apply(frameOf(he), at(-0.50, 0.72 + 0.02 * math.Sine(t * 2.4), 0.10)) Yaw = he.Yaw Power = 0.36 Size = 0.92 }
+    var load = Load { Lamp = 1.0 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.8 }
+    var told f64 = -1.0
+    if shot < 2 || shot == 5 {
+        he.Yaw = toward(he, old)
+        old.Yaw = toward(old, he)
+    }
+    // The little light flies under the sail, and becomes the lamp of the theater.
+    const stage = web.Apply(b.Frame, at(0.0, 1.02, 0.06))
+    if shot == 0 {
+        // He asks for her: two long ears, shown with his paws. The old one stops smiling.
+        he.Face = tender()
+        he.Face.Brow = 0.7
+        talk(&he, 0.5, 1.4, u, 1.0)
+        const ears = math.Smooth(1.6, 2.1, u) * (1.0 - math.Smooth(4.6, 5.1, u))
+        const mine = frameOf(he)
+        const wave = 0.05 * math.Sine(u * 9.0)
+        paws(&he, mine, at(0.20 + wave, 1.02, 0.10), at(-0.20 - wave, 1.02, 0.10), ears)
+        he.Tall += 0.06 * ears
+        talk(&he, 2.3, 3.6, u, 0.8)
+        glance(&he, -0.5, 0.9, 5.2, u)
+        feel(&he, sorry(), 5.2, u)
+        old.Face = happy()
+        old.Head.Z += 0.18 * spring(1.8, 2.4, u) * (1.0 - math.Smooth(5.0, 6.0, u))
+        feel(&old, curious(), 1.9, u)
+        feel(&old, sorry(), 4.2, u)
+        old.Head.X += 0.14 * math.Smooth(5.4, 6.6, u)
+        old.Droop += 0.5 * math.Smooth(4.4, 5.6, u)
+        lens.Eye = web.Apply(b.Frame, at(2.55 - 0.03 * u, 0.95, -0.74))
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.62, -0.68))
+        lens.Zoom = 2.6
+    }
+    if shot == 1 {
+        // The old one looks at the sail, then at the little light, and asks it with a nod.
+        old.Face = tender()
+        glance(&old, 0.0, 0.9, 0.5, u)
+        glance(&old, -0.7, 0.1, 2.0, u)
+        talk(&old, 2.2, 3.4, u, 1.0)
+        old.Head.X += 0.14 * bump(3.5, 4.1, u)
+        he.Face = curious()
+        glance(&he, -0.7, 0.3, 2.4, u)
+        const fly = math.Smooth(4.1, 5.8, u)
+        it.Mouth = 4 if u > 2.6 else 0
+        it.Tall = 1.0 - 0.16 * bump(3.6, 4.2, u) + 0.20 * bump(4.1, 5.2, u)
+        it.At = math.Add(math.Between(it.At, stage, fly), at(-0.4 * math.Sine(fly * 3.14159), 0.35 * math.Sine(fly * 3.14159), 0.0))
+        it.Power = 0.36 + 0.5 * math.Smooth(5.4, 6.2, u)
+        load.Lamp = 1.0 - math.Smooth(5.0, 6.0, u)
+        told = 0.0
+        lens.Eye = web.Apply(b.Frame, at(0.95, 0.98, -3.05))
+        lens.To = web.Apply(b.Frame, at(-0.08, 0.98 + 0.30 * math.Smooth(4.4, 6.4, u), 0.0))
+        lens.Zoom = 2.15
+    }
+    if shot == 2 || shot == 4 {
+        load.Lamp = 0.0
+        told = u if shot == 2 else 14.0 + u
+        it.At = math.Add(stage, at(0.02 * math.Sine(t * 1.7), 0.0, 0.0))
+        it.Yaw = he.Yaw + 3.14159
+        it.Power = 0.9
+        he.Face = curious()
+        // Who tells moves the shapes from afar: first he, and then the old one.
+        if shot == 2 {
+            const mine = frameOf(he)
+            paws(&he, mine, at(0.44, 0.66 + 0.12 * math.Sine(t * 2.3), 0.16), at(-0.44, 0.66 + 0.12 * math.Sine(t * 2.3 + 1.6), 0.16), 0.9)
+        } else {
+            const mine = frameOf(old)
+            paws(&old, mine, at(0.44, 0.62 + 0.10 * math.Sine(t * 2.3), -0.10), at(-0.44, 0.62 + 0.10 * math.Sine(t * 2.3 + 1.6), -0.10), 0.9)
+        }
+        const k = math.Smooth(0.0, 14.0, u)
+        lens.Eye = web.Apply(b.Frame, at(0.0, 1.06, -3.30 + 0.35 * k))
+        lens.To = web.Apply(b.Frame, at(0.0, 1.82 + 0.10 * k, 0.5))
+        lens.Zoom = 3.55
+        lens.Cold = 0.3
+    }
+    if shot == 3 {
+        // What he sees goes over his face.
+        load.Lamp = 0.0
+        load.Front = false
+        told = -1.0
+        old.At.Y -= 30.0
+        it.At.Y -= 30.0
+        he.Face = amazed()
+        he.Face.LookY = 0.9
+        feel(&he, afraid(), 0.9, u)
+        he.Face.LookY = 0.9
+        he.Head.X -= 0.16
+        shiver(&he, t, math.Smooth(1.0, 1.6, u))
+        const mine = frameOf(he)
+        paws(&he, mine, at(0.10, 0.32, 0.54), at(-0.10, 0.32, 0.54), math.Smooth(1.2, 1.7, u))
+        const beat = 1.0 + 0.10 * math.Sine(t * 9.0) + 0.45 * math.Sine(t * 2.1) * math.Sine(t * 1.3)
+        web.Shine(&s, web.Apply(b.Frame, at(0.1, 1.3, -0.2)), math.Scale(at(1.0, 0.62, 0.30), 1.1 * beat), 3.4)
+        lens.Eye = web.Apply(b.Frame, at(0.36, 0.62, 0.70 - 0.03 * u))
+        lens.To = web.Apply(b.Frame, at(0.0, 0.60, -1.34))
+        lens.Zoom = 3.5
+        lens.Cold = 0.5
+    }
+    if shot == 5 {
+        // The light is small again. The old one looks down, and then they look at each other: it is the same tale.
+        load.Lamp = 0.35
+        old.Face = sorry()
+        old.Droop = 0.9
+        old.Head.X += 0.20 * (1.0 - math.Smooth(3.6, 4.6, u))
+        old.Tall -= 0.05
+        old.Face.LookY = -0.7 * (1.0 - math.Smooth(3.4, 4.0, u)) - 0.10
+        const deep = bump(1.0, 2.6, u)
+        old.Tall += 0.05 * deep
+        const near = math.Smooth(2.6, 3.4, u)
+        he.At = math.Add(web.Apply(b.Frame, math.Between(seat, at(0.12, 0.0, -1.25), near)), at(0.0, 0.16 * math.Sine(near * 3.14159), 0.0))
+        he.Tall += 0.10 * math.Sine(near * 3.14159) - 0.14 * bump(3.35, 3.7, u)
+        he.Face = sorry()
+        he.Face.LookY = 0.12
+        // His light goes over to him, between the two.
+        const mine = frameOf(he)
+        paws(&he, mine, at(0.30, 0.46, 0.55), at(-0.30, 0.46, 0.55), math.Smooth(3.5, 4.1, u))
+        const heart = math.Between(web.Apply(mine, at(0.0, 0.42, 0.62)), web.Apply(frameOf(old), at(0.0, 0.42, 0.62)), 0.15 + 0.35 * math.Smooth(4.4, 5.6, u))
+        magic(&s, he, heart, 0.085, hisLight(), t, math.Smooth(3.7, 4.4, u))
+        web.Blow(&s, heart, hisLight(), 0.75 * math.Smooth(3.7, 4.4, u), 0.050 + 0.008 * math.Sine(t * 4.0), 1, 0.0)
+        talk(&he, 4.4, 5.2, u, 0.7)
+        feel(&old, tender(), 5.8, u)
+        feel(&he, happy(), 7.0, u)
+        old.Droop -= 0.5 * math.Smooth(5.8, 6.8, u)
+        it.At = web.Apply(frameOf(he), at(-0.10, 1.10 + 0.02 * math.Sine(t * 2.4), 0.02))
+        lens.Eye = web.Apply(b.Frame, at(-2.55 + 0.05 * u, 1.18, -0.62))
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.54, -0.56))
+        lens.Zoom = 2.55
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    boat(&s, m, b, load, t)
+    if told >= 0.0 {
+        if told > 0.0 { tale(&s, m, b, told) }
+        const on = 1.0 if shot != 1 else math.Smooth(5.4, 6.2, u)
+        web.Shine(&s, web.Apply(b.Frame, at(0.0, 1.9, -0.75)), math.Scale(at(1.0, 0.66, 0.34), 1.7 * on * (1.0 + 0.05 * math.Sine(t * 9.0))), 2.6)
+    }
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    if old.At.Y > -10.0 { discard oldOne(&s, m, old, 3) }
+    if it.At.Y > -10.0 { shining(&s, m, it, t) }
+    aimAt(&s, lens, t, 0.015)
+}

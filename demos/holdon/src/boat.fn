@@ -1,0 +1,387 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The boat, the sea under it, and all that lies in it. The bow points to larger Z.
+
+/// How high the water is at a place. The long waves of the shader, so that what floats goes with them.
+fn swell(x f64, z f64, t f64, rough f64) f64 {
+    var sum f64 = 0.0
+    var long f64 = 23.0
+    var high = 0.34 * rough
+    var turn f64 = 0.55
+    var px = x
+    var pz = z
+    var i i32 = 0
+    while i < 6 {
+        const wx = math.Cosine(turn)
+        const wz = math.Sine(turn)
+        const often = 6.2831853 / long
+        const a = (px * wx + pz * wz) * often - math.Root(9.81 * often) * t + f64.From(i) * 1.7
+        const top = math.Exponential(math.Sine(a) - 1.0)
+        const slope = top * math.Cosine(a) * often * high
+        sum += (top - 0.45) * high
+        px += wx * slope * 0.25
+        pz += wz * slope * 0.25
+        long *= 0.62
+        high *= 0.60
+        turn += 1.9 + (0.4 if i % 2 == 1 else 0.0)
+        i += 1
+    }
+    sum
+}
+
+/// Where a boat is, and how it lies in the water.
+struct Ship {
+    Frame web.Rigid
+    Yaw f64
+    Pitch f64
+    Roll f64
+}
+
+fn afloat(x f64, z f64, yaw f64, t f64, rough f64) Ship {
+    const fx = math.Sine(yaw)
+    const fz = math.Cosine(yaw)
+    const bow = swell(x + fx * 1.6, z + fz * 1.6, t, rough)
+    const stern = swell(x - fx * 1.6, z - fz * 1.6, t, rough)
+    const left = swell(x + fz * 0.8, z - fx * 0.8, t, rough)
+    const right = swell(x - fz * 0.8, z + fx * 0.8, t, rough)
+    const pitch = -math.Clamp((bow - stern) / 3.2, -0.25, 0.25) * 0.8
+    const roll = math.Clamp((left - right) / 1.6, -0.25, 0.25) * 0.55
+    Ship { Frame = web.Join(web.Moved(at(x, (bow + stern + left + right) * 0.25 + 0.17, z)), web.Turned(pitch, yaw, roll)) Yaw = yaw Pitch = pitch Roll = roll }
+}
+
+/// Somebody who sits in the boat, at a place in it. The body goes with the boat, and holds itself up against it a little.
+fn aboard(b Ship, x f64, y f64, z f64, yaw f64) Pose {
+    var p = resting(web.Apply(b.Frame, at(x, y, z)), b.Yaw + yaw)
+    const c = math.Cosine(yaw)
+    const d = math.Sine(yaw)
+    p.Lean = at(0.7 * (b.Pitch * c + b.Roll * d), 0.0, 0.7 * (b.Roll * c - b.Pitch * d))
+    p.Head = math.Scale(p.Lean, -0.6)
+    p
+}
+
+/// A place on the skin of the hull: u goes from the stern at -1 to the bow at 1, v from the keel to the rim.
+fn hullAt(u f64, v f64, out f64) math.Vec3 {
+    const far = math.Magnitude(u)
+    const close = far * far * (far if u < 0.0 else 1.0)
+    const half = 0.98 * math.Root(math.Most(0.0, 1.0 - close * far)) + 0.02
+    const bend = v * 1.42
+    const wide = math.Sine(bend) / 0.98865 * half
+    const keel = -0.34 + 0.46 * far * far * far
+    const rim = 0.46 + 0.26 * u * u + 0.12 * u * far
+    const y = keel + (rim - keel) * (1.0 - math.Cosine(bend)) / 0.84978
+    const flare = 1.0 + 0.10 * v
+    at(wide * flare + out * math.Sine(bend * 0.8 + 0.2), y - out * math.Cosine(bend), 2.28 * u + 0.30 * v * u * far * far)
+}
+
+/// How far a board inside of the hull can reach to the side, when its lowest edge lies at `low` and its far end at z.
+fn roomAt(z f64, low f64) f64 {
+    var v f64 = 0.0
+    while v < 1.0 {
+        const p = hullAt(z / 2.28, v, -0.062)
+        if p.Y >= low return math.Most(0.0, p.X - 0.02)
+        v += 0.01
+    }
+    hullAt(z / 2.28, 1.0, -0.062).X
+}
+
+/// One strip of planks between two heights, on one side.
+fn strake(&c web.Clay, low f64, high f64, a f64, b f64, side f64, paint u32, inside bool) void {
+    const first = c.Count
+    var i i32 = 0
+    while i <= 56 {
+        const u = -1.0 + f64.From(i) / 28.0
+        for k in [0.0, 0.5, 1.0] {
+            const v = web.Mix(low, high, k)
+            const o = web.Mix(a, b, k)
+            const p = hullAt(u, v, o)
+            const along = math.Subtract(hullAt(math.Least(u + 0.02, 1.0), v, o), hullAt(math.Most(u - 0.02, -1.0), v, o))
+            const up = math.Subtract(hullAt(u, math.Least(v + 0.02, 1.02), o), hullAt(u, math.Most(v - 0.02, 0.0), o))
+            var n = math.Unit(math.Cross(up, along))
+            if n.X < 0.0 { n = math.Scale(n, -1.0) }
+            if inside { n = math.Scale(n, -1.0) }
+            discard web.Spot(&c, at(p.X * side, p.Y, p.Z), at(n.X * side, n.Y, n.Z), 0.72 + 0.28 * k if !inside else 0.45 + 0.45 * v, paint, 0)
+        }
+        i += 1
+    }
+    i = 0
+    while i < 56 {
+        for k in [0.0, 1.0] {
+            const p = first + web.Place(f64.From(i) * 3.0 + k)
+            web.Quad(&c, p, p + 3, p + 4, p + 1, (side > 0.0) != inside)
+        }
+        i += 1
+    }
+}
+
+fn sculptHull(&c web.Clay) i32 {
+    const white = made(0.88, 0.85, 0.76, 15)
+    const blue = made(0.075, 0.30, 0.42, 15)
+    const red = made(0.52, 0.10, 0.065, 15)
+    const wood = made(0.50, 0.31, 0.17, 29)
+    var n i32 = 0
+    while n < 8 {
+        const low = f64.From(n) / 8.0
+        const high = low + 0.125
+        const paint = red if n < 3 else blue if n < 7 else white
+        for side in [-1.0, 1.0] {
+            strake(&c, low, high, 0.030, 0.006, side, paint, false)
+            // The lower edge of each plank stands over the one below it.
+            strake(&c, low, low + 0.004, 0.004, 0.030, side, paint, false)
+            strake(&c, low, high, -0.040, -0.040, side, wood, true)
+        }
+        n += 1
+    }
+    // The rim, a beam along both sides that meets at the ends, and ribs inside.
+    for side in [-1.0, 1.0] {
+        var i i32 = 0
+        while i < 44 {
+            const a = hullAt(-1.0 + f64.From(i) / 22.0, 1.0, -0.006)
+            const b = hullAt(-1.0 + f64.From(i + 1) / 22.0, 1.0, -0.006)
+            web.Bar(&c, at(a.X * side, a.Y + 0.012, a.Z), at(b.X * side, b.Y + 0.012, b.Z), 0.050, 0.050, 10, made(0.62, 0.40, 0.21, 13), 1.0)
+            i += 1
+        }
+        for u in [-0.66, -0.42, -0.18, 0.06, 0.30, 0.54, 0.76] {
+            var k i32 = 1
+            while k < 8 {
+                const a = hullAt(u, f64.From(k) / 8.0, -0.078)
+                const b = hullAt(u, f64.From(k + 1) / 8.0, -0.078)
+                web.Bar(&c, at(a.X * side, a.Y, a.Z), at(b.X * side, b.Y, b.Z), 0.030, 0.030, 7, made(0.44, 0.27, 0.15, 13), 0.7)
+                k += 1
+            }
+        }
+    }
+    // The posts at both ends.
+    for u in [-1.0, 1.0] {
+        const a = hullAt(u, 0.0, 0.0)
+        const b = hullAt(u, 1.0, 0.0)
+        web.Bar(&c, at(0.0, a.Y - 0.10, a.Z), at(0.0, b.Y + (0.30 if u > 0.0 else 0.12), b.Z + 0.10 * u), 0.060, 0.050, 10, made(0.62, 0.40, 0.21, 13), 1.0)
+    }
+    // Boards on the ground, and three benches.
+    var i i32 = -8
+    while i <= 8 {
+        const z = f64.From(i) * 0.205
+        const wide = roomAt(math.Magnitude(z) + 0.10, -0.060)
+        web.Block(&c, at(0.0, -0.035, z), at(wide, 0.024, 0.097), made(0.46 + 0.05 * web.Hash(i + 20, 5), 0.29, 0.165, 13))
+        i += 1
+    }
+    for z in [-1.94, 1.52] {
+        const wide = roomAt(math.Magnitude(z) + 0.15, 0.300)
+        web.Block(&c, at(0.0, 0.330, z), at(wide, 0.028, 0.15), made(0.60, 0.38, 0.20, 13))
+    }
+    web.Bake(&c)
+}
+
+/// The mast with its yard, and the ropes that hold it.
+fn sculptMast(&c web.Clay) i32 {
+    const wood = made(0.60, 0.39, 0.21, 13)
+    const rope = made(0.62, 0.52, 0.34, 8)
+    web.Bar(&c, at(0.0, -0.05, 0.70), at(0.0, 3.55, 0.66), 0.062, 0.036, 12, wood, 1.0)
+    web.Bar(&c, at(-1.26, 3.08, 0.47), at(1.26, 3.26, 0.47), 0.034, 0.030, 10, wood, 1.0)
+    web.Bar(&c, at(-1.18, 1.10, 0.47), at(1.18, 1.10, 0.47), 0.030, 0.030, 10, wood, 1.0)
+    const top = at(0.0, 3.46, 0.66)
+    for k in [-1.0, 1.0] {
+        for z in [0.10, 1.02] {
+            const foot = hullAt(z / 2.28, 1.0, 0.0)
+            web.Bar(&c, top, at(foot.X * k, foot.Y, foot.Z), 0.0085, 0.0085, 6, rope, 1.0)
+        }
+    }
+    const bow = hullAt(1.0, 1.0, 0.0)
+    web.Bar(&c, top, at(0.0, bow.Y + 0.26, bow.Z + 0.08), 0.0085, 0.0085, 6, rope, 1.0)
+    web.Ball(&c, 0, wood, at(0.0, 3.58, 0.66), 0.055, 0.0)
+    web.Sculpt(&c, at(-0.07, 3.50, 0.58), at(0.07, 3.66, 0.74), 0.010)
+    web.Bake(&c)
+}
+
+/// A place on the sail, from -1 to 1 across and from zero below to one on top. Its middle is full of wind.
+fn sailAt(x f64, y f64) math.Vec3 {
+    const full = (1.0 - x * x) * math.Sine(3.14159 * math.Clamp(0.10 + 0.86 * y, 0.0, 1.0))
+    at(1.14 * x, 1.12 + 2.00 * y + 0.08 * x * y, 0.45 + 0.11 * full)
+}
+
+/// Cloth from strips that are sewn together. It is thin, so the light behind it comes through.
+fn sculptSail(&c web.Clay) i32 {
+    for back in [0.0, 1.0] {
+        const first = c.Count
+        var j i32 = 0
+        while j <= 30 {
+            var i i32 = 0
+            while i <= 40 {
+                const x = -1.0 + f64.From(i) / 20.0
+                const y = f64.From(j) / 30.0
+                const p = sailAt(x, y)
+                const a = math.Subtract(sailAt(x + 0.02, y), sailAt(x - 0.02, y))
+                const b = math.Subtract(sailAt(x, y + 0.02), sailAt(x, y - 0.02))
+                const n = math.Unit(math.Cross(a, b))
+                const seam = 0.90 if i % 10 == 0 || j == 0 || j == 30 else 1.0
+                const patch_ = i > 26 && i < 34 && j > 3 && j < 10
+                const tone = math.Scale(at(0.72, 0.50, 0.34) if patch_ else at(0.93, 0.86, 0.70), seam)
+                discard web.Spot(&c, math.Add(p, math.Scale(n, (0.003 + 0.013 * (1.0 - x * x * x * x)) * (1.0 - 2.0 * back))), math.Scale(n, 1.0 - 2.0 * back), 1.0, made(tone.X, tone.Y, tone.Z, 8), 0)
+                i += 1
+            }
+            j += 1
+        }
+        j = 0
+        while j < 30 {
+            var i i32 = 0
+            while i < 40 {
+                const p = first + web.Place(f64.From(j * 41 + i))
+                web.Quad(&c, p, p + 1, p + 42, p + 41, back > 0.5)
+                i += 1
+            }
+            j += 1
+        }
+    }
+    web.Bake(&c)
+}
+
+/// A chest with bands of iron. The lid is a shape of its own, with its hinge at zero.
+fn sculptChest(&c web.Clay, lid bool) i32 {
+    const wood = made(0.48, 0.24, 0.115, 29)
+    const iron = made(0.12, 0.12, 0.14, 2)
+    if lid {
+        web.Drum(&c, 0, wood, at(-0.34, 0.0, 0.21), at(0.34, 0.0, 0.21), 0.225, 0.02, 0.0)
+        web.Drum(&c, 0, wood, at(-0.32, -0.03, 0.21), at(0.32, -0.03, 0.21), 0.185, 0.02, 0.0)
+        web.Carve(&c)
+        web.Brick(&c, 0, wood, at(0.0, -0.30, 0.21), at(0.5, 0.30, 0.5), 0.0, 0.0, 0.0)
+        web.Carve(&c)
+        for x in [-0.24, 0.24] { web.Ring(&c, 0, iron, at(x, 0.0, 0.21), at(1.0, 0.0, 0.0), 0.222, 0.017, 0.0) }
+        web.Brick(&c, 0, wood, at(0.0, -0.33, 0.21), at(0.5, 0.32, 0.5), 0.0, 0.0, 0.0)
+        web.Carve(&c)
+        web.Sculpt(&c, at(-0.38, -0.04, -0.05), at(0.38, 0.27, 0.48), 0.0085)
+        return web.Bake(&c)
+    }
+    web.Brick(&c, 0, wood, at(0.0, 0.17, 0.0), at(0.34, 0.17, 0.215), 0.02, 0.0, 0.0)
+    web.Brick(&c, 0, wood, at(0.0, 0.24, 0.0), at(0.305, 0.20, 0.180), 0.01, 0.0, 0.0)
+    web.Carve(&c)
+    for x in [-0.24, 0.24] { for z in [-0.218, 0.218] { web.Brick(&c, 0, iron, at(x, 0.17, z), at(0.022, 0.17, 0.008), 0.004, 0.0, 0.0) } }
+    web.Brick(&c, 0, made(0.85, 0.58, 0.18, 2), at(0.0, 0.27, 0.226), at(0.045, 0.055, 0.014), 0.01, 0.0, 0.0)
+    web.Sculpt(&c, at(-0.38, -0.02, -0.25), at(0.38, 0.38, 0.27), 0.0090)
+    web.Bake(&c)
+}
+
+/// A round bread that tore open on top. With a bite in it, one sees the soft inside.
+fn sculptBun(&c web.Clay, bites i32) i32 {
+    const crust = made(0.86, 0.50, 0.17, 14)
+    const soft = made(1.0, 0.74, 0.36, 14)
+    c.Fray = 0.0
+    web.Egg(&c, 0, crust, at(0.0, 0.078, 0.0), at(0.128, 0.092, 0.122), 0.0)
+    web.Brick(&c, 0, crust, at(0.0, -0.09, 0.0), at(0.3, 0.10, 0.3), 0.0, 0.0, 0.03)
+    web.Carve(&c)
+    for n in [-1.0, 0.0, 1.0] {
+        web.Limb(&c, 0, soft, at(-0.055, 0.166 - 0.012 * n * n, 0.045 * n + 0.012), at(0.055, 0.166 - 0.012 * n * n, 0.045 * n - 0.012), 0.013, 0.013, 0.008)
+        web.Dye(&c)
+    }
+    var i i32 = 0
+    while i < bites {
+        const a = 0.35 + 0.95 * f64.From(i)
+        for k in [-0.34, 0.0, 0.34] {
+            web.Ball(&c, 0, soft, at(math.Sine(a + k) * 0.128, 0.095 + 0.03 * math.Cosine(k * 4.0), math.Cosine(a + k) * 0.122), 0.050, 0.004)
+            web.Carve(&c)
+            web.Ball(&c, 0, soft, at(math.Sine(a + k) * 0.128, 0.095 + 0.03 * math.Cosine(k * 4.0), math.Cosine(a + k) * 0.122), 0.054, 0.0)
+            web.Dye(&c)
+        }
+        i += 1
+    }
+    web.Sculpt(&c, at(-0.15, -0.01, -0.15), at(0.15, 0.19, 0.15), 0.0052)
+    web.Bake(&c)
+}
+
+/// A lantern of iron and glass. Its light is a shape of its own, see lantern.
+fn sculptLantern(&c web.Clay) i32 {
+    const iron = made(0.17, 0.12, 0.085, 2)
+    c.Fray = 0.0
+    web.Drum(&c, 0, iron, at(0.0, -0.150, 0.0), at(0.0, -0.118, 0.0), 0.088, 0.008, 0.0)
+    web.Limb(&c, 0, iron, at(0.0, 0.110, 0.0), at(0.0, 0.180, 0.0), 0.088, 0.022, 0.0)
+    web.Brick(&c, 0, iron, at(0.0, 0.06, 0.0), at(0.2, 0.045, 0.2), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    for a in [0.4, 1.9708, 3.5416, 5.1124] { web.Limb(&c, 0, iron, at(math.Sine(a) * 0.076, -0.13, math.Cosine(a) * 0.076), at(math.Sine(a) * 0.076, 0.125, math.Cosine(a) * 0.076), 0.0085, 0.0085, 0.0) }
+    for y in [-0.05, 0.04] { web.Ring(&c, 0, iron, at(0.0, y, 0.0), at(0.0, 1.0, 0.0), 0.079, 0.0065, 0.0) }
+    web.Ring(&c, 0, iron, at(0.0, 0.225, 0.0), at(1.0, 0.0, 0.0), 0.040, 0.0075, 0.0)
+    web.Sculpt(&c, at(-0.11, -0.17, -0.11), at(0.11, 0.29, 0.11), 0.0058)
+    web.Bake(&c)
+}
+
+/// Shows a lantern with the flame in it. Its place is the ring that it hangs on.
+fn lantern(&s web.Scene, m Model, hook web.Rigid, power f64, reach f64, now f64) void { flame(&s, m, hook, power, reach, now, at(1.0, 0.56, 0.20)) }
+
+/// The blue of a lantern that burns for somebody who is not there.
+fn blueFlame() math.Vec3 { at(0.16, 0.50, 1.30) }
+
+/// A lantern with a flame of any color.
+fn flame(&s web.Scene, m Model, hook web.Rigid, power f64, reach f64, now f64, tone math.Vec3) void {
+    const base = web.Join(hook, web.Moved(at(0.0, -0.245, 0.0)))
+    cast(&s, m, m.Props[11], base, at(1.0, 1.0, 1.0), none())
+    if power < 0.02 return
+    const beat = power * (1.0 + 0.05 * math.Sine(now * 7.0 + hook.T.X * 3.0) + 0.03 * math.Sine(now * 17.0 + hook.T.Z))
+    const place = web.Apply(base, at(0.0, -0.02, 0.0))
+    web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = web.Join(base, web.Join(web.Moved(at(0.0, -0.025, 0.0)), spread(0.034, 0.066, 0.034))) Before = web.Join(base, web.Join(web.Moved(at(0.0, -0.025, 0.0)), spread(0.034, 0.066, 0.034))) Tint = none() Glow = math.Scale(tone, 6.0 * beat) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.2 Quiet = 1 })
+    web.Blow(&s, place, math.Scale(tone, 0.8 * beat), 0.30, 0.30, 1, 0.0)
+    web.Blow(&s, place, math.Scale(tone, 0.22 * beat), 0.14, 1.0, 1, 0.0)
+    if reach > 0.0 { web.Shine(&s, place, math.Scale(tone, 1.1 * beat), reach) }
+}
+
+/// A net in a heap, with corks along its edge.
+fn sculptNet(&c web.Clay) i32 {
+    const rope = made(0.50, 0.42, 0.27, 8)
+    var n i32 = 0
+    while n < 34 {
+        const a = web.Hash(n, 71) * 6.28
+        var way = web.StartWay(at(math.Sine(a) * 0.52, 0.03, math.Cosine(a) * 0.40), 0.011)
+        var i usize = 1
+        while i < 9 {
+            const u = web.Count(i) / 8.0
+            const b = a + 3.3 * u + 0.9 * math.Sine(u * 5.0 + f64.From(n))
+            const r = 0.54 * (1.0 - 0.6 * math.Sine(u * 3.14159) * web.Hash(n, 72))
+            way.At[i] = at(math.Sine(b) * r, 0.03 + 0.19 * math.Sine(u * 3.14159) * (0.4 + 0.6 * web.Hash(n, 73)) * (1.15 - r), math.Cosine(b) * r * 0.78)
+            way.Wide[i] = 0.011
+            i += 1
+        }
+        way.Many = 9
+        web.Tube(&c, way, 6, 0.0, n, rope, 0.8)
+        n += 1
+    }
+    n = 0
+    while n < 9 {
+        const a = f64.From(n) * 0.70 + 0.2
+        web.Bead(&c, at(math.Sine(a) * 0.50, 0.055, math.Cosine(a) * 0.39), 0.045, made(0.66, 0.40, 0.20, 4), 0.0)
+        n += 1
+    }
+    web.Bake(&c)
+}
+
+/// The boat with what always lies in it.
+struct Load {
+    /// How far the lid of the chest is open, and how bright the lantern on the mast burns.
+    Lid f64 = 0.0
+    Lamp f64 = 1.0
+    Sail bool = true
+    /// Off for a camera that stands where the mast and the chest are.
+    Front bool = true
+    Lantern bool = true
+    /// Off when the mast has been struck away. The chest stays.
+    Mast bool = true
+}
+
+/// Where the chest stands in the boat, beside the old one. It opens to the middle.
+fn chestAt() math.Vec3 { at(0.44, -0.01, 0.80) }
+
+fn boat(&s web.Scene, m Model, b Ship, l Load, now f64) void {
+    s.Group = 9
+    const white = at(1.0, 1.0, 1.0)
+    cast(&s, m, m.Props[3], b.Frame, white, none())
+    if l.Front && l.Mast { cast(&s, m, m.Props[4], b.Frame, white, none()) }
+    if l.Sail && l.Front && l.Mast { cast(&s, m, m.Props[5], b.Frame, white, none()) }
+    if l.Front {
+        const chest = web.Join(b.Frame, web.Join(web.Moved(chestAt()), web.TurnY(-1.5708)))
+        cast(&s, m, m.Props[7], chest, white, none())
+        cast(&s, m, m.Props[8], web.Join(chest, web.Join(web.Moved(at(0.0, 0.345, -0.21)), web.TurnX(-1.75 * l.Lid))), white, none())
+    }
+    cast(&s, m, m.Props[12], web.Join(b.Frame, web.Join(web.Moved(at(0.0, 0.0, -1.18)), spread(1.15, 0.42, 1.0))), white, none())
+    if !l.Lantern || !l.Mast { return }
+    // The lantern hangs on the yard and swings against the boat.
+    const swing = web.Join(b.Frame, web.Join(web.Moved(at(-0.86, 1.09, 0.44)), web.Turned(-b.Pitch * 1.6 + 0.05 * math.Sine(now * 1.7), 0.0, -b.Roll * 1.8 + 0.04 * math.Sine(now * 1.3))))
+    lantern(&s, m, swing, l.Lamp, 7.0, now)
+}

@@ -53,8 +53,8 @@ void main() {
         rough = 0.55;
         tone = 0.95 + 0.1 * fine;
     } else if (m == 8) {
-        /* Threads go over and under each other. */
-        vec2 q = u * 48.0, c = floor(q), f = fract(q) - 0.5;
+        /* Threads go over and under each other. Their number halves evenly, so from far they melt into one tone. */
+        vec2 q = u * 64.0, c = floor(q), f = fract(q) - 0.5;
         bool over = mod(c.x + c.y, 2.0) < 1.0;
         float a = over ? f.x : f.y, b = over ? f.y : f.x;
         high = 0.30 + 0.45 * sqrt(max(0.25 - a * a, 0.0)) * 2.0 * (1.0 - 0.5 * abs(b)) + 0.08 * (fine - 0.5);
@@ -89,6 +89,28 @@ void main() {
         high = 0.12 + 0.56 * plate * (0.75 + 0.25 * tall) + 0.14 * thread * plate + 0.06 * (fine - 0.5);
         rough = 0.88 - 0.14 * plate;
         tone = mix(0.66, 0.86 + 0.30 * tall + 0.22 * (thread - 0.5), plate);
+    } else if (m == 13) {
+        /* Planks that lie side by side, with the grain along them, a knot here and there and dark seams. */
+        float row = floor(u.x * 8.0), in_ = fract(u.x * 8.0), id = hash(vec2(row, 3.0)), along = u.y + id;
+        float bow = 0.10 * (cloud(vec2(u.x * 8.0, along * 4.0), vec2(8, 4)) - 0.5);
+        float knot = length(vec2((in_ - 0.3 - 0.4 * id) * 0.9, (fract(along + id * 0.7) - 0.5) * 5.0));
+        float ring = in_ + bow + 0.16 * exp(-knot * 3.0), grown = 0.5 + 0.5 * sin(ring * 44.0 + 5.0 * cloud(vec2(u.x * 24.0, along * 8.0), vec2(24, 8)));
+        float pore = cloud(vec2(u.x * 128.0, along * 12.0), vec2(128, 12)), seam = smoothstep(0.0, 0.05, min(in_, 1.0 - in_));
+        high = 0.16 + seam * (0.50 + 0.09 * grown + 0.10 * pore);
+        rough = 0.62 + 0.14 * pore;
+        tone = mix(0.34, 0.80 + 0.26 * (id - 0.5) + 0.18 * grown + 0.14 * (pore - 0.5) - 0.34 * exp(-knot * 5.0), seam);
+    } else if (m == 14) {
+        /* The skin of a bread: it tore open where it grew, and flour lies in the tears. */
+        float skin = clouds(u + 0.11, 6.0), tear = abs(cloud(u * 5.0, vec2(5)) - 0.5) * 2.0, flour = smoothstep(0.55, 0.85, clouds(u + 0.7, 16.0));
+        high = 0.42 + 0.22 * skin + 0.16 * smoothstep(0.0, 0.12, tear) + 0.06 * fine;
+        rough = 0.55 + 0.2 * flour;
+        tone = 0.74 + 0.34 * skin + 0.22 * flour + 0.10 * smoothstep(0.14, 0.0, tear);
+    } else if (m == 15) {
+        /* Lime that a wide brush put on a wall. */
+        float sweep = cloud(vec2(u.x * 5.0 + 0.6 * big, u.y * 46.0), vec2(5, 46)), chip = smoothstep(0.78, 0.86, clouds(u + 0.21, 9.0));
+        high = 0.48 + 0.16 * (big - 0.5) + 0.12 * sweep - 0.16 * chip + 0.05 * fine;
+        rough = 0.90;
+        tone = 0.92 + 0.08 * big + 0.05 * sweep - 0.16 * chip;
     } else if (m == 0) {
         high = 0.55 + 0.30 * (big - 0.5) - 0.13 * p.x + 0.055 * p.y + 0.06 * fine;
         rough = 0.52 + 0.12 * fine;

@@ -48,6 +48,11 @@ struct Pose {
     Droop f64
     Flap f64
     Face Face
+    /// How large somebody is next to the two, and how wide for that height.
+    Size f64 = 1.0
+    Wide f64 = 1.0
+    /// How far to the sides the paws rest. Who has a beard keeps them beside it.
+    Apart f64 = 0.0
 }
 
 /// The two are alike: he is the color of a peach and has small ears, she is white and has long ones.
@@ -75,6 +80,85 @@ fn ashen(m Model) Model {
 
 fn dough(c math.Vec3) u32 { made(c.X, c.Y, c.Z, 5) }
 
+/// Where the middle line of a long ear runs, from its root at zero to its tip at one, and how wide the leaf is there.
+fn earAt(k f64, u f64, long bool) math.Vec3 {
+    if !long return at(k * (0.196 + 0.100 * u + 0.034 * u * u), 0.630 + 0.385 * u, -0.040 - 0.016 * math.Sine(u * 3.14159))
+    at(k * (0.120 + 0.050 * u + 0.075 * u * u), 0.700 + 0.660 * u, -0.030 - 0.060 * math.Sine(u * 3.14159) + 0.030 * u * u)
+}
+
+fn earWide(u f64, long bool) f64 {
+    if !long return 0.132 * math.Root(math.Most(1.0 - math.Exponential(1.25 * logOf(math.Clamp(u, 0.001, 1.0))), 0.0)) * (1.0 - 0.38 * u) + 0.001
+    const leaf = math.Sine(3.14159 * math.Exponential(0.90 * logOf(math.Clamp(u, 0.001, 1.0))))
+    0.058 * (1.0 - math.Smooth(0.0, 0.45, u)) + 0.142 * math.Exponential(0.72 * logOf(math.Most(leaf, 0.0001)))
+}
+
+/// A point on the skin of an ear. `a` goes once around the leaf: a half turn in front and a half behind.
+fn earSkin(k f64, u f64, a f64, long bool) math.Vec3 {
+    const wide = earWide(u, long)
+    const s = math.Sine(a)
+    const c = math.Cosine(a)
+    // Both edges come forward, so that the front is a hollow. Below, the leaf rolls together into a stem.
+    const stem = 1.0 - math.Smooth(0.04, 0.34, u)
+    const cup = wide * web.Mix(0.30 if long else 0.42, 0.0, stem) * s * s * (1.0 - 0.45 * math.Smooth(0.6, 1.0, u))
+    const thick = web.Mix(0.024, 0.056, stem) * math.Least(1.0, wide / 0.050)
+    const side = k * (0.18 if long else 0.32)
+    const x = wide * s
+    const z = cup + thick * c * (0.8 if c > 0.0 else 1.25)
+    math.Add(earAt(k, u, long), at(x * math.Cosine(side) + z * math.Sine(side), 0.0, z * math.Cosine(side) - x * math.Sine(side)))
+}
+
+/// An ear, long as a hare has it or short as a fox has it: a leaf that is hollow and rosy in front. It is made as one smooth skin, with three joints.
+fn leafEar(&c web.Clay, k f64, first i32, coat math.Vec3, inner math.Vec3, long bool) void {
+    // The first joint ends here, and the second there. A short ear has only two.
+    const one f64 = 0.30 if long else 0.52
+    const two f64 = 0.62 if long else 3.0
+    const start = c.Count
+    const rows i32 = 56
+    const wide i32 = 48
+    var j i32 = 0
+    while j <= rows {
+        // The rows lie closer together where the tip gets round.
+        const v = f64.From(j) / f64.From(rows)
+        const u = 1.0 - (1.0 - v) * (1.0 - v) * 0.35 - (1.0 - v) * 0.65
+        // Two joints share the skin between them.
+        const near f64 = 0.0 if u < one else 1.0 if u < two else 2.0
+        const low = u - [0.0, one, two][web.Place(near)]
+        const high = [one, two, 9.0][web.Place(near)] - u
+        const down = near > 0.0 && low < high
+        const other = near - 1.0 if down else math.Least(near + 1.0, 2.0 if long else 1.0)
+        const share = 0.5 + 0.5 * math.Smooth(0.0, 0.15, low if down else high)
+        const rig = web.PackBytes((f64.From(first) + near) / 255.0, (f64.From(first) + other) / 255.0, share, 0.0)
+        var i i32 = 0
+        while i <= wide {
+            const a = f64.From(i) * 6.2831853 / f64.From(wide)
+            const p = earSkin(k, u, a, long)
+            const e = 0.004
+            const along = math.Subtract(earSkin(k, math.Least(u + e, 0.9995), a, long), earSkin(k, math.Most(math.Least(u, 0.9995) - e, 0.0), a, long))
+            const over = math.Subtract(earSkin(k, u, a + 0.02, long), earSkin(k, u, a - 0.02, long))
+            const n = math.Cross(over, along)
+            const out = math.Unit(n) if math.Length(n) > 0.0000001 else at(0.0, 1.0, 0.0)
+            const s = math.Magnitude(math.Sine(a))
+            const inside = (math.Smooth(0.0, 0.25, math.Cosine(a)) * math.Smooth(0.97, 0.74, s)) * math.Smooth(0.10, 0.26, u) * math.Smooth(0.985, 0.86, u)
+            const deep = inside * (1.0 - s) * math.Smooth(0.75, 0.25, u)
+            const tone = math.Scale(math.Between(coat, inner, inside), 1.0 - 0.22 * deep)
+            discard web.Spot(&c, p, out, 1.0 - 0.30 * deep, dough(tone), rig)
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < rows {
+        var i i32 = 0
+        while i < wide {
+            const p = start + web.Place(f64.From(j * (wide + 1) + i))
+            const step = web.Place(f64.From(wide + 1))
+            web.Quad(&c, p, p + step, p + step + 1, p + 1, true)
+            i += 1
+        }
+        j += 1
+    }
+}
+
 fn sculptBody(&c web.Clay, &m Model, she bool, coat math.Vec3, cream math.Vec3, inner math.Vec3) i32 {
     const who usize = 1 if she else 0
     const main = dough(coat)
@@ -88,7 +172,9 @@ fn sculptBody(&c web.Clay, &m Model, she bool, coat math.Vec3, cream math.Vec3, 
     const rosy = dough(inner)
     for k in [-1.0, 1.0] {
         const first = 1 if k > 0.0 else 4
-        if she {
+        // The flesh of the head rises around the root of a leaf. The leaf itself is a skin of its own, see below.
+        if she && m.Leafy { web.Limb(&c, 7, main, at(k * 0.112, 0.690, -0.030), at(k * 0.122, 0.752, -0.038), 0.080, 0.062, 0.075) }
+        if she && !m.Leafy {
             web.Limb(&c, first, main, at(k * 0.125, 0.720, -0.030), at(k * 0.150, 0.900, -0.045), 0.066, 0.082, 0.050)
             web.Limb(&c, first + 1, main, at(k * 0.150, 0.900, -0.045), at(k * 0.185, 1.110, -0.055), 0.082, 0.098, 0.030)
             web.Limb(&c, first + 2, main, at(k * 0.185, 1.110, -0.055), at(k * 0.210, 1.300, -0.050), 0.098, 0.050, 0.030)
@@ -100,7 +186,9 @@ fn sculptBody(&c web.Clay, &m Model, she bool, coat math.Vec3, cream math.Vec3, 
             web.Dye(&c)
             web.Limb(&c, first + 2, rosy, at(k * 0.196, 1.130, 0.062), at(k * 0.212, 1.275, 0.042), 0.074, 0.032, 0.010)
             web.Dye(&c)
-        } else {
+        }
+        if !she && m.Leafy { web.Limb(&c, 7, main, at(k * 0.190, 0.600, -0.035), at(k * 0.205, 0.665, -0.042), 0.120, 0.104, 0.075) }
+        if !she && !m.Leafy {
             web.Limb(&c, first, main, at(k * 0.200, 0.640, -0.040), at(k * 0.262, 0.830, -0.050), 0.132, 0.098, 0.070)
             web.Limb(&c, first + 1, main, at(k * 0.262, 0.830, -0.050), at(k * 0.318, 0.985, -0.055), 0.098, 0.034, 0.040)
             web.Limb(&c, first, main, at(k * 0.236, 0.770, 0.062), at(k * 0.276, 0.860, 0.040), 0.060, 0.050, 0.022)
@@ -127,8 +215,9 @@ fn sculptBody(&c web.Clay, &m Model, she bool, coat math.Vec3, cream math.Vec3, 
         i += 1
     }
     c.Supple = 0.085
-    web.Sculpt(&c, at(-0.52, -0.03, -0.50), at(0.52, 1.06 if !she else 1.38, 0.50), 0.0115)
+    web.Sculpt(&c, at(-0.52, -0.03, -0.50), at(0.52, 1.06 if !she || m.Leafy else 1.46, 0.50), 0.0115)
     c.Supple = 0.0
+    if m.Leafy { for k in [-1.0, 1.0] { leafEar(&c, k, 1 if k > 0.0 else 4, coat, inner, she) } }
     web.Bake(&c)
 }
 
@@ -320,11 +409,28 @@ fn resting(place math.Vec3, yaw f64) Pose {
     Pose { At = place Yaw = yaw Tall = 1.0 Lean = none() Roll = 0.0 Head = none() GoalL = none() GoalR = none() ReachL = 0.0 ReachR = 0.0 Droop = 0.0 Flap = 0.0 Face = calm() }
 }
 
+/// The same body in another place of the scene, so that many can stand side by side.
+fn guise(m Model, role usize, slot usize) Model {
+    var g = m
+    const r = m.Roles[role]
+    const who usize = 1 if r.Long else 0
+    g.Bodies[who] = r.Body
+    g.Coats[who] = r.Coat
+    g.Creams[who] = r.Cream
+    g.Slots[who] = slot
+    if r.Iris > 0 { g.Pieces[3 if r.Long else 2] = r.Iris }
+    if r.Brow > 0 {
+        g.Pieces[1] = r.Brow
+        g.Bushy = 1.0
+    }
+    g
+}
+
 /// Where a body and all that belongs to it stand.
 fn frameOf(p Pose) web.Rigid {
     const tall = math.Clamp(p.Tall, 0.45, 1.7)
-    const thin = 1.0 / math.Root(tall)
-    const base = web.Join(web.Moved(p.At), web.Join(web.Turned(p.Lean.X, p.Yaw, p.Lean.Z), spread(thin, tall, thin)))
+    const thin = p.Wide / math.Root(tall)
+    const base = web.Join(web.Moved(p.At), web.Join(web.Turned(p.Lean.X, p.Yaw, p.Lean.Z), spread(thin * p.Size, tall * p.Size, thin * p.Size)))
     if p.Roll == 0.0 return base
     web.Join(base, web.Hinge(at(0.0, 0.40, 0.0), p.Roll, 0.0, 0.0))
 }
@@ -341,14 +447,15 @@ fn shoulder(p Pose, k f64) math.Vec3 { web.Apply(frameOf(p), at(k * 0.355, 0.300
 /// Shows a body with its ears. A long ear is soft: each part comes later than the one below it.
 fn wearing(&s web.Scene, m Model, she bool, body web.Rigid, base web.Rigid, p Pose) void {
     const who usize = 1 if she else 0
-    var a = s.Actors[who]
+    const slot = m.Slots[who]
+    var a = s.Actors[slot]
     web.Bend(&a, 0, body)
     web.Bend(&a, 7, base)
     var i usize = 0
     while i < 2 {
         const k = 1.0 if i == 0 else -1.0
         const first usize = 1 if i == 0 else 4
-        const seed = web.Count(who) * 1.7 + web.Count(i) * 0.9
+        const seed = web.Count(slot) * 1.7 + web.Count(i) * 0.9
         // Now and then one ear twitches.
         const c = m.Now / 3.7 + seed * 0.31
         const twitch = 0.22 * bump(0.0, 0.16, (c - math.Floor(c)) * 3.7) * (1.0 - p.Droop)
@@ -377,7 +484,7 @@ fn wearing(&s web.Scene, m Model, she bool, body web.Rigid, base web.Rigid, p Po
     a.Glow = none()
     a.Group = 2 if she else 1
     if !m.Warm { a.Before = a.Bones }
-    s.Actors[who] = a
+    s.Actors[slot] = a
 }
 
 /// Shows a body with its face, and returns where its head is.
@@ -404,16 +511,24 @@ fn pawAt(p Pose, k f64) Paw {
     const base = frameOf(p)
     const goal = p.GoalL if k > 0.0 else p.GoalR
     const share = math.Clamp(p.ReachL if k > 0.0 else p.ReachR, 0.0, 1.0)
-    const rest = web.Apply(base, at(k * 0.122, 0.190, 0.462))
-    var root = web.Apply(base, at(k * 0.200, 0.250, 0.335))
+    const rest = web.Apply(base, math.Between(at(k * 0.122, 0.190, 0.462), at(k * 0.445, 0.225, 0.200), p.Apart))
+    const shoulder = math.Between(at(k * 0.200, 0.250, 0.335), at(k * 0.335, 0.265, 0.190), p.Apart)
+    var root = web.Apply(base, shoulder)
     if share <= 0.0 return Paw { Root = root End = rest }
     // The shoulder wanders to the side that is nearest to the goal.
-    const high = math.Clamp((goal.Y - root.Y) * 0.35, 0.0, 0.16)
-    root = web.Apply(base, math.Between(at(k * 0.200, 0.250, 0.335), at(k * 0.345, 0.295 + high, 0.140), share))
+    const high = math.Clamp((goal.Y - root.Y) * 0.35 / p.Size, 0.0, 0.16)
+    root = web.Apply(base, math.Between(shoulder, at(k * 0.345, 0.295 + high, 0.140), share))
     const line = math.Subtract(goal, root)
     const far = math.Most(math.Length(line), 0.01)
-    const end = math.Add(root, math.Scale(line, math.Least(far, 0.245) / far))
-    Paw { Root = root End = math.Between(rest, end, share) }
+    const end = math.Add(root, math.Scale(line, math.Least(far, 0.245 * p.Size) / far))
+    var tip = math.Between(rest, end, share)
+    if p.Apart > 0.0 {
+        // The one with the beard keeps his paws at its sides.
+        const side = math.Dot(math.Subtract(tip, base.T), base.A) / math.Dot(base.A, base.A)
+        const least = 0.350 * p.Apart
+        if side * k < least { tip = math.Add(tip, math.Scale(base.A, k * least - side)) }
+    }
+    Paw { Root = root End = tip }
 }
 
 struct Paw {
@@ -426,7 +541,7 @@ fn paw(&s web.Scene, m Model, she bool, p Pose, k f64) void {
     const line = math.Subtract(w.End, w.Root)
     const long = math.Most(math.Length(line), 0.01)
     const way = math.LookAlong(math.Scale(line, 1.0 / long))
-    cast(&s, m, m.Pieces[6], web.Rigid { A = math.Scale(way.Side, -0.076) B = math.Scale(way.Up, 0.070) C = math.Scale(way.Ahead, long) T = w.Root }, coatOf(m, she), none())
+    cast(&s, m, m.Pieces[6], web.Rigid { A = math.Scale(way.Side, -0.076 * p.Size) B = math.Scale(way.Up, 0.070 * p.Size) C = math.Scale(way.Ahead, long) T = w.Root }, coatOf(m, she), none())
 }
 
 /// Eyes are never quite still: they jump to another place nearby and rest there.
@@ -442,7 +557,7 @@ fn express(&s web.Scene, m Model, base web.Rigid, she bool, f Face) void {
     const who usize = 1 if she else 0
     const plain = at(1.0, 1.0, 1.0)
     const eye = m.Eyes[who]
-    const seed i32 = 10 if she else 0
+    const seed = math.Whole(web.Count(m.Slots[who])) * 10
     const joy = math.Clamp(f.Joy, 0.0, 1.0)
     const lookX = math.Clamp(f.LookX + 0.16 * dart(m.Now, seed), -1.1, 1.1)
     const lookY = math.Clamp(f.LookY + 0.12 * dart(m.Now, seed + 3), -1.1, 1.1)
@@ -476,7 +591,7 @@ fn express(&s web.Scene, m Model, base web.Rigid, she bool, f Face) void {
         const tilt = -k * 0.30 * f.Sad * (1.0 - 0.6 * shut)
         cast(&s, m, m.Pieces[5], web.Join(cover, web.Join(web.TurnZ(tilt), web.TurnX(-upper))), coatOf(m, she), none())
         cast(&s, m, m.Pieces[4], web.Join(cover, web.Join(web.TurnZ(3.14159265), web.TurnX(lower))), coatOf(m, she), none())
-        const brow = math.Smooth(0.10, 0.30, math.Most(math.Magnitude(f.Sad), f.Brow - 0.2))
+        const brow = math.Most(math.Smooth(0.10, 0.30, math.Most(math.Magnitude(f.Sad), f.Brow - 0.2)), m.Bushy)
         if brow > 0.02 {
             const y = eye.Y + 0.150 + 0.022 * f.Brow
             cast(&s, m, m.Pieces[1], web.Join(base, web.Join(web.Moved(at(k * (eye.X - 0.008), y, eye.Z - 0.048)), web.Join(web.Turned(-0.48, k * 0.34, -k * 0.50 * f.Sad), web.Grown(brow)))), plain, none())

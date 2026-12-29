@@ -1,0 +1,458 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The lighter scenes: he learns to steer, the little light steals a bun, and the shadow tries to sing.
+
+/// He may hold the helm. The boat goes round, and round again.
+/// He sees where she is, and wants to go there at once. The old one knows how that ends.
+fn helm(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const rough = 0.30
+    s.Waves = rough
+    // One clock for the three shots.
+    const v = u + [0.0, 3.8, 7.2][web.Place(f64.From(shot))]
+    const pull = math.Smooth(1.5, 4.6, v)
+    const stop = bump(4.5, 5.2, v)
+    const home = math.Smooth(9.0, 11.6, v)
+    // The mountain lies at a little more than half a turn. The boat comes round to it, is held, and is let go to the other side.
+    const b = afloat(0.0, 0.0, 1.55 + 1.52 * pull + 0.05 * stop - 0.80 * home, t, rough)
+    const seat = heSits()
+    var he = aboard(b, seat.X, seat.Y, seat.Z, 0.0)
+    var old = aboard(b, -0.34, 0.0, 0.10, 2.9)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    old.Droop = 0.22
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    const eyeToEye = math.Smooth(5.0, 5.7, v)
+    he.Yaw = web.Mix(b.Yaw + 0.55 * (1.0 - pull), toward(he, old), eyeToEye)
+    old.Yaw = web.Mix(b.Yaw + 0.5, toward(old, he), math.Smooth(3.4, 4.2, v))
+    he.Face = tender()
+    feel(&he, firm(), 1.3, v)
+    he.Tall += 0.06 * math.Smooth(1.3, 1.9, v) * (1.0 - math.Smooth(8.0, 8.8, v))
+    he.Lean.X += 0.12 * pull * (1.0 - eyeToEye) - 0.16 * stop
+    old.Lean.X -= 0.05 * stop
+    // His gold light lies on both sides of the hull and draws it round. The blue one of the old one holds it.
+    const gives = math.Smooth(1.3, 1.9, v) * (1.0 - math.Smooth(4.6, 5.0, v)) + 0.8 * bump(6.3, 8.0, v)
+    const holds = math.Smooth(4.3, 4.7, v) * (1.0 - math.Smooth(9.6, 10.6, v))
+    const body = frameOf(he)
+    paws(&he, body, at(0.42, 0.52, 0.44), at(-0.42, 0.52, 0.44), math.Clamp(gives, 0.0, 1.0))
+    const his_ = frameOf(old)
+    paws(&old, his_, at(0.52, 0.52, 0.28), at(-0.52, 0.52, 0.28), holds)
+    old.Face = curious()
+    feel(&old, sorry(), 4.4, v)
+    // He tries once more. The old one shakes his head, slowly: not alone.
+    if v > 6.2 { feel(&he, sorry(), 6.2, v) }
+    old.Head.Y += 0.20 * math.Sine((v - 6.6) * 4.4) * math.Smooth(6.6, 6.9, v) * (1.0 - math.Smooth(8.0, 8.4, v))
+    he.Droop = 0.80 * math.Smooth(7.9, 8.8, v)
+    he.Head.X += 0.16 * math.Smooth(7.9, 8.8, v) * (1.0 - math.Smooth(9.6, 10.4, v))
+    he.Face.LookY = -0.5 * math.Smooth(7.9, 8.6, v) * (1.0 - math.Smooth(9.4, 10.0, v))
+    if v > 8.6 { feel(&old, tender(), 8.6, v) }
+    old.Head.X += 0.16 * bump(9.0, 9.9, v)
+    talk(&old, 8.7, 9.9, v, 0.6)
+    var it = Spark { At = web.Apply(headOf(he), at(-0.50, 0.62 + 0.02 * math.Sine(t * 2.4), 0.02)) Yaw = he.Yaw Power = 0.34 Size = 0.92 Mouth = 2 Sad = 0.4 + 0.4 * math.Smooth(8.0, 8.8, v) }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.6 }
+    if shot == 0 {
+        // From behind him: a cold light far over the sea, and the bow that comes round to it.
+        lens.Eye = web.Apply(b.Frame, at(1.30, 1.72, -4.05 + 0.08 * u))
+        lens.To = web.Apply(b.Frame, at(0.42, 0.62, 3.0))
+        lens.Zoom = 2.5
+    }
+    if shot == 1 {
+        // The boat stands still in the middle of a wave.
+        lens.Eye = web.Apply(b.Frame, at(2.62, 1.30, -0.04 - 0.04 * u))
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.62, -0.72))
+        lens.Zoom = 2.3
+    }
+    if shot == 2 {
+        lens.Eye = web.Apply(b.Frame, at(2.70, 1.24, -0.62 - 0.05 * u))
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.58, -0.66))
+        lens.Zoom = 2.55
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.012 + 0.03 * stop)
+    boat(&s, m, b, Load { Lamp = 0.9 }, t)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+    for k in [-1.0, 1.0] {
+        for n in [0.0, 1.0, 2.0] {
+            const spot = web.Apply(b.Frame, at((1.12 - 0.12 * n) * k, 0.46, -0.9 + 0.95 * n))
+            charm(&s, spot, 0.20, hisLight(), t + n, gives)
+            charm(&s, spot, 0.24, oldLight(), t + 3.0 * n + 1.0, holds)
+        }
+    }
+    peak(&s, m, t)
+    stars(&s, m, t)
+}
+
+/// A place on the sky, for eyes that look up. Both are angles.
+fn heaven(eye math.Vec3, x f64, y f64) math.Vec3 {
+    const a = 0.42 - x
+    const up = 0.72 + y
+    math.Add(eye, math.Scale(at(math.Sine(a) * math.Cosine(up), math.Sine(up), math.Cosine(a) * math.Cosine(up)), 300.0))
+}
+
+/// The outline of her: a round body and two long ears, as one line. `u` goes from zero to one.
+fn herLine(u f64) math.Vec3 {
+    if u < 0.62 {
+        const a = 0.50 + (6.2832 - 1.0) * u / 0.62
+        return at(math.Sine(a) * 0.150, -0.055 + math.Cosine(a) * 0.125, 0.0)
+    }
+    // From one side of the head to the other over both ears.
+    const v = (u - 0.62) / 0.38
+    const side = -1.0 if v < 0.5 else 1.0
+    const w = v * 2.0 if v < 0.5 else v * 2.0 - 1.0
+    const a = -2.75 + 5.5 * w
+    at(side * 0.052 + math.Sine(a) * 0.028 + side * 0.02 * math.Cosine(a), 0.155 + math.Cosine(a) * 0.095, 0.0)
+}
+
+fn skyward(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const rough = 0.14
+    s.Waves = rough
+    const b = afloat(0.0, 0.0, 0.3, t, rough)
+    var he = aboard(b, -0.06, 0.0, 0.08, 0.0)
+    var old = aboard(b, 0.0, 0.0, -1.14, 0.0)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    he.Lean.X = -0.26
+    old.Lean.X = -0.22
+    he.Head.X = -0.24
+    old.Head.X = -0.20
+    he.Face = curious()
+    he.Face.LookY = 0.5
+    old.Face = tender()
+    old.Face.LookY = 0.3
+    var it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.30, t)
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.6 }
+    if shot == 0 {
+        // On their backs in the boat. The old one shows him how to draw with the stars.
+        const mine = frameOf(old)
+        const c = math.Smooth(1.2, 1.8, u) * (1.0 - math.Smooth(6.4, 7.2, u))
+        paws(&old, mine, at(0.52 + 0.14 * math.Sine(u * 2.4), 1.05 + 0.12 * math.Cosine(u * 2.4), 0.30), at(-0.40, 0.25, 0.35), c)
+        talk(&old, 1.6, 3.0, u, 0.6)
+        glance(&he, -0.5, 0.5, 1.6, u)
+        glance(&he, 0.0, 0.7, 3.2, u)
+        lens.Eye = web.Apply(b.Frame, at(0.62 - 0.03 * u, 2.45 - 0.03 * u, 2.35))
+        lens.To = web.Apply(b.Frame, at(-0.03, 0.50, -0.45))
+        lens.Zoom = 2.3
+    }
+    if shot == 1 {
+        lens.Eye = at(0.0, 1.6, 0.0)
+        s.Eye = lens.Eye
+        const eye = lens.Eye
+        lens.To = heaven(eye, 0.0, 0.035 + 0.004 * u)
+        lens.Zoom = 3.1 + 0.03 * u
+    }
+    if shot == 2 {
+        // It is she. He looks for a long time.
+        he.Face = tender()
+        he.Face.LookY = 0.6
+        he.Face.Wet = 0.85
+        feel(&he, happy(), 2.6, u)
+        he.Face.Wet = 0.85
+        he.Head.Z = 0.16 * math.Smooth(1.2, 2.4, u)
+        const mine = frameOf(he)
+        paws(&he, mine, at(0.20, 0.98 + 0.02 * math.Sine(t * 1.3), 0.48), at(-0.22, 0.28, 0.45), math.Smooth(0.6, 1.6, u) * (1.0 - math.Smooth(4.6, 5.6, u)))
+        const sleep = math.Smooth(5.4, 7.0, u)
+        he.Face.Lid = math.Most(he.Face.Lid, sleep)
+        he.Lean.Z = 0.20 * sleep
+        glance(&old, 0.0, -0.6, 3.4, u)
+        lens.Eye = web.Apply(b.Frame, at(0.72 - 0.02 * u, 1.35, 2.20))
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.62, -0.30))
+        lens.Zoom = 2.9
+    }
+    if shot != 2 || u < 5.0 { blink(&he.Face, t, 0.1) }
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.010)
+    stars(&s, m, t)
+    if shot == 1 || shot == 2 && u < 1.6 {
+        // It stays on the sky while the camera comes back down.
+        const v_ = 9.4 if shot == 2 else u
+        const eye = s.Eye
+        // Dot after dot the line grows, and the large stars wake up on it.
+        s.Group = 12
+        var i i32 = 0
+        while i < 150 {
+            const part = f64.From(i) / 150.0
+            const lit = math.Smooth(0.8 + 5.0 * part, 1.2 + 5.0 * part, v_)
+            const big = i % 10 == 0
+            i += 1
+            if lit <= 0.0 { continue }
+            const p = herLine(part)
+            const place = heaven(eye, p.X, p.Y)
+            const size = 1.15 + 0.35 * math.Sine(t * 2.0 + f64.From(i)) if big else 0.52
+            still(&s, m.Dot, web.Join(web.Moved(place), web.Grown(size * lit)), none(), math.Scale(at(0.90, 1.0, 1.25), 9.0 * lit if big else 6.0 * lit))
+        }
+        const seen = spring(6.2, 6.8, v_)
+        const wink = 1.0 - 0.92 * bump(7.6, 8.3, v_)
+        for k in [-1.0, 1.0] {
+            const place = heaven(eye, 0.050 * k, -0.035)
+            if seen > 0.0 { still(&s, m.Dot, web.Join(web.Moved(place), web.Join(web.TurnY(0.42), spread(3.0 * seen, 4.0 * seen * (wink if k > 0.0 else 1.0), 1.0))), none(), at(7.0, 7.8, 9.5)) }
+        }
+        // One star falls.
+        const fall = v_ - 7.0
+        if fall > 0.0 && fall < 1.1 {
+            var n i32 = 0
+            while n < 24 {
+                const back = f64.From(n) * 0.011
+                still(&s, m.Dot, web.Join(web.Moved(heaven(eye, -0.34 + 0.55 * (fall - back), 0.26 - 0.16 * (fall - back))), web.Grown(0.85 - 0.032 * f64.From(n))), none(), math.Scale(at(1.0, 1.0, 1.1), 8.0 * (1.0 - fall / 1.1)))
+                n += 1
+            }
+        }
+    }
+    boat(&s, m, b, Load { Lamp = 0.4 Sail = false Front = false }, t)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+}
+
+/// A bright day.
+fn noon(&s web.Scene, t f64) void {
+    daybreak(&s, t, 1.0)
+    s.Sun = math.Unit(at(0.52, 0.66, -0.55))
+    s.Sunlight = 1.0
+    s.Exposure = -5.4
+    s.Mist = at(0.56, 0.70, 0.84)
+    s.Thick = 0.0022
+    s.Shafts = 0.3
+    s.Shade = at(-0.02, 0.0, 0.05)
+    s.Glare = at(0.03, 0.01, -0.02)
+    s.Air = at(0.50, 0.58, 0.68)
+    s.Deep = at(0.010, 0.130, 0.150)
+}
+
+/// She teaches the shadow a song. It has never made a soft sound before.
+fn lesson(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    night(&s, 0, t, u)
+    s.Exposure = -4.9
+    const yaw = hallYaw()
+    var g = Gloom { At = inHall(1.98, 0.0, 1.05) Out = 0.63 Size = 0.60 Yaw = yaw - 1.15 Lean = 0.42 Tilt = 0.10 EyeL = 0.60 EyeR = 0.60 Squint = -0.80 Speed = 0.0 Rim = 0.9 }
+    var she = resting(inHall(0.16, 0.0, 0.42), yaw + 1.18)
+    she.Face = tender()
+    breathe(&she, t, 0.3)
+    var lens = Lens { Eye = inHall(0.55, 0.84, 4.30) To = inHall(1.05, 0.70, 0.7) Zoom = 2.9 Roll = 0.0 Cold = 0.9 }
+    var boom f64 = 0.0
+    if shot == 0 {
+        // She sings, and it leans closer. Then it tries.
+        const hers = math.Smooth(0.4, 1.0, u) * (1.0 - math.Smooth(4.0, 4.4, u))
+        she.Lean.Z = 0.08 * math.Sine(t * 2.4) * hers
+        she.Head.Z = 0.10 * math.Sine(t * 2.4) * hers
+        she.Face.Lid = 0.7 * hers
+        if hers > 0.5 && math.Sine(t * 4.8) > -0.3 { she.Face.Mouth = 4 }
+        g.Tilt = 0.10 + 0.22 * math.Sine(t * 1.2) * hers
+        g.Lean = 0.42 + 0.14 * math.Smooth(1.0, 2.6, u)
+        glance(&she, 0.5, 0.3, 4.4, u)
+        // It takes a breath as if it wanted to blow out the moon.
+        const breath = math.Smooth(5.0, 6.4, u) * (1.0 - math.Smooth(6.4, 6.55, u))
+        boom = bump(6.4, 7.6, u)
+        g.Out = 0.63 + 0.16 * breath - 0.10 * boom
+        g.Lean = g.Lean - 0.45 * breath + 0.55 * boom
+        g.EyeL = 0.60 - 0.52 * math.Most(breath * 0.8, boom)
+        g.EyeR = g.EyeL
+        feel(&she, amazed(), 6.45, u)
+        she.Flap = -1.2 * boom
+        she.Lean.X = -0.32 * boom
+        she.Tall -= 0.10 * boom
+    }
+    if shot == 1 {
+        // A stone falls from the ceiling. Both look at it. Both look at each other.
+        const land = u > 1.0
+        const thud = bump(1.0, 1.5, u)
+        she.Face = amazed()
+        she.Face.LookY = 0.8 if not_(land) else -0.5
+        she.At.Y += 0.12 * thud
+        g.At.Y += 0.10 * thud
+        g.EyeL = 0.95
+        g.EyeR = 0.95
+        g.Tilt = 0.0
+        const shy = math.Smooth(2.4, 3.2, u) * (1.0 - math.Smooth(6.0, 6.8, u))
+        g.Out = 0.63 - 0.17 * shy
+        g.Lean = 0.42 + 0.20 * shy
+        g.EyeL = 0.95 - 0.60 * shy
+        g.EyeR = g.EyeL
+        g.Yaw = yaw - 1.15 + 1.1 * shy
+        if u > 4.0 {
+            she.Face = laughing()
+            she.Tall += 0.06 * math.Magnitude(math.Sine(u * 7.5))
+            she.Head.X = -0.10
+        }
+        if u > 6.2 {
+            g.EyeL = 0.34
+            g.EyeR = 0.34
+            g.At.Y += 0.05 * math.Magnitude(math.Sine(u * 6.0))
+        }
+        const drop = math.Clamp(u / 1.0, 0.0, 1.0)
+        const y = 3.6 - 3.35 * drop * drop
+        s.Group = 9
+        still(&s, m.Shapes[7], web.Join(web.Moved(inHall(1.02, y, 1.05)), web.Join(web.Turned(3.14159 - 0.5 * math.Smooth(1.0, 1.2, u), 0.4, 0.0), spread(0.14, 0.42, 0.14))), at(0.20, 0.22, 0.34), none())
+        dusts(&s, inHall(1.02, 0.05, 1.05), u - 1.0)
+        lens.To = inHall(1.05, 0.78, 0.7)
+        lens.Zoom = 2.7
+    }
+    if shot == 2 {
+        // Again, very softly. Two voices now.
+        const hum = math.Smooth(0.8, 1.6, u)
+        g.EyeL = 0.34
+        g.EyeR = 0.34
+        g.Tilt = 0.17 * math.Sine(t * 1.2) * hum
+        g.At.Y += 0.03 * math.Sine(t * 2.4) * hum
+        g.Lean = 0.50
+        she.Head.Z = 0.12 * math.Sine(t * 1.2) * hum
+        she.Lean.Z = 0.07 * math.Sine(t * 1.2) * hum
+        she.Face = happy()
+        she.Face.Lid = 0.9 * math.Smooth(2.4, 3.2, u)
+        if math.Sine(t * 2.4) > -0.2 { she.Face.Mouth = 4 }
+        const k = math.Smooth(0.0, 9.0, u)
+        lens.Eye = inHall(web.Mix(0.75, 0.55, k), web.Mix(0.84, 1.10, k), web.Mix(4.15, 4.55, k))
+        lens.Zoom = web.Mix(3.1, 2.2, k)
+    }
+    blink(&she.Face, t, 0.55)
+    discard loom(&s, m, g, t)
+    veil(&s, g, t)
+    discard act(&s, m, true, she)
+    petalOn(&s, m, g, t, 1.0, 0.0, 3.2, 1.5)
+    if boom > 0.0 {
+        s.Group = 13
+        var i i32 = 0
+        while i < 60 {
+            const age = u - 6.4 - 0.4 * web.Hash(i, 841)
+            i += 1
+            if age < 0.0 { continue }
+            web.Blow(&s, inHall(-1.5 + 4.6 * web.Hash(i, 842), 3.0 - 1.1 * age * age, -0.8 + 2.4 * web.Hash(i, 843)), at(0.30, 0.34, 0.55), 0.30 * math.Clamp(1.4 - age, 0.0, 1.0), 0.03 + 0.05 * web.Hash(i, 844), 0, f64.From(i))
+        }
+    }
+    hall_(&s, m)
+    cage(&s, m, t)
+    motes(&s, t)
+    aimAt(&s, lens, t, 0.02 + 0.10 * boom)
+}
+
+fn not_(v bool) bool { v == false }
+
+/// Dust around something that has just hit the ground.
+fn dusts(&s web.Scene, middle math.Vec3, age f64) void {
+    if age < 0.0 || age > 2.2 { return }
+    s.Group = 13
+    var i i32 = 0
+    while i < 34 {
+        const a = f64.From(i) * 0.7391
+        const r = (0.25 + 0.6 * web.Hash(i, 851)) * (1.0 - math.Exponential(-age * 2.6))
+        web.Blow(&s, math.Add(middle, at(math.Sine(a) * r, 0.05 + 0.25 * web.Hash(i, 852) * age, math.Cosine(a) * r)), at(0.32, 0.36, 0.58), 0.22 * (1.0 - age / 2.2), 0.08 + 0.12 * age, 0, a)
+        i += 1
+    }
+}
+
+/// The village makes the boats ready.
+fn ready(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    daybreak(&s, t, 0.04)
+    s.Sun = math.Unit(at(-0.52, 0.40, -0.56))
+    s.Sunlight = 0.16
+    s.Mist = at(0.030, 0.036, 0.070)
+    s.Air = at(0.035, 0.042, 0.065)
+    const rough = s.Waves
+    var lens = Lens { Eye = none() To = none() Zoom = 2.0 Roll = 0.0 Cold = 0.2 }
+    const b = afloat(berth().X, berth().Z, 0.0, t, rough)
+    const c = afloat(-2.30, -3.6, 0.0, t, rough)
+    if shot == 0 {
+        // From paw to paw the lanterns go out to the boats.
+        const role = [6, 2, 3, 7, 5, 4, 1]
+        var i usize = 0
+        while i < 7 {
+            const n = web.Count(i)
+            const who = web.Place(f64.From(role[i]))
+            var p = stood(who, (0.40 if who == 1 || who == 5 else 0.52) if i % 2 == 0 else -0.45, -3.4 + 1.22 * n, -1.2 if i % 2 == 0 else 1.2)
+            breathe(&p, t, n * 0.21)
+            p.Face = firm()
+            if i % 3 == 1 { p.Face = happy() }
+            // A lantern comes by once in two seconds.
+            const phase = u * 0.5 + n * 0.143
+            const pass = math.Sine((phase - math.Floor(phase)) * 3.14159)
+            p.Yaw += (0.6 if i % 2 == 0 else -0.6) * math.Cosine((phase - math.Floor(phase)) * 3.14159)
+            p.Tall += 0.05 * pass
+            const mine = frameOf(p)
+            paws(&p, mine, at(0.22, 0.62 + 0.14 * pass, 0.58), at(-0.22, 0.62 + 0.14 * pass, 0.58), 0.4 + 0.6 * pass)
+            blink(&p.Face, t, 0.17 * n)
+            discard villager(&s, m, Folk { Role = who Slot = 4 + i Wears = [1, 1, 0, 2, 4, 1, 4][i] Cloth = [at(0.80, 0.56, 0.18), at(0.75, 0.30, 0.36), at(1.0, 1.0, 1.0), at(0.22, 0.30, 0.42), at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50), at(1.0, 1.0, 1.0)][i] }, p)
+            i += 1
+        }
+        i = 0
+        while i < 4 {
+            const c_ = u * 0.0715 + web.Count(i) * 0.25
+            const v = c_ - math.Floor(c_)
+            const z = 4.6 - 8.6 * v
+            const step = (z + 3.4) / 1.22
+            const x = 0.05 + 0.18 * math.Cosine(step * 3.14159)
+            lantern(&s, m, web.Join(web.Moved(at(x, 2.42 + 0.08 * math.Magnitude(math.Sine(step * 3.14159)), z)), web.Join(web.Turned(0.0, 0.0, 0.10 * math.Sine(t * 3.0 + web.Count(i))), web.Grown(0.85))), 1.0, 2.6, t)
+            charm(&s, at(x, 2.20 + 0.08 * math.Magnitude(math.Sine(step * 3.14159)), z), 0.20, hisLight() if i % 2 == 0 else oldLight(), t, 1.0)
+            i += 1
+        }
+        lens.Eye = at(0.22 - 0.03 * u, 3.15, -8.3 + 0.10 * u)
+        lens.To = at(0.0, 1.05, -0.6)
+        lens.Zoom = 2.05
+        boat(&s, m, b, Load { Lamp = 1.0 }, t)
+        boat(&s, m, c, Load { Lamp = 1.0 }, t)
+    }
+    if shot == 1 {
+        // The mother of the little ones ties a scarf around him. It is cold out there.
+        var he = stood(0, 0.10, 0.0, 2.75)
+        he.Size = 1.0
+        var she = stood(2, -0.88, -0.45, 1.05)
+        breathe(&he, t, 0.1)
+        breathe(&she, t, 0.6)
+        const wrap = math.Smooth(1.0, 2.8, u)
+        const floor = he.At
+        // The scarf comes open as a ring and slides under him while he is in the air. He lands in it.
+        const leap = math.Clamp((u - 1.5) / 0.75, 0.0, 1.0)
+        he.At.Y += 2.3 * leap * (1.0 - leap)
+        he.Tall += 0.10 * bump(1.2, 1.5, u) * -1.0 + 0.12 * bump(1.5, 2.2, u)
+        he.Flap = 0.6 * bump(1.5, 2.2, u)
+        const under = math.Smooth(1.62, 1.95, u)
+        const open = web.Mix(0.62, 1.30, math.Smooth(1.60, 1.90, u))
+        const mine = frameOf(he)
+        const mothers = frameOf(she)
+        const shown = math.Between(at(-0.38, 0.635 + web.Mix(0.16 + 0.02 * math.Sine(t * 2.4), 0.07, math.Smooth(1.1, 1.6, u)), -1.05), math.Add(floor, at(0.0, 0.07, 0.0)), under)
+        paws(&she, mothers, at(0.34 + 0.10 * math.Sine(u * 4.0), 0.56, 0.42), at(-0.34 + 0.10 * math.Sine(u * 4.0), 0.56, 0.42), math.Smooth(0.2, 0.9, u) * (1.0 - math.Smooth(3.6, 4.2, u)))
+        she.Face = tender()
+        feel(&she, happy(), 4.4, u)
+        he.Face = curious()
+        glance(&he, 0.0, -0.8, 1.2, u)
+        glance(&he, -0.7, 0.1, 3.4, u)
+        feel(&he, happy(), 4.2, u)
+        he.Tall += 0.09 * bump(2.8, 3.4, u)
+        // He turns to the sea, where the mountain is.
+        const turn = math.Smooth(5.6, 6.4, u)
+        he.Yaw = 2.75 + 0.45 * turn
+        if u > 6.0 { feel(&he, firm(), 6.0, u) }
+        // Then it closes around him and climbs to its place.
+        const close = math.Smooth(2.3, 3.0, u)
+        const wide = web.Mix(open, 1.08, close)
+        const ring = math.Between(shown, web.Apply(mine, at(0.0, 0.17, 0.0)), close)
+        cast(&s, m, m.Props[29], web.Join(web.Moved(ring), web.Join(web.TurnY(he.Yaw + 3.0 * (1.0 - wrap)), web.Join(spread(wide, 1.08, wide), web.Moved(at(0.0, -0.279, 0.0))))), scarfOf(), none())
+        magic(&s, she, ring, web.Mix(0.40, 0.46, wrap), at(1.9, 0.75, 0.70), t, math.Smooth(0.2, 0.9, u) * (1.0 - math.Smooth(3.4, 4.2, u)))
+        blink(&he.Face, t, 0.1)
+        blink(&she.Face, t, 0.5)
+        const his = act(&s, m, false, he)
+        token(&s, torn(m), wear(his, he, t))
+        discard villager(&s, m, Folk { Role = 2 Slot = 4 Wears = 1 Cloth = at(0.75, 0.30, 0.36) }, she)
+        shining(&s, m, lampOn(wear(his, he, t), he.Yaw, 0.55, t), t)
+        lens.Eye = at(0.55 - 0.03 * u, 1.50, -3.4)
+        lens.To = at(-0.28, 1.12, -0.1)
+        lens.Zoom = 2.6
+        boat(&s, m, c, Load { Lamp = 1.0 }, t)
+    }
+    aimAt(&s, lens, t, 0.013)
+    village(&s, m, t, 2.4)
+    stars(&s, m, t)
+}
+
+/// The color of his scarf.
+fn scarfOf() math.Vec3 { at(0.74, 0.15, 0.13) }

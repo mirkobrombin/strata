@@ -19,6 +19,10 @@ struct Call {
     Shake f64
     Breath f64
     Rough f64
+    /// How long the mouth is: 1 for the small ones, less for a mouth whose places lie lower.
+    Mouth f64 = 1.0
+    /// How much the whole chest hums with it.
+    Chest f64 = 0.0
 }
 
 /// A smooth way through six places.
@@ -68,9 +72,9 @@ fn voiced(&w Tape, which i32, c Call) void {
                 air_ = air_ * (0.6 + 0.8 * beat)
             }
             // The mouth is a third as long as the one of a child, so all of its places lie high.
-            way[0] = stepOf(web.Mix(760.0, 1750.0, open) + 0.25 * tone)
-            way[1] = stepOf(web.Mix(2100.0, 3500.0, open))
-            way[2] = stepOf(web.Mix(4700.0, 5900.0, open))
+            way[0] = stepOf(web.Mix(760.0, 1750.0, open) * c.Mouth + 0.25 * tone)
+            way[1] = stepOf(web.Mix(2100.0, 3500.0, open) * c.Mouth)
+            way[2] = stepOf(web.Mix(4700.0, 5900.0, open) * c.Mouth)
         }
         x += tone / rate()
         const h = hiss(i, 41 + which)
@@ -78,6 +82,7 @@ fn voiced(&w Tape, which i32, c Call) void {
         var source = wave(&w, 0, x) + air_ * soft
         if c.Rough > 0.0 { source = source * (1.0 - c.Rough * (0.5 + 0.5 * turnOf(x * 0.5 + 0.3 * turnOf(t * 61.0)))) }
         var sum = 0.24 * source
+        if c.Chest > 0.0 { sum += c.Chest * (turnOf(x) + 0.5 * turnOf(x * 2.0 + 0.2)) }
         var k usize = 0
         while k < 3 {
             low[k] = low[k] + way[k] * mid[k]
@@ -90,6 +95,25 @@ fn voiced(&w Tape, which i32, c Call) void {
         i += 1
     }
     keep(&w, which, c.Seconds)
+}
+
+/// The voices of those who are not small. The old one speaks from deep in his chest and takes his time: 88 asks, 89 answers, 90 laughs, 91 hums,
+/// 92 sighs and 93 is a short word. 94 is the one who keeps the inn, round and singing, and 95 the baker, quick and through the nose.
+fn grown(&w Tape, which i32) void {
+    if which == 88 { voiced(&w, 88, Call { Seconds = 1.45 Tone = [104.0, 122.0, 112.0, 126.0, 150.0, 172.0] Open = [0.05, 0.45, 0.20, 0.55, 0.70, 0.30] Loud = [0.35, 0.95, 0.80, 0.95, 1.0, 0.15] Beats = 3.0 Fall = -0.08 Leap = 0.06 Purr = 0.16 Shake = 0.012 Breath = 0.16 Rough = 0.22 Mouth = 0.44 Chest = 0.55 }) }
+    if which == 89 { voiced(&w, 89, Call { Seconds = 1.65 Tone = [142.0, 128.0, 134.0, 116.0, 104.0, 86.0] Open = [0.20, 0.60, 0.25, 0.65, 0.35, 0.05] Loud = [0.60, 1.0, 0.85, 0.95, 0.80, 0.15] Beats = 4.0 Fall = 0.10 Leap = 0.06 Purr = 0.18 Shake = 0.012 Breath = 0.16 Rough = 0.24 Mouth = 0.44 Chest = 0.55 }) }
+    if which == 90 { voiced(&w, 90, Call { Seconds = 1.70 Tone = [128.0, 158.0, 150.0, 138.0, 122.0, 100.0] Open = [0.40, 0.85, 0.80, 0.75, 0.60, 0.30] Loud = [0.60, 1.0, 1.0, 0.85, 0.65, 0.10] Beats = 5.0 Fall = 0.24 Leap = 0.03 Purr = 0.0 Shake = 0.010 Breath = 0.34 Rough = 0.20 Mouth = 0.42 Chest = 0.60 }) }
+    if which == 91 { voiced(&w, 91, Call { Seconds = 1.90 Tone = [98.0, 110.0, 116.0, 110.0, 100.0, 84.0] Open = [0.0, 0.05, 0.10, 0.06, 0.0, 0.0] Loud = [0.40, 0.90, 1.0, 0.85, 0.60, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.12 Shake = 0.016 Breath = 0.10 Rough = 0.16 Mouth = 0.40 Chest = 0.75 }) }
+    if which == 92 { voiced(&w, 92, Call { Seconds = 1.80 Tone = [138.0, 134.0, 122.0, 108.0, 94.0, 80.0] Open = [0.25, 0.45, 0.40, 0.30, 0.20, 0.05] Loud = [0.30, 0.80, 0.70, 0.50, 0.28, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.012 Breath = 0.80 Rough = 0.12 Mouth = 0.44 Chest = 0.40 }) }
+    if which == 93 { voiced(&w, 93, Call { Seconds = 0.62 Tone = [112.0, 126.0, 138.0, 132.0, 118.0, 100.0] Open = [0.05, 0.40, 0.60, 0.45, 0.20, 0.0] Loud = [0.40, 1.0, 1.0, 0.80, 0.45, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.15 Shake = 0.010 Breath = 0.14 Rough = 0.20 Mouth = 0.44 Chest = 0.60 }) }
+    if which == 94 { voiced(&w, 94, Call { Seconds = 1.10 Tone = [270.0, 330.0, 300.0, 380.0, 340.0, 250.0] Open = [0.10, 0.70, 0.35, 0.80, 0.55, 0.10] Loud = [0.50, 1.0, 0.85, 1.0, 0.75, 0.10] Beats = 4.0 Fall = 0.06 Leap = 0.10 Purr = 0.0 Shake = 0.020 Breath = 0.12 Rough = 0.0 Mouth = 0.62 Chest = 0.30 }) }
+    if which == 95 { voiced(&w, 95, Call { Seconds = 0.85 Tone = [360.0, 470.0, 430.0, 520.0, 450.0, 380.0] Open = [0.30, 0.55, 0.30, 0.60, 0.30, 0.20] Loud = [0.70, 1.0, 0.80, 1.0, 0.80, 0.10] Beats = 5.0 Fall = 0.12 Leap = 0.16 Purr = 0.0 Shake = 0.012 Breath = 0.10 Rough = 0.38 Mouth = 0.55 Chest = 0.10 }) }
+}
+
+/// The old one sings a long tone. It starts low in his chest, opens, and swings more the longer he holds it.
+fn sung(&w Tape, which i32, key f64) void {
+    const tone = toneOf(key)
+    voiced(&w, which, Call { Seconds = 4.6 Tone = [tone * 0.975, tone, tone, tone, tone * 0.998, tone * 0.985] Open = [0.20, 0.52, 0.60, 0.52, 0.36, 0.12] Loud = [0.55, 0.95, 1.0, 0.90, 0.72, 0.0] Beats = 0.0 Fall = 0.0 Leap = 0.0 Purr = 0.0 Shake = 0.0085 Breath = 0.17 Rough = 0.07 Mouth = 0.46 Chest = 0.42 })
 }
 
 /// One of them hums a tone of the song. It slides into it, and the tone starts to swing late.

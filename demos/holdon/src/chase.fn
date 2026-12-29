@@ -89,7 +89,7 @@ fn chase(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         he.Lean.X = 1.05 * flat_
         he.At.Y += 0.17 * flat_
         he.Tall -= 0.10 * flat_
-        he.Droop = 0.6 + 0.4 * flat_
+        he.Droop = 0.6 - 0.45 * flat_
         ahead = 76.0 + 2.0 * u
         high = 3.4
         lens.Eye = math.Add(math.Between(trail(d, 0.0), o, 0.45), at(-3.3 + 0.12 * u, 0.62, 1.5))
@@ -169,6 +169,7 @@ fn alone(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const up = math.Smooth(1.0, 2.2, u)
         const long = math.Smooth(2.5, 3.5, u)
         const sob = math.Sine(t * 6.5) * math.Smooth(2.8, 3.8, u)
+        he.Droop = web.Mix(0.15, 1.0, up)
         he.Lean.X = web.Mix(1.05, -0.16, up) + 0.02 * sob
         he.At.Y += 0.17 * (1.0 - up)
         he.Tall = web.Mix(0.88, 0.96, up) + 0.13 * long + 0.022 * sob - 0.05 * bump(0.6, 1.3, u)
@@ -253,18 +254,19 @@ fn alone(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         he.Face = blendFace(he.Face, firm(), rise)
         he.Droop = 1.0 - rise
         const frame = frameOf(he)
-        he.GoalL = math.Between(math.Add(lie, at(-0.02, 0.02, -0.06)), web.Apply(frame, at(0.25, 0.225, 0.60)), lift)
+        he.GoalL = math.Between(math.Add(lie, at(-0.02, 0.02, -0.06)), web.Apply(frame, at(0.27, 0.190, 0.60)), lift)
         he.GoalL = math.Between(he.GoalL, web.Apply(frame, at(0.10, 0.215, 0.54)), heart)
         he.ReachL = take * (1.0 - 0.5 * heart)
         he.GoalR = web.Apply(frame, at(-0.05, 0.205, 0.53))
         he.ReachR = heart * 0.5
         const end = pawAt(he, 1.0)
-        const held = inPaw(math.Add(end.End, web.Aim(web.TurnY(he.Yaw), at(-0.04 * heart, 0.02 - 0.035 * heart, 0.07))), 0.25, 0.10)
+        const held = inPaw(math.Add(end.End, web.Aim(web.TurnY(he.Yaw), at(0.05 - 0.09 * heart, -0.035 - 0.02 * heart, 0.17))), 0.25, 0.10)
         flower = web.Join(web.Moved(lie), web.Turned(1.45, 0.6, 0.0))
         if u > 1.3 {
             const k = math.Smooth(1.3, 1.7, u)
             flower = web.Join(web.Moved(math.Between(lie, held.T, k)), web.Turned(web.Mix(1.45, 0.10, k), web.Mix(0.6, 0.25, k), -0.62 * heart))
         }
+        magic(&s, he, math.Add(flower.T, at(0.0, 0.16, 0.0)), 0.13, hisLight(), t, math.Smooth(0.6, 1.3, u))
         lens.Eye = math.Add(o, at(0.60 - 0.02 * u, 0.50, 2.75 - 0.07 * u))
         lens.To = math.Add(o, at(0.05, 0.42, 0.10))
         lens.Zoom = 2.9
@@ -319,7 +321,10 @@ fn alone(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         if open > 0.0 {
             for k in [-1.0, 1.0] {
                 const eye = at(6.5 + k * 6.2, 38.0, 199.0)
-                cast(&s, m, m.Shapes[6], web.Join(web.Moved(eye), web.Join(web.TurnZ(k * 0.32), spread(34.0, 19.0 * math.Most(open, 0.01), 14.0))), at(1.0, 0.95, 0.80), math.Scale(at(1.6, 1.3, 0.8), open))
+                cast(&s, m, m.Shapes[6], web.Join(web.Moved(eye), web.Join(web.TurnZ(k * 0.32), spread(40.0, 24.0 * math.Most(open, 0.01), 14.0))), none(), math.Scale(at(0.75, 1.25, 1.9), 2.3 * open))
+                // A slit, as a cat has it.
+                cast(&s, m, m.Shapes[6], web.Join(web.Moved(math.Add(eye, at(0.0, 0.0, -2.6))), spread(5.5, 21.0 * math.Most(open, 0.01), 8.0)), at(0.004, 0.004, 0.008), none())
+                web.Blow(&s, math.Add(eye, at(0.0, 0.0, -4.0)), at(0.22, 0.40, 0.70), 0.05 * open, 11.0, 1, 0.0)
             }
         }
     }

@@ -9,13 +9,16 @@ fn shotStart(n usize) f64 {
         0.0, 7.5, 13.0, 17.0, 26.0, 32.0, 38.5, 42.5, 51.0, 54.0, 61.62, 66.38, 73.53, 76.44, 80.6, 90.1, 96.1, 102.1, 112.1, 121.6, 129.04, 152.0, 200.0, 209.0,
         216.0, 222.5, 229.0, 236.5, 245.0, 250.5, 256.5, 266.5, 276.0, 287.56, 298.44, 306.5, 313.5, 321.0, 329.0, 337.0, 342.0, 346.5, 349.0, 353.0, 362.0, 371.0, 380.0
     ]
+    const fourth = web.Place(f64.From(firstShot(4)))
+    if n >= fourth return fourthStart(n - fourth)
+    if n > 46 return thirdStart(n - 47)
     starts[n]
 }
 
 /// The first shot of an episode, and the one after its last.
-fn firstShot(episode i32) i32 { 22 if episode == 2 else 0 }
+fn firstShot(episode i32) i32 { 0 if episode == 1 else 22 if episode == 2 else 47 if episode == 3 else 48 + thirdShots() }
 
-fn lastShot(episode i32) i32 { 46 if episode == 2 else 21 }
+fn lastShot(episode i32) i32 { 21 if episode == 1 else 46 if episode == 2 else 47 + thirdShots() if episode == 3 else firstShot(4) + fourthShots() }
 
 /// Where an episode starts on the clock, and how long it is.
 extern c fn Opens(episode i32) f64 as holdon_opens { shotStart(web.Place(f64.From(firstShot(episode)))) }
@@ -26,7 +29,7 @@ extern c fn Long(episode i32) f64 as holdon_long { shotStart(web.Place(f64.From(
 fn pulse() f64 { 0.47636 }
 
 fn shotAt(time f64) i32 {
-    const episode i32 = 2 if time >= 200.0 else 1
+    const episode i32 = 4 if time >= 3000.0 else 3 if time >= 2000.0 else 2 if time >= 200.0 else 1
     var shot = firstShot(episode)
     while shot < lastShot(episode) - 1 && time >= shotStart(web.Place(f64.From(shot + 1))) { shot += 1 }
     shot
@@ -43,6 +46,8 @@ struct Lens {
     To math.Vec3
     Zoom f64
     Roll f64
+    /// How cold and weak the light beside the camera is, from zero to one. Below zero the time decides.
+    Cold f64 = -1.0
 }
 
 fn aimAt(&s web.Scene, l Lens, now f64, shake f64) void {
@@ -59,7 +64,7 @@ fn aimAt(&s web.Scene, l Lens, now f64, shake f64) void {
     s.Focus = math.Length(math.Subtract(l.To, l.Eye))
     s.Blur = 0.20 * l.Zoom
     // A soft light beside the camera opens the faces, as a white board does on a set.
-    const dark = gloomAt(now) if now < 1000.0 else 0.0
+    const dark = l.Cold if l.Cold >= 0.0 else gloomAt(now) if now < 1000.0 else 0.0
     const gap = math.Clamp(s.Focus, 1.0, 4.5)
     const fill = math.Scale(math.Between(at(1.0, 0.78, 0.58), at(0.36, 0.50, 0.85), dark), web.Mix(1.10, 0.16, dark) * gap * gap)
     const lamp = math.Add(l.Eye, math.Add(math.Scale(s.Frame.Up, 0.7), math.Scale(s.Frame.Side, 0.9)))

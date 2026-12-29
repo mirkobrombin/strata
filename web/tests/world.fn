@@ -219,7 +219,7 @@ test "the tables do not overflow" {
         }
         expect((*s).BoxCount == 1500)
         expect((*s).CopyCount == 600)
-        expect((*s).PuffCount == 700)
+        expect((*s).PuffCount == 1200)
         expect((*s).LightCount == 12)
     }
 }

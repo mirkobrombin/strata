@@ -4,7 +4,7 @@ target linux
 native c one - sha256:13816bfb599b85890c73bae70ebde95f343888d23dc4d7808cd5be0a5f1fca93
 package strata.actors 0.6.0 sha256:a7632eae472bbba2a057956c6e031f274d9660048191c5142ad6430aa53414e8 path ../../actors
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
-package strata.web 0.6.0 sha256:2c4e977bb793421f611073b248982923f2ee3692383d0f1ff4521873c3f78e90 path ../../web
+package strata.web 0.6.0 sha256:0cbdc58d97830992483c34bad94339bf435a5ede33fb24b895d100192437ced1 path ../../web
 edge strata.actors strata.math
 edge strata.one strata.actors
 edge strata.one strata.math

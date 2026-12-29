@@ -3,7 +3,7 @@ root strata.studio 0.6.0
 target linux
 native c studio - sha256:a8f099032afd6a2f64f45763612e8842f6239fcf5eeb8ae7981b1f00c27c1e3c
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../math
-package strata.web 0.6.0 sha256:2c4e977bb793421f611073b248982923f2ee3692383d0f1ff4521873c3f78e90 path ../web
+package strata.web 0.6.0 sha256:0cbdc58d97830992483c34bad94339bf435a5ede33fb24b895d100192437ced1 path ../web
 edge strata.studio strata.math
 edge strata.studio strata.web
 edge strata.web strata.math

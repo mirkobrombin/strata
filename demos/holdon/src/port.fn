@@ -1,0 +1,513 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The harbor and the village on the slope behind it. The bay is open to smaller Z, and the pier runs along X of zero.
+
+fn shoreAt(x f64) f64 { 6.0 - 0.020 * x * x }
+
+/// The ground: the bottom of the sea, a quay, and terraces with houses.
+fn portLand(x f64, z f64) f64 {
+    const d = z - shoreAt(x)
+    if d < 0.0 return 0.62 * math.Smooth(-0.9, 0.0, d) - 2.0 * math.Smooth(0.0, -7.0, d) - 0.12 * math.Smooth(-0.9, 0.0, -d)
+    if d < 6.0 return 0.62 + 0.05 * (web.Fog(x * 0.7 + 40.0, 3.0, z * 0.7 + 40.0) - 0.5)
+    const t = (d - 6.0) / 5.6
+    const n = math.Least(math.Floor(t), 4.0)
+    const k = t - n
+    const street = math.Smooth(3.6, 2.9, math.Magnitude(x))
+    const steps = n + math.Smooth(0.0, 0.34, k)
+    // In the middle a ramp goes up instead of the walls.
+    const even = math.Least(t * math.Smooth(-0.15, 0.30, t), 5.0)
+    0.62 + 1.55 * web.Mix(steps, even, street) + 0.22 * (web.Fog(x * 0.4 + 40.0, 7.0, z * 0.4 + 40.0) - 0.5) + math.Most(0.0, t - 5.0) * 2.6
+}
+
+fn onPort(x f64, z f64) math.Vec3 { at(x, portLand(x, z), z) }
+
+fn sculptShore(&c web.Clay) i32 {
+    const first = c.Count
+    const wide i32 = 200
+    const deep i32 = 150
+    var j i32 = 0
+    while j <= deep {
+        var i i32 = 0
+        while i <= wide {
+            const x = -44.0 + 88.0 * f64.From(i) / f64.From(wide)
+            const z = -14.0 + 66.0 * f64.From(j) / f64.From(deep)
+            const h = portLand(x, z)
+            const n = math.Unit(at(portLand(x - 0.12, z) - portLand(x + 0.12, z), 0.24, portLand(x, z - 0.12) - portLand(x, z + 0.12)))
+            const d = z - shoreAt(x)
+            const steep = math.Smooth(0.86, 0.62, n.Y)
+            const way = math.Smooth(3.1, 2.2, math.Magnitude(x)) if d > 5.0 else 1.0
+            const fog = web.Fog(x * 1.3 + 60.0, 1.0, z * 1.3 + 60.0)
+            const grass = math.Scale(at(0.25, 0.36, 0.105), 0.8 + 0.5 * fog)
+            const earth = math.Scale(at(0.52, 0.41, 0.29), 0.85 + 0.3 * fog)
+            const stone = at(0.36, 0.33, 0.31)
+            const tone = math.Between(math.Between(grass, earth, way), stone, steep)
+            const kind = 11.0 if steep > 0.5 || d < 0.0 else 4.0 if way > 0.5 else 1.0
+            discard web.Spot(&c, at(x, h, z), n, 0.9, made(tone.X, tone.Y, tone.Z, math.Whole(kind)), 0)
+            i += 1
+        }
+        j += 1
+    }
+    j = 0
+    while j < deep {
+        var i i32 = 0
+        while i < wide {
+            const p = first + web.Place(f64.From(j * (wide + 1) + i))
+            const next = web.Place(f64.From(wide + 1))
+            web.Quad(&c, p, p + 1, p + next + 1, p + next, true)
+            i += 1
+        }
+        j += 1
+    }
+    web.Bake(&c)
+}
+
+/// The pier: planks on posts, with a post at each end that is higher.
+fn sculptPier(&c web.Clay) i32 {
+    var z f64 = 6.6
+    var i i32 = 0
+    while z > -7.6 {
+        const k = web.Hash(i, 721)
+        web.Crate(&c, web.Join(web.Moved(at(0.03 * (k - 0.5), 0.600 + 0.012 * k, z)), web.TurnY(0.02 * (k - 0.5))), at(1.16 + 0.05 * k, 0.034, 0.118), made(0.46 + 0.08 * k, 0.33 + 0.05 * k, 0.215, 13), 0.7, 0.95)
+        z -= 0.250
+        i += 1
+    }
+    for x in [-0.86, 0.86] { web.Block(&c, at(x, 0.52, -0.5), at(0.08, 0.06, 7.0), made(0.34, 0.23, 0.15, 13)) }
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        for x in [-1.10, 1.10] {
+            const at_ = 4.4 - 2.9 * n
+            web.Bar(&c, at(x, -2.2, at_), at(x * 1.01, 1.06, at_), 0.105, 0.095, 10, made(0.38, 0.27, 0.18, 12), 1.0)
+            web.Bar(&c, at(x, 0.84, at_), at(x, 0.93, at_), 0.122, 0.122, 10, made(0.62, 0.52, 0.34, 8), 1.0)
+        }
+    }
+    web.Bake(&c)
+}
+
+/// A round house under a hat of straw. The door looks to larger Z.
+fn sculptHut(&c web.Clay) i32 {
+    const lime = made(0.95, 0.90, 0.80, 15)
+    const straw = made(0.66, 0.45, 0.19, 1)
+    const wood = made(0.40, 0.25, 0.14, 13)
+    c.Fray = 0.0
+    web.Limb(&c, 0, lime, at(0.0, 0.30, 0.0), at(0.0, 0.75, 0.0), 1.42, 1.30, 0.0)
+    web.Brick(&c, 0, lime, at(0.0, -1.06, 0.0), at(3.0, 1.0, 3.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Drum(&c, 0, wood, at(0.0, 0.62, 1.20), at(0.0, 0.62, 1.50), 0.62, 0.05, 0.05)
+    web.Drum(&c, 0, made(0.20, 0.42, 0.44, 13), at(0.0, 0.60, 1.42), at(0.0, 0.60, 1.60), 0.50, 0.02, 0.0)
+    web.Carve(&c)
+    web.Drum(&c, 0, made(0.20, 0.42, 0.44, 13), at(0.0, 0.60, 1.30), at(0.0, 0.60, 1.44), 0.52, 0.02, 0.0)
+    web.Ball(&c, 0, made(0.85, 0.60, 0.20, 2), at(0.30, 0.60, 1.47), 0.045, 0.0)
+    for k in [-1.0, 1.0] { web.Drum(&c, 0, wood, at(0.92 * k, 0.98, 0.92), at(1.08 * k, 0.98, 1.08), 0.30, 0.03, 0.02) }
+    // The hat is a ring of straw around a cone, so that it needs no cut.
+    web.Limb(&c, 0, straw, at(0.0, 1.72, 0.0), at(0.10, 2.92, -0.10), 1.36, 0.34, 0.06)
+    web.Ring(&c, 0, straw, at(0.0, 1.62, 0.0), at(0.0, 1.0, 0.0), 1.52, 0.20, 0.10)
+    web.Limb(&c, 0, straw, at(0.10, 2.92, -0.10), at(0.42, 3.50, -0.25), 0.34, 0.09, 0.16)
+    web.Limb(&c, 0, made(0.45, 0.40, 0.37, 11), at(-0.92, 2.0, -0.35), at(-0.95, 3.05, -0.38), 0.21, 0.18, 0.03)
+    web.Sculpt(&c, at(-1.95, -0.08, -1.95), at(1.95, 3.70, 1.95), 0.046)
+    web.Bake(&c)
+}
+
+/// A tall narrow house with timber in its walls and a roof of shingles.
+fn sculptTall(&c web.Clay, wide f64) i32 {
+    const lime = made(0.95, 0.90, 0.80, 15)
+    const wood = made(0.33, 0.20, 0.115, 13)
+    const high = 3.0
+    web.Block(&c, at(0.0, 0.26, 0.0), at(wide + 0.05, 0.30, 1.25), made(0.42, 0.39, 0.36, 11))
+    web.Block(&c, at(0.0, high * 0.5 + 0.2, 0.0), at(wide, high * 0.5 - 0.1, 1.18), lime)
+    // The upper floor stands out over the street.
+    web.Block(&c, at(0.0, 2.35, 0.06), at(wide + 0.10, 0.85, 1.32), lime)
+    for z in [1.0, -1.0] {
+        web.Block(&c, at(0.0, 1.50, 1.40 * z), at(wide + 0.16, 0.075, 0.075), wood)
+        web.Block(&c, at(0.0, 3.16, 1.40 * z), at(wide + 0.16, 0.075, 0.075), wood)
+        for x in [-1.0, -0.36, 0.36, 1.0] {
+            web.Bar(&c, at(x * (wide + 0.08), 1.50, 1.39 * z), at(x * (wide + 0.08), 3.16, 1.39 * z), 0.068, 0.068, 8, wood, 1.0)
+            // Below, in front, the post in the middle stands between the door and the window.
+            const low_ = (0.055 if x > 0.0 else -1.0) if z > 0.0 && math.Magnitude(x) < 0.9 else x
+            web.Bar(&c, at(low_ * wide, 0.42, 1.20 * z), at(low_ * wide, 1.50, 1.20 * z), 0.068, 0.068, 8, wood, 1.0)
+        }
+        for k in [-1.0, 1.0] { web.Bar(&c, at(k * (wide + 0.06), 1.56, 1.40 * z), at(k * wide * 0.40, 1.93 if z > 0.0 else 2.36, 1.40 * z), 0.055, 0.055, 8, wood, 1.0) }
+    }
+    for x in [-1.0, 1.0] { for z in [-0.45, 0.45] { web.Bar(&c, at(x * (wide + 0.11), 1.5, z), at(x * (wide + 0.11), 3.2, z), 0.068, 0.068, 8, wood, 1.0) } }
+    // The roof: rows of shingles that lie over each other, from the eaves to the ridge.
+    const ridge = 3.15 + wide * 1.18
+    for side in [-1.0, 1.0] {
+        var row i32 = 0
+        while row < 9 {
+            const u = f64.From(row) / 9.0
+            const x = side * web.Mix(wide + 0.42, 0.02, u)
+            const y = web.Mix(2.92, ridge, u)
+            var n i32 = 0
+            while n < 11 {
+                const seed = row * 31 + n + (400 if side > 0.0 else 0)
+                const z = -1.70 + 0.34 * (f64.From(n) + (0.5 if row % 2 == 1 else 0.0))
+                const lean = side * -math.Angle(ridge - 2.92, wide + 0.40) + (1.5708 * side)
+                const f = web.Join(web.Moved(at(x, y + 0.02 * web.Hash(seed, 731), z)), web.Turned(0.0, 0.0, -side * (1.5708 - math.Angle(ridge - 2.92, wide + 0.40)) + 0.10 * side))
+                discard lean
+                const tone = 0.75 + 0.5 * web.Hash(seed, 732)
+                web.Crate(&c, f, at(0.27, 0.026, 0.164), made(0.40 * tone, 0.145 * tone, 0.085 * tone, 13), 0.6, 0.95)
+                n += 1
+            }
+            row += 1
+        }
+    }
+    for z in [-1.36, 1.36] {
+        const a = web.Spot(&c, at(-wide - 0.10, 3.10, z), at(0.0, 0.0, 1.0 if z > 0.0 else -1.0), 0.8, lime, 0)
+        discard web.Spot(&c, at(wide + 0.10, 3.10, z), at(0.0, 0.0, 1.0 if z > 0.0 else -1.0), 0.8, lime, 0)
+        discard web.Spot(&c, at(0.0, ridge - 0.05, z), at(0.0, 0.0, 1.0 if z > 0.0 else -1.0), 0.6, lime, 0)
+        web.Trace(&c, a, a + 1, a + 2)
+        web.Trace(&c, a, a + 2, a + 1)
+    }
+    web.Bar(&c, at(0.0, ridge + 0.02, -1.78), at(0.0, ridge + 0.02, 1.78), 0.085, 0.085, 8, made(0.33, 0.13, 0.08, 13), 1.0)
+    web.Block(&c, at(wide * 0.45, ridge - 0.05, -0.6), at(0.20, 0.75, 0.20), made(0.45, 0.40, 0.37, 11))
+    // The door with a stone step, and the frames of the windows.
+    web.Block(&c, at(-wide * 0.42, 0.90, 1.21), at(0.42, 0.62, 0.05), made(0.17, 0.36, 0.40, 13))
+    web.Block(&c, at(-wide * 0.42, 1.55, 1.24), at(0.52, 0.06, 0.09), wood)
+    web.Block(&c, at(-wide * 0.42, 0.10, 1.50), at(0.60, 0.16, 0.30), made(0.45, 0.42, 0.40, 11))
+    // The window beside the door has a frame and four panes.
+    const low = wide * 0.42
+    for y in [0.70, 1.30] { web.Block(&c, at(low, y, 1.21), at(0.36, 0.030, 0.045), wood) }
+    for k in [-1.0, 1.0] { web.Block(&c, at(low + 0.33 * k, 1.0, 1.21), at(0.030, 0.30, 0.045), wood) }
+    web.Block(&c, at(low, 1.0, 1.222), at(0.31, 0.015, 0.012), wood)
+    web.Block(&c, at(low, 1.0, 1.222), at(0.015, 0.28, 0.012), wood)
+    for x in windowsOf(wide) {
+        web.Block(&c, at(x, 2.02, 1.42), at(0.30, 0.05, 0.10), wood)
+        web.Block(&c, at(x, 2.72, 1.42), at(0.30, 0.04, 0.06), wood)
+        for k in [-1.0, 1.0] { web.Block(&c, at(x + 0.40 * k, 2.37, 1.41), at(0.12, 0.32, 0.025), made(0.17, 0.36, 0.40, 13)) }
+        web.Block(&c, at(x, 2.37, 1.432), at(0.27, 0.018, 0.014), wood)
+        web.Block(&c, at(x, 2.37, 1.432), at(0.018, 0.32, 0.014), wood)
+        // Flowers in a box under it.
+        web.Block(&c, at(x, 2.055, 1.52), at(0.28, 0.055, 0.075), made(0.34, 0.20, 0.11, 13))
+        var n i32 = 0
+        while n < 15 {
+            const h = web.Hash(n + math.Whole(x * 10.0), 761)
+            web.Bead(&c, at(x - 0.25 + 0.036 * f64.From(n), 2.115 + 0.040 * h, 1.52 + 0.075 * (web.Hash(n, 762) - 0.5)), 0.038, made(0.13 + 0.07 * h, 0.32 + 0.12 * h, 0.09, 1), 0.0)
+            n += 1
+        }
+        for k in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+            const h = web.Hash(math.Whole(k * 3.0 + x * 7.0), 763)
+            blossom(&c, at(x + 0.105 * k, 2.185 + 0.035 * h, 1.585 + 0.02 * h), 0.036, made(0.86, 0.16 + 0.34 * h, 0.34 + 0.12 * h, 1), h * 6.0)
+        }
+    }
+    web.Bake(&c)
+}
+
+fn windowsOf(wide f64) [2]f64 { [-wide * 0.55, wide * 0.55] }
+
+/// A table of a merchant under striped cloth, with baskets on it.
+fn sculptStall(&c web.Clay) i32 {
+    const wood = made(0.48, 0.31, 0.18, 13)
+    web.Block(&c, at(0.0, 0.46, 0.0), at(1.02, 0.045, 0.46), wood)
+    web.Block(&c, at(0.0, 0.24, 0.36), at(0.98, 0.20, 0.03), made(0.40, 0.25, 0.14, 13))
+    for x in [-0.98, 0.98] { for z in [-0.42, 0.42] { web.Bar(&c, at(x, 0.0, z), at(x, 1.62 if z > 0.0 else 1.98, z), 0.042, 0.036, 8, wood, 1.0) } }
+    var n i32 = 0
+    while n < 10 {
+        const x = -1.12 + 0.224 * f64.From(n)
+        const tone = at(0.80, 0.18, 0.12) if n % 2 == 0 else at(0.94, 0.88, 0.74)
+        var k i32 = 0
+        while k < 6 {
+            const u = f64.From(k) / 6.0
+            const v = f64.From(k + 1) / 6.0
+            const a = at(x, 2.02 - 0.50 * u - 0.10 * math.Sine(u * 3.14), -0.52 + 1.22 * u)
+            const b = at(x, 2.02 - 0.50 * v - 0.10 * math.Sine(v * 3.14), -0.52 + 1.22 * v)
+            const paint = made(tone.X, tone.Y, tone.Z, 8)
+            for up in [0.0, 1.0] {
+                const o = 0.012 * (up * 2.0 - 1.0)
+                const p = web.Spot(&c, at(a.X, a.Y + o, a.Z), at(0.0, up * 2.0 - 1.0, 0.25), 0.8, paint, 0)
+                discard web.Spot(&c, at(a.X + 0.224, a.Y + o, a.Z), at(0.0, up * 2.0 - 1.0, 0.25), 0.8, paint, 0)
+                discard web.Spot(&c, at(b.X + 0.224, b.Y + o, b.Z), at(0.0, up * 2.0 - 1.0, 0.25), 0.8, paint, 0)
+                discard web.Spot(&c, at(b.X, b.Y + o, b.Z), at(0.0, up * 2.0 - 1.0, 0.25), 0.8, paint, 0)
+                web.Quad(&c, p, p + 1, p + 2, p + 3, up > 0.5)
+            }
+            k += 1
+        }
+        // The edge hangs down in round tongues of the same cloth.
+        tongue(&c, at(x + 0.112, 1.515, 0.70), 0.112, made(tone.X, tone.Y, tone.Z, 8))
+        n += 1
+    }
+    // The baskets stand in the back row: apples, long breads and berries. The front row belongs to the round breads.
+    for b in [-0.66, 0.66] { basket(&c, at(b, 0.505, -0.13), 0.175, 0.235, 0.165) }
+    basket(&c, at(0.0, 0.505, -0.15), 0.130, 0.170, 0.230)
+    c.Fray = 0.0
+    n = 0
+    while n < 10 {
+        // Six below, three above, and one on top.
+        const turn = [0.0, 1.047, 2.094, 3.142, 4.189, 5.236, 0.5, 2.6, 4.7, 1.2][web.Place(f64.From(n))]
+        const out = 0.138 if n < 6 else 0.072 if n < 9 else 0.0
+        const high = 0.690 if n < 6 else 0.778 if n < 9 else 0.862
+        const place = at(-0.66 + math.Sine(turn) * out, high, -0.13 + math.Cosine(turn) * out)
+        const red = made(0.70 + 0.16 * web.Hash(n, 741), 0.055 + 0.20 * web.Hash(n, 742) * web.Hash(n, 743), 0.045, 2)
+        web.Egg(&c, 0, red, place, at(0.069, 0.063, 0.069), 0.0)
+        web.Ball(&c, 0, red, math.Add(place, at(0.0, 0.082, 0.0)), 0.030, 0.018)
+        web.Carve(&c)
+        web.Limb(&c, 0, made(0.24, 0.15, 0.07, 13), math.Add(place, at(0.0, 0.045, 0.0)), math.Add(place, at(0.012, 0.088, 0.008)), 0.0065, 0.005, 0.0)
+        if n > 5 { web.Egg(&c, 0, made(0.20, 0.42, 0.10, 1), math.Add(place, at(0.036, 0.080, 0.012)), at(0.030, 0.007, 0.015), 0.0) }
+        n += 1
+    }
+    web.Sculpt(&c, at(-0.90, 0.60, -0.37), at(-0.42, 0.97, 0.11), 0.0085)
+    // Long breads that stand in their basket, with cuts in the crust.
+    n = 0
+    while n < 6 {
+        const turn = f64.From(n) * 1.047 + 0.3
+        const foot = at(math.Sine(turn) * 0.062, 0.60, -0.15 + math.Cosine(turn) * 0.062)
+        const tip = at(math.Sine(turn) * 0.150, 0.98 + 0.09 * web.Hash(n, 745), -0.15 + math.Cosine(turn) * 0.125)
+        web.Limb(&c, 0, made(0.74, 0.40, 0.13, 14), foot, tip, 0.044, 0.036, 0.0)
+        for k in [0.62, 0.75, 0.88] {
+            const spot = math.Between(foot, tip, k)
+            web.Limb(&c, 0, made(0.98, 0.78, 0.46, 14), math.Add(spot, at(-0.020, 0.014, 0.040)), math.Add(spot, at(0.020, -0.010, 0.040)), 0.0085, 0.0085, 0.0)
+        }
+        n += 1
+    }
+    web.Sculpt(&c, at(-0.25, 0.60, -0.36), at(0.25, 1.13, 0.08), 0.0085)
+    // A heap of berries.
+    n = 0
+    while n < 120 {
+        const r = 0.200 * math.Root((f64.From(n) + 0.5) / 120.0)
+        const turn = f64.From(n) * 2.39996
+        const tone = 0.75 + 0.5 * web.Hash(n, 746)
+        web.Bead(&c, at(0.66 + math.Sine(turn) * r, 0.672 + 0.105 * (1.0 - r * r / 0.040) + 0.010 * web.Hash(n, 747), -0.13 + math.Cosine(turn) * r), 0.0215 + 0.004 * web.Hash(n, 748), made(0.085 * tone, 0.095 * tone, 0.30 * tone, 2), 0.0)
+        n += 1
+    }
+    web.Bake(&c)
+}
+
+/// A tongue of cloth that hangs from an edge, seen from both sides.
+fn tongue(&c web.Clay, top math.Vec3, wide f64, paint u32) void {
+    for face in [1.0, -1.0] {
+        var i i32 = 0
+        while i < 10 {
+            const a = -1.5708 + f64.From(i) * 0.31416
+            const b = a + 0.31416
+            const p = web.Spot(&c, at(top.X, top.Y, top.Z + 0.007 * face), at(0.0, 0.0, face), 0.8, paint, 0)
+            discard web.Spot(&c, at(top.X + math.Sine(a) * wide, top.Y - math.Cosine(a) * wide * 1.15, top.Z + 0.007 * face), at(0.0, 0.0, face), 0.9, paint, 0)
+            discard web.Spot(&c, at(top.X + math.Sine(b) * wide, top.Y - math.Cosine(b) * wide * 1.15, top.Z + 0.007 * face), at(0.0, 0.0, face), 0.9, paint, 0)
+            if face > 0.0 { web.Trace(&c, p, p + 1, p + 2) } else { web.Trace(&c, p, p + 2, p + 1) }
+            i += 1
+        }
+    }
+}
+
+/// A basket of willow: rows of rods that go in and out between the posts, and a thick edge.
+fn basket(&c web.Clay, foot math.Vec3, low f64, wide f64, high f64) void {
+    const willow = made(0.52, 0.34, 0.16, 8)
+    web.Bar(&c, foot, math.Add(foot, at(0.0, high * 0.86, 0.0)), low * 0.93, wide * 0.90, 18, made(0.17, 0.10, 0.05, 8), 0.5)
+    var row i32 = 0
+    while row < 9 {
+        const v = (f64.From(row) + 0.5) / 9.0
+        const y = foot.Y + v * high
+        const r = web.Mix(low, wide, v)
+        const tone = 0.85 + 0.3 * web.Hash(row, 749)
+        var i i32 = 0
+        while i < 24 {
+            const a = f64.From(i) * 0.261799
+            const b = a + 0.261799
+            const ra = r + (0.0065 if (i + row) % 2 == 0 else -0.0065)
+            const rb = r + (0.0065 if (i + row) % 2 == 1 else -0.0065)
+            web.Bar(&c, at(foot.X + math.Sine(a) * ra, y, foot.Z + math.Cosine(a) * ra), at(foot.X + math.Sine(b) * rb, y, foot.Z + math.Cosine(b) * rb), high * 0.062, high * 0.062, 6, made(0.52 * tone, 0.34 * tone, 0.16 * tone, 8), 0.85)
+            i += 1
+        }
+        row += 1
+    }
+    var i i32 = 0
+    while i < 24 {
+        const a = f64.From(i) * 0.261799
+        const b = a + 0.261799
+        web.Bar(&c, at(foot.X + math.Sine(a) * wide, foot.Y + high, foot.Z + math.Cosine(a) * wide), at(foot.X + math.Sine(b) * wide, foot.Y + high, foot.Z + math.Cosine(b) * wide), 0.017, 0.017, 8, willow, 1.0)
+        i += 1
+    }
+}
+
+/// A flower in a window box: five petals around a yellow middle, on leaves.
+fn blossom(&c web.Clay, place math.Vec3, r f64, paint u32, turn f64) void {
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        const a = turn + n * 1.25664
+        const tip = math.Add(place, at(math.Sine(a) * r, math.Cosine(a) * r, 0.0))
+        web.Bar(&c, math.Between(place, tip, 0.25), tip, r * 0.28, r * 0.46, 8, paint, 0.9)
+        web.Bead(&c, tip, r * 0.46, paint, 0.0)
+    }
+    web.Bead(&c, math.Add(place, at(0.0, 0.0, r * 0.35)), r * 0.40, made(0.95, 0.62, 0.12, 1), 0.0)
+}
+
+/// A barrel, a crate and a coil of rope that stand together.
+fn sculptCargo(&c web.Clay) i32 {
+    const wood = made(0.46, 0.29, 0.16, 13)
+    c.Fray = 0.0
+    web.Limb(&c, 0, made(0.46, 0.27, 0.14, 13), at(0.0, 0.18, 0.0), at(0.0, 0.42, 0.0), 0.285, 0.285, 0.0)
+    web.Brick(&c, 0, wood, at(0.0, 0.30, 0.0), at(0.4, 0.30, 0.4), 0.0, 0.0, 0.0)
+    web.Brick(&c, 0, wood, at(0.0, 0.98, 0.0), at(1.0, 0.38, 1.0), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    for y in [0.13, 0.47] { web.Ring(&c, 0, made(0.13, 0.13, 0.15, 2), at(0.0, y, 0.0), at(0.0, 1.0, 0.0), 0.272, 0.020, 0.0) }
+    web.Sculpt(&c, at(-0.33, -0.02, -0.33), at(0.33, 0.63, 0.33), 0.0135)
+    web.Crate(&c, web.Join(web.Moved(at(0.72, 0.24, 0.05)), web.TurnY(0.25)), at(0.27, 0.24, 0.27), wood, 0.7, 0.95)
+    web.Crate(&c, web.Join(web.Moved(at(0.68, 0.63, 0.02)), web.TurnY(-0.30)), at(0.20, 0.15, 0.20), made(0.56, 0.38, 0.22, 13), 0.7, 0.95)
+    for n in [0.0, 1.0, 2.0] {
+        var i i32 = 0
+        while i < 18 {
+            const a = f64.From(i) * 0.349
+            const b = a + 0.349
+            const r = 0.24 - 0.02 * n
+            web.Bar(&c, at(0.30 + math.Sine(a) * r, 0.035 + 0.062 * n, 0.56 + math.Cosine(a) * r), at(0.30 + math.Sine(b) * r, 0.035 + 0.062 * n, 0.56 + math.Cosine(b) * r), 0.036, 0.036, 7, made(0.66, 0.54, 0.34, 8), 0.9)
+            i += 1
+        }
+    }
+    web.Bake(&c)
+}
+
+/// A lamp post of wood with an arm. The lantern hangs at its end.
+fn sculptPost(&c web.Clay) i32 {
+    const wood = made(0.36, 0.23, 0.14, 13)
+    web.Bar(&c, at(0.0, -0.1, 0.0), at(0.0, 2.10, 0.0), 0.062, 0.050, 9, wood, 1.0)
+    web.Bar(&c, at(0.0, 1.98, 0.0), at(0.44, 1.98, 0.0), 0.034, 0.030, 8, wood, 1.0)
+    web.Bar(&c, at(0.0, 1.66, 0.0), at(0.28, 1.96, 0.0), 0.024, 0.024, 7, wood, 1.0)
+    web.Bake(&c)
+}
+
+fn sculptPort(&c web.Clay, &m Model, which i32) void {
+    if which == 0 { m.Props[20] = sculptShore(&c) }
+    if which == 1 {
+        m.Props[21] = sculptPier(&c)
+        m.Props[24] = sculptStall(&c)
+        m.Props[25] = sculptCargo(&c)
+        m.Props[26] = sculptPost(&c)
+        web.Block(&c, none(), at(1.0, 1.0, 1.0), made(1.0, 1.0, 1.0, 2))
+        m.Props[28] = web.Bake(&c)
+    }
+    if which == 2 { m.Props[22] = sculptHut(&c) }
+    if which == 3 {
+        m.Props[23] = sculptTall(&c, 1.25)
+        m.Props[27] = sculptTall(&c, 2.35)
+    }
+}
+
+/// Where the inn stands: at the end of the way that begins at the pier.
+fn innAt() math.Vec3 { onPort(0.0, 23.2) }
+
+/// A pane with light behind it.
+fn pane(&s web.Scene, m Model, base web.Rigid, place math.Vec3, wide f64, high f64, light f64, round bool) void {
+    const now = web.Join(base, web.Join(web.Moved(place), spread(wide, high, 0.02)))
+    web.Stand(&s, web.Solid { Mesh = m.Dot if round else m.Props[28] Material = -1 Now = now Before = now Tint = at(0.035, 0.040, 0.045) Glow = math.Scale(at(1.0, 0.56, 0.20), light) Rough = 0.8 Coat = 0.1 Metal = -1.0 Marked = 0 Reach = 0.5 Quiet = 1 })
+}
+
+fn house(&s web.Scene, m Model, x f64, z f64, kind i32, tint math.Vec3, yaw f64, light f64) void {
+    const h = portLand(x, z)
+    const base = web.Join(web.Moved(at(x, h - 0.05, z)), web.TurnY(yaw))
+    if kind == 0 {
+        cast(&s, m, m.Props[22], base, tint, none())
+        for k in [-1.0, 1.0] { pane(&s, m, web.Join(base, web.Join(web.Moved(at(1.065 * k, 0.98, 1.065)), web.TurnY(0.7854 * k))), none(), 0.235, 0.235, light, true) }
+        return
+    }
+    const wide = 1.25 if kind == 1 else 2.35
+    cast(&s, m, m.Props[23 if kind == 1 else 27], base, tint, none())
+    for w in windowsOf(wide) { pane(&s, m, base, at(w, 2.37, 1.40), 0.26, 0.31, light, false) }
+    pane(&s, m, base, at(wide * 0.42, 1.0, 1.20), 0.30, 0.28, light, false)
+}
+
+/// Smoke from a chimney, bent by the wind.
+fn chimney(&s web.Scene, from math.Vec3, t f64, tone math.Vec3) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 12 {
+        const c = t * 0.16 + f64.From(i) / 12.0
+        const u = c - math.Floor(c)
+        web.Blow(&s, math.Add(from, at(1.6 * u * u + 0.12 * math.Sine(t + u * 6.0), 2.6 * u, 0.7 * u * u)), tone, 0.20 * math.Sine(u * 3.14159), 0.16 + 0.55 * u, 0, u * 4.0 + from.X)
+        i += 1
+    }
+}
+
+/// Where a house of the village stands.
+struct Home {
+    There bool
+    X f64
+    Z f64
+    Yaw f64
+    Kind i32
+    Seed i32
+}
+
+/// House number n, from 0 to 44: five rows with nine places each. The way in the middle stays free.
+fn homeAt(n i32) Home {
+    const row = n / 9
+    const i = n % 9 - 4
+    const seed = row * 17 + i + 60
+    const x = f64.From(i) * (5.0 + 0.35 * f64.From(row)) + 1.6 * (web.Hash(seed, 751) - 0.5) + (1.9 if row % 2 == 1 else 0.0) * (1.0 if i >= 0 else -1.0)
+    var z = shoreAt(x) + 5.0 + 5.6 * f64.From(row) + 0.6 * (web.Hash(seed, 752) - 0.5) + (3.4 if row > 0 else 0.6)
+    // The stalls stand before the first row, and need room behind them.
+    if row == 0 && (math.Magnitude(x + 5.6) < 3.6 || math.Magnitude(x - 5.4) < 3.6) { z = math.Most(z, 12.4) }
+    Home { There = !(math.Magnitude(x) < 3.4 || row == 0 && math.Magnitude(x) < 4.6) X = x Z = z Yaw = 3.14159 + math.Clamp(x * 0.035, -0.6, 0.6) + 0.25 * (web.Hash(seed, 754) - 0.5) Kind = 0 if web.Hash(seed, 753) < 0.48 else 1 Seed = seed }
+}
+
+/// The village. `light` is how bright the windows and the lanterns are.
+fn village(&s web.Scene, m Model, t f64, light f64) void {
+    s.Group = 10
+    const white = at(1.0, 1.0, 1.0)
+    cast(&s, m, m.Props[20], web.Moved(none()), white, none())
+    cast(&s, m, m.Props[21], web.Moved(none()), white, none())
+    const tints = [at(1.0, 1.0, 1.0), at(1.0, 0.82, 0.70), at(0.80, 0.93, 1.0), at(1.0, 0.92, 0.70), at(0.90, 0.80, 0.95)]
+    var n i32 = 0
+    while n < 45 {
+        const h = homeAt(n)
+        n += 1
+        if !h.There { continue }
+        house(&s, m, h.X, h.Z, h.Kind, tints[web.Place(web.Hash(h.Seed, 755) * 4.99)], h.Yaw, light * (0.6 + 0.8 * web.Hash(h.Seed, 756)))
+        if web.Hash(h.Seed, 757) < 0.4 { chimney(&s, math.Add(onPort(h.X, h.Z), at(0.9, 3.4 if h.Kind == 0 else 4.6, 0.5)), t + f64.From(h.Seed), at(0.60, 0.56, 0.56)) }
+    }
+    const inn_ = innAt()
+    house(&s, m, inn_.X, inn_.Z, 2, at(1.0, 0.90, 0.74), 3.14159, light * 1.5)
+    for x in [-5.6, 5.4] { cast(&s, m, m.Props[24], web.Join(web.Moved(onPort(x, 9.6)), web.TurnY(3.14159 + 0.05 * x)), white, none()) }
+    for p in [at(-4.7, 0.0, 7.2), at(4.0, 0.0, 6.9), at(-8.6, 0.0, 8.0), at(8.8, 0.0, 7.6), at(4.3, 0.0, 14.6)] { cast(&s, m, m.Props[25], web.Join(web.Moved(onPort(p.X, p.Z)), web.TurnY(p.X * 1.7)), white, none()) }
+    cast(&s, m, m.Props[12], web.Join(web.Moved(onPort(-3.6, 7.4)), web.Grown(1.3)), white, none())
+    // Lamps along the pier and up the street. Those that are near shine on the ground.
+    n = 0
+    while n < 12 {
+        const side = 1.0 if n % 2 == 0 else -1.0
+        const z = -6.6 + 2.6 * f64.From(n)
+        const onPier = z < 6.0
+        const x = (1.10 if onPier else 3.0) * side
+        const foot = at(x, 0.62, z) if onPier else onPort(x, z)
+        const post = web.Join(web.Moved(foot), web.TurnY(3.14159 if side > 0.0 else 0.0))
+        cast(&s, m, m.Props[26], post, white, none())
+        const hang = web.Apply(post, at(0.42, 1.95, 0.0))
+        const near = math.Length(math.Subtract(hang, s.Eye)) < 13.0
+        lantern(&s, m, web.Join(web.Moved(hang), web.Turned(0.05 * math.Sine(t * 1.3 + z), 0.0, 0.07 * math.Sine(t * 1.7 + z))), light, 5.0 if near && n % 2 == 0 else 0.0, t)
+        n += 1
+    }
+}
+
+/// White birds over the bay.
+fn gulls(&s web.Scene, m Model, middle math.Vec3, t f64) void {
+    s.Group = 12
+    var i i32 = 0
+    while i < 9 {
+        const seed = web.Hash(i, 761) * 6.28
+        const r = 5.0 + 8.0 * web.Hash(i, 762)
+        const a = seed + t * (0.22 + 0.10 * web.Hash(i, 763)) * (1.0 if i % 2 == 0 else -1.0)
+        const place = math.Add(middle, at(math.Sine(a) * r, 5.0 + 4.0 * web.Hash(i, 764) + 0.5 * math.Sine(t * 0.7 + seed), math.Cosine(a) * r))
+        const yaw = a + (1.5708 if i % 2 == 0 else -1.5708)
+        const beat = 0.55 * math.Sine(t * (6.0 + web.Hash(i, 765)) + seed) * math.Smooth(-0.2, 0.5, math.Sine(t * 0.6 + seed))
+        const base = web.Join(web.Moved(place), web.TurnY(yaw))
+        still(&s, m.Dot, web.Join(base, spread(0.085, 0.075, 0.24)), at(0.95, 0.94, 0.92), none())
+        for k in [-1.0, 1.0] { still(&s, m.Dot, web.Join(base, web.Join(web.Turned(0.0, 0.25 * k, k * (0.12 + beat)), web.Join(web.Moved(at(0.32 * k, 0.0, 0.0)), spread(0.32, 0.018, 0.085)))), at(0.90, 0.90, 0.90), none()) }
+        i += 1
+    }
+}
+
+/// The morning over the bay. `day` goes from the end of the night to the sun over the sea.
+fn daybreak(&s web.Scene, t f64, day f64) void {
+    seaNight(&s, t)
+    s.Sun = math.Unit(at(0.72, web.Mix(0.06, 0.30, day), -0.52))
+    s.Sunlight = web.Mix(0.18, 0.95, day)
+    s.Direct = web.Mix(3.0, 1.0, day)
+    s.Exposure = -web.Mix(4.5, 5.0, day)
+    s.Mist = math.Between(at(0.10, 0.09, 0.15), at(0.86, 0.62, 0.50), day)
+    s.Thick = web.Mix(0.010, 0.0034, day)
+    s.Low = 6.0
+    s.Shafts = 0.7
+    s.Vivid = 0.28
+    s.Contrast = 0.46
+    s.Shade = math.Between(at(-0.06, 0.0, 0.14), at(-0.02, 0.0, 0.09), day)
+    s.Glare = at(0.07, 0.02, -0.06)
+    s.Air = math.Between(at(0.05, 0.05, 0.08), at(0.5, 0.44, 0.42), day)
+    s.Deep = math.Between(at(0.006, 0.030, 0.046), at(0.010, 0.090, 0.105), day)
+    s.Waves = 0.20
+}

@@ -37,6 +37,16 @@ fn beyond(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     vapor(&s, shot, t)
 }
 
+/// How the second episode goes over into each shot.
+fn secondPassage(n usize) Passage {
+    const glide = [0.0, 1.6, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.3, 1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.4, 0.0, 1.3, 0.0, 0.0, 0.0, 0.0, 0.0]
+    const melt = [0.0, 0.0, 1.2, 0.0, 0.8, 0.8, 0.8, 0.8, 0.0, 0.0, 0.8, 0.8, 0.8, 1.2, 1.2, 0.8, 0.0, 0.3, 0.0, 0.6, 0.6, 1.0, 1.0, 1.2]
+    Passage {
+        Glide = glide[n]
+        Melt = melt[n]
+    }
+}
+
 fn inDen(shot i32) bool { shot < 2 || shot == 13 || shot == 23 }
 
 /// The two places where the little light hangs, and where he comes to it.
@@ -180,7 +190,7 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const k = math.Smooth(0.0, 8.5, u)
         she.Head.X = 0.26 - 0.40 * math.Smooth(5.4, 6.8, u)
         she.Face.LookY = -0.5 + 1.1 * math.Smooth(5.2, 5.6, u)
-        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(4.3, 2.3, 0.2), at(3.35, 0.80, 0.75), k)))
+        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(4.3, 2.3, 0.2), at(3.15, 0.80, 1.50), k)))
         lens.To = math.Add(o, web.Aim(front, math.Between(at(-0.4, 2.3, 1.7), at(-0.1, 1.00, 0.45), k)))
         lens.Zoom = web.Mix(1.35, 1.75, k)
         g.EyeL = 0.55 * math.Smooth(7.3, 7.7, u)
@@ -190,8 +200,13 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         // She looks up to the window and sings the first three notes, and nobody is there.
         const look = math.Smooth(0.4, 1.2, u)
         const note_ = calling(u, 2.0, 0.55)
-        she.Head.X = 0.16 - 0.34 * look - 0.06 * note_ + 0.30 * math.Smooth(5.6, 6.6, u)
+        // The camera goes on from the shot before, and so do she and the one behind her.
+        const come = math.Smooth(0.0, 0.5, u)
+        g.EyeL = 0.55 * (1.0 - math.Smooth(0.25, 0.60, u))
+        g.EyeR = g.EyeL
+        she.Head.X = 0.16 - 0.30 * (1.0 - come) - 0.34 * look - 0.06 * note_ + 0.30 * math.Smooth(5.6, 6.6, u)
         she.Face = blendFace(crying(0.0), Face { Lid = 0.0 Joy = 0.0 Brow = 0.7 Sad = 0.9 LookX = 0.0 LookY = 0.6 Mouth = 2 Wet = 1.0 Blush = 0.55 Pupil = 0.6 }, look)
+        she.Face.LookY = web.Mix(0.6, she.Face.LookY, come)
         if note_ > 0.15 { she.Face.Mouth = 4 }
         she.Face.Lid = 0.75 * bump(5.7, 7.0, u)
         she.Tall += 0.06 * note_ + 0.03 * math.Smooth(1.4, 1.9, u)
@@ -199,7 +214,7 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const mine = frameOf(she)
         she.GoalL = web.Apply(mine, at(0.24, 0.66, 0.70))
         she.ReachL = math.Smooth(1.5, 2.2, u) * (1.0 - math.Smooth(5.4, 6.2, u))
-        lens.Eye = math.Add(o, web.Aim(front, at(-0.62 + 0.03 * u, 0.74, 2.75 - 0.07 * u)))
+        lens.Eye = math.Add(o, web.Aim(front, at(0.10 - 0.02 * u, 0.74, 2.75 - 0.07 * u)))
         lens.To = math.Add(o, web.Aim(front, at(0.02, 0.62, 0.0)))
         lens.Zoom = 2.9
         tears = math.Smooth(3.0, 4.2, u)
@@ -227,9 +242,9 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         she.ReachL = cheer
         she.ReachR = cheer
         if u > 2.5 && u < 3.5 { she.At.Y += 0.16 * 4.0 * (u - 2.5) * (3.5 - u) }
-        lens.Eye = math.Add(o, web.Aim(front, at(0.55 - 0.03 * u, 0.62, 2.9 - 0.06 * u)))
-        lens.To = math.Add(o, web.Aim(front, at(-0.10, 0.70, 0.0)))
-        lens.Zoom = 2.8
+        lens.Eye = math.Add(o, web.Aim(front, at(0.02 + 0.02 * u, 0.62, 2.9 - 0.06 * u)))
+        lens.To = math.Add(o, web.Aim(front, at(-0.10, 0.80, 0.0)))
+        lens.Zoom = 2.5
         tears = 0.7 * math.Smooth(2.6, 3.4, u)
         // Behind her, somebody else heard it too.
         g.At = math.Add(o, web.Aim(front, at(-1.35, 0.0, -3.0)))
@@ -241,7 +256,7 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     if shot == 23 {
         // It sits with its back to her and looks at what it holds. She watches it, and she is no longer afraid.
         g.At = math.Add(o, web.Aim(front, at(1.62, 0.0, 0.75)))
-        g.Yaw = away - 0.30
+        g.Yaw = away - 0.75
         g.Size = 0.60
         g.Out = 0.90
         g.Lean = 0.72
@@ -249,9 +264,11 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         g.Squint = -0.75
         g.EyeL = 0.50 - 0.50 * bump(2.6, 3.3, u)
         g.EyeR = g.EyeL
-        const seat = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(-0.12, 0.78 + 0.03 * math.Sine(t * 1.6), 1.10)))
-        petal = web.Join(web.Moved(seat), web.Join(web.Turned(0.5 + 0.2 * math.Sine(t * 0.9), t * 0.35, 0.3), web.Grown(1.9)))
-        thread_(&s, m, math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(0.42, 0.62, 0.30))), math.Subtract(seat, at(0.0, 0.03, 0.0)), 0.060, 0.18, t, 1.0)
+        // The petal floats low between the two, away from both faces.
+        const seat = math.Add(o, web.Aim(front, at(0.50, 0.38 + 0.03 * math.Sine(t * 1.6), 1.85)))
+        petal = web.Join(web.Moved(seat), web.Join(web.Turned(0.9 + 0.2 * math.Sine(t * 0.9), t * 0.35, 0.3), web.Grown(2.2)))
+        thread_(&s, m, math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(0.42, 0.62, 0.30))), math.Subtract(seat, at(-0.10, 0.17, 0.0)), 0.060, 0.18, t, 1.0)
+        charm(&s, seat, 0.11, herLight(), t, 0.7)
         web.Shine(&s, math.Add(seat, at(0.0, 0.25, 0.1)), math.Scale(at(1.0, 0.35, 0.45), 0.55), 2.2)
         she.Yaw = away + 0.55
         she.Droop = 0.80 - 0.45 * math.Smooth(2.0, 4.0, u)
@@ -264,8 +281,8 @@ fn hollowed(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         she.GoalL = math.Add(g.At, at(0.0, 0.95, 0.0))
         she.ReachL = reach_
         const k = math.Smooth(0.0, 9.0, u)
-        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(-1.5, 0.95, 3.9), at(-1.15, 0.80, 3.2), k)))
-        lens.To = math.Add(o, web.Aim(front, at(0.62, 0.72, 0.4)))
+        lens.Eye = math.Add(o, web.Aim(front, math.Between(at(-0.42, 1.00, 4.5), at(-0.22, 0.86, 3.85), k)))
+        lens.To = math.Add(o, web.Aim(front, at(0.72, 0.74, 0.4)))
         lens.Zoom = 2.25
     }
     blink(&she.Face, t, 0.55)
@@ -342,7 +359,7 @@ fn asleep(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         lens.Zoom = 1.75
         puffsOf(&s, he, c)
         // The moon finds him.
-        web.Shine(&s, math.Add(he.At, at(0.9, 2.4, 0.8)), math.Scale(at(0.45, 0.60, 1.0), 9.0), 5.0)
+        web.Shine(&s, math.Add(he.At, at(-1.5, 2.2, 0.7)), math.Scale(at(0.70, 0.76, 1.0), 9.0), 5.0)
     }
     if shot == 5 {
         // Something looks at him. When he turns around, nothing does.
@@ -374,13 +391,15 @@ fn asleep(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         }
         if run > 0.0 {
             const looks = he.Face
-            he = along(424.0, run, -0.55 * math.Smooth(0.0, 1.2, run), 1.25, 0.34, 0.60)
+            he = along(424.0, run, -1.22 * math.Smooth(0.0, 1.0, run), 1.25, 0.34, 0.60)
             he.Face = looks
         }
         const o = trail(424.0, 0.0)
         lens.Eye = math.Add(o, at(0.40 - 0.03 * u, 0.60, 2.75 - 0.04 * u))
         lens.To = math.Add(o, at(0.06, 0.66, 0.0))
         lens.Zoom = 2.35
+        // What the moon gives back from the path, so that his face stays readable.
+        web.Shine(&s, math.Add(o, at(0.7, 1.3, 2.2)), math.Scale(at(1.0, 0.80, 0.66), 2.2), 5.0)
         watching(&s, m, u, t)
     }
     if shot != 5 || u < 6.95 { blink(&he.Face, t, 0.1) }

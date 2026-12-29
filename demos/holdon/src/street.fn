@@ -1,0 +1,148 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The day in the village.
+
+/// Somebody who hops from one place to another between two moments.
+fn walks(role usize, from math.Vec3, to math.Vec3, start f64, end f64, pace f64, u f64) Pose {
+    const c = math.Clamp((u - start) / (end - start), 0.0, 1.0) * pace
+    const h = hopping(c, 0.17, 0.45)
+    const k = math.Least(h.Along / pace, 1.0)
+    const x = web.Mix(from.X, to.X, k)
+    const z = web.Mix(from.Z, to.Z, k)
+    var p = stood(role, x, z, math.Angle(to.X - from.X, to.Z - from.Z))
+    if role == 0 { p.Size = 1.0 }
+    if c > 0.0 && c < pace {
+        p.At.Y += h.High
+        p.Tall = h.Tall
+        p.Lean.X += h.Tilt
+        p.Flap = h.Flap
+    }
+    p
+}
+
+fn strolling(&s web.Scene, m Model, shot i32, t f64, u0 f64) void {
+    const u = u0
+    noon(&s, t)
+    if shot == 4 { daybreak(&s, t, 0.12) }
+    var he = stood(0, 0.0, 8.2, 3.14159)
+    he.Size = 1.0
+    var old = stood(0, 1.35, 9.4, 3.3)
+    old.Wide = 1.05
+    old.Apart = 1.0
+    var it = Spark { At = none() Yaw = 0.0 Power = 0.30 Size = 0.92 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.0 }
+    var light f64 = 0.05
+    if shot == 0 {
+        // Three children, and none of them has ever seen a light with a face.
+        breathe(&he, t, 0.1)
+        breathe(&old, t, 0.4)
+        he.Yaw = 3.05
+        const jump = math.Smooth(4.2, 4.9, u)
+        const round = math.Most(0.0, u - 4.6)
+        const shy = web.Apply(frameOf(he), at(-0.40, 0.52 + 0.30 * bump(1.2, 2.6, u) + 0.28 * math.Smooth(3.2, 3.8, u), -0.10))
+        const free = math.Add(he.At, at(1.05 * math.Sine(round * 2.4), 0.95 + 0.20 * math.Sine(round * 3.9), -0.75 + 0.55 * math.Cosine(round * 2.4)))
+        it.At = math.Between(shy, free, jump)
+        it.Yaw = 3.14159 + round * 1.6
+        it.Mouth = 4 if u < 4.4 else 1
+        it.LookX = 0.4 * math.Sine(u * 2.0)
+        he.Face = curious()
+        glance(&he, -0.7, 0.2, 1.6, u)
+        feel(&he, laughing(), 5.2, u)
+        old.Face = happy()
+        var i usize = 0
+        while i < 3 {
+            const n = web.Count(i)
+            const role = web.Place(f64.From([3, 4, 8][i]))
+            const x = [-0.78, 0.02, 0.80][i]
+            const z = [7.05, 6.72, 7.10][i]
+            var p = stood(role, x, z, math.Angle(he.At.X - x, he.At.Z - z))
+            breathe(&p, t, n * 0.3)
+            // They lean in, start back when it comes out, and then nothing can hold them.
+            p.Lean.X += 0.16 * math.Smooth(0.3, 1.2, u) - 0.34 * bump(4.3, 5.2, u)
+            p.Tall += 0.14 * bump(4.3, 5.0, u)
+            p.Head.Z = 0.20 * math.Sine(n * 2.2 + 1.0) * math.Smooth(0.6, 1.4, u)
+            p.Face = curious()
+            const joy = math.Smooth(5.3, 5.8, u)
+            if u > 5.3 {
+                p.Face = laughing()
+                cheer(&p, t, 1.9, n * 0.33, joy)
+            }
+            // The eyes follow it.
+            const to = math.Subtract(it.At, p.At)
+            p.Yaw = web.Mix(p.Yaw, math.Angle(to.X, to.Z), 0.35 * jump)
+            const mine = frameOf(p)
+            paws(&p, mine, at(0.36, 0.78, 0.42), at(-0.36, 0.78, 0.42), math.Smooth(4.8, 5.4, u))
+            blink(&p.Face, t, 0.21 * n)
+            discard villager(&s, m, Folk { Role = role Slot = 4 + i Wears = [0, 1, 2][i] Cloth = [at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50), at(0.30, 0.44, 0.24)][i] }, p)
+            i += 1
+        }
+        lens.Eye = math.Add(onPort(-1.75 + 0.03 * u, 10.5), at(0.0, 1.30, 0.0))
+        lens.To = math.Add(onPort(0.05, 7.3), at(0.0, 0.72, 0.0))
+        lens.Zoom = 1.9
+    }
+    if shot == 1 {
+        // Up the street. Everybody greets the old one, and everybody looks at the small one.
+        he = walks(0, at(-0.55, 0.0, 8.4), at(-0.60, 0.0, 15.0), 0.0, 8.0, 12.0, u)
+        old = walks(0, at(0.65, 0.0, 8.7), at(0.60, 0.0, 15.3), 0.1, 8.1, 9.0, u)
+        old.Size = 1.14
+        old.Wide = 1.05
+        old.Apart = 1.0
+        he.Face = amazed() if u < 3.0 else happy()
+        glance(&he, 0.9, 0.2, 0.8, u)
+        glance(&he, -0.9, 0.3, 2.4, u)
+        glance(&he, 0.8, 0.3, 4.6, u)
+        glance(&old, 0.8, 0.0, 1.4, u)
+        old.Face = happy()
+        it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.35, t)
+        const k = u / 8.0
+        lens.Eye = math.Add(onPort(-0.5 + 0.7 * k, 12.6 + 6.2 * k), at(0.0, 1.15, 0.0))
+        lens.To = math.Add(onPort(0.0, 8.8 + 6.4 * k), at(0.0, 0.75, 0.0))
+        lens.Zoom = 1.9
+        var i usize = 0
+        while i < 6 {
+            const n = web.Count(i)
+            const role = web.Place(f64.From([5, 6, 2, 7, 1, 4][i]))
+            const x = [2.3, -2.25, 2.45, -2.5, 2.2, -2.1][i]
+            const z = [9.8, 11.2, 12.6, 14.2, 16.0, 9.2][i]
+            var p = stood(role, x, z, math.Angle(-x, (he.At.Z - z) * 0.7))
+            breathe(&p, t, n * 0.3)
+            const pass = math.Smooth(3.4, 1.2, math.Magnitude(he.At.Z - z))
+            p.Face = happy()
+            if pass > 0.5 && i % 2 == 0 { p.Face = laughing() }
+            const body = frameOf(p)
+            waving(&p, body, t + n, 1.0 if x < 0.0 else -1.0, pass)
+            p.Tall += 0.06 * pass * math.Magnitude(math.Sine(t * 5.0 + n))
+            blink(&p.Face, t, 0.17 * n)
+            discard villager(&s, m, Folk { Role = role Slot = 4 + i Wears = [4, 1, 1, 2, 4, 1][i] Cloth = [at(1.0, 1.0, 1.0), at(0.80, 0.56, 0.18), at(0.75, 0.30, 0.36), at(0.22, 0.30, 0.42), at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50)][i] }, p)
+            i += 1
+        }
+    }
+    if shot == 4 {
+        // Evening. At the end of the street stands a house in which all lamps burn.
+        he = walks(0, at(-0.55, 0.0, 15.4), at(-0.45, 0.0, 20.6), 0.6, 6.8, 9.0, u)
+        old = walks(0, at(0.65, 0.0, 15.7), at(0.55, 0.0, 20.8), 0.7, 6.9, 7.0, u)
+        old.Size = 1.14
+        old.Wide = 1.05
+        old.Apart = 1.0
+        it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.5, t)
+        light = 2.6
+        const k = u / 8.0
+        lens.Eye = math.Add(onPort(-1.0 + 0.3 * k, 10.6 + 2.0 * k), at(0.0, 1.5 + 0.2 * k, 0.0))
+        lens.To = math.Add(onPort(0.1, 21.0), at(0.0, 1.35, 0.0))
+        lens.Zoom = 2.1
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.015)
+    village(&s, m, t, light)
+    gulls(&s, m, at(0.0, 0.0, -2.0), t)
+    const rough = s.Waves
+    boat(&s, m, afloat(berth().X, berth().Z, 0.0, t, rough), Load { Lamp = 0.3 Sail = false }, t)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+}

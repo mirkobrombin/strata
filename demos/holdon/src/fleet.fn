@@ -1,0 +1,182 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// All boats of the village go out in one night.
+
+/// The mountain far out at sea, with one cold light in it.
+fn peak(&s web.Scene, m Model, t f64) void { cliffs(&s, m, t, 12.0) }
+
+/// The same mountain for a camera that stands at its foot: `reach` is how far its rock goes from the middle.
+fn cliffs(&s web.Scene, m Model, t f64, reach f64) void {
+    s.Group = 11
+    const foot = at(-30.0, -20.0, -420.0)
+    rock_(&s, reach, m.Shapes[7], web.Join(web.Moved(foot), web.Join(web.TurnY(0.4), spread(96.0, 172.0, 96.0))), at(0.035, 0.036, 0.060), none())
+    for k in [-1.0, 1.0] { rock_(&s, reach, m.Shapes[7], web.Join(web.Moved(math.Add(foot, at(78.0 * k, 0.0, -30.0))), web.Join(web.TurnY(1.7 + k), spread(74.0, 92.0 + 14.0 * k, 74.0))), at(0.042, 0.045, 0.070), none()) }
+    const hole = math.Add(foot, at(3.0, 88.0, 62.0))
+    still(&s, m.Dot, web.Join(web.Moved(hole), spread(1.7, 2.3, 0.5)), none(), math.Scale(at(0.62, 0.80, 1.25), 2.6 + 0.3 * math.Sine(t * 1.3)))
+    web.Blow(&s, math.Add(hole, at(0.0, 0.0, 3.0)), at(0.10, 0.15, 0.26), 0.7, 9.0, 1, 0.0)
+}
+
+fn rock_(&s web.Scene, reach f64, mesh i32, now web.Rigid, tint math.Vec3, glow math.Vec3) void {
+    web.Stand(&s, web.Solid { Mesh = mesh Material = -1 Now = now Before = now Tint = tint Glow = glow Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = reach Quiet = 1 })
+}
+
+/// Boat number n of the fleet, with its lantern and somebody in it.
+fn follower(&s web.Scene, m Model, n i32, t f64, u f64, rough f64) void {
+    const row = f64.From(n / 2 + 1)
+    const side = 1.0 if n % 2 == 0 else -1.0
+    const x = side * (1.6 + 2.5 * row) + 0.7 * math.Sine(f64.From(n) * 2.3)
+    const z = 3.0 * row + 0.8 * math.Sine(f64.From(n) * 1.7)
+    const b = afloat(x, -23.5 - 1.15 * u + z, 3.14159 + 0.06 * math.Sine(t * 0.3 + f64.From(n)), t, rough)
+    boat(&s, m, b, Load { Lamp = 1.0 Sail = n % 3 > 0 }, t)
+    if n < 6 {
+        const role = web.Place(f64.From([7, 2, 1, 6, 5, 3][web.Place(f64.From(n))]))
+        var p = aboard(b, 0.0, 0.0, -0.8, 0.0)
+        p.Size = sizeOfRole(role)
+        p.Face = firm()
+        breathe(&p, t, f64.From(n) * 0.2)
+        blink(&p.Face, t, 0.11 * f64.From(n))
+        discard villager(&s, m, Folk { Role = role Slot = 4 + web.Place(f64.From(n)) Wears = [2, 1, 4, 1, 4, 0][web.Place(f64.From(n))] Cloth = [at(0.22, 0.30, 0.42), at(0.75, 0.30, 0.36), at(1.0, 1.0, 1.0), at(0.80, 0.56, 0.18), at(1.0, 1.0, 1.0), at(1.0, 1.0, 1.0)][web.Place(f64.From(n))] }, p)
+    }
+}
+
+fn leaving(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    s.Sun = math.Unit(at(0.50, 0.42, -0.62))
+    s.Waves = 0.26
+    s.Exposure = -4.7
+    s.Thick = 0.0026
+    const rough = 0.26
+    const first = afloat(0.0, -24.5 - 1.15 * u, 3.14159, t, rough)
+    var he = aboard(first, 0.0, 0.37, 1.42, 0.0)
+    var old = aboard(first, -0.32, 0.0, -0.30, 0.0)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    he.Face = firm()
+    old.Face = firm()
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    var it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.8, t)
+    var lens = Lens { Eye = none() To = none() Zoom = 2.0 Roll = 0.0 Cold = 0.6 }
+    if shot == 0 {
+        // One lamp after the other leaves the harbor.
+        const k = math.Smooth(0.0, 11.0, u)
+        lens.Eye = at(web.Mix(2.2, 0.4, k), web.Mix(2.2, 8.0, k), web.Mix(-3.0, 8.0, k))
+        lens.To = at(-2.6, web.Mix(2.3, 4.6, k), web.Mix(-28.0, -22.0, k))
+        lens.Zoom = 1.75
+    }
+    if shot == 1 {
+        // He stands in the bow, and behind him the dark is full of lights.
+        glance(&he, 0.0, 0.45, 1.0, u)
+        he.Tall += 0.05 * math.Smooth(2.0, 3.0, u)
+        he.Head.X -= 0.10 * math.Smooth(1.0, 2.0, u)
+        glance(&old, 0.4, -0.2, 3.0, u)
+        glance(&old, 0.0, 0.3, 4.6, u)
+        if u > 4.8 { feel(&he, tender(), 4.8, u) }
+        if u > 6.4 { feel(&he, firm(), 6.4, u) }
+        // The hum of the old one, and he joins in.
+        if u > 3.2 && math.Sine(t * 2.4) > -0.2 { old.Face.Mouth = 4 }
+        lens.Eye = web.Apply(first.Frame, at(-1.15 + 0.04 * u, 1.10, 4.7))
+        lens.To = web.Apply(first.Frame, at(0.10, 1.02, 0.9))
+        lens.Zoom = 2.55
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.015)
+    boat(&s, m, first, Load { Lamp = 1.0 Front = shot == 0 }, t)
+    var n i32 = 0
+    while n < 12 {
+        follower(&s, m, n, t, u, rough)
+        n += 1
+    }
+    cast(&s, m, m.Props[29], web.Join(frameOf(he), web.Join(web.Moved(at(0.0, -0.13, 0.0)), web.Grown(1.08))), scarfOf(), none())
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+    peak(&s, m, t)
+    stars(&s, m, t)
+    if shot == 0 { village(&s, m, t, 2.2) }
+}
+
+/// The last scene: the shadow hums what she hummed. Then something behind it hears it too.
+fn listening(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    night(&s, 0, t, u)
+    s.Exposure = -4.9
+    const yaw = hallYaw()
+    var g = Gloom { At = inHall(1.98, 0.0, 1.05) Out = 0.62 Size = 0.60 Yaw = yaw - 1.15 Lean = 0.42 Tilt = 0.10 EyeL = 0.40 EyeR = 0.40 Squint = -0.80 Speed = 0.0 Rim = 0.9 }
+    var she = resting(inHall(0.18, 0.0, 0.30), yaw + 1.15)
+    she.Droop = 0.20
+    she.Face = tender()
+    breathe(&she, t, 0.3)
+    var lens = Lens { Eye = none() To = none() Zoom = 2.6 Roll = 0.0 Cold = 0.9 }
+    var open f64 = 0.0
+    if shot == 0 {
+        const hum = math.Smooth(0.6, 1.2, u) * (1.0 - math.Smooth(9.0, 9.6, u))
+        g.Tilt = 0.16 * math.Sine(t * 1.2) * hum
+        g.At.Y += 0.03 * math.Sine(t * 2.4) * hum
+        g.EyeL = 0.34
+        g.EyeR = 0.34
+        she.Head.Z = 0.12 * math.Sine(t * 1.2) * hum
+        she.Lean.Z = 0.06 * math.Sine(t * 1.2) * hum
+        feel(&she, amazed(), 1.6, u)
+        feel(&she, tender(), 3.6, u)
+        if u > 5.0 {
+            she.Face.Lid = 0.45
+            if math.Sine(t * 2.4) > 0.0 { she.Face.Mouth = 4 }
+        }
+        const k = math.Smooth(0.0, 10.0, u)
+        lens.Eye = inHall(web.Mix(0.55, 0.95, k), 0.92, web.Mix(4.7, 4.1, k))
+        lens.To = inHall(1.02, 0.66, 0.6)
+        lens.Zoom = 2.9
+    }
+    if shot == 1 {
+        // It stops in the middle of a note. The dust in the light stands still. Then two eyes open behind them, and they are not small.
+        const fright = math.Smooth(1.6, 1.8, u)
+        g.EyeL = 0.34 + 0.75 * fright
+        g.EyeR = g.EyeL
+        g.Squint = -0.80
+        g.Lean = 0.42 - 0.35 * fright
+        g.Tilt = 0.10 * (1.0 - fright)
+        // It puts itself between her and what is behind.
+        const move = math.Smooth(5.8, 6.7, u)
+        g.Yaw = yaw - 1.15 + 3.0 * spring(3.8, 4.6, u)
+        g.At = math.Between(g.At, inHall(1.10, 0.0, -1.25), move)
+        g.Out = 0.62 + 0.30 * move
+        she.Face = amazed()
+        feel(&she, curious(), 1.9, u)
+        feel(&she, afraid(), 5.0, u)
+        she.Yaw = yaw + 1.15 + 0.70 * math.Smooth(4.6, 5.4, u)
+        she.Droop = 0.2 + 0.7 * math.Smooth(5.0, 5.6, u)
+        she.Tall -= 0.08 * math.Smooth(5.0, 5.4, u)
+        open = math.Smooth(4.4, 5.6, u) * (1.0 - 0.96 * bump(6.7, 7.1, u))
+        lens.Eye = inHall(0.80 - 0.02 * u, 0.84, 4.45)
+        lens.To = inHall(0.90, web.Mix(0.72, 1.60, math.Smooth(2.6, 5.0, u)), 0.0)
+        lens.Zoom = web.Mix(2.6, 1.72, math.Smooth(2.6, 5.0, u))
+        s.Exposure = -4.9 * (1.0 - 0.999 * math.Smooth(8.6, 8.8, u))
+    }
+    blink(&she.Face, t, 0.55)
+    discard loom(&s, m, g, t)
+    veil(&s, g, t)
+    discard act(&s, m, true, she)
+    petalOn(&s, m, g, t, 1.0, 0.0, 3.2, 1.5)
+    if open > 0.01 {
+        s.Group = 15
+        for k in [-1.0, 1.0] {
+            const middle = inHall(0.85 + 0.80 * k, 2.95, -1.05)
+            const eye = web.Join(web.Moved(middle), web.Join(web.Turned(0.0, yaw, 0.34 * k), spread(0.46, 0.27 * open, 0.05)))
+            web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = eye Before = eye Tint = none() Glow = math.Scale(at(0.75, 1.25, 1.9), 2.2 * open) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 1.0 Quiet = 1 })
+            // A slit, as a cat has it.
+            const slit = web.Join(web.Moved(math.Add(middle, web.Aim(web.TurnY(yaw), at(0.0, 0.0, 0.06)))), web.Join(web.TurnY(yaw), spread(0.055, 0.235 * open, 0.02)))
+            web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = slit Before = slit Tint = at(0.004, 0.004, 0.008) Glow = none() Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 1.0 Quiet = 1 })
+            web.Blow(&s, middle, at(0.22, 0.40, 0.70), 0.35 * open, 1.5, 1, 0.0)
+        }
+        web.Shine(&s, inHall(0.85, 2.9, -0.5), math.Scale(at(0.40, 0.70, 1.2), 5.0 * open), 6.5)
+    }
+    hall_(&s, m)
+    cage(&s, m, t)
+    motes(&s, t)
+    aimAt(&s, lens, t, 0.02 + 0.03 * open)
+}

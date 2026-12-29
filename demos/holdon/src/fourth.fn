@@ -1,0 +1,69 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The fourth episode: The Crossing. Shots are counted from its own first one.
+
+fn fourthStart(n usize) f64 {
+    const long = fourthLong()
+    var t f64 = 3000.0
+    var i usize = 0
+    while i < n {
+        t += long[i]
+        i += 1
+    }
+    t
+}
+
+fn fourthLong() [51]f64 {
+    [
+        6.4, 8.4, 6.4, 6.2, 6.4, 7.0, 6.0, 5.6, 8.0, 5.6, 11.4, 8.4, 10.2,
+        13.0, 13.0, 11.0, 9.0,
+        9.0, 8.0, 12.0, 10.0, 8.4,
+        9.0, 9.4, 11.0, 9.6, 9.6, 11.0, 12.0, 10.0,
+        11.0, 24.0, 10.0, 12.0, 13.0, 12.0, 14.0,
+        9.0, 11.0, 8.0, 10.0, 20.0, 11.0, 11.0, 9.0, 12.0, 7.0, 8.0,
+        17.0, 7.4, 18.0
+    ]
+}
+
+/// How many shots each scene has, in the same order.
+fn fourthActs() [7]i32 { [13, 4, 5, 8, 7, 11, 3] }
+
+fn fourthShots() i32 { 51 }
+
+fn fourthPassage(n usize) Passage {
+    const glide = [0.0, 1.6, 0.0, 1.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    const melt = [0.0, 0.0, 0.6, 0.0, 0.3, 0.5, 0.5, 0.4, 0.6, 0.6, 0.8, 1.2, 0.0,
+        1.2, 1.0, 1.2, 1.0, 1.4, 0.8, 0.8, 0.8, 0.6, 0.8, 0.5, 0.5, 0.5, 0.4, 0.8, 1.2, 1.4,
+        1.2, 1.0, 1.0, 1.2, 1.4, 0.8, 1.2, 1.2, 1.0, 0.6, 0.8, 0.8, 0.9, 0.7, 0.6, 0.5, 0.5, 0.6, 1.2, 1.2, 0.8]
+    Passage {
+        Glide = glide[n]
+        Melt = melt[n]
+    }
+}
+
+/// Shows one moment of the fourth episode.
+fn crossingSea(&s web.Scene, m Model, number i32, t f64, u f64) void {
+    s.Waves = 0.0
+    const many = fourthActs()
+    var part i32 = 0
+    var shot = number
+    for n in many {
+        if shot < n { break }
+        shot -= n
+        part += 1
+    }
+    if part == 0 { lair(&s, m, shot, t, u) }
+    if part == 1 { outward(&s, m, shot, t, u) }
+    if part == 2 { darkening(&s, m, shot, t, u) }
+    if part == 3 { assault(&s, m, shot, t, u) }
+    if part == 4 { lament(&s, m, shot, t, u) }
+    if part == 5 { meeting(&s, m, shot, t, u) }
+    if part == 6 { aftermath(&s, m, shot, t, u) }
+    // From far away a lens keeps the whole view sharp. Only near faces have a soft background.
+    s.Blur *= 0.7 * math.Clamp(3.2 / math.Most(s.Focus, 0.1), 0.0, 1.0)
+}

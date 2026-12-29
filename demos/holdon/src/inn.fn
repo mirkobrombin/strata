@@ -1,0 +1,906 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The inn from inside. It stands far away from everything else, and its floor is at zero of innRoom.
+
+fn innRoom(x f64, y f64, z f64) math.Vec3 { at(-300.0 + x, 40.0 + y, z) }
+
+/// A pot, a jug or a mug: rings of clay on top of each other, with a lip.
+fn vessel(&c web.Clay, foot math.Vec3, wide f64, high f64, paint u32) void {
+    web.Bar(&c, foot, math.Add(foot, at(0.0, high * 0.40, 0.0)), wide * 0.72, wide, 16, paint, 0.8)
+    web.Bar(&c, math.Add(foot, at(0.0, high * 0.40, 0.0)), math.Add(foot, at(0.0, high * 0.80, 0.0)), wide, wide * 0.70, 16, paint, 0.9)
+    web.Bar(&c, math.Add(foot, at(0.0, high * 0.80, 0.0)), math.Add(foot, at(0.0, high, 0.0)), wide * 0.70, wide * 0.82, 16, paint, 1.0)
+    web.Bar(&c, math.Add(foot, at(0.0, high * 0.985, 0.0)), math.Add(foot, at(0.0, high * 1.002, 0.0)), wide * 0.68, wide * 0.68, 16, made(0.06, 0.04, 0.03, 2), 0.3)
+}
+
+fn mug(&c web.Clay, foot math.Vec3, turn f64, paint u32) void {
+    web.Bar(&c, foot, math.Add(foot, at(0.0, 0.125, 0.0)), 0.056, 0.060, 14, paint, 0.9)
+    web.Bar(&c, math.Add(foot, at(0.0, 0.118, 0.0)), math.Add(foot, at(0.0, 0.127, 0.0)), 0.050, 0.050, 14, made(0.35, 0.16, 0.05, 2), 0.5)
+    const way = at(math.Sine(turn), 0.0, math.Cosine(turn))
+    const top = math.Add(foot, math.Add(math.Scale(way, 0.056), at(0.0, 0.100, 0.0)))
+    const low = math.Add(foot, math.Add(math.Scale(way, 0.056), at(0.0, 0.030, 0.0)))
+    const out = math.Add(foot, math.Add(math.Scale(way, 0.100), at(0.0, 0.066, 0.0)))
+    web.Bar(&c, top, out, 0.011, 0.011, 7, paint, 0.9)
+    web.Bar(&c, out, low, 0.011, 0.011, 7, paint, 0.9)
+}
+
+fn barrel(&c web.Clay, foot math.Vec3, wide f64, high f64) void {
+    const oak = made(0.42, 0.26, 0.14, 13)
+    const iron = made(0.15, 0.13, 0.12, 2)
+    web.Bar(&c, foot, math.Add(foot, at(0.0, high * 0.5, 0.0)), wide * 0.82, wide, 20, oak, 0.8)
+    web.Bar(&c, math.Add(foot, at(0.0, high * 0.5, 0.0)), math.Add(foot, at(0.0, high, 0.0)), wide, wide * 0.82, 20, oak, 0.95)
+    for u in [0.10, 0.34, 0.66, 0.90] {
+        const r = wide * (1.012 - 0.36 * math.Magnitude(u - 0.5))
+        web.Bar(&c, math.Add(foot, at(0.0, high * (u - 0.025), 0.0)), math.Add(foot, at(0.0, high * (u + 0.025), 0.0)), r + 0.008, r + 0.008, 20, iron, 0.9)
+    }
+}
+
+/// A row of hanging things on a string: bulbs of garlic, or red peppers.
+fn braid(&c web.Clay, top math.Vec3, long f64, garlic bool) void {
+    web.Bar(&c, top, math.Subtract(top, at(0.0, long, 0.0)), 0.010, 0.008, 6, made(0.62, 0.50, 0.30, 8), 0.9)
+    var n i32 = 0
+    while n < 13 {
+        const h = web.Hash(n + math.Whole(top.X * 31.0), 1011)
+        const a = f64.From(n) * 2.4
+        const place = math.Add(top, at(0.042 * math.Sine(a), -0.10 - (long - 0.12) * f64.From(n) / 12.0, 0.042 * math.Cosine(a)))
+        if garlic {
+            web.Bead(&c, place, 0.040 + 0.008 * h, made(0.92, 0.86, 0.76, 2), 0.0)
+        } else { web.Bar(&c, place, math.Add(place, at(0.050 * math.Sine(a), -0.090, 0.050 * math.Cosine(a))), 0.021, 0.004, 8, made(0.72 + 0.12 * h, 0.08, 0.04, 2), 0.9) }
+        n += 1
+    }
+}
+
+/// Herbs that dry with their heads down.
+fn herbs(&c web.Clay, top math.Vec3, seed i32, tone math.Vec3) void {
+    web.Bar(&c, math.Add(top, at(0.0, 0.10, 0.0)), math.Subtract(top, at(0.0, 0.05, 0.0)), 0.007, 0.022, 6, made(0.62, 0.50, 0.30, 8), 0.9)
+    var n i32 = 0
+    while n < 26 {
+        const a = web.Hash(n, seed) * 6.2832
+        const r = 0.030 + 0.105 * web.Hash(n, seed + 1)
+        const long = 0.24 + 0.14 * web.Hash(n, seed + 2)
+        const tip = math.Add(top, at(math.Sine(a) * r, -long, math.Cosine(a) * r))
+        web.Bar(&c, math.Subtract(top, at(0.0, 0.03, 0.0)), tip, 0.006, 0.004, 5, made(0.24, 0.32, 0.12, 1), 0.8)
+        for u in [0.62, 0.80, 1.0] {
+            const h = web.Hash(n * 3 + math.Whole(u * 10.0), seed + 3)
+            web.Bead(&c, math.Between(top, tip, u), 0.013 + 0.010 * h, made(tone.X * (0.7 + 0.5 * h), tone.Y * (0.7 + 0.5 * h), tone.Z * (0.7 + 0.5 * h), 1), 0.0)
+        }
+        n += 1
+    }
+}
+
+/// A plank with small irregular steps, so that a floor or a wall of them is not one flat face.
+fn plank(&c web.Clay, place math.Vec3, half math.Vec3, seed i32, dark f64) void {
+    const k = web.Hash(seed, 781)
+    const tone = dark * (0.82 + 0.36 * k)
+    web.Block(&c, math.Add(place, at(0.0, 0.004 * (web.Hash(seed, 784) - 0.5), 0.0)), half, made(0.47 * tone, 0.29 * tone, 0.165 * tone, 13))
+}
+
+fn sculptRoom(&c web.Clay) i32 {
+    const lime = made(0.80, 0.66, 0.48, 15)
+    const wood = made(0.30, 0.175, 0.095, 13)
+    // The floor: planks of different lengths with narrow gaps, over dark ground.
+    web.Block(&c, at(0.0, -0.09, 1.5), at(4.1, 0.03, 5.0), made(0.05, 0.03, 0.02, 13))
+    var i i32 = 0
+    while i < 33 {
+        var z = -3.45 - 1.4 * web.Hash(i, 1021)
+        var n i32 = 0
+        while z < 6.4 {
+            const long = 1.5 + 1.5 * web.Hash(i * 9 + n, 1022)
+            plank(&c, at(-4.0 + 0.25 * f64.From(i), -0.03, z + long * 0.5), at(0.1215, 0.03, long * 0.5 - 0.004), i * 9 + n, 1.0)
+            z += long
+            n += 1
+        }
+        i += 1
+    }
+    // The wall at the back with its window, and the walls beside. The lower part is of boards.
+    web.Block(&c, at(-1.55, 1.55, -3.55), at(2.50, 1.55, 0.10), lime)
+    web.Block(&c, at(3.08, 1.55, -3.55), at(1.03, 1.55, 0.10), lime)
+    web.Block(&c, at(1.50, 0.62, -3.55), at(0.56, 0.62, 0.10), lime)
+    web.Block(&c, at(1.50, 2.78, -3.55), at(0.56, 0.34, 0.10), lime)
+    for k in [-1.0, 1.0] { web.Block(&c, at(4.10 * k, 1.55, 1.5), at(0.10, 1.55, 5.0), lime) }
+    i = 0
+    while i < 32 {
+        const x = -3.875 + 0.25 * f64.From(i)
+        plank(&c, at(x, 0.46, -3.425), at(0.121, 0.46, 0.022), i + 300, 0.80)
+        i += 1
+    }
+    i = 0
+    while i < 38 {
+        for k in [-1.0, 1.0] { plank(&c, at(3.978 * k, 0.46, -3.28 + 0.25 * f64.From(i)), at(0.022, 0.46, 0.121), i + 400 + math.Whole(k * 50.0), 0.80) }
+        i += 1
+    }
+    web.Block(&c, at(0.0, 0.945, -3.41), at(3.99, 0.028, 0.050), wood)
+    for k in [-1.0, 1.0] { web.Block(&c, at(3.960 * k, 0.945, 1.5), at(0.050, 0.028, 4.9), wood) }
+    // The window has a deep frame, a sill with pots and curtains on both sides.
+    for x in [0.96, 2.04] { web.Block(&c, at(x, 1.84, -3.46), at(0.065, 0.66, 0.11), wood) }
+    web.Block(&c, at(1.50, 2.50, -3.46), at(0.66, 0.065, 0.12), wood)
+    web.Block(&c, at(1.50, 1.215, -3.38), at(0.72, 0.035, 0.20), wood)
+    web.Block(&c, at(1.50, 1.84, -3.52), at(0.024, 0.62, 0.028), wood)
+    web.Block(&c, at(1.50, 1.90, -3.52), at(0.50, 0.024, 0.028), wood)
+    for k in [-1.0, 1.0] {
+        var n i32 = 0
+        while n < 9 {
+            // Folds that hang from a rod and are held together below.
+            const u = f64.From(n) / 8.0
+            const top = at(1.50 + k * (0.70 - 0.40 * u), 2.56, -3.30 + 0.022 * f64.From(n % 2))
+            const tied = at(1.50 + k * (0.76 - 0.10 * u), 1.72, -3.29 + 0.018 * f64.From(n % 2))
+            const low = at(1.50 + k * (0.80 - 0.20 * u), 1.30, -3.30 + 0.022 * f64.From(n % 2))
+            const red = made(0.60 + 0.08 * f64.From(n % 2), 0.15, 0.11, 8)
+            web.Bar(&c, top, tied, 0.034, 0.020, 8, red, 0.9)
+            web.Bar(&c, tied, low, 0.020, 0.034, 8, red, 0.9)
+            n += 1
+        }
+        web.Bar(&c, at(1.50 + k * 0.63, 1.72, -3.27), at(1.50 + k * 0.80, 1.72, -3.27), 0.036, 0.036, 8, made(0.86, 0.62, 0.24, 8), 1.0)
+    }
+    web.Bar(&c, at(0.68, 2.585, -3.30), at(2.32, 2.585, -3.30), 0.020, 0.020, 8, made(0.20, 0.15, 0.11, 2), 1.0)
+    vessel(&c, at(1.22, 1.25, -3.33), 0.075, 0.13, made(0.70, 0.32, 0.18, 2))
+    vessel(&c, at(1.80, 1.25, -3.33), 0.070, 0.12, made(0.70, 0.32, 0.18, 2))
+    for x in [1.22, 1.80] {
+        var n i32 = 0
+        while n < 16 {
+            const h = web.Hash(n + math.Whole(x * 10.0), 1031)
+            const a = f64.From(n) * 2.4
+            web.Bead(&c, at(x + 0.055 * math.Sine(a), 1.41 + 0.08 * h, -3.33 + 0.050 * math.Cosine(a)), 0.030, made(0.12 + 0.05 * h, 0.30 + 0.14 * h, 0.09, 1), 0.0)
+            n += 1
+        }
+        for k in [-1.0, 0.0, 1.0] { blossom(&c, at(x + 0.050 * k, 1.52 + 0.02 * math.Cosine(k * 3.0), -3.285), 0.030, made(0.92, 0.70, 0.24, 1), k) }
+    }
+    // Posts and square beams, joined with braces.
+    for x in [-4.0, -1.30, 2.52, 4.0] { web.Block(&c, at(x, 1.55, -3.42), at(0.085, 1.55, 0.075), wood) }
+    for z in [-2.2, -0.3, 1.6, 3.5] {
+        web.Block(&c, at(0.0, 2.90, z), at(4.05, 0.115, 0.105), wood)
+        for k in [-1.0, 1.0] {
+            web.Block(&c, at(3.93 * k, 1.50, z), at(0.085, 1.50, 0.095), wood)
+            web.Crate(&c, web.Join(web.Moved(at(3.56 * k, 2.52, z)), web.Turned(0.0, 0.0, -0.80 * k)), at(0.055, 0.46, 0.060), wood, 0.7, 0.95)
+        }
+    }
+    web.Block(&c, at(0.0, 2.93, -3.38), at(4.05, 0.10, 0.10), wood)
+    i = 0
+    while i < 33 {
+        plank(&c, at(-4.0 + 0.25 * f64.From(i), 3.06, 1.5), at(0.122, 0.03, 5.0), i + 600, 0.55)
+        i += 1
+    }
+    // The counter stands out from the wall on the right. Behind it are shelves with cups, jugs and jars.
+    i = 0
+    while i < 9 {
+        plank(&c, at(2.115, 0.42, -2.85 + 0.215 * f64.From(i)), at(0.020, 0.42, 0.104), i + 700, 0.95)
+        i += 1
+    }
+    web.Block(&c, at(2.36, 0.42, -1.045), at(0.255, 0.42, 0.022), made(0.38, 0.22, 0.12, 13))
+    web.Block(&c, at(2.36, 0.885, -1.98), at(0.34, 0.045, 1.00), made(0.60, 0.38, 0.20, 13))
+    web.Block(&c, at(2.36, 0.055, -1.98), at(0.29, 0.055, 0.97), wood)
+    for y in [1.32, 1.78, 2.24] {
+        web.Block(&c, at(3.80, y, -1.75), at(0.17, 0.028, 1.30), wood)
+        for z in [-2.95, -1.75, -0.55] { web.Crate(&c, web.Join(web.Moved(at(3.86, y - 0.12, z)), web.Turned(0.0, 0.0, 0.7)), at(0.025, 0.15, 0.03), wood, 0.7, 0.9) }
+        var n i32 = 0
+        while n < 9 {
+            const h = web.Hash(n + math.Whole(y * 40.0), 1041)
+            const z = -2.92 + 0.292 * f64.From(n)
+            const glaze = made([0.16, 0.62, 0.80, 0.30, 0.70][web.Place(h * 4.99)], [0.36, 0.28, 0.62, 0.42, 0.50][web.Place(h * 4.99)], [0.42, 0.20, 0.36, 0.26, 0.38][web.Place(h * 4.99)], 2)
+            if h < 0.45 { mug(&c, at(3.78, y + 0.028, z), -1.2, glaze) } else { vessel(&c, at(3.79, y + 0.028, z), 0.062 + 0.030 * h, 0.17 + 0.14 * h, glaze) }
+            n += 1
+        }
+    }
+    // Barrels in the corner, sacks before them and a broom.
+    barrel(&c, at(3.42, 0.0, -3.0), 0.29, 0.78)
+    barrel(&c, at(-3.55, 0.0, 2.45), 0.30, 0.80)
+    barrel(&c, at(-3.52, 0.0, 3.15), 0.28, 0.76)
+    barrel(&c, at(3.52, 0.0, 2.10), 0.30, 0.80)
+    // Pegs with clothes on the left wall.
+    web.Block(&c, at(-3.94, 1.72, 1.15), at(0.030, 0.045, 0.85), wood)
+    for n in [0.0, 1.0, 2.0, 3.0] {
+        const z = 0.48 + 0.44 * n
+        web.Bar(&c, at(-3.93, 1.72, z), at(-3.83, 1.75, z), 0.014, 0.018, 8, wood, 1.0)
+        const cloth = made([0.22, 0.75, 0.80, 0.30][web.Place(n)], [0.44, 0.30, 0.56, 0.34][web.Place(n)], [0.44, 0.30, 0.20, 0.50][web.Place(n)], 8)
+        for k in [-1.0, 0.0, 1.0] { web.Bar(&c, at(-3.86, 1.74, z), at(-3.88 + 0.02 * k, 1.16 + 0.09 * math.Sine(k + n * 2.0), z + 0.060 * k), 0.032, 0.050, 9, cloth, 0.9) }
+    }
+    web.Bake(&c)
+}
+
+/// What hangs under the beams: garlic, peppers, herbs, pans, and small flags from side to side.
+fn sculptHanging(&c web.Clay) i32 {
+    for p in [at(-0.55, 2.78, -2.2), at(3.30, 2.78, -0.3), at(-2.95, 2.78, 1.6)] { braid(&c, p, 0.62, true) }
+    for p in [at(0.62, 2.78, -2.2), at(3.05, 2.78, -0.3), at(-3.20, 2.78, -0.3)] { braid(&c, p, 0.52, false) }
+    herbs(&c, at(0.05, 2.72, -2.2), 1051, at(0.34, 0.46, 0.18))
+    herbs(&c, at(2.72, 2.72, -2.2), 1056, at(0.52, 0.36, 0.62))
+    herbs(&c, at(-2.70, 2.72, 1.6), 1061, at(0.40, 0.48, 0.22))
+    herbs(&c, at(2.75, 2.72, 1.6), 1066, at(0.70, 0.52, 0.22))
+    const copper = made(0.62, 0.27, 0.12, 2)
+    for n in [0.0, 1.0, 2.0] {
+        const x = 1.55 + 0.34 * n
+        const r = 0.115 + 0.022 * n
+        web.Bar(&c, at(x, 2.80, -2.2), at(x, 2.58, -2.2), 0.009, 0.009, 6, made(0.12, 0.10, 0.09, 2), 0.9)
+        web.Bar(&c, at(x, 2.58, -2.2), at(x, 2.34, -2.2), 0.013, 0.016, 8, copper, 0.9)
+        web.Bar(&c, at(x, 2.34 - r, -2.225), at(x, 2.34 - r, -2.150), r, r * 0.86, 20, copper, 0.9)
+        web.Bar(&c, at(x, 2.34 - r, -2.152), at(x, 2.34 - r, -2.146), r * 0.80, r * 0.80, 20, made(0.10, 0.05, 0.03, 2), 0.4)
+    }
+    // Flags on two strings that sag between the walls.
+    for row in [0.0, 1.0] {
+        const z = 0.62 + 1.85 * row
+        var i i32 = 0
+        while i < 22 {
+            const u = f64.From(i) / 22.0
+            const v = f64.From(i + 1) / 22.0
+            const a = at(-3.85 + 7.70 * u, 2.74 - 1.15 * u * (1.0 - u), z)
+            const b = at(-3.85 + 7.70 * v, 2.74 - 1.15 * v * (1.0 - v), z)
+            web.Bar(&c, a, b, 0.007, 0.007, 5, made(0.80, 0.70, 0.52, 8), 1.0)
+            const cloth = made([0.74, 0.90, 0.22, 0.90][web.Place(f64.From(i % 4))], [0.20, 0.66, 0.48, 0.84][web.Place(f64.From(i % 4))], [0.16, 0.24, 0.46, 0.70][web.Place(f64.From(i % 4))], 8)
+            const tip = at((a.X + b.X) * 0.5 + 0.01, (a.Y + b.Y) * 0.5 - 0.24, z + 0.035 * math.Sine(f64.From(i) * 2.3))
+            for side in [1.0, -1.0] {
+                const way = at(0.0, 0.0, side)
+                const p = web.Spot(&c, math.Add(a, at(0.03, 0.0, 0.004 * side)), way, 1.0, cloth, 0)
+                discard web.Spot(&c, math.Add(b, at(-0.03, 0.0, 0.004 * side)), way, 1.0, cloth, 0)
+                discard web.Spot(&c, math.Add(tip, at(0.0, 0.0, 0.004 * side)), way, 1.0, cloth, 0)
+                if side > 0.0 { web.Trace(&c, p, p + 2, p + 1) } else { web.Trace(&c, p, p + 1, p + 2) }
+            }
+            i += 1
+        }
+    }
+    web.Bake(&c)
+}
+
+/// The hearth: a block of field stones with a real hollow, black from the smoke, and a hood above it.
+fn sculptHearth(&c web.Clay) i32 {
+    const stone = made(0.44, 0.39, 0.35, 11)
+    const soot = made(0.035, 0.026, 0.022, 11)
+    c.Fray = 0.0
+    web.Brick(&c, 0, stone, at(0.0, 0.72, -0.36), at(0.94, 0.74, 0.34), 0.05, 0.0, 0.0)
+    var n i32 = 0
+    while n < 74 {
+        // Rows of rounded stones on the front. The hollow is cut out of them later.
+        const row = n / 9
+        const x = -0.88 + 0.22 * (f64.From(n % 9) + (0.5 if row % 2 == 1 else 0.0)) + 0.035 * (web.Hash(n, 1071) - 0.5)
+        const y = 0.10 + 0.175 * f64.From(row) + 0.03 * (web.Hash(n, 1072) - 0.5)
+        const tone = 0.78 + 0.46 * web.Hash(n, 1073)
+        if x < 0.92 { web.Egg(&c, 0, made(0.44 * tone, 0.385 * tone, 0.335 * tone, 11), at(x, y, -0.035), at(0.118 + 0.018 * web.Hash(n, 1074), 0.092 + 0.012 * web.Hash(n, 1075), 0.085), 0.010) }
+        n += 1
+    }
+    web.Drum(&c, 0, soot, at(0.0, 0.50, -0.56), at(0.0, 0.50, 0.30), 0.52, 0.03, 0.0)
+    web.Carve(&c)
+    web.Brick(&c, 0, soot, at(0.0, 0.20, -0.13), at(0.52, 0.32, 0.43), 0.02, 0.0, 0.0)
+    web.Carve(&c)
+    web.Drum(&c, 0, soot, at(0.0, 0.50, -0.60), at(0.0, 0.50, -0.10), 0.565, 0.02, 0.04)
+    web.Dye(&c)
+    web.Brick(&c, 0, soot, at(0.0, 0.22, -0.35), at(0.565, 0.32, 0.25), 0.02, 0.0, 0.04)
+    web.Dye(&c)
+    // The stones of the arch stand on their ends around the hollow.
+    var i i32 = 0
+    while i < 11 {
+        const a = -1.45 + 2.90 * f64.From(i) / 10.0
+        const tone = 0.86 + 0.36 * web.Hash(i, 1076)
+        web.Limb(&c, 0, made(0.52 * tone, 0.46 * tone, 0.40 * tone, 11), at(math.Sine(a) * 0.575, 0.50 + math.Cosine(a) * 0.575, 0.005), at(math.Sine(a) * 0.735, 0.50 + math.Cosine(a) * 0.735, 0.005), 0.078, 0.092, 0.008)
+        i += 1
+    }
+    web.Sculpt(&c, at(-1.06, 0.02, -0.72), at(1.06, 1.50, 0.13), 0.0175)
+    web.Block(&c, at(0.0, 0.045, 0.02), at(1.10, 0.045, 0.70), made(0.34, 0.31, 0.29, 11))
+    web.Block(&c, at(0.0, 1.535, -0.30), at(1.10, 0.050, 0.44), made(0.34, 0.20, 0.11, 13))
+    for k in [-1.0, 1.0] { web.Crate(&c, web.Join(web.Moved(at(0.86 * k, 1.40, 0.02)), web.TurnX(0.5)), at(0.055, 0.12, 0.05), made(0.30, 0.175, 0.095, 13), 0.7, 0.9) }
+    web.Block(&c, at(0.0, 1.82, -0.42), at(0.66, 0.24, 0.27), made(0.80, 0.66, 0.48, 15))
+    web.Block(&c, at(0.0, 2.56, -0.46), at(0.54, 0.52, 0.23), made(0.80, 0.66, 0.48, 15))
+    web.Block(&c, at(0.0, 2.06, -0.42), at(0.69, 0.030, 0.30), made(0.30, 0.175, 0.095, 13))
+    // On the shelf above the fire: jugs, plates and a candle.
+    vessel(&c, at(-0.78, 1.585, -0.22), 0.090, 0.25, made(0.20, 0.40, 0.44, 2))
+    vessel(&c, at(-0.52, 1.585, -0.10), 0.060, 0.16, made(0.72, 0.40, 0.22, 2))
+    vessel(&c, at(0.80, 1.585, -0.20), 0.080, 0.21, made(0.76, 0.60, 0.34, 2))
+    // Wood for the night beside it.
+    var k i32 = 0
+    while k < 15 {
+        const row = 0 if k < 5 else 1 if k < 9 else 2 if k < 12 else 3
+        const slot = f64.From(k if row == 0 else k - 5 if row == 1 else k - 9 if row == 2 else k - 12)
+        const r = 0.058 + 0.010 * web.Hash(k, 1081)
+        const x = 1.18 + 0.125 * slot + 0.062 * f64.From(row)
+        web.Bar(&c, at(x, 0.066 + 0.112 * f64.From(row), -0.62), at(x, 0.066 + 0.112 * f64.From(row), -0.14), r, r, 10, made(0.30, 0.20, 0.13, 6), 0.8)
+        web.Bar(&c, at(x, 0.066 + 0.112 * f64.From(row), -0.15), at(x, 0.066 + 0.112 * f64.From(row), -0.132), r * 0.86, r * 0.86, 10, made(0.72, 0.52, 0.32, 13), 0.9)
+        k += 1
+    }
+    web.Bake(&c)
+}
+
+/// A long table with benches, and what is left of a supper on it.
+fn sculptBoard(&c web.Clay) i32 {
+    const wood = made(0.50, 0.31, 0.165, 13)
+    for z in [-0.24, 0.0, 0.24] { web.Block(&c, at(0.0, 0.50, z), at(1.02, 0.028, 0.116), wood) }
+    for x in [-0.78, 0.78] {
+        web.Block(&c, at(x, 0.455, 0.0), at(0.050, 0.030, 0.33), wood)
+        for k in [-1.0, 1.0] { web.Bar(&c, at(x, 0.44, 0.12 * k), at(x, 0.0, 0.30 * k), 0.042, 0.036, 8, wood, 0.8) }
+    }
+    web.Bar(&c, at(-0.78, 0.22, 0.0), at(0.78, 0.22, 0.0), 0.030, 0.030, 8, wood, 0.8)
+    for k in [-1.0, 1.0] {
+        web.Block(&c, at(0.0, 0.265, 0.62 * k), at(0.96, 0.028, 0.125), wood)
+        for x in [-0.74, 0.74] { web.Block(&c, at(x, 0.12, 0.62 * k), at(0.035, 0.12, 0.10), wood) }
+    }
+    mug(&c, at(-0.62, 0.528, 0.16), 0.6, made(0.22, 0.42, 0.46, 2))
+    mug(&c, at(0.30, 0.528, 0.22), 2.4, made(0.70, 0.32, 0.18, 2))
+    mug(&c, at(0.74, 0.528, -0.12), 4.0, made(0.80, 0.62, 0.34, 2))
+    vessel(&c, at(0.02, 0.528, -0.14), 0.095, 0.27, made(0.24, 0.40, 0.36, 2))
+    web.Bar(&c, at(-0.28, 0.528, 0.06), at(-0.28, 0.545, 0.06), 0.120, 0.150, 20, made(0.90, 0.84, 0.72, 2), 0.95)
+    // A cheese with a piece cut out, and apples.
+    web.Bar(&c, at(-0.28, 0.545, 0.06), at(-0.28, 0.615, 0.06), 0.092, 0.092, 18, made(0.95, 0.72, 0.26, 2), 0.95)
+    for p in [at(0.50, 0.572, -0.02), at(0.58, 0.572, 0.05), at(0.46, 0.572, 0.08)] { web.Bead(&c, p, 0.042, made(0.80, 0.16, 0.08, 2), 0.0) }
+    web.Bake(&c)
+}
+
+/// A round rug in rings of wool. It is flat enough to dance on.
+fn sculptRug(&c web.Clay) i32 {
+    var n i32 = 0
+    while n < 9 {
+        const u = f64.From(n)
+        const k = web.Place(f64.From([0, 1, 2, 1, 3, 1, 2, 1, 0][web.Place(u)]))
+        const r = 1.62 - 0.18 * u
+        web.Bar(&c, at(0.0, 0.0, 0.0), at(0.0, 0.006 + 0.0022 * u, 0.0), r, r - 0.006, 56, made([0.42, 0.78, 0.18, 0.86][k], [0.09, 0.62, 0.32, 0.44][k], [0.07, 0.42, 0.36, 0.16][k], 8), 0.95)
+        n += 1
+    }
+    var i i32 = 0
+    while i < 90 {
+        const a = f64.From(i) * 0.069813
+        web.Bar(&c, at(math.Sine(a) * 1.60, 0.006, math.Cosine(a) * 1.60), at(math.Sine(a + 0.01) * 1.70, 0.004, math.Cosine(a + 0.01) * 1.70), 0.007, 0.005, 5, made(0.86, 0.76, 0.58, 8), 0.95)
+        i += 1
+    }
+    web.Bake(&c)
+}
+
+/// A low round table.
+fn sculptTable(&c web.Clay) i32 {
+    const wood = made(0.54, 0.34, 0.18, 13)
+    web.Bar(&c, at(0.0, 0.360, 0.0), at(0.0, 0.425, 0.0), 0.62, 0.64, 26, wood, 0.95)
+    web.Bar(&c, at(0.0, 0.0, 0.0), at(0.0, 0.37, 0.0), 0.12, 0.09, 12, wood, 0.7)
+    for a in [0.4, 2.494, 4.589] { web.Bar(&c, at(0.0, 0.10, 0.0), at(math.Sine(a) * 0.40, 0.02, math.Cosine(a) * 0.40), 0.05, 0.04, 8, wood, 0.8) }
+    web.Bake(&c)
+}
+
+fn sculptBowl(&c web.Clay) i32 {
+    const clay_ = made(0.24, 0.42, 0.46, 2)
+    c.Fray = 0.0
+    web.Ball(&c, 0, clay_, at(0.0, 0.135, 0.0), 0.140, 0.0)
+    web.Ball(&c, 0, made(0.92, 0.86, 0.72, 2), at(0.0, 0.150, 0.0), 0.122, 0.0)
+    web.Carve(&c)
+    web.Brick(&c, 0, clay_, at(0.0, 0.33, 0.0), at(0.3, 0.19, 0.3), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Drum(&c, 0, clay_, at(0.0, 0.0, 0.0), at(0.0, 0.022, 0.0), 0.066, 0.006, 0.0)
+    web.Drum(&c, 0, made(0.86, 0.44, 0.12, 2), at(0.0, 0.080, 0.0), at(0.0, 0.112, 0.0), 0.118, 0.004, 0.0)
+    for a in [0.3, 2.1, 4.4] { web.Ball(&c, 0, made(0.34, 0.60, 0.18, 2), at(math.Sine(a) * 0.055, 0.112, math.Cosine(a) * 0.055), 0.020, 0.0) }
+    web.Sculpt(&c, at(-0.16, -0.01, -0.16), at(0.16, 0.16, 0.16), 0.0062)
+    web.Bake(&c)
+}
+
+fn sculptDrumlet(&c web.Clay) i32 {
+    web.Bar(&c, at(0.0, 0.0, 0.0), at(0.0, 0.34, 0.0), 0.20, 0.25, 22, made(0.60, 0.16, 0.10, 13), 0.9)
+    web.Bar(&c, at(0.0, 0.335, 0.0), at(0.0, 0.355, 0.0), 0.262, 0.262, 22, made(0.93, 0.86, 0.72, 5), 1.0)
+    web.Bake(&c)
+}
+
+fn sculptLute(&c web.Clay) i32 {
+    const wood = made(0.66, 0.36, 0.14, 13)
+    c.Fray = 0.0
+    web.Egg(&c, 0, wood, none(), at(0.155, 0.20, 0.075), 0.0)
+    web.Brick(&c, 0, wood, at(0.0, 0.0, 0.10), at(0.4, 0.4, 0.06), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Ball(&c, 0, made(0.05, 0.03, 0.02, 2), at(0.0, 0.05, 0.045), 0.046, 0.0)
+    web.Dye(&c)
+    web.Limb(&c, 0, made(0.30, 0.16, 0.08, 13), at(0.0, 0.15, 0.020), at(0.0, 0.48, 0.0), 0.024, 0.021, 0.0)
+    web.Limb(&c, 0, made(0.30, 0.16, 0.08, 13), at(0.0, 0.48, 0.0), at(0.0, 0.56, -0.04), 0.034, 0.028, 0.0)
+    web.Sculpt(&c, at(-0.18, -0.23, -0.10), at(0.18, 0.60, 0.07), 0.0072)
+    web.Bake(&c)
+}
+
+/// The picture on the wall: the old one, when his beard was dark and short, in his boat. Beside him sits a small golden one with a green cap.
+fn sculptPortrait(&c web.Clay) i32 {
+    const frame = made(0.40, 0.24, 0.11, 2)
+    const sky = made(0.96, 0.74, 0.50, 2)
+    const sea = made(0.14, 0.40, 0.46, 2)
+    c.Fray = 0.0
+    web.Brick(&c, 0, frame, none(), at(0.66, 0.52, 0.045), 0.03, 0.0, 0.0)
+    web.Brick(&c, 0, sky, at(0.0, 0.0, 0.060), at(0.575, 0.435, 0.055), 0.0, 0.0, 0.0)
+    web.Carve(&c)
+    web.Brick(&c, 0, sky, at(0.0, 0.0, 0.002), at(0.59, 0.45, 0.018), 0.0, 0.0, 0.0)
+    // The sun, the sea and the sail.
+    web.Egg(&c, 0, made(1.0, 0.90, 0.62, 2), at(0.38, 0.24, 0.022), at(0.095, 0.095, 0.016), 0.0)
+    web.Brick(&c, 0, sea, at(0.0, -0.30, 0.020), at(0.580, 0.150, 0.016), 0.0, 0.0, 0.0)
+    web.Brick(&c, 0, frame, at(-0.45, 0.06, 0.026), at(0.014, 0.33, 0.018), 0.0, 0.0, 0.0)
+    web.Brick(&c, 0, made(0.95, 0.90, 0.80, 2), at(-0.35, 0.17, 0.024), at(0.092, 0.205, 0.014), 0.0, 0.0, 0.0)
+    // He.
+    const coat = dough(at(0.24, 0.34, 0.47))
+    const dark = dough(at(0.16, 0.12, 0.10))
+    web.Egg(&c, 0, coat, at(-0.10, -0.110, 0.030), at(0.205, 0.215, 0.050), 0.0)
+    for k in [-1.0, 1.0] { web.Limb(&c, 0, coat, at(-0.10 + 0.110 * k, 0.050, 0.036), at(-0.10 + 0.165 * k, 0.175, 0.036), 0.044, 0.012, 0.02) }
+    web.Egg(&c, 0, dark, at(-0.10, -0.170, 0.066), at(0.100, 0.058, 0.026), 0.0)
+    web.Egg(&c, 0, made(0.72, 0.16, 0.11, 8), at(-0.10, 0.120, 0.052), at(0.092, 0.074, 0.040), 0.0)
+    // The small one leans on him.
+    const gold_ = dough(at(1.0, 0.72, 0.26))
+    web.Egg(&c, 0, gold_, at(0.205, -0.185, 0.044), at(0.130, 0.140, 0.046), 0.0)
+    for k in [-1.0, 1.0] {
+        web.Limb(&c, 0, gold_, at(0.205 + 0.052 * k, -0.080, 0.048), at(0.205 + 0.080 * k, 0.040, 0.050), 0.026, 0.034, 0.012)
+        web.Limb(&c, 0, gold_, at(0.205 + 0.080 * k, 0.040, 0.050), at(0.205 + 0.100 * k, 0.130, 0.048), 0.034, 0.006, 0.012)
+    }
+    web.Egg(&c, 0, made(0.16, 0.50, 0.20, 8), at(0.205, -0.055, 0.062), at(0.070, 0.050, 0.034), 0.0)
+    web.Ball(&c, 0, made(0.92, 0.86, 0.72, 8), at(0.205, 0.002, 0.066), 0.020, 0.0)
+    const ink = made(0.03, 0.02, 0.03, 2)
+    // Both laugh with closed eyes.
+    for x in [-0.165, -0.035] { for k in [-1.0, 1.0] { web.Limb(&c, 0, ink, at(x, -0.045, 0.084), at(x + 0.024 * k, -0.066, 0.082), 0.0075, 0.005, 0.0) } }
+    for x in [0.155, 0.255] { for k in [-1.0, 1.0] { web.Limb(&c, 0, ink, at(x, -0.150, 0.092), at(x + 0.018 * k, -0.166, 0.090), 0.0062, 0.0045, 0.0) } }
+    web.Egg(&c, 0, dough(at(0.80, 0.16, 0.14)), at(0.205, -0.205, 0.090), at(0.022, 0.016, 0.008), 0.0)
+    for x in [0.118, 0.292] { web.Egg(&c, 0, dough(at(0.98, 0.44, 0.34)), at(x, -0.192, 0.080), at(0.022, 0.014, 0.012), 0.0) }
+    // The side of the boat goes before both.
+    web.Brick(&c, 0, made(0.92, 0.90, 0.84, 2), at(0.03, -0.350, 0.075), at(0.400, 0.052, 0.018), 0.01, 0.0, 0.0)
+    web.Brick(&c, 0, made(0.46, 0.28, 0.14, 2), at(0.03, -0.292, 0.080), at(0.430, 0.016, 0.022), 0.01, 0.0, 0.0)
+    web.Sculpt(&c, at(-0.70, -0.56, -0.06), at(0.70, 0.56, 0.12), 0.0088)
+    web.Bake(&c)
+}
+
+fn sculptInn(&c web.Clay, &m Model, which i32) void {
+    if which == 0 {
+        m.Props[31] = sculptRoom(&c)
+        m.Props[32] = sculptTable(&c)
+        m.Props[33] = sculptBowl(&c)
+        m.Props[41] = sculptHanging(&c)
+        m.Props[43] = sculptBoard(&c)
+        m.Props[44] = sculptRug(&c)
+    }
+    if which == 1 {
+        m.Props[34] = sculptDrumlet(&c)
+        m.Props[35] = sculptLute(&c)
+        m.Props[36] = sculptPortrait(&c)
+        m.Props[42] = sculptHearth(&c)
+    }
+}
+
+fn pictureAt() math.Vec3 { innRoom(-0.38, 1.66, -3.36) }
+
+/// Where the hearth stands, and the fire in it.
+fn hearthAt() math.Vec3 { innRoom(-2.56, 0.0, -2.72) }
+
+/// The blue lantern that hangs beside the picture.
+fn vowAt() math.Vec3 { innRoom(-1.16, 1.95, -3.12) }
+
+/// A fire: tongues that rise and go out, embers under the wood, sparks, and the light they throw.
+fn fire(&s web.Scene, m Model, base math.Vec3, t f64, power f64) void {
+    s.Group = 14
+    // Three logs lie on two others, and glow from below.
+    for k in [-1.0, 1.0] { cast(&s, m, m.Pieces[15], web.Join(web.Moved(math.Add(base, at(0.20 * k, 0.055, 0.0))), web.Join(web.Turned(0.0, 0.10 * k, 0.0), spread(0.050, 0.050, 0.17))), at(2.4, 1.4, 0.8), at(0.10, 0.018, 0.004)) }
+    for k in [-1.0, 0.0, 1.0] { cast(&s, m, m.Pieces[15], web.Join(web.Moved(math.Add(base, at(0.0, 0.145 + 0.03 * math.Magnitude(k), 0.085 * k))), web.Join(web.Turned(0.0, 1.5708 + 0.16 * k, 0.05 * k), spread(0.052, 0.048, 0.30))), at(2.2, 1.3, 0.8), at(0.16, 0.026, 0.006)) }
+    var i i32 = 0
+    while i < 30 {
+        const h = web.Hash(i, 796)
+        const beat = 0.6 + 0.4 * math.Sine(t * (1.0 + 2.0 * h) + h * 30.0)
+        web.Blow(&s, math.Add(base, at((web.Hash(i, 797) - 0.5) * 0.62, 0.025 + 0.05 * h, (web.Hash(i, 798) - 0.5) * 0.26)), at(2.2, 0.55, 0.08), 0.8 * beat * power, 0.022 + 0.018 * h, 1, 0.0)
+        i += 1
+    }
+    // Each tongue has a root of its own, becomes thin at the top and bends in the draft.
+    i = 0
+    while i < 64 {
+        const h = web.Hash(i, 791)
+        const c = t * (1.25 + 0.6 * h) + web.Hash(i, 792)
+        const u = c - math.Floor(c)
+        const root = (web.Hash(i, 793) - 0.5) * 0.50
+        const tall = (0.52 - 0.62 * math.Magnitude(root)) * power
+        const bend = 0.055 * u * math.Sine(t * 5.0 + root * 9.0 + u * 3.0)
+        const place = math.Add(base, at(root * (1.0 - 0.75 * u) + bend, 0.14 + tall * u, (web.Hash(i, 794) - 0.5) * 0.14))
+        const thin = (0.060 * (1.0 - u) + 0.010) * (0.7 + 0.6 * h)
+        web.Streak(&s, place, at(0.03 * math.Sine(t * 5.0 + root * 9.0 + u * 3.0), thin * 1.9 + 0.02, 0.0), math.Between(at(2.4, 1.35, 0.42), at(1.6, 0.26, 0.03), math.Smooth(0.05, 0.85, u)), 0.50 * math.Smooth(0.0, 0.12, u) * (1.0 - u * u), thin, 1)
+        i += 1
+    }
+    i = 0
+    while i < 12 {
+        const c = t * (0.5 + 0.4 * web.Hash(i, 801)) + web.Hash(i, 802)
+        const u = c - math.Floor(c)
+        web.Blow(&s, math.Add(base, at((web.Hash(i, 803) - 0.5) * 0.4 + 0.05 * math.Sine(u * 9.0 + f64.From(i)), 0.25 + 0.65 * u, (web.Hash(i, 804) - 0.5) * 0.2)), at(2.6, 1.0, 0.2), power * (1.0 - u), 0.006, 1, 0.0)
+        i += 1
+    }
+    const beat = power * (1.0 + 0.09 * math.Sine(t * 9.1) + 0.06 * math.Sine(t * 14.3 + 1.0))
+    web.Shine(&s, math.Add(base, at(0.0, 0.42, 0.50)), math.Scale(at(1.0, 0.44, 0.13), 6.0 * beat), 7.5)
+    web.Shine(&s, math.Add(base, at(0.0, 0.30, 0.05)), math.Scale(at(1.0, 0.36, 0.08), 0.8 * beat), 1.1)
+}
+
+/// A candle on a table.
+fn candle(&s web.Scene, m Model, foot math.Vec3, t f64, warm f64) void {
+    s.Group = 10
+    still(&s, m.Pieces[15], web.Join(web.Moved(math.Add(foot, at(0.0, 0.055, 0.0))), web.Join(web.TurnX(1.5708), spread(0.022, 0.022, 0.055))), at(9.0, 8.4, 7.0), at(0.10, 0.05, 0.02))
+    const beat = warm * (1.0 + 0.08 * math.Sine(t * 11.0 + foot.X * 5.0))
+    const top = math.Add(foot, at(0.004 * math.Sine(t * 5.0 + foot.Z), 0.138, 0.0))
+    web.Streak(&s, top, at(0.0, 0.026, 0.0), at(2.6, 1.5, 0.5), 0.9 * beat, 0.013, 1)
+    web.Blow(&s, top, at(1.0, 0.56, 0.18), 0.30 * beat, 0.16, 1, 0.0)
+}
+
+/// The room with its lamps. `warm` is how bright they burn. `clear` puts the round table aside, so that all can stand in the middle. `vow` turns the
+/// flame beside the picture from blue to gold, and `cap` is whether the small green cap hangs under the picture.
+fn room(&s web.Scene, m Model, t f64, warm f64, clear bool, vow f64, cap bool) void {
+    s.Group = 10
+    const white = at(1.0, 1.0, 1.0)
+    cast(&s, m, m.Props[31], web.Moved(innRoom(0.0, 0.0, 0.0)), white, none())
+    cast(&s, m, m.Props[41], web.Moved(innRoom(0.0, 0.0, 0.0)), white, none())
+    cast(&s, m, m.Props[42], web.Moved(hearthAt()), white, none())
+    cast(&s, m, m.Props[44], web.Moved(innRoom(-0.55, 0.0, 0.45)), white, none())
+    cast(&s, m, m.Props[36], web.Moved(pictureAt()), white, none())
+    const board = innRoom(-2.35, 0.0, 3.55)
+    cast(&s, m, m.Props[43], web.Join(web.Moved(board), web.TurnY(0.10)), white, none())
+    candle(&s, m, math.Add(board, at(0.24, 0.528, -0.05)), t, warm)
+    candle(&s, m, math.Add(hearthAt(), at(0.42, 1.585, -0.12)), t, warm)
+    const table = roundAt(clear)
+    cast(&s, m, m.Props[32], web.Moved(table), white, none())
+    candle(&s, m, math.Add(table, at(0.0, 0.425, 0.16)), t, warm)
+    for p in [at(2.36, 0.93, -2.55), at(2.36, 0.93, -2.18)] {
+        cast(&s, m, m.Props[33], web.Moved(innRoom(p.X, p.Y, p.Z)), white, none())
+        steam(&s, innRoom(p.X, p.Y + 0.08, p.Z), t + p.Z, 0.30 * warm)
+    }
+    for p in [at(0.30, 0.425, -0.18), at(0.14, 0.425, -0.34)] { cast(&s, m, m.Props[9], web.Join(web.Moved(math.Add(table, p)), web.TurnY(p.X * 9.0)), white, none()) }
+    for p in [at(-0.62, 2.78, 1.6), at(1.40, 2.78, 1.6), at(1.30, 2.78, -0.3), at(-2.10, 2.78, -0.3)] { lantern(&s, m, web.Join(web.Moved(innRoom(p.X, p.Y - 0.20, p.Z)), web.Turned(0.03 * math.Sine(t * 1.1 + p.X), 0.0, 0.04 * math.Sine(t * 1.4 + p.X))), warm, 4.6, t) }
+    fire(&s, m, math.Add(hearthAt(), at(0.0, 0.090, -0.24)), t, 0.45 + 0.55 * warm)
+    // Beside the picture burns one of the blue lanterns of this village.
+    flame(&s, m, web.Join(web.Moved(vowAt()), web.TurnZ(0.02 * math.Sine(t * 1.2))), 0.9 + 0.4 * vow, 2.6, t, math.Between(blueFlame(), at(1.0, 0.56, 0.20), vow))
+    if cap { smallCap(&s, m, web.Join(web.Moved(math.Subtract(pictureAt(), at(0.0, 0.70, -0.14))), web.Turned(0.55, 0.3, 0.12))) }
+    // The night behind the window, with the mountain and one cold light on it.
+    still(&s, m.Props[28], web.Join(web.Moved(innRoom(1.5, 1.85, -4.6)), spread(2.2, 1.6, 0.02)), none(), at(0.035, 0.055, 0.125))
+    still(&s, m.Shapes[7], web.Join(web.Moved(innRoom(1.62, 0.9, -4.35)), spread(1.35, 2.35, 0.06)), at(0.02, 0.02, 0.035), none())
+    still(&s, m.Dot, web.Join(web.Moved(innRoom(1.65, 1.98, -4.24)), spread(0.022, 0.030, 0.01)), none(), at(1.3, 1.7, 2.6))
+}
+
+/// Where the round table stands.
+fn roundAt(clear bool) math.Vec3 { innRoom(3.05, 0.0, 3.55) if clear else innRoom(2.40, 0.0, 1.34) }
+
+/// The green cap of the small one on the picture. Its middle is at the given place.
+fn smallCap(&s web.Scene, m Model, place web.Rigid) void { cast(&s, m, m.Props[1], web.Join(place, web.Join(web.Grown(0.66), web.Moved(at(0.0, -0.80, 0.0)))), at(0.16, 0.50, 0.20), none()) }
+
+/// Evening light inside of a warm room.
+fn indoors(&s web.Scene, t f64) void {
+    seaNight(&s, t)
+    s.Waves = 0.0
+    s.Outside = 2
+    s.Sky = at(0.020, 0.013, 0.009)
+    s.Sun = math.Unit(at(0.35, 0.75, 0.70))
+    s.Sunlight = 0.035
+    s.Direct = 6.0
+    s.Shafts = 0.0
+    s.Exposure = -4.0
+    s.Mist = at(0.05, 0.030, 0.018)
+    s.Thick = 0.012
+    s.Low = 0.0
+    s.Wind = none()
+    s.Shade = at(0.02, 0.0, 0.05)
+    s.Glare = at(0.05, 0.02, -0.04)
+}
+
+/// The three who play, along the wall on the left. The one with the drum gives the pace.
+fn band(&s web.Scene, m Model, t f64, play f64) void {
+    const beat = t * 2.2
+    var i usize = 0
+    while i < 3 {
+        const n = web.Count(i)
+        const role = web.Place(f64.From([7, 6, 5][i]))
+        var p = resting(innRoom([-3.02, -3.12, -3.05][i], 0.0, [-1.02, 0.26, 1.50][i]), [1.15, 1.45, 1.85][i])
+        p.Size = sizeOfRole(role)
+        breathe(&p, t, n * 0.3)
+        p.Tall += 0.06 * math.Magnitude(math.Sine(beat * 3.14159 * 0.5 + n)) * play
+        p.Lean.Z += 0.08 * math.Sine(beat * 1.5708 + n * 1.3) * play
+        p.Head.Z -= 0.06 * math.Sine(beat * 1.5708 + n * 1.3) * play
+        p.Face = happy()
+        p.Face.Lid = 0.9 if play > 0.5 && math.Sine(t * 0.7 + n * 2.0) > 0.0 else 0.0
+        if play < 0.4 { p.Face = tender() }
+        const body = frameOf(p)
+        if i == 0 {
+            // The drum stands on the floor, clear of the one who plays it.
+            const spot = web.Apply(web.Join(web.Moved(p.At), web.TurnY(p.Yaw)), at(0.0, 0.0, 0.88))
+            cast(&s, m, m.Props[34], web.Moved(spot), at(1.0, 1.0, 1.0), none())
+            const l = math.Magnitude(math.Sine(beat * 3.14159)) * play
+            const r = math.Magnitude(math.Cosine(beat * 3.14159)) * play
+            paws(&p, body, at(0.34, 0.46 + 0.18 * l, 0.50), at(-0.34, 0.46 + 0.18 * r, 0.50), 1.0)
+            // Two balls of light beat it.
+            for k in [-1.0, 1.0] {
+                const up = l if k > 0.0 else r
+                web.Blow(&s, web.Apply(web.Join(web.Moved(spot), web.TurnY(p.Yaw)), at(0.10 * k, 0.40 + 0.24 * up, 0.0)), at(1.9, 0.95, 0.35), 0.9, 0.040, 1, 0.0)
+            }
+            charm(&s, math.Add(spot, at(0.0, 0.40, 0.0)), 0.22, at(1.8, 0.95, 0.35), t, 0.25 + 0.55 * play)
+        }
+        if i == 1 {
+            const lute = web.Join(body, web.Join(web.Moved(at(0.02, 0.38, 0.84)), web.Turned(0.0, 0.0, 1.15)))
+            cast(&s, m, m.Props[35], lute, at(1.0, 1.0, 1.0), none())
+            paws(&p, body, at(0.38, 0.40, 0.42), at(-0.30 + 0.03 * math.Sine(t * 17.0) * play, 0.34 + 0.05 * math.Sine(t * 13.8) * play, 0.46), 1.0)
+            charm(&s, web.Apply(body, at(-0.10, 0.36, 0.86)), 0.24, at(0.6, 1.5, 0.95), t, 0.35 + 0.65 * play)
+        }
+        if i == 2 {
+            p.Face.Mouth = 5
+            const flute = web.Join(headOf(p), web.Join(web.Moved(at(0.15, 0.36, 0.74)), web.Turned(0.0, 1.35, 0.12)))
+            cast(&s, m, m.Pieces[15], web.Join(flute, spread(0.026, 0.026, 0.25)), at(9.0, 5.5, 2.6), none())
+            paws(&p, body, at(0.38, 0.42 + 0.03 * math.Sine(t * 11.0), 0.42), at(-0.32, 0.40 + 0.03 * math.Sine(t * 14.0), 0.44), 1.0)
+            charm(&s, web.Apply(headOf(p), at(0.15, 0.36, 0.76)), 0.17, at(1.7, 0.65, 1.3), t, 0.35 + 0.65 * play)
+        }
+        blink(&p.Face, t, 0.2 * n)
+        discard villager(&s, m, Folk { Role = role Slot = 4 + i Wears = [2, 1, 4][i] Cloth = [at(0.22, 0.30, 0.42), at(0.80, 0.56, 0.18), at(1.0, 1.0, 1.0)][i] }, p)
+        i += 1
+    }
+}
+
+/// A place in the round of the dance, and somebody who hops there. The ring is around the middle of the rug.
+fn dancer(role usize, n f64, t f64, wide f64) Pose {
+    const pace = 2.2
+    const c = t * pace * 0.5 + n * 0.02
+    const h = hopping(c - math.Floor(c), 0.17, 0.45)
+    const a = (math.Floor(c) + h.Along) * 0.30 + n * 6.2832 / 5.0
+    var p = resting(innRoom(-0.55 + math.Sine(a) * wide, h.High, 0.45 + math.Cosine(a) * wide), a + 3.14159 - 0.55)
+    p.Size = sizeOfRole(role) if role > 0 else 1.0
+    p.Tall = h.Tall
+    p.Flap = h.Flap
+    p.Face = laughing()
+    p.Lean.Z = 0.10 * math.Sine(a * 3.0)
+    p
+}
+
+/// The evening at the inn.
+fn evening(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    indoors(&s, t)
+    var lens = Lens { Eye = none() To = none() Zoom = 2.2 Roll = 0.0 Cold = 0.0 }
+    // Both have their place behind the round table.
+    var he = resting(innRoom(1.72, 0.0, -0.06), 0.35)
+    var old = resting(innRoom(3.12, 0.0, 0.06), -0.45)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    he.Face = happy()
+    old.Face = happy()
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    var it = Spark { At = none() Yaw = 0.0 Power = 0.30 Size = 0.92 Mouth = 1 }
+    var warm f64 = 1.0
+    var play f64 = 1.0
+    var dancers = true
+    var vow f64 = 0.0
+    var cap = true
+    var keeper = resting(innRoom(3.22, 0.0, -1.78), -0.55)
+    keeper.Size = 1.30
+    keeper.Face = happy()
+    const table = roundAt(false)
+    // The two bowls on the table, and how the first one comes to it.
+    var mine_ = math.Add(table, at(-0.30, 0.425, -0.10))
+    var yours = math.Add(table, at(0.34, 0.425, 0.05))
+    var tipped f64 = 0.0
+    var flies f64 = 0.0
+    if shot == 0 {
+        // The whole room, in the middle of a dance. The keeper sends a bowl over the counter to the table.
+        const k = math.Smooth(0.0, 10.0, u)
+        const spin = t * 1.1
+        it.At = innRoom(-0.55 + 0.75 * math.Sine(spin), 1.75 + 0.12 * math.Sine(t * 2.3), 0.45 + 0.6 * math.Cosine(spin))
+        it.Yaw = spin + 1.57
+        he.Yaw = web.Mix(-0.9, 0.35, math.Smooth(5.6, 6.6, u))
+        old.Tall += 0.03 * math.Magnitude(math.Sine(t * 3.4))
+        const go = math.Smooth(2.0, 5.8, u)
+        mine_ = math.Add(math.Between(innRoom(2.36, 0.93, -1.45), mine_, go), at(0.10 * math.Sine(go * 3.14159), 0.85 * math.Sine(go * 3.14159), 0.0))
+        flies = math.Smooth(1.4, 2.0, u) * (1.0 - math.Smooth(5.8, 6.4, u))
+        const his = frameOf(keeper)
+        paws(&keeper, his, at(0.42, 0.62, 0.40), at(-0.42, 0.62, 0.40), flies)
+        lens.Eye = innRoom(-0.95 + 1.0 * k, 1.90 - 0.45 * k, 5.9 - 1.0 * k)
+        lens.To = innRoom(0.05, 1.05, -0.8)
+        lens.Zoom = 1.95
+    }
+    if shot == 1 {
+        // The first warm meal for a long time. He empties the bowl, and the old one pushes his own over to him.
+        dancers = false
+        const dip = math.Smooth(0.8, 1.4, u) * (1.0 - math.Smooth(3.4, 3.9, u))
+        he.Yaw = web.Mix(0.35, toward(he, old), math.Smooth(4.4, 5.0, u))
+        old.Yaw = web.Mix(-0.45, toward(old, he), 0.75)
+        const body = frameOf(he)
+        const near = web.Apply(web.Join(web.Moved(he.At), web.TurnY(0.35)), at(0.0, 0.36, 0.70))
+        mine_ = math.Add(math.Between(mine_, near, dip), at(0.0, 0.24 * math.Sine(dip * 3.14159), 0.0))
+        flies = math.Smooth(0.4, 0.9, u) * (1.0 - math.Smooth(4.0, 4.6, u))
+        tipped = dip
+        paws(&he, body, at(0.38, 0.40, 0.42), at(-0.38, 0.40, 0.42), flies)
+        he.Head.X += 0.10 * dip + 0.035 * math.Sine(u * 9.0) * dip
+        he.Face.Lid = 1.0 * dip
+        he.Tall += 0.05 * bump(3.7, 4.3, u)
+        old.Face = tender()
+        if u > 6.0 { feel(&he, happy(), 6.0, u) }
+        // His own bowl comes across.
+        const gives = math.Smooth(4.9, 6.1, u)
+        yours = math.Add(math.Between(yours, math.Add(table, at(-0.02, 0.425, -0.22)), gives), at(0.0, 0.16 * math.Sine(gives * 3.14159), 0.0))
+        const his_ = frameOf(old)
+        paws(&old, his_, at(0.44, 0.46, 0.40), at(-0.44, 0.46, 0.40), math.Smooth(4.5, 4.9, u) * (1.0 - math.Smooth(6.2, 6.8, u)))
+        if gives > 0.0 { charm(&s, math.Add(yours, at(0.0, 0.07, 0.0)), 0.19, oldLight(), t, math.Smooth(4.5, 4.9, u) * (1.0 - math.Smooth(6.2, 6.9, u))) }
+        feel(&he, amazed(), 5.0, u)
+        if u > 6.0 { feel(&he, happy(), 6.0, u) }
+        it.At = web.Apply(web.Join(web.Moved(he.At), web.TurnY(0.35)), at(-0.62, 0.86 + 0.03 * math.Sine(t * 2.6), 0.18))
+        it.Yaw = 0.5
+        it.LookY = -0.6 * dip
+        it.Mouth = 4 if u < 4.4 else 1
+        lens.Eye = innRoom(2.42 - 0.03 * u, 1.02, 4.10)
+        lens.To = innRoom(2.40, 0.60, 0.2)
+        lens.Zoom = 2.55
+    }
+    if shot == 2 {
+        // The children make room for him in the round. The little light turns above them like a lamp at a feast.
+        const joined = math.Smooth(0.0, 1.2, u)
+        he = dancer(0, 4.0, t, web.Mix(1.62, 1.16, joined))
+        breathe(&he, t, 0.1)
+        const spin = t * 2.4
+        it.At = innRoom(-0.55 + 0.32 * math.Sine(spin), 1.55 + 0.10 * math.Sine(t * 4.4), 0.45 + 0.32 * math.Cosine(spin))
+        it.Yaw = spin
+        it.Power = 0.55
+        old.Yaw = -1.35
+        old.Tall += 0.04 * math.Magnitude(math.Sine(t * 6.9))
+        const a = 0.10 * u
+        lens.Eye = innRoom(-0.35 + 3.0 * math.Sine(a - 0.35), 1.42, 0.45 + 3.7 * math.Cosine(a - 0.35))
+        lens.To = innRoom(-0.50, 0.74, 0.25)
+        lens.Zoom = 1.9
+    }
+    if shot == 3 {
+        // Out of breath he comes to a stop before the wall, and looks up: the old one, and beside him somebody small.
+        dancers = false
+        const p = pictureAt()
+        he = resting(innRoom(-0.30, 0.0, -1.55), 3.14159)
+        breathe(&he, t, 0.1)
+        he.Tall += 0.045 * math.Sine(u * 7.0) * (1.0 - math.Smooth(1.6, 3.4, u))
+        he.Yaw = 3.14159 - 1.3 * (1.0 - spring(1.6, 2.2, u))
+        he.Head.X -= 0.20 * math.Smooth(2.2, 2.9, u)
+        he.Flap = -0.35 * bump(2.2, 2.9, u)
+        he.Head.Z = 0.16 * math.Smooth(4.2, 5.2, u)
+        play = 1.0 - math.Smooth(2.0, 3.4, u)
+        warm = 1.0 - 0.35 * math.Smooth(2.4, 4.4, u)
+        it.At = math.Between(innRoom(-0.95, 1.05 + 0.03 * math.Sine(t * 2.4), -1.55), math.Add(p, at(0.82, -0.30, 0.42)), math.Smooth(3.2, 4.6, u))
+        it.Yaw = 3.14159
+        it.Power = 0.30 + 0.22 * math.Smooth(3.6, 5.0, u)
+        const k = math.Smooth(2.4, 7.6, u)
+        lens.Eye = innRoom(web.Mix(0.62, -0.10, k), web.Mix(1.15, 1.48, k), web.Mix(1.50, -0.95, k))
+        lens.To = innRoom(-0.40, web.Mix(1.14, 1.54, k), -3.4)
+        lens.Zoom = 2.2
+    }
+    if shot == 4 {
+        // Now the old one sees it too: somebody small and golden steps out of the light, with the green cap, and it goes as she went.
+        dancers = false
+        play = 0.0
+        warm = 0.55
+        he.At = innRoom(-1.42, 0.0, -1.62)
+        old.At = innRoom(0.86, 0.0, -1.58)
+        const spot = innRoom(-0.34, 0.0, -2.28)
+        const there = math.Smooth(2.1, 3.9, u)
+        const gone = math.Smooth(5.6, 7.3, u)
+        he.Yaw = toward(he, old)
+        old.Yaw = web.Mix(toward(old, he), math.Angle(spot.X - old.At.X, spot.Z - old.At.Z) + 0.25, math.Smooth(1.6, 2.6, u))
+        he.Face = tender()
+        he.Face.Brow = 0.7
+        talk(&he, 0.3, 1.3, u, 1.2)
+        feel(&he, sorry(), 6.4, u)
+        old.Face = curious()
+        feel(&old, amazed(), 2.7, u)
+        old.Tall += 0.07 * bump(2.7, 3.4, u)
+        feel(&old, tender(), 4.1, u)
+        old.Head.X += 0.10 * math.Smooth(3.6, 4.4, u)
+        // He wants to reach it, and there is only light.
+        const his_ = frameOf(old)
+        paws(&old, his_, at(0.46, 0.44, 0.38), at(-0.42, 0.50, 0.42), math.Smooth(4.3, 5.0, u) * (1.0 - math.Smooth(6.6, 7.4, u)))
+        if u > 6.5 { feel(&old, sorry(), 6.5, u) }
+        old.Droop = 0.80 * math.Smooth(6.5, 7.8, u)
+        const child = math.Add(spot, at(0.0, 0.10 * math.Magnitude(math.Sine(u * 4.2)) * bump(3.9, 5.4, u), 0.0))
+        echo(&s, web.Join(web.Moved(child), web.Join(web.TurnY(0.62), web.Grown(0.88))), t, there, gone, at(1.9, 1.15, 0.36), at(1.9, 1.6, 0.75), true)
+        it.At = web.Apply(web.Join(web.Moved(he.At), web.TurnY(he.Yaw)), at(0.55, 0.96 + 0.02 * math.Sine(t * 2.2), -0.05))
+        it.Yaw = he.Yaw
+        it.Mouth = 2
+        it.Sad = 0.5
+        lens.Eye = innRoom(-0.30 + 0.02 * u, 1.10, 2.05 - 0.06 * u)
+        lens.To = innRoom(-0.28, 0.92, -1.9)
+        lens.Zoom = 2.75
+    }
+    if shot == 5 {
+        // The green cap floats before the old one. Beside him stands somebody who knows how that is. Then the flame at the wall turns to gold.
+        dancers = false
+        play = 0.0
+        warm = 0.55
+        cap = false
+        old.At = innRoom(-0.62, 0.0, -2.02)
+        old.Yaw = 0.22
+        he.At = innRoom(0.62, 0.0, -1.84)
+        he.Yaw = -0.62
+        const rise = math.Smooth(6.4, 7.4, u)
+        old.Face = sorry()
+        old.Face.LookY = -0.8 * (1.0 - rise)
+        old.Head.X += 0.18 * (1.0 - rise)
+        old.Droop = 0.85 * (1.0 - rise)
+        old.Tall += 0.030 * math.Sine(u * 2.6) * (1.0 - rise) + 0.06 * rise
+        feel(&old, amazed(), 5.5, u)
+        feel(&old, firm(), 6.7, u)
+        const his_ = frameOf(old)
+        paws(&old, his_, at(0.46, 0.44, 0.40), at(-0.46, 0.44, 0.40), 1.0 - 0.6 * rise)
+        const float_ = web.Apply(web.Join(web.Moved(old.At), web.TurnY(old.Yaw)), at(0.06, 0.19 + 0.015 * math.Sine(t * 1.7) + 0.03 * rise, 1.02))
+        smallCap(&s, m, web.Join(web.Moved(float_), web.Turned(0.10, 0.4 + 0.2 * math.Sine(t * 0.6), 0.06 * math.Sine(t * 1.3))))
+        charm(&s, float_, 0.24, oldLight(), t, 1.0)
+        he.Face = tender()
+        glance(&he, 0.0, -0.3, 1.0, u)
+        he.Lean.Z += 0.13 * math.Smooth(3.0, 3.8, u) * (1.0 - rise)
+        feel(&he, firm(), 4.6, u)
+        // His gold goes to the blue flame, with the little one in front.
+        const go = math.Smooth(4.4, 5.6, u)
+        vow = math.Smooth(5.4, 6.3, u)
+        const body = frameOf(he)
+        paws(&he, body, at(0.42, 0.56, 0.40), at(-0.42, 0.56, 0.40), math.Smooth(4.0, 4.6, u) * (1.0 - math.Smooth(6.6, 7.4, u)))
+        const from = web.Apply(web.Join(web.Moved(he.At), web.TurnY(he.Yaw)), at(-0.45, 1.02 + 0.02 * math.Sine(t * 2.2), 0.0))
+        it.At = math.Add(math.Between(from, math.Add(vowAt(), at(0.30, -0.28, 0.28)), go), at(0.0, 0.20 * math.Sine(go * 3.14159), 0.0))
+        it.Yaw = he.Yaw - 0.9 * go
+        it.Mouth = 2 if u < 5.6 else 0
+        it.Sad = 0.8 * (1.0 - vow)
+        it.Power = 0.30 + 0.25 * go
+        charm(&s, math.Subtract(vowAt(), at(0.0, 0.26, 0.0)), 0.20, hisLight(), t, math.Smooth(5.0, 5.6, u))
+        lens.Eye = innRoom(-0.18, 1.08, 1.60 - 0.05 * u)
+        lens.To = innRoom(-0.28, 0.78, -2.2)
+        lens.Zoom = 2.7
+    }
+    if shot == 6 {
+        // Nobody says a word. One lamp turns to gold, then another, until the whole room shines.
+        dancers = false
+        play = 0.0
+        cap = false
+        vow = 1.0
+        warm = 0.45 + 0.65 * math.Smooth(1.0, 5.4, u)
+        old.At = innRoom(0.62, 0.0, 1.10)
+        old.Yaw = 0.0
+        old.Face = firm()
+        old.Tall += 0.05
+        glance(&old, 0.5, 0.1, 2.0, u)
+        glance(&old, -0.5, 0.1, 4.0, u)
+        feel(&old, tender(), 5.2, u)
+        he.At = innRoom(-0.66, 0.0, 1.25)
+        he.Yaw = 0.05
+        he.Face = firm()
+        feel(&he, amazed(), 2.6, u)
+        it = lampOn(wear(headOf(he), he, t), 0.0, 0.55, t)
+        gathering(&s, m, t, u)
+        lens.Eye = innRoom(0.35 - 0.05 * u, 1.38, 6.1 - 0.08 * u)
+        lens.To = innRoom(0.0, 0.95, 0.0)
+        lens.Zoom = 2.25
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.012)
+    room(&s, m, t, warm, shot == 6, vow, cap)
+    if shot != 6 {
+        band(&s, m, t, play)
+        cast(&s, m, m.Props[33], web.Join(web.Moved(mine_), web.TurnX(-0.45 * tipped)), at(1.0, 1.0, 1.0), none())
+        steam(&s, math.Add(mine_, at(0.0, 0.08, 0.0)), t, 0.5 * (1.0 - math.Smooth(3.0, 4.0, u) if shot == 1 else 1.0))
+        cast(&s, m, m.Props[33], web.Moved(yours), at(1.0, 1.0, 1.0), none())
+        steam(&s, math.Add(yours, at(0.0, 0.08, 0.0)), t + 0.5, 0.5)
+        charm(&s, math.Add(mine_, at(0.0, 0.07, 0.0)), 0.20, at(1.8, 0.80, 0.42) if shot == 0 else hisLight(), t, flies)
+        breathe(&keeper, t, 0.7)
+        blink(&keeper.Face, t, 0.3)
+        discard villager(&s, m, Folk { Role = 1 Slot = 7 Wears = 4 }, keeper)
+    }
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+    if dancers {
+        var i usize = 0
+        while i < 4 {
+            const role = web.Place(f64.From([2, 3, 4, 8][i]))
+            var p = dancer(role, web.Count(i), t, 1.16)
+            const mine = frameOf(p)
+            paws(&p, mine, at(0.55, 0.52, 0.25), at(-0.55, 0.52, 0.25), 1.0)
+            discard villager(&s, m, Folk { Role = role Slot = 8 + i Wears = [1, 0, 1, 2][i] Cloth = [at(0.75, 0.30, 0.36), at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50), at(0.62, 0.40, 0.20)][i] }, p)
+            i += 1
+        }
+    }
+    if shot == 4 { weep(&s, m, his, false, t, 0.30 * math.Smooth(7.0, 8.4, u), none()) }
+}
+
+/// The village stands in a half circle, and each of them lifts a lantern.
+fn gathering(&s web.Scene, m Model, t f64, u f64) void {
+    var i usize = 0
+    while i < 7 {
+        const n = web.Count(i)
+        const role = web.Place(f64.From([7, 3, 2, 1, 5, 4, 6][i]))
+        const x = [-2.72, -2.10, -1.42, -0.18, 1.12, 1.98, 2.78][i]
+        const z = [0.78, -0.16, -0.86, -1.32, -0.62, 0.10, 0.92][i]
+        var p = resting(innRoom(x, 0.0, z), -x * 0.16)
+        p.Size = sizeOfRole(role)
+        p.Face = firm()
+        breathe(&p, t, n * 0.2)
+        const lit = math.Smooth(1.0 + 0.55 * n, 1.4 + 0.55 * n, u)
+        p.Tall += 0.05 * lit + 0.05 * bump(1.0 + 0.55 * n, 1.8 + 0.55 * n, u)
+        const body = frameOf(p)
+        const hook = web.Apply(body, at(0.52, 0.72 + 0.58 * lit, 0.36))
+        // The lantern floats beside the paw that lifts it.
+        p.GoalL = web.Apply(body, at(0.36, 0.34 + 0.42 * lit, 0.30))
+        charm(&s, math.Add(hook, at(0.0, -0.17, 0.0)), 0.19, math.Between(oldLight(), hisLight(), lit), t, 0.3 + 0.7 * lit)
+        p.ReachL = 1.0
+        // Until now it burned for somebody who is gone. Now it is a light to go and look with.
+        flame(&s, m, web.Join(web.Moved(hook), web.Join(web.Turned(0.0, 0.0, 0.06 * math.Sine(t * 1.8 + n)), web.Grown(0.8))), 0.45 + 0.55 * lit, 0.0 if i % 2 == 1 else 3.2, t, math.Between(blueFlame(), at(1.0, 0.56, 0.20), lit))
+        discard villager(&s, m, Folk { Role = role Slot = 4 + i Wears = [2, 0, 1, 4, 4, 1, 1][i] Cloth = [at(0.22, 0.30, 0.42), at(1.0, 1.0, 1.0), at(0.75, 0.30, 0.36), at(1.0, 1.0, 1.0), at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50), at(0.80, 0.56, 0.18)][i] }, p)
+        i += 1
+    }
+}

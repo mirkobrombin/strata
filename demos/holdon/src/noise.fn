@@ -231,7 +231,7 @@ fn insects(&w Tape, which i32, seconds f64) void {
 }
 
 /// The echo of a wide place, one for each ear: a few early answers from the hills, and then a cloud that grows dark.
-fn hall(&w Tape, which i32, seconds f64) void {
+fn hall(&w Tape, slot i32, which i32, seconds f64) void {
     var i usize = 0
     var a f64 = 0.0
     const many = web.Place(seconds * rate())
@@ -246,7 +246,7 @@ fn hall(&w Tape, which i32, seconds f64) void {
         const sound_ = heard(&w, at_) + 1.6 / k * (1.0 if web.Hash(which, math.Whole(k) + 40) > 0.5 else -1.0)
         lay(&w, at_, sound_)
     }
-    keep(&w, which, seconds)
+    keep(&w, slot, seconds)
 }
 
 /// The key that each recording of a player was made on. The list starts with the first recording.
@@ -258,7 +258,7 @@ fn keyOf(which i32) f64 {
     keys[web.Place(f64.From(which))]
 }
 
-/// Makes one of the sounds. Returns how many are left. The last two are the hall.
+/// Makes one of the sounds. Returns how many are left. The last two are the hall, and before them the old one sings.
 extern c fn Sound(into *f32, which i32) i32 as holdon_sound {
     var w = Tape { Sound = into }
     if which < 30 {
@@ -303,8 +303,11 @@ extern c fn Sound(into *f32, which i32) i32 as holdon_sound {
     if which == 73 { plop(&w, 73, 0.55, 58.0, 0.45, 0.8) }
     if which == 74 { sparkle(&w, 74) }
     if which == 75 || which == 76 { voices(&w, which) }
-    if which > 76 { hall(&w, which, 3.6) }
-    78 - which
+    if which > 76 && which < 88 { harborSounds(&w, which) }
+    if which > 87 && which < 96 { grown(&w, which) }
+    if which > 95 && which < 99 { sung(&w, which, [53.0, 58.0, 63.0][web.Place(f64.From(which - 96))]) }
+    if which > 98 { hall(&w, which, which - 11, 3.6) }
+    100 - which
 }
 
 /// Something thick wraps around something soft: a crack, and a tight wet pull.

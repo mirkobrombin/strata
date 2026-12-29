@@ -1,0 +1,253 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// At night in the middle of the sea something very large comes up to look at a very small light.
+
+/// The whale, eleven meters long. Its head points to larger Z, and zero is the line of the water when it rests.
+fn sculptWhale(&c web.Clay) i32 {
+    const back = made(0.055, 0.095, 0.17, 5)
+    const belly = made(0.42, 0.50, 0.58, 5)
+    c.Fray = 0.0
+    web.Limb(&c, 0, back, at(0.0, -0.35, 2.7), at(0.0, -0.45, -0.6), 1.36, 1.22, 0.3)
+    web.Limb(&c, 0, back, at(0.0, -0.45, -0.6), at(0.0, -0.40, -4.6), 1.22, 0.36, 0.4)
+    web.Egg(&c, 0, belly, at(0.0, -0.98, 2.5), at(1.06, 0.86, 2.1), 0.25)
+    for k in [-1.0, 1.0] {
+        web.Limb(&c, 0, back, at(1.0 * k, -0.85, 1.2), at(2.35 * k, -1.15, 0.0), 0.34, 0.10, 0.25)
+        web.Limb(&c, 0, back, at(0.10 * k, -0.40, -4.5), at(1.35 * k, -0.30, -5.5), 0.30, 0.07, 0.2)
+        web.Egg(&c, 0, back, at(1.12 * k, -0.18, 2.95), at(0.18, 0.24, 0.26), 0.12)
+    }
+    web.Limb(&c, 0, back, at(0.0, 0.62, -1.2), at(0.0, 1.02, -1.75), 0.24, 0.06, 0.25)
+    // The line of the mouth, and grooves below it.
+    for k in [-1.0, 1.0] { web.Limb(&c, 0, back, at(1.22 * k, -0.62, 2.9), at(0.30 * k, -0.52, 4.06), 0.035, 0.030, 0.05) }
+    web.Sculpt(&c, at(-2.5, -2.0, -5.7), at(2.5, 1.12, 4.25), 0.062)
+    web.Bake(&c)
+}
+
+/// Lights that live on the water. They wake up where something moves below them.
+fn plankton(&s web.Scene, many i32, middle math.Vec3, t f64, rough f64, near f64, big web.Rigid, wake f64) void {
+    s.Group = 16
+    var i i32 = 0
+    while i < many {
+        const a = web.Hash(i, 801) * 6.28
+        const r = 14.0 * math.Root(web.Hash(i, 802))
+        const x = middle.X + math.Sine(a) * r + 0.25 * math.Sine(t * 0.4 + f64.From(i))
+        const z = middle.Z + math.Cosine(a) * r + 0.25 * math.Cosine(t * 0.33 + f64.From(i))
+        // As far as it is from the line of the large body.
+        const gap = at(x - big.T.X, 0.0, z - big.T.Z)
+        const ahead = math.Unit(at(big.C.X, 0.0, big.C.Z))
+        const along_ = math.Clamp(math.Dot(gap, ahead), -5.5, 4.0)
+        const off = math.Length(math.Subtract(gap, math.Scale(ahead, along_)))
+        const wide = 1.5 * (1.0 - 0.7 * math.Smooth(-0.5, -5.5, along_))
+        const body = wake * math.Exponential(-math.Most(0.0, off - wide) * 1.3)
+        const ring = near * math.Exponential(-0.5 * math.Magnitude(r - 2.2 - 1.0 * math.Sine(t * 0.8)))
+        const lit = (0.10 + 0.9 * body + 0.6 * ring) * (0.6 + 0.4 * math.Sine(t * (1.0 + 2.0 * web.Hash(i, 803)) + f64.From(i)))
+        i += 1
+        if lit < 0.04 || r < 1.0 { continue }
+        const place = at(x, swell(x, z, t, rough) + 0.03, z)
+        web.Blow(&s, place, at(0.18, 1.00, 1.10), 0.75 * lit, 0.045 + 0.05 * web.Hash(i, 804), 1, 0.0)
+        if i % 5 == 0 { web.Blow(&s, place, at(0.06, 0.46, 0.60), 0.20 * lit, 0.55, 1, 0.0) }
+    }
+}
+
+fn leviathan(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const rough = 0.16
+    s.Waves = rough
+    s.Exposure = -4.8
+    const b = afloat(0.0, 0.0, 0.5, t, rough)
+    const seat = heSits()
+    const other = oldSits()
+    var he = aboard(b, seat.X, seat.Y, seat.Z, 0.0)
+    var old = aboard(b, other.X, other.Y, other.Z, 2.95)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    old.Droop = 0.22
+    old.Face = tender()
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    var it = Spark { At = none() Yaw = he.Yaw Power = 0.35 Size = 0.92 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.7 }
+    var big = web.Moved(at(0.0, -40.0, 0.0))
+    var wake f64 = 0.0
+    var near f64 = 0.0
+    var mist_ f64 = 0.0
+    var bright f64 = 0.0
+    // It lies along the boat on its left side.
+    const side = web.Aim(web.TurnY(b.Yaw), at(1.0, 0.0, 0.0))
+    if shot == 0 {
+        // The little light dips its foot into the water, and the water answers.
+        he.At = web.Apply(b.Frame, at(0.34, 0.12, -1.20))
+        he.Yaw = b.Yaw + 1.25
+        he.Lean.X += 0.16
+        he.Face = curious()
+        he.Face.LookY = -0.5
+        feel(&he, amazed(), 2.4, u)
+        he.Face.LookY = -0.4
+        // It starts on his head, dips once, and comes straight back. From then on the water is what they look at.
+        const home = lampOn(wear(headOf(he), he, t), he.Yaw, 0.40, t)
+        const water = web.Apply(b.Frame, at(1.42, 0.0, -0.98))
+        const low = swell(water.X, water.Z, t, rough)
+        const out = math.Smooth(0.3, 1.1, u) * (1.0 - math.Smooth(2.3, 3.0, u))
+        const dip = bump(1.1, 2.2, u)
+        it = home
+        it.At = math.Add(math.Between(home.At, at(water.X, low + 0.62 - 0.50 * dip, water.Z), out), at(0.0, 0.18 * math.Sine(out * 3.14159), 0.0))
+        it.Yaw = b.Yaw + 1.57 + 1.10 * out
+        it.LookY = -0.8
+        it.Mouth = 4 if u > 1.7 else 0
+        near = math.Smooth(1.6, 5.0, u)
+        old.Yaw = web.Mix(b.Yaw + 1.9, toward(old, he), math.Smooth(3.8, 4.5, u))
+        glance(&old, 0.2, -0.5, 1.8, u)
+        if u > 3.8 {
+            // The old one knows this light. He asks him to look at him, and nods.
+            const met = math.Smooth(4.3, 5.0, u)
+            glance(&old, 0.0, -0.1, 3.8, u)
+            he.Yaw = web.Mix(b.Yaw + 1.25, toward(he, old), met)
+            he.Lean.X -= 0.12 * met
+            he.Face.LookY = -0.4 * (1.0 - met) + 0.15 * met
+            he.Face.LookX = 0.0
+            feel(&he, happy(), 5.2, u)
+            old.Head.X += 0.22 * bump(5.2, 6.0, u) + 0.16 * bump(6.0, 6.7, u)
+        }
+        lens.Eye = web.Apply(b.Frame, at(3.9 - 0.04 * u, 1.55, -1.75))
+        lens.To = web.Apply(b.Frame, at(0.60, 0.52, -0.70))
+        lens.Zoom = 2.4
+    }
+    if shot == 1 {
+        // From high up: a boat as small as a nut, and a light that goes on, and on, below it.
+        const go = web.Mix(-13.0, 9.0, u / 8.0)
+        big = web.Join(web.Moved(math.Add(math.Scale(side, 0.4), web.Aim(web.TurnY(b.Yaw + 0.35), at(0.0, -5.0, go)))), web.TurnY(b.Yaw + 0.35))
+        wake = 1.0
+        near = 0.5
+        it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.6, t)
+        he.Face.LookY = -0.8
+        lens.Eye = at(2.0, 12.6 - 0.25 * u, -5.6)
+        lens.To = at(0.0, 0.0, 0.4)
+        lens.Zoom = 1.75
+    }
+    if shot == 2 || shot == 3 {
+        // It rises without a sound, and its eye is as large as he is.
+        const up = math.Smooth(0.3, 3.6, u) if shot == 2 else 1.0 - math.Smooth(5.4, 8.0, u)
+        const beside_ = math.Add(web.Apply(b.Frame, at(0.0, 0.0, -0.9)), math.Scale(side, 7.9))
+        big = web.Join(web.Moved(at(beside_.X, -5.6 + 6.0 * up + 0.10 * math.Sine(t * 0.9), beside_.Z)), web.Join(web.TurnY(b.Yaw - 1.5708), web.Join(web.Turned(-0.20 * up, 0.0, 0.0), web.Grown(1.55))))
+        wake = 0.8
+        near = 0.4
+        bright = up
+        he.At = web.Apply(b.Frame, at(0.20, 0.06, -1.25))
+        he.Yaw = b.Yaw + 1.45
+        he.Face = amazed()
+        he.Lean.X -= 0.10 * math.Smooth(1.0, 2.2, u) * (1.0 if shot == 2 else 0.4)
+        he.Face.LookY = 0.35
+        old.Yaw = b.Yaw + 1.5
+        old.Face = tender()
+        old.Droop = 0.1
+        const eye = web.Apply(big, at(0.0, 0.42, 3.95))
+        if shot == 2 {
+            const come = math.Smooth(4.6, 6.6, u)
+            const shy = web.Apply(frameOf(he), at(-0.42, 0.66, -0.12))
+            it.At = math.Between(shy, math.Add(eye, math.Add(math.Scale(side, -0.35), at(0.0, 0.10, 0.0))), come)
+            it.Yaw = b.Yaw + 1.57
+            it.Mouth = 4
+            it.Power = 0.35 + 0.35 * come
+            // The old one bows to it, as to somebody he has known for long.
+            old.Head.X += 0.30 * bump(5.0, 7.4, u)
+            old.Lean.X += 0.12 * bump(5.0, 7.4, u)
+            lens.Eye = web.Apply(b.Frame, at(-3.9 + 0.04 * u, 1.45, -2.5))
+            lens.To = web.Apply(b.Frame, at(1.8, 0.95, -0.9))
+            lens.Zoom = 1.8
+        } else {
+            // It breathes out, and what comes down is light.
+            mist_ = u - 0.8
+            feel(&he, laughing(), 2.2, u)
+            he.Tall += 0.06 * math.Magnitude(math.Sine(u * 5.0)) * math.Smooth(2.2, 2.6, u)
+            const mine = frameOf(he)
+            paws(&he, mine, at(0.44, 0.78 + 0.05 * math.Sine(u * 6.0), 0.35), at(-0.44, 0.78 - 0.05 * math.Sine(u * 6.0), 0.35), math.Smooth(1.8, 2.4, u))
+            feel(&old, laughing(), 2.8, u)
+            const a = u * 2.6
+            it.At = math.Add(web.Apply(frameOf(he), at(0.0, 1.25, 0.0)), at(0.55 * math.Sine(a), 0.12 * math.Sine(a * 1.7), 0.55 * math.Cosine(a)))
+            it.Yaw = a + 1.57
+            it.Mouth = 1
+            it.Power = 0.5
+            lens.Eye = web.Apply(b.Frame, at(-5.2, 1.7, -3.6))
+            lens.To = web.Apply(b.Frame, at(2.4, 2.0, -0.6))
+            lens.Zoom = 1.7
+        }
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    aimAt(&s, lens, t, 0.012)
+    boat(&s, m, b, Load { Lamp = 0.8 }, t)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+    plankton(&s, [420, 300, 230, 190][web.Place(f64.From(shot))], web.Apply(b.Frame, none()), t, rough, near, big, wake)
+    if shot == 1 {
+        // What is seen of it from above: a glow in the shape of its body.
+        s.Group = 16
+        var i i32 = 0
+        while i < 330 {
+            const v = web.Hash(i, 831)
+            const z = 4.2 - 9.7 * v
+            const wide = 1.35 * math.Smooth(4.25, 2.7, z) * (1.0 - 0.80 * math.Smooth(-0.4, -4.4, z)) if z > -4.4 else 0.27 + 1.25 * math.Smooth(-4.4, -5.3, z)
+            const k = web.Hash(i, 832) * 2.0 - 1.0
+            const place = web.Apply(big, at(k * wide, 0.0, z))
+            const beat = 0.7 + 0.3 * math.Sine(t * 1.6 + v * 9.0)
+            const edge = 0.35 + 0.65 * k * k
+            web.Blow(&s, at(place.X, 0.10, place.Z), at(0.05, 0.42, 0.55), 0.10 * beat * edge, 0.50, 1, 0.0)
+            if i % 3 == 0 { web.Blow(&s, at(place.X, 0.12, place.Z), at(0.22, 1.0, 1.1), 0.75 * beat * edge, 0.07, 1, 0.0) }
+            i += 1
+        }
+    }
+    if bright > 0.0 {
+        s.Group = 6
+        cast(&s, m, m.Props[37], big, at(1.0, 1.0, 1.0), none())
+        // The eye, old and calm, and marks along the side that shine like stars.
+        const lid = 0.25 + 0.75 * bump(4.0, 4.5, u) if shot == 2 else 0.35
+        for k in [-1.0, 1.0] {
+            const hole = web.Join(big, web.Join(web.Moved(at(0.93 * k, 0.08, 3.58)), web.Turned(-0.28, 0.80 * k, 0.0)))
+            polish(&s, m, m.Pieces[15], web.Join(hole, spread(0.20, 0.215 * (1.0 - 0.8 * lid), 0.055)), at(1.2, 1.0, 1.1), none(), 0.1, 1.0)
+            if lid < 0.8 {
+                glint(&s, m, hole, at(0.045, 0.045, 0.056), 0.026)
+                glint(&s, m, hole, at(-0.050, -0.030, 0.056), 0.012)
+            }
+        }
+        var i i32 = 0
+        while i < 60 {
+            const u_ = web.Hash(i, 811)
+            const z = 2.2 - 6.4 * u_
+            const r = (1.30 - 0.72 * math.Smooth(0.45, 1.0, u_)) * 1.0
+            const a = 0.35 + 0.95 * web.Hash(i, 812)
+            for k in [-1.0, 1.0] {
+                const spot = web.Apply(big, at(k * r * math.Sine(a), -0.42 + r * math.Cosine(a), z))
+                web.Blow(&s, spot, at(0.25, 1.1, 1.2), 0.55 * bright * (0.6 + 0.4 * math.Sine(t * 1.4 + f64.From(i))), 0.05 + 0.05 * web.Hash(i, 813), 1, 0.0)
+            }
+            i += 1
+        }
+        web.Shine(&s, web.Apply(big, at(-1.9, 1.0, 2.2)), math.Scale(at(0.16, 0.75, 0.90), 1.5 * bright), 5.0)
+    }
+    if mist_ > 0.0 {
+        s.Group = 13
+        const hole = web.Apply(big, at(0.0, 1.02, 1.7))
+        var i i32 = 0
+        while i < 230 {
+            const born = 1.5 * web.Hash(i, 821)
+            const age = mist_ - born
+            i += 1
+            if age < 0.0 { continue }
+            const a = web.Hash(i, 822) * 6.28
+            const out = 0.25 + 2.3 * web.Hash(i, 823)
+            const v = 5.2 + 1.6 * web.Hash(i, 824)
+            // Up like a fountain, then down like snow.
+            const top = 0.62 * v * 0.55
+            const y = top * (1.0 - math.Exponential(-age * 2.6)) - 0.34 * math.Most(0.0, age - 0.9)
+            const spreadOut = out * (1.0 - math.Exponential(-age * 0.9))
+            const place = math.Add(hole, at(math.Sine(a) * spreadOut + 0.10 * math.Sine(t * 1.3 + f64.From(i)), y, math.Cosine(a) * spreadOut))
+            if place.Y < 0.0 { continue }
+            web.Blow(&s, place, at(0.30, 1.05, 1.15) if i % 4 > 0 else math.Scale(gold(), 1.4), 0.85 * math.Clamp(1.0 - age / 8.0, 0.0, 1.0), 0.022 + 0.020 * web.Hash(i, 825), 1, 0.0)
+            if age < 1.3 && i % 3 == 0 { web.Blow(&s, place, at(0.35, 0.55, 0.65), 0.10 * (1.3 - age), 0.30 + 0.5 * age, 0, a) }
+        }
+    }
+    stars(&s, m, t)
+}

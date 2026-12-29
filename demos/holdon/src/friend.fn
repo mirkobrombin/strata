@@ -7,18 +7,45 @@ import strata.web
 fn snared(&s web.Scene, m Model, hold math.Vec3, grip f64, t f64) void {
     const p = snare()
     const ground = onLand(p.X, p.Z)
-    puddle(&s, m, ground, 0.58 * grip, t)
+    if grip > 0.99 { puddle(&s, m, ground, 0.58, t) } else { poolLeaves(&s, m, ground, grip, t) }
     if grip < 0.35 return
+    // The threads grow thin before they are gone.
+    const thick = math.Smooth(0.35, 0.85, grip)
     var i i32 = 0
     while i < 6 {
         const a = f64.From(i) * 1.0472 + 0.2
         const root = onLand(ground.X + math.Sine(a) * 0.34, ground.Z + math.Cosine(a) * 0.34)
-        const goal = math.Add(hold, at(math.Sine(a + 0.5) * 0.085, -0.05 + 0.02 * math.Sine(t * 3.0 + a), math.Cosine(a + 0.5) * 0.085))
-        thread_(&s, m, root, goal, 0.038, 0.05, t, f64.From(i))
+        const goal = math.Add(hold, at(math.Sine(a + 0.5) * 0.080, -0.085 + 0.008 * math.Sine(t * 3.0 + a), math.Cosine(a + 0.5) * 0.080))
+        thread_(&s, m, root, goal, 0.038 * thick, 0.05, t, f64.From(i))
         i += 1
     }
-    // One lies around it.
-    thread_(&s, m, math.Add(hold, at(-0.105, -0.035, 0.03)), math.Add(hold, at(0.105, -0.055, 0.03)), 0.020, 0.10, t, 7.0)
+    // One lies around it, below its face.
+    thread_(&s, m, math.Add(hold, at(-0.100, -0.072, 0.03)), math.Add(hold, at(0.100, -0.080, 0.03)), 0.018 * thick, 0.10, t, 7.0)
+}
+
+/// The pool when it has lost: it shrinks into the ground, and its smoke blows away to all sides.
+fn poolLeaves(&s web.Scene, m Model, middle math.Vec3, grip f64, t f64) void {
+    if grip < 0.02 return
+    const age = 1.0 - grip
+    var i i32 = 0
+    while i < 13 {
+        const a = f64.From(i) * 0.5236
+        const r = 0.58 * grip * (0.0 if i == 12 else 0.62 + 0.10 * math.Sine(t * 2.3 + f64.From(i) * 1.9))
+        const x = middle.X + math.Sine(a) * r
+        const z = middle.Z + math.Cosine(a) * r
+        const size = 0.58 * grip * (7.2 if i == 12 else 3.9)
+        polish(&s, m, m.Shapes[6], web.Join(web.Moved(at(x, land(x, z) + 0.015, z)), spread(size, 0.62 * grip, size)), at(0.012, 0.009, 0.020), none(), 0.5, 0.7)
+        i += 1
+    }
+    i = 0
+    while i < 40 {
+        const a = web.Hash(i, 86) * 6.28
+        const r = 0.30 + (0.9 + 1.1 * web.Hash(i, 87)) * age
+        const x = middle.X + math.Sine(a) * r
+        const z = middle.Z + math.Cosine(a) * r
+        web.Blow(&s, at(x, land(x, z) + 0.15 + 0.5 * age * web.Hash(i, 88), z), at(0.012, 0.008, 0.024), 0.42 * grip, 0.24 + 0.36 * age, 0, a + t * 0.4)
+        i += 1
+    }
 }
 
 /// He finds the little light, sets it free, and the wood wakes up.
@@ -34,7 +61,7 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     if shot == 6 {
         // Behind a root as thick as he is. First one eye, then the other.
         const out = spring(0.5, 1.1, u) * (1.0 - math.Smooth(2.45, 2.65, u)) + spring(3.2, 3.8, u)
-        const hide = trail(433.75, -1.62)
+        const hide = trail(433.60, -1.13)
         he = resting(hide, 0.42)
         he.Lean.Z = -0.42 * out
         he.At = math.Add(he.At, at(0.30 * out, 0.0, 0.0))
@@ -59,7 +86,7 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         it.Yaw = 3.14159 + 0.25 + 0.5 * math.Sine(t * 3.0) * (1.0 - tired)
         it.Tall = 1.0 + 0.28 * one + 0.34 * two - 0.12 * tired
         it.Roll = 0.18 * math.Sine(t * 16.0) * (one + two)
-        it.Power = 0.40 + 0.25 * one + 0.32 * two - 0.20 * tired
+        it.Power = 0.56 + 0.20 * one + 0.26 * two - 0.16 * tired
         it.Lid = 0.75 * math.Smooth(0.5, 0.8, one + two) * (1.0 - tired) + 0.55 * tired
         it.Mouth = 5 if one + two > 0.4 else 2
         it.Sad = 1.0
@@ -80,8 +107,9 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     if shot == 8 {
         // He could run. He takes hold of it instead, and pulls until the dark lets go.
         const free = 5.6
-        const spot = math.Add(onLand(p.X - 0.80, p.Z), none())
-        he = resting(spot, 1.5708)
+        const spot = math.Add(onLand(p.X - 1.08, p.Z), none())
+        he = resting(spot, 2.02)
+        he.Head.Y = -0.16
         const come = math.Clamp(u / 0.55, 0.0, 2.0)
         if come < 2.0 {
             const h = hopping(come, 0.16, 0.42)
@@ -98,29 +126,32 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const take = math.Smooth(1.7, 2.3, u)
         const tug = bump(2.9, 3.6, u) + 1.15 * bump(3.9, 4.6, u) + 1.5 * math.Smooth(4.8, free, u) * (1.0 - math.Smooth(free, free + 0.06, u))
         it.At = math.Add(p, at(-0.17 * tug * (1.0 if u < free else 0.0), 0.05 * tug, 0.0))
-        it.Yaw = -1.5708 + 0.5 * math.Smooth(4.4, 2.0, u)
+        // It still looks to us when the camera leaves it, and then up to him.
+        const notice = math.Smooth(0.1, 0.9, u)
+        it.At = math.Subtract(it.At, at(0.0, 0.06 * (1.0 - notice), 0.0))
+        it.Yaw = web.Mix(3.39, 4.7124 - 0.75, notice)
         it.Lid = 0.7 * math.Smooth(0.4, 0.8, tug)
         it.Sad = 0.8
         it.Mouth = 5 if tug > 0.4 else 2
-        it.Power = 0.36 + 0.22 * tug
+        it.Power = 0.46 + 0.18 * tug
         it.Tall = 1.0 + 0.16 * tug
         he.Lean.X += -0.24 * tug + 0.12 * take
         he.Tall += 0.08 * tug - 0.06 * bump(2.6, 2.95, u) - 0.06 * bump(3.6, 3.95, u)
         he.Lean.Z += 0.05 * math.Sine(u * 36.0) * math.Clamp(tug, 0.0, 1.0)
         if tug > 0.3 && u < free { he.Face = Face { Lid = 0.55 Joy = 0.0 Brow = 0.2 Sad = -0.6 LookX = 0.0 LookY = -0.2 Mouth = 5 Wet = 0.5 Blush = 0.9 } }
-        const side = at(0.0, 0.0, 0.070)
-        he.GoalL = math.Subtract(it.At, side)
-        he.GoalR = math.Add(it.At, side)
-        he.ReachL = take
-        he.ReachR = take
+        // His paws stay open on both sides of it: he pulls with the light that goes out from them.
+        if u < free {
+            hold_(&he, math.Subtract(it.At, at(0.0, 0.30, 0.0)), 0.04, take)
+            magic(&s, he, it.At, 0.17, hisLight(), t, take)
+        }
         if u >= free {
             const v = u - free
             // Back he goes, over and over, and it shoots up like a cork.
             grip = math.Exponential(-v * 2.2)
             const b = math.Clamp(v / 0.9, 0.0, 1.0)
-            he.At = math.Add(onLand(spot.X - 1.25 * (1.0 - (1.0 - b) * (1.0 - b)), spot.Z), at(0.0, 0.45 * 4.0 * math.Clamp(v / 0.5, 0.0, 1.0) * (1.0 - math.Clamp(v / 0.5, 0.0, 1.0)), 0.0))
+            he.At = math.Add(onLand(spot.X - 0.97 * (1.0 - (1.0 - b) * (1.0 - b)), spot.Z), at(0.0, 0.62 * 4.0 * math.Clamp(v / 0.85, 0.0, 1.0) * (1.0 - math.Clamp(v / 0.85, 0.0, 1.0)), 0.0))
             he.Roll = -6.2832 * math.Smooth(0.0, 0.85, v)
-            he.Tall = 1.0 + 0.12 * bump(0.0, 0.3, v) - 0.26 * bump(0.45, 0.8, v) - 0.12 * bump(0.85, 1.15, v)
+            he.Tall = 1.0 + 0.12 * bump(0.0, 0.3, v) - 0.26 * bump(0.80, 1.10, v) - 0.10 * bump(1.12, 1.40, v)
             he.ReachL = 0.0
             he.ReachR = 0.0
             he.Lean = none()
@@ -136,30 +167,32 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         crumbs(&s, m, math.Subtract(p, at(0.0, 0.42, 0.3)), t, 0.5 * bump(2.9, 6.2, u))
     }
     if shot == 9 {
-        // It looks at him from all sides, and then it lands on his nose.
+        // It looks at him from all sides, and then it lands on his head. He squints up at it.
         const spot = onLand(p.X - 2.05, p.Z)
-        he = resting(spot, 2.75)
-        he.Lean.X = -0.10
+        he = resting(spot, 2.02)
+        hopTurn(&he, 2.75 - 2.02, 0.45, u)
+        he.Lean.X = -0.10 * math.Smooth(0.0, 0.8, u)
         breathe(&he, t, 0.1)
         const c = math.Smooth(0.0, 3.2, u)
         const a = 2.75 + 9.2 * (1.0 - c) * (1.0 - 0.3 * c)
-        const nose = web.Apply(headOf(he), at(0.0, 0.415, 0.485))
-        const ring = math.Add(spot, at(math.Sine(a) * 0.80, 0.62 + 0.22 * math.Sine(u * 2.6), math.Cosine(a) * 0.80))
+        const top = web.Apply(headOf(he), at(0.110, 0.845, 0.070))
+        const ring = circling(u, spot)
         const land_ = math.Smooth(3.0, 3.9, u)
-        it.At = math.Between(ring, math.Add(nose, at(0.0, 0.095, 0.0)), land_)
-        it.Yaw = web.Mix(a + 1.6, 2.75 + 3.14159, math.Smooth(3.0, 3.7, u))
-        it.Power = 0.62 - 0.12 * land_
+        it.At = math.Add(math.Between(ring, top, land_), at(0.0, 0.16 * bump(3.0, 3.9, u), 0.0))
+        it.Yaw = web.Mix(a + 1.6, 2.75, math.Smooth(3.0, 3.7, u))
+        it.Power = 0.62 - 0.10 * land_
         it.Tall = 1.0 - 0.18 * bump(3.8, 4.2, u) + 0.03 * math.Sine(t * 5.0)
         it.Mouth = 0
+        it.Size = 1.0 - 0.18 * land_ * (1.0 - math.Smooth(6.36, 6.8, u))
         const rel = math.Wrap(a - 2.75)
-        he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.0 LookX = math.Clamp(rel * 0.8, -1.0, 1.0) * (1.0 - land_) LookY = 0.1 Mouth = 4 Wet = 0.5 Blush = 0.6 Pupil = 0.8 Cross = 0.95 * land_ }
+        he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.0 LookX = math.Clamp(rel * 0.8, -1.0, 1.0) * (1.0 - land_) + 0.15 * land_ LookY = 0.1 + 0.75 * land_ Mouth = 4 Wet = 0.5 Blush = 0.6 Pupil = 0.8 Cross = 0.45 * land_ }
         he.Head.Y = 0.30 * math.Clamp(rel, -1.0, 1.0) * (1.0 - land_)
-        he.Head.X = -0.05
+        he.Head.X = -0.05 - 0.15 * (1.0 - math.Smooth(0.0, 0.6, u))
         if u > 4.4 { he.Face.Mouth = 0 }
         // It tickles.
         const itch = math.Smooth(5.2, 6.1, u) * (1.0 - math.Smooth(6.34, 6.40, u))
         he.Face.Lid = 0.75 * itch
-        he.Head.X -= 0.34 * itch
+        he.Head.X -= 0.20 * itch
         he.Tall += 0.11 * itch
         if u > 5.3 && u < 6.4 { he.Face.Mouth = 4 }
         if u > 6.36 {
@@ -169,11 +202,11 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
             he.Flap = -1.1 * math.Exponential(-v * 4.0) * math.Cosine(v * 9.0)
             const off = math.Smooth(0.0, 0.35, v)
             const back = math.Smooth(1.1, 2.0, v)
-            it.At = math.Add(math.Between(math.Add(nose, at(0.0, 0.095, 0.0)), math.Add(spot, web.Aim(web.TurnY(2.75), at(-0.66, 0.88, 0.66))), off), at(0.10 * math.Sine(v * 7.0) * (1.0 - back), 0.35 * bump(0.0, 0.7, v) + 0.06 * math.Magnitude(math.Sine(v * 8.0)) * back, 0.0))
+            it.At = math.Add(math.Between(top, math.Add(spot, web.Aim(web.TurnY(2.75), at(-0.66, 0.88, 0.66))), off), at(0.10 * math.Sine(v * 7.0) * (1.0 - back), 0.35 * bump(0.0, 0.7, v) + 0.06 * math.Magnitude(math.Sine(v * 8.0)) * back, 0.0))
             it.Roll = 12.566 * math.Smooth(0.0, 0.9, v)
             it.Mouth = 1
             it.LookX = 0.5
-            it.Yaw = 2.75 + 3.14159 - 0.9 * back
+            it.Yaw = 2.75 + 1.2 * back
             he.Face = Face { Lid = 1.0 Joy = 0.0 Brow = 0.0 Sad = 0.0 LookX = 0.0 LookY = 0.0 Mouth = 5 Wet = 0.4 Blush = 0.8 }
             if v > 0.45 { he.Face = laughing()
                 he.Face.LookX = -0.4
@@ -184,6 +217,8 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         lens.To = math.Add(spot, at(0.0, 0.60, 0.0))
         lens.Zoom = 2.75
         focus = 2.1
+        // The light goes around him, so something else has to keep his face readable.
+        web.Shine(&s, math.Add(spot, web.Aim(web.TurnY(2.75), at(-0.9, 1.0, 1.9))), math.Scale(at(1.0, 0.74, 0.55), 1.5), 4.5)
         trail_ = u < 3.4 || u > 6.36
     }
     if shot == 10 {
@@ -196,7 +231,7 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const go = math.Smooth(0.2, 3.3, u)
         const a = 9.0 * go
         const r = 0.75 + 0.9 * go
-        it.At = math.Add(trail(439.0, 0.0), at(math.Sine(a) * r, 0.75 + 4.4 * go * go, math.Cosine(a) * r))
+        it.At = math.Add(trail(439.0, 0.0), at(math.Sine(a) * r, 0.75 + 2.3 * go * go, math.Cosine(a) * r))
         it.Power = 0.8 + 2.2 * bump(3.25, 4.1, u) + 0.3 * math.Smooth(3.3, 3.5, u)
         it.Size = 1.0
         it.Mouth = 1
@@ -204,10 +239,11 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         grip = 0.0
         const k = math.Smooth(1.0, 10.5, u)
         lens.Eye = math.Add(trail(434.9 - 2.6 * k, web.Mix(-0.55, -0.20, k)), at(0.0, web.Mix(0.62, 5.2, k), 0.0))
-        lens.To = math.Add(trail(443.0, 0.0), at(0.0, web.Mix(1.55, 2.6, math.Smooth(0.0, 3.5, u)) + 0.6 * k, 0.0))
+        lens.To = math.Add(trail(443.0, 0.0), at(0.0, web.Mix(1.55, 2.6, math.Smooth(0.0, 3.5, u)) + 0.6 * k + 0.30 * bump(1.2, 7.5, u), 0.0))
         lens.Zoom = web.Mix(2.0, 1.50, k)
         focus = web.Mix(4.0, 12.0, k)
         s.Air = math.Add(s.Air, math.Scale(at(0.10, 0.085, 0.05), math.Smooth(3.6, 8.0, u)))
+        web.Shine(&s, math.Add(he.At, at(-0.9, 1.4, -1.5)), math.Scale(at(1.0, 0.82, 0.70), 2.0), 4.0)
     }
     if shot == 11 {
         // From hat to hat, higher than he has ever been.
@@ -217,7 +253,7 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         const f = c - n
         const from = hatAt(n)
         const next = hatAt(n + 1.0)
-        he = resting(math.Add(math.Between(from, next, f), at(0.0, 1.55 * 4.0 * f * (1.0 - f), 0.0)), pathYaw(449.0 + 3.0 * c))
+        he = resting(math.Add(math.Between(from, next, f), at(0.0, 1.55 * 4.0 * f * (1.0 - f), 0.0)), pathYaw(449.0 + 3.0 * c) - 0.60)
         he.Tall = 1.0 - 0.30 * (bump(-0.12, 0.12, f) + bump(0.88, 1.12, f)) + 0.14 * bump(0.08, 0.38, f)
         he.Lean.X = 0.22 * (1.0 - 2.0 * f)
         he.Flap = 0.9 * (1.0 - 2.0 * f)
@@ -240,8 +276,8 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
         grip = 0.0
         const k = math.Smooth(0.0, 10.88, u)
         lens.Eye = math.Add(trail(d + web.Mix(0.4, 4.6, k), web.Mix(-7.0, -4.6, k)), at(0.0, web.Mix(2.1, 1.35, k), 0.0))
-        lens.To = math.Add(trail(d + 0.3, 0.0), at(0.0, 2.15, 0.0))
-        lens.Zoom = web.Mix(1.85, 1.65, k)
+        lens.To = math.Add(trail(d + 0.3, 0.0), at(0.0, 1.85, 0.0))
+        lens.Zoom = web.Mix(2.30, 1.95, k)
         s.Air = math.Add(s.Air, at(0.10, 0.085, 0.05))
     }
     if shot != 9 || u < 5.0 || u > 7.2 { blink(&he.Face, t, 0.1) }
@@ -260,6 +296,14 @@ fn found(&s web.Scene, m Model, shot i32, t f64, u f64) void {
     }
     nightLens(&s, lens, t, shake)
     if focus > 0.0 { s.Focus = focus }
+}
+
+/// Around him, `u` seconds after it noticed him. It comes from where it flew before.
+fn circling(u f64, spot math.Vec3) math.Vec3 {
+    const c = math.Smooth(0.0, 3.2, u)
+    const a = 2.75 + 9.2 * (1.0 - c) * (1.0 - 0.3 * c)
+    const ring = math.Add(spot, at(math.Sine(a) * 0.80, 0.62 + 0.22 * math.Sine(u * 2.6), math.Cosine(a) * 0.80))
+    math.Between(flying(4.4 + u).At, ring, math.Smooth(0.0, 1.0, u))
 }
 
 /// Up and around after it got free, `v` seconds ago.
@@ -310,15 +354,13 @@ fn sparkBefore(shot i32, u f64, ago f64, now math.Vec3, he Pose) math.Vec3 {
     if shot == 8 { return flying(math.Most(0.0, v - 5.6)).At }
     if shot == 9 {
         if u > 6.36 { return math.Add(now, at(0.05 * math.Sine(v * 9.0), -0.55 * ago, 0.04 * math.Cosine(v * 8.0))) }
-        const c = math.Smooth(0.0, 3.2, v)
-        const a = 2.75 + 9.2 * (1.0 - c) * (1.0 - 0.3 * c)
-        return math.Add(he.At, at(math.Sine(a) * 0.80, 0.62 + 0.22 * math.Sine(v * 2.6), math.Cosine(a) * 0.80))
+        return circling(v, onLand(snare().X - 2.05, snare().Z))
     }
     if shot == 10 {
         const go = math.Smooth(0.2, 3.3, v)
         const a = 9.0 * go
         const r = 0.75 + 0.9 * go
-        return math.Add(trail(439.0, 0.0), at(math.Sine(a) * r, 0.75 + 4.4 * go * go, math.Cosine(a) * r))
+        return math.Add(trail(439.0, 0.0), at(math.Sine(a) * r, 0.75 + 2.3 * go * go, math.Cosine(a) * r))
     }
     if shot == 11 { return sparkRound(449.0 + 3.0 * v / 1.36, v) }
     now
