@@ -171,3 +171,14 @@ The rows from Alaska on are table 1-10 of the workshop report. Its text gives th
 The start is 15 minutes before the arrival, because the study says "just before the tsunami arrived". The values for a flat sea are within 1 percent of the
 study. Its simulation 2 has the USGS rupture of March 2011 with rectangles of 25 by 20 km, and this one the version of October 2018 with
 rectangles of 25 by 16.6 km. `results/study.csv` has the numbers.
+
+## Hashes of the commits
+
+The table of phase speeds has no written license, so I removed its file from the history before the first release. The commits
+from there on have new hashes. Their authors, dates, messages and all other files are the same.
+
+| Commit | Before | Now |
+| --- | --- | --- |
+| Model frozen | ef1249f | 49add2c |
+| Result for 2010, before the records | 02ff115 | c454081 |
+| Comparison with the records | 7a31413 | ec7146d |
