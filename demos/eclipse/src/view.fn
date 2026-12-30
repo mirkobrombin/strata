@@ -90,6 +90,56 @@ extern c fn Start() *void as eclipse_start {
     }
 }
 
+/// Shows an eclipse that text 4 of Save gave, at its greatest. Returns 0 when the numbers are something else.
+extern c fn Open(at *void, numbers *const f64, count i32) i32 as eclipse_open {
+    var list = science.Zeros(0)
+    const none usize = 0
+    for i in none..web.Place(f64.From(count)) {
+        // SAFETY: The page gives as many numbers as it says.
+        unsafe { list.Push(*(numbers + i)) }
+    }
+    var from = orbit.NewReader($list)
+    const sky = orbit.ReadHeavens(&from) else { return 0 }
+    const greatest = from.Next()
+    var band = science.Zeros(0)
+    var lasts = science.Zeros(0)
+    var heights = science.Zeros(0)
+    for row in none..from.Count() {
+        for i in 0..7 { band.Push(from.Next()) }
+        lasts.Push(from.Next())
+        heights.Push(from.Next())
+    }
+    if !from.Ended() return 0
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).shadow = orbit.Shadow { Sky = sky Late = late }
+        (*show).band = band
+        (*show).lasts = lasts
+        (*show).heights = heights
+        (*show).greatest = greatest
+        (*show).time = greatest
+        (*show).stage = 3
+        (*show).local = (*show).shadow.At((*show).place, 0.0, greatest)
+    }
+    1
+}
+
+/// The numbers for Open: the sky for as long as the page can ask for it, and the band.
+fn numbers(show Show) science.Numbers {
+    var out = science.Zeros(0)
+    const around = 17000.0
+    show.shadow.Sky.Save(show.greatest - around, show.greatest + around, 5, 0, 1.0, &out)
+    out.Push(show.greatest)
+    out.Push(science.Real(len(show.lasts)))
+    for row in 0..len(show.lasts) {
+        for i in 0..7 { out.Push(show.band[row * 7 + web.Place(f64.From(i))]) }
+        out.Push(show.lasts[row])
+        out.Push(show.heights[row])
+    }
+    out
+}
+
 /// Does the next piece of work and returns how much of it is done, from 0 to 1.
 extern c fn Work(at *void) f64 as eclipse_work {
     // SAFETY: The page gives back what Start returned.
@@ -104,7 +154,7 @@ fn work(&show Show) f64 {
     if show.stage == 0 {
         show.shadow.Sky.Extend(until)
         if show.shadow.Sky.Until == until { show.stage = 1 }
-        return show.shadow.Sky.Until / until * 0.8
+        return show.shadow.Sky.Until / until * 0.4
     }
     if show.stage == 1 {
         show.greatest = show.shadow.Greatest(near)
@@ -112,7 +162,7 @@ fn work(&show Show) f64 {
         show.next = border(show.shadow, show.greatest, show.greatest - 9000.0)
         show.local = show.shadow.At(show.place, 0.0, show.greatest)
         show.stage = 2
-        return 0.8
+        return 0.4
     }
     if show.stage == 2 {
         const last = border(show.shadow, show.greatest, show.greatest + 9000.0)
@@ -127,7 +177,8 @@ fn work(&show Show) f64 {
         const far = 6000.0 - since if since > 0.0 else 6000.0 + since
         show.next = show.next + limited(far * 0.1, 4.0, 180.0)
         if show.next > last { show.next = last }
-        return 0.8 + 0.2 * limited((show.next - show.greatest + 6100.0) / 12200.0, 0.0, 1.0)
+        // The band has about 190 slices and is six tenths of the work.
+        return 0.4 + 0.6 * limited(science.Real(len(show.lasts)) / 193.0, 0.0, 0.99)
     }
     1.0
 }
@@ -275,7 +326,7 @@ fn middleNow(show Show) orbit.Spot {
 }
 
 /// Writes a file for the page: 0 the record of the calculation, 1 the band as a table, 2 a chart of the time in the dark along the
-/// band, 3 a chart of the covered part at the chosen place. `wide` is the width of a chart in pixels.
+/// band, 3 a chart of the covered part at the chosen place, 4 the numbers for Open. `wide` is the width of a chart in pixels.
 extern c fn Save(at *void, which i32, wide f64) *u8 as eclipse_save {
     // SAFETY: The page gives back what Start returned and frees the text.
     unsafe {
@@ -289,7 +340,8 @@ fn file(show Show, which i32, wide f64) String {
         0: record(show).Text()
         1: table(show).Text()
         2: along(show, wide)
-        _: covered(show, wide)
+        3: covered(show, wide)
+        _: orbit.SavedText(numbers(show))
     }
 }
 

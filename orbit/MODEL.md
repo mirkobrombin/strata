@@ -77,10 +77,24 @@ correlations within 0.006.
 In the 23 approaches of the list from 2028 to 2088, the deviation is 0.989 to 1.025 times that of the list and the median lies 0.1
 deviations from its value. The pass of 2029 turns 1 km of uncertainty into 41,000 km in 2036 and 289,000 km in 2066.
 
-The closest place of any of the orbits after 2029 is 5.94 million km, in 2051. In 2068 no orbit has a closest place below one
-astronomical unit. NASA excludes an impact for at least 100 years (March 2021).
+The closest place of any of the orbits after 2029 is 5.94 million km, in 2051. In 2068 every orbit stays more than 182 million
+km away (`proof between 17166 17532 10000 2027`, looked at once a day). NASA excludes an impact for at least 100 years (March 2021).
 
 Limits: every orbit meets the same planets, whose positions have no uncertainty in the calculation.
+
+## Saved results
+
+The pages of `demos/apophis` and `demos/eclipse` open `saved.txt`: the polynomials of the paths around the event with all their
+digits, and `record.txt`. Every number, chart and place on the ground is worked out from them. The orbits of the planets before April
+2029 are drawn from places in whole km, one every eight days. `tools/calculate` makes both files. The button Calculate repeats the
+calculation from 1 January 2021 in a worker and compares its record and its numbers with the saved ones.
+
+| Calculation | Instructions in V8 | Fingerprint |
+| --- | --- | --- |
+| Apophis | 20.6 billion | 54b2fdd5 |
+| Eclipse of 2027 | 38.7 billion | fedf2ef0 |
+
+The fingerprints are equal in Chromium, Firefox and WebKit on Linux.
 
 ## 2012 TC4 and Florence, 2017
 

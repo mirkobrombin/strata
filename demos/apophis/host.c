@@ -16,6 +16,9 @@ EXPORT("start") void start(int rows) {
     paper.Items = items;
     show = apophis_start(known, rows);
 }
+/* Room for a file of the page, which gives it back with free. */
+EXPORT("lend") void *lend(int bytes) { return malloc(bytes); }
+EXPORT("open") int open(const double *numbers, int count) { return apophis_open(show, numbers, count); }
 EXPORT("work") double work(void) { return apophis_work(show); }
 EXPORT("time") void at(double time) { apophis_time(show, time); }
 EXPORT("look") void look(double turn, double lift, double by, int earth) { apophis_look(show, turn, lift, by, earth); }

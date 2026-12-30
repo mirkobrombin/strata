@@ -48,6 +48,23 @@ struct Show {
 
 extern c fn take(size usize) *void as malloc
 
+/// Shows a flight that text 4 of Save gave: the pass of 2029 at its closest. Returns 0 when the numbers are something else.
+extern c fn Open(at *void, numbers *const f64, count i32) i32 as apophis_open {
+    var list = science.Zeros(0)
+    for i in sun..web.Place(f64.From(count)) {
+        // SAFETY: The page gives as many numbers as it says.
+        unsafe { list.Push(*(numbers + i)) }
+    }
+    const flight = orbit.ReadFlight($list) else { return 0 }
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).time = flight.Best.Time
+        (*show).flight = flight
+    }
+    1
+}
+
 /// Starts on 1 January 2021 with the places of JPL. `known` holds rows of seven numbers from Horizons.
 extern c fn Start(known *const f64, rows i32) *void as apophis_start {
     var points = science.Zeros(0)
@@ -61,10 +78,10 @@ extern c fn Start(known *const f64, rows i32) *void as apophis_start {
         time = 0.0
         turn = 0.6
         lift = 0.75
-        span = 230000000.0
-        goal = 230000000.0
-        near = 0.0
-        close = false
+        span = 62000.0
+        goal = 62000.0
+        near = 1.0
+        close = true
         moves = true
     }
     // SAFETY: The place is as large as the value, and the page keeps it until it closes.
@@ -75,14 +92,13 @@ extern c fn Start(known *const f64, rows i32) *void as apophis_start {
     }
 }
 
-/// Calculates one step of the sky or of Apophis. Returns the seconds for which Apophis is known.
+/// Calculates one step of the sky or of Apophis. Returns how much of the flight is done, from 0 to 1.
 extern c fn Work(at *void) f64 as apophis_work {
     // SAFETY: The page gives back what Start returned.
     unsafe {
         const show = pointerCast<*Show>(at)
         discard (*show).flight.Step(lastSecond)
-        (*show).time = (*show).flight.Body.Time
-        return (*show).time
+        return (*show).flight.Body.Time / lastSecond
     }
 }
 
@@ -188,7 +204,7 @@ fn gap(show Show, time f64) f64 {
 }
 
 /// Writes a file for the page: 0 the record of the calculation, 1 a table with a row for each minute from 12 to 15
-/// April 2029, 2 a chart of the distance, 3 a chart of the difference from JPL Horizons.
+/// April 2029, 2 a chart of the distance, 3 a chart of the difference from JPL Horizons, 4 the numbers for Open.
 /// `wide` is the width of a chart in pixels.
 extern c fn Save(at *void, which i32, wide f64) *u8 as apophis_save {
     // SAFETY: The page gives back what Start returned and frees the text.
@@ -203,7 +219,8 @@ fn file(show Show, which i32, wide f64) String {
         0: show.flight.Record().Text()
         1: show.flight.Rows(firstSecond, 60.0, 4321).Text()
         2: distances(show, wide)
-        _: differences(show, wide)
+        3: differences(show, wide)
+        _: orbit.SavedText(show.flight.Save(firstSecond, lastSecond))
     }
 }
 

@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+/* Makes the files that a page with a saved result opens: saved.txt with its numbers and record.txt.
+   usage: tools/calculate PAGE FOLDER      example: tools/calculate build/eclipse demos/eclipse/page */
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const [page, folder] = process.argv.slice(2).map(path => resolve(path))
+const { start, words } = await import(pathToFileURL(join(page, 'program.js')))
+const room = await start(await readFile(join(page, 'game.wasm')))
+room.start(0)
+while (room.work() < 1);
+if (folder) { await writeFile(join(folder, 'saved.txt'), words(room, 4)); await writeFile(join(folder, 'record.txt'), words(room, 0)) }
+console.log(words(room, 0).trim().split('\n').pop())

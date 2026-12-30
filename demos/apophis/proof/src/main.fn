@@ -356,6 +356,13 @@ fn main(args [String]) i32 {
         const seed = parse.F64(args[2]) else { return 1 }
         cloud(count, seed)
     }
+    if what == "between" && len(args) > 4 {
+        const first = parse.F64(args[1]) else { return 1 }
+        const last = parse.F64(args[2]) else { return 1 }
+        const count = parse.F64(args[3]) else { return 1 }
+        const seed = parse.F64(args[4]) else { return 1 }
+        between(first, last, count, seed)
+    }
     if what == "orbits" && len(args) > 2 {
         const count = parse.F64(args[1]) else { return 1 }
         const seed = parse.F64(args[2]) else { return 1 }
@@ -386,6 +393,45 @@ fn cloud(count f64, seed f64) void {
                 }
             }
         }
+        done += 25.0
+    }
+}
+
+/// The smallest distance from the Earth of every orbit between two dates, looked at once a day. `first` and `last` are days since
+/// 1 January 2021.
+fn between(first f64, last f64, count f64, seed f64) void {
+    const until = day * last
+    const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, until, usual)
+    var orbits = orbit.NewCloud(seed)
+    print("orbit,date,km")
+    var done = 0.0
+    while done < count {
+        const group usize = 25
+        var some [25]orbit.Likely = [orbit.Likely { State = [0.0; 6] Outward = 0.0 Along = 0.0 }; 25]
+        for i in 0..group { some[i] = orbits.Next() }
+        var bodies = orbit.Together(some, usual)
+        var least [25]f64 = [1.0e300; 25]
+        var when [25]f64 = [0.0; 25]
+        var next = day * first
+        while bodies.Time != until {
+            heavens.FlyTogether(&bodies, some, until)
+            while next <= bodies.Time && next <= until {
+                const earth = heavens.PlaceAt(3, next)
+                for i in 0..group {
+                    const way = orbit.Triple {
+                        X = bodies.Last.PlaceAt(i * 3, next) - earth.X
+                        Y = bodies.Last.PlaceAt(i * 3 + 1, next) - earth.Y
+                        Z = bodies.Last.PlaceAt(i * 3 + 2, next) - earth.Z
+                    }
+                    if orbit.Length(way) < least[i] {
+                        least[i] = orbit.Length(way)
+                        when[i] = next
+                    }
+                }
+                next += day
+            }
+        }
+        for i in 0..group { print(f"${done + science.Real(i)},${date(when[i])},${least[i]}") }
         done += 25.0
     }
 }

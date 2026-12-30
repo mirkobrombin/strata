@@ -1,6 +1,7 @@
 package strata.orbit
 
 import science.math as math
+import strata.science
 
 // km^3/s^2, close to that of the Sun.
 const mass f64 = 132712440041.0
@@ -208,4 +209,49 @@ test "the shadow of the Moon crosses the Earth on 8 April 2024" {
     expect(shadow.See(spot, 0.0, greatest).Apart < 0.0000001)
     const outside = shadow.At(Spot { North = 40.7128 East = -74.006 }, 0.0, greatest)
     expect(outside.Second == 0.0 && outside.First > 0.0 && size(outside.Part - 0.9105) < 0.001)
+}
+
+test "a saved flight gives the same places" {
+    const from = 259200.0
+    const until = 518400.0
+    var flight = NewFlight(0.000000001)
+    while flight.Step(until) {}
+    var out = science.Zeros(0)
+    flight.Sky.Save(from, until, 6, 0, 1.0, &out)
+    flight.Way.Save(from, until, 1, 0, 1.0, &out)
+    var reader = NewReader($out)
+    const sky = ReadHeavens(&reader) else { panic("the sky cannot be read") }
+    const way = ReadCourse(&reader) else { panic("the way cannot be read") }
+    expect(reader.Ended())
+    var time = from
+    while time <= until {
+        for body in theSun..6 { expect(Length(minus(sky.PlaceAt(body, time), flight.Sky.PlaceAt(body, time))) == 0.0) }
+        expect(Length(minus(way.SpeedAt(theSun, time), flight.Way.SpeedAt(theSun, time))) == 0.0)
+        time += 4000.0
+    }
+}
+
+test "rough steps lie close to the calculated ones" {
+    const until = 86400.0 * 60.0
+    var flight = NewFlight(0.000000001)
+    while flight.Step(until) {}
+    var out = science.Zeros(0)
+    flight.Way.Save(until - 1.0, until, 1, 5, 691200.0, &out)
+    var reader = NewReader($out)
+    const way = ReadCourse(&reader) else { panic("the way cannot be read") }
+    var time = until - 86400.0 * 35.0
+    while time < until {
+        expect(Length(minus(way.PlaceAt(theSun, time), flight.Way.PlaceAt(theSun, time))) < 10000.0)
+        time += 86400.0
+    }
+}
+
+test "numbers that are no course are refused" {
+    var few = science.Zeros(4)
+    few[0] = 1000.0
+    var reader = NewReader($few)
+    match ReadCourse(&reader) {
+        Some(course): { panic("it was read") }
+        None: {}
+    }
 }

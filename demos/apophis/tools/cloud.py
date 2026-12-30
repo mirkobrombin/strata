@@ -29,7 +29,7 @@ for line in json.load(open(sys.argv[2]))["data"]:
     a, b, c = np.percentile(km, [0.135, 50, 99.865])
     digits = 3 if day < 2462300 else 0
     print(",".join([line[3][:11], str(len(km)), *(f"{v:.{digits}f}" for v in (found[orbits[0]], b, km.std(), a, c, km.min(), middle, low, high))]))
-for year, start in ((2036, 2464693.5), (2068, 2476380.5)):
+for year, start in ((2036, 2464693.5), (2068, 2476381.5)):
     km = np.array([min([v for d, v in rows[o] if start <= d < start + 366] or [np.inf]) for o in orbits])
     least = f"{km.min():.0f} km" if np.isfinite(km.min()) else "none below 1 au"
     print(f"# closest place of any orbit in {year}: {least}")

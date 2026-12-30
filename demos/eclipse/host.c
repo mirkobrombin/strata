@@ -10,6 +10,9 @@ static void *show;
 #define EXPORT(name) __attribute__((export_name(name)))
 
 EXPORT("start") void start(void) { paper.Items = items; show = eclipse_start(); }
+/* Room for a file of the page, which gives it back with free. */
+EXPORT("lend") void *lend(int bytes) { return malloc(bytes); }
+EXPORT("open") int open(const double *numbers, int count) { return eclipse_open(show, numbers, count); }
 EXPORT("work") double work(void) { return eclipse_work(show); }
 EXPORT("time") void at(double time) { eclipse_time(show, time); }
 EXPORT("place") void place(double north, double east) { eclipse_place(show, north, east); }

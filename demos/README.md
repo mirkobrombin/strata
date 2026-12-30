@@ -17,6 +17,8 @@
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
 
+Apophis and Eclipse open a saved result. After a change of the calculation make it again with `tools/calculate build/eclipse demos/eclipse/page`.
+
 Night Run, Island, Player and Valley need the asset archive, see the [README](../README.md#demos). The other scripts need
 `TMPDIR` set to a private folder. `tools/package-linux all` builds the four games as archives.
 

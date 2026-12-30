@@ -10,6 +10,7 @@
   #view { display: grid; grid-template: "panel" auto "stage" minmax(320px, 1fr) "tools" auto / 100%; min-height: 100dvh }
   header { grid-area: panel; padding: 14px 16px 10px }
   #stage { grid-area: stage; position: relative; overflow: hidden; border-block: 1px solid #24242c }
+  #trouble { position: absolute; inset: 40% 16px auto; margin: 0; text-align: center } #trouble:empty { display: none }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab }
   footer { grid-area: tools; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px }
   h1 { margin: 0 0 4px; font-size: 19px; line-height: 1.3; color: #f2f2f5 }
@@ -24,7 +25,7 @@
   main { max-width: 1080px; margin: 0 auto; padding: 0 16px 60px }
   #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px } #charts svg { display: block; max-width: 100% }
   .wide { overflow-x: auto } table { border-collapse: collapse; font-variant-numeric: tabular-nums } th, td { text-align: left; padding: 5px 18px 5px 0; border-bottom: 1px solid #2c2c35; white-space: nowrap } th { color: #9a9aa6; font-weight: 400 }
-  .wide { margin-bottom: 12px }
+  .wide { margin-bottom: 12px } code, output { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere }
   @media (max-width: 480px) { body { font-size: 14px } th, td { white-space: normal; vertical-align: top; padding-right: 10px } header { padding-top: 10px } button { padding: 5px 9px } }
   @media (min-width: 900px), (orientation: landscape) {
     #view { grid-template: "panel stage" minmax(0, 1fr) "tools tools" auto / clamp(330px, 32vw, 400px) 1fr; height: 100dvh; min-height: 330px }
@@ -35,7 +36,7 @@
 <section id="view">
   <header>
     <h1>Apophis passes the Earth on 13 April 2029</h1>
-    <p>NASA excludes an impact for at least 100 years. The flight starts on 1 January 2021 and is calculated in your browser.</p>
+    <p>NASA excludes an impact for at least 100 years. The calculation starts on 1 January 2021.</p>
     <dl>
       <dt>Time</dt><dd id="time">&nbsp;</dd>
       <dt>Distance from centre</dt><dd id="distance">&nbsp;</dd>
@@ -47,15 +48,18 @@
     </dl>
     <p class="key"><i></i> Position every hour (JPL Horizons)</p>
   </header>
-  <div id="stage"><canvas id="picture" tabindex="0" aria-label="Apophis and the Earth. Arrow keys turn, plus and minus zoom, 0 resets the view."></canvas></div>
+  <div id="stage"><canvas id="picture" tabindex="0" aria-label="Apophis and the Earth. Arrow keys turn, plus and minus zoom, 0 resets the view."></canvas><p id="trouble" role="alert"></p></div>
   <footer>
-    <button id="play">Pause</button><button id="where">Solar system</button><button id="closer" aria-label="Closer">+</button><button id="further" aria-label="Further">&minus;</button><button id="reset">Reset view</button>
-    <input id="slide" type="range" min="261187200" max="261446400" step="60" aria-label="Time">
+    <button id="play">Play</button><button id="where">Solar system</button><button id="closer" aria-label="Closer">+</button><button id="further" aria-label="Further">&minus;</button><button id="reset">Reset view</button>
+    <input id="slide" type="range" min="261187200" max="261446400" step="60" value="261352200" aria-label="Time">
   </footer>
 </section>
 <main>
   <h2>Charts</h2>
-  <div id="charts"><p id="wait">The charts need the whole flight. It is still being calculated.</p></div>
+  <div id="charts"></div>
+  <h2>Calculation</h2>
+  <p>Fingerprint of the saved result: <code id="fingerprint"></code></p>
+  <p><button id="calculate" disabled>Calculate</button> <output id="calculated" for="calculate"></output></p>
   <h2>Files</h2>
   <p><button id="record" disabled>Save the record</button> <button id="table" disabled>Save the table (CSV)</button></p>
   <h2>Data and accuracy</h2>
@@ -73,7 +77,7 @@
     <tr><td>16 September 2066</td><td>10.36</td><td>9.52 to 11.26</td><td>9.52 to 11.26</td></tr>
     <tr><td>7 April 2087</td><td>14.32</td><td>13.90 to 14.56</td><td>14.01 to 14.65</td></tr>
   </table></div>
-  <p>The closest of them after 2029 passes at 5.94 million km, in 2051. No orbit has a close approach below one astronomical unit in 2068.</p>
+  <p>The closest of them after 2029 passes at 5.94 million km, in 2051. In 2068 every orbit stays more than 182 million km away.</p>
   <h2>Two passes in 2017</h2>
   <div class="wide"><table>
     <tr><th>Closest distance</th><th>2012 TC4, 12 October</th><th>Florence, 1 September</th></tr>
@@ -87,44 +91,19 @@
 <script type="module">
 import shaders from './shaders.js'
 import { browser } from './strata.js'
+import { start, words, open, keep, compare } from './program.js'
 
-const $ = id => document.getElementById(id), picture = $('picture'), FIRST = 261187200, LAST = 261446400
-let room, spent = 0, last = 0, time = 0, playing = true, earthly = false, done = false, turn = 0, lift = 0, closer = 1, dirty = true
-const began = performance.now()
+const $ = id => document.getElementById(id), picture = $('picture'), FIRST = 261187200, LAST = 261446400, host = {}, calm = matchMedia('(prefers-reduced-motion: reduce)')
+let room, last = 0, time = 0, playing = false, earthly = true, turn = 0, lift = 0, closer = 1, dirty = true
 const number = (value, digits) => value.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 /* The program counts in TDB, which is 69.184 seconds ahead of UTC. */
 const clock = seconds => new Date(Date.UTC(2021, 0, 1) + (seconds - 69.184) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
 const degrees = (value, plus, minus) => `${number(Math.abs(value), 1)}° ${value < 0 ? minus : plus}`
 
-try {
-  const gl = picture.getContext('webgl2', { antialias: false, alpha: false, depth: false })
-  if (!gl) throw new Error('This page needs WebGL 2')
-  const [code, table, coast] = await Promise.all([fetch('game.wasm').then(a => a.arrayBuffer()), fetch('horizons.csv').then(a => a.text()),
-    fetch('coast.png').then(a => a.blob()).then(a => createImageBitmap(a, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))])
-  const env = { ...browser(gl, shaders, () => room.memory, [], ['400 FONT system-ui, sans-serif'], coast) }
-  for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
-  room = (await WebAssembly.instantiate(code, { env })).instance.exports
-  const rows = table.trim().split('\n').slice(1).map(row => row.split(',').map(Number))
-  new Float64Array(room.memory.buffer, room.known(), rows.length * 7).set(rows.flat())
-  room.start(rows.length)
-  window.apophis = room
-  new ResizeObserver(() => { dirty = true }).observe($('stage'))
-  requestAnimationFrame(frame)
-} catch (error) { $('time').textContent = error.message }
-
 function frame(now) {
   requestAnimationFrame(frame)
-  const waited = now - last, seconds = Math.min(0.1, waited / 1000); last = now
-  if (!done) {
-    const from = performance.now(), until = from + Math.min(200, Math.max(14, waited * 0.7))
-    while (performance.now() < until && !done) { time = room.work(); done = time >= LAST }
-    spent += performance.now() - from; dirty = true
-    if (time > FIRST - 40 * 86400) earthly = true
-    if (done) {
-      time = FIRST + 6 * 3600; room.time(time); $('time').dataset.took = `${((performance.now() - began) / 1000).toFixed(1)} of which ${(spent / 1000).toFixed(1)} calculating`
-      $('record').disabled = $('table').disabled = false; charts()
-    }
-  } else if (playing) {
+  const seconds = Math.min(0.1, (now - last) / 1000); last = now
+  if (playing) {
     /* 3 hours each second far away, 20 minutes close to the Earth. */
     time = Math.min(LAST, time + seconds * Math.min(10800, Math.max(1200, room.tell(1) / 25)))
     if (time >= LAST) playing = false
@@ -135,7 +114,12 @@ function frame(now) {
   room.look(turn, lift, closer, earthly); turn = lift = 0; closer = 1
   const scale = devicePixelRatio, wide = Math.round(picture.clientWidth * scale), high = Math.round(picture.clientHeight * scale)
   if (picture.width !== wide || picture.height !== high) { picture.width = wide; picture.height = high }
-  room.frame(seconds, wide, high, scale)
+  /* With reduced motion the camera is at its goal at once. */
+  room.frame(calm.matches ? 100 : seconds, wide, high, scale)
+  numbers()
+}
+
+function numbers() {
   const gap = room.tell(3)
   $('time').textContent = clock(time)
   $('distance').textContent = number(room.tell(1), room.tell(1) < 1e6 ? 1 : 0) + ' km'
@@ -143,7 +127,7 @@ function frame(now) {
   $('below').textContent = degrees(room.tell(14), 'N', 'S') + ', ' + degrees(room.tell(15), 'E', 'W')
   $('speed').textContent = number(room.tell(2), 3) + ' km/s'
   $('gap').textContent = gap < 0 ? '12 to 15 April 2029' : number(gap * 1000, 0) + ' m'
-  $('best').textContent = done ? `${number(room.tell(4), 1)} km at ${clock(room.tell(5)).slice(11, 19)}` : `calculating, ${Math.round(100 * time / LAST)}%`
+  $('best').textContent = `${number(room.tell(4), 1)} km at ${clock(room.tell(5)).slice(11, 19)}`
   $('slide').value = time
   $('play').textContent = playing ? 'Pause' : 'Play'
   $('where').textContent = earthly ? 'Solar system' : 'Earth'
@@ -154,28 +138,16 @@ act('play', () => { playing = !playing; if (playing && time >= LAST) time = FIRS
 act('where', () => { earthly = !earthly })
 act('closer', () => { closer *= 1.4 })
 act('further', () => { closer /= 1.4 })
-act('reset', () => room.reset())
-$('slide').oninput = event => { if (!done) return; playing = false; time = Number(event.target.value); room.time(time); dirty = true }
-function text(which, wide = 640) {
-  const from = room.save(which, wide), bytes = new Uint8Array(room.memory.buffer, from), words = new TextDecoder().decode(bytes.slice(0, bytes.indexOf(0)))
-  room.free(from)
-  return words
-}
-function save(name, words) {
-  const link = Object.assign(document.createElement('a'), { download: name, href: URL.createObjectURL(new Blob([words], { type: 'text/plain' })) })
-  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-}
-$('record').onclick = () => save('apophis-2029.record.txt', text(0))
-$('table').onclick = () => save('apophis-2029.csv', text(1))
+act('reset', () => room?.reset())
+$('slide').oninput = event => { if (!room) return; playing = false; time = Number(event.target.value); room.time(time); dirty = true }
 let drawn = 0
 function charts() {
   const all = $('charts').clientWidth, wide = Math.min(640, all >= 860 ? (all - 20) / 2 : all)
-  if (!done || Math.abs(wide - drawn) < 8) return
+  if (!room || Math.abs(wide - drawn) < 8) return
   drawn = wide
-  $('charts').innerHTML = [2, 3].map(which => `<div>${text(which, wide)}</div>`).join('')
+  $('charts').innerHTML = [2, 3].map(which => `<div>${words(room, which, wide)}</div>`).join('')
 }
 addEventListener('resize', charts)
-picture.saved = text
 
 const hands = new Map()
 picture.addEventListener('pointerdown', event => { picture.setPointerCapture(event.pointerId); hands.set(event.pointerId, [event.clientX, event.clientY]) })
@@ -197,5 +169,29 @@ picture.addEventListener('keydown', event => {
   if (event.key === '-') closer /= 1.2
   if (event.key === '0' && room) { room.reset(); dirty = true }
 })
+
+try {
+  const get = name => fetch(name).then(answer => { if (!answer.ok) throw new Error(`${name} is missing`); return answer })
+  const coast = get('coast.png').then(a => a.blob()).then(a => createImageBitmap(a, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+  const [code, table, saved, record] = await Promise.all([get('game.wasm').then(a => a.arrayBuffer()), ...['horizons.csv', 'saved.txt', 'record.txt'].map(name => get(name).then(a => a.text()))])
+  room = await start(code, host)
+  const rows = table.trim().split('\n').slice(1).map(row => row.split(',').map(Number))
+  new Float64Array(room.memory.buffer, room.known(), rows.length * 7).set(rows.flat())
+  room.start(rows.length)
+  if (!open(room, saved)) throw new Error('saved.txt belongs to another version')
+  time = room.tell(5)
+  numbers(); charts(); compare(record, saved)
+  $('record').onclick = () => keep('apophis-2029.record.txt', record)
+  $('table').onclick = () => keep('apophis-2029.csv', words(room, 1))
+  $('record').disabled = $('table').disabled = false
+  window.apophis = room
+  /* The numbers and the charts are on the page before the graphics card gets its work. */
+  const gl = picture.getContext('webgl2', { antialias: false, alpha: false, depth: false })
+  if (!gl) throw new Error('The picture needs WebGL 2')
+  Object.assign(host, browser(gl, shaders, () => room.memory, [], ['400 FONT system-ui, sans-serif'], await coast))
+  new ResizeObserver(() => { dirty = true }).observe($('stage'))
+  calm.onchange = () => { dirty = true }
+  requestAnimationFrame(frame)
+} catch (error) { $('trouble').textContent = error.message }
 </script>
 </html>
