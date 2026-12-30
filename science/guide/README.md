@@ -7,8 +7,8 @@ a calculation written with it.
 Install the [Foundation SDK](https://lang.foundation/getting-started/), then add both packages to the `foundation.package` of your project:
 
 ```text
-dependency strata.science ^0.6.0 registry foundation
-dependency strata.science.files ^0.6.0 registry foundation
+dependency strata.science ^0.7.0 registry foundation
+dependency strata.science.files ^0.7.0 registry foundation
 ```
 
 `strata.science` compiles for desktop systems and for WebAssembly. `strata.science.files` reads and writes files on desktop systems.

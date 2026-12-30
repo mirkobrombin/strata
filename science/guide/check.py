@@ -19,8 +19,8 @@ name example
 version 1.0.0
 language 1
 source src
-%sdependency strata.science 0.6.0 path {science}
-dependency strata.science.files 0.6.0 path {science}/files
+%sdependency strata.science 0.7.0 path {science}
+dependency strata.science.files 0.7.0 path {science}/files
 dependency science.math ^0.1.0 registry foundation
 """
 
@@ -29,7 +29,7 @@ def lock(science, name, library):
     known = re.search(r"package science.math .*\n", (guide.parent / "foundation.lock").read_text()).group()
     lines = f"format foundation.lock/v1\nroot {name} 1.0.0\ntarget linux\n{library}{known}"
     for package, path in (("strata.science", science), ("strata.science.files", science + "/files")):
-        lines += f"package {package} 0.6.0 sha256:{'0' * 64} path {path}\n"
+        lines += f"package {package} 0.7.0 sha256:{'0' * 64} path {path}\n"
     pairs = [(name, "science.math"), (name, "strata.science"), (name, "strata.science.files"), ("strata.science", "science.math"), ("strata.science.files", "science.math"), ("strata.science.files", "strata.science")]
     return lines + "".join(sorted(f"edge {a} {b}\n" for a, b in pairs))
 

@@ -1,8 +1,8 @@
 format foundation.package/v1
 name strata.orbit
-version 0.6.0
+version 0.7.0
 language 2
 source src
 test_source tests
 dependency science.math ^0.1.0 registry foundation
-dependency strata.science 0.6.0 path ../science
+dependency strata.science 0.7.0 path ../science

@@ -42,7 +42,7 @@ Install the [Foundation SDK](https://lang.foundation/getting-started/) and add t
 your project:
 
 ```text
-dependency strata.game ^0.6.0 registry foundation
+dependency strata.game ^0.7.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -78,7 +78,7 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.6.0/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.7.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
@@ -258,7 +258,7 @@ builds the editor with one inside. [studio](studio) has the keys and the file fo
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.6.0/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.7.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 

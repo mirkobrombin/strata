@@ -1,12 +1,12 @@
 format foundation.lock/v1
-root strata.tsunami.page 0.6.0
+root strata.tsunami.page 0.7.0
 target linux
 native c tsunami_page - sha256:d0e52b4ef12d86d5b4d89cd8aad6ef8a35e592b97cc5bd5dd896ab172f471157
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
-package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../../math
-package strata.science 0.6.0 sha256:8a56fb7b5aeafc53f8d28dd91e5bdd2756ea548f8649d16afc7613912e867d1a path ../../../science
-package strata.tsunami 0.6.0 sha256:1b8671f90719c7ecbdfd0b40dae3ab887811e508ebe24dfe010b34d92a9e6806 path ..
-package strata.web 0.6.0 sha256:6c5d70d63eb88607af986b6f439f13a606f048e7a1a212b72e6075477bf0dc4f path ../../../web
+package strata.math 0.7.0 sha256:f26e6e80395d74ea8c766b3418c860e76d5981ab504393144db46c7fca96be8f path ../../../math
+package strata.science 0.7.0 sha256:d638e20d02a01d8cfad1eef3318936c2ad5accdcbfa7159b3f8a517c4a30815f path ../../../science
+package strata.tsunami 0.7.0 sha256:db9e182e27a030c700a408b8c659bbe9388e349a5ba2a374f137ac8a506a3099 path ..
+package strata.web 0.7.0 sha256:e837fc0e6b576d58fbba28f94a42b1657c0c407fc65e876731d023d5ca9420ed path ../../../web
 edge strata.science science.math
 edge strata.tsunami science.math
 edge strata.tsunami strata.science
