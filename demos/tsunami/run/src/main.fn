@@ -7,10 +7,21 @@ import std.time
 import strata.science
 import strata.tsunami
 
-fn load(path String) science.Table {
-    const words = fs.ReadTextSync(path, 4000000) else { panic(f"cannot read ${path}") }
-    const table = science.ReadTable(words) else { panic(f"cannot understand ${path}") }
+fn words(path String) String {
+    const out = fs.ReadTextSync(path, 4000000) else { panic(f"cannot read ${path}") }
+    out
+}
+
+fn read(lines String) science.Table {
+    const table = science.ReadTable(lines) else { panic("cannot understand a table") }
     table
+}
+
+fn bytes(path String) science.Bytes {
+    const found = fs.ReadArraySync(path, 40000000) else { panic(f"cannot read ${path}") }
+    var out = science.NewBytes()
+    for byte in found { out.Push(byte) }
+    out
 }
 
 fn save(path String, words String) void {
@@ -20,8 +31,8 @@ fn save(path String, words String) void {
     }
 }
 
-fn number(words String) usize {
-    const value = science.Parse(words) else { panic(f"${words} is not a number") }
+fn number(digits String) usize {
+    const value = science.Parse(digits) else { panic(f"${digits} is not a number") }
     var n usize = 0
     while science.Real(n) < value { n += 1 }
     n
@@ -40,12 +51,16 @@ fn main(args [String]) i32 {
         print("use: run HEIGHTS NEAR DATA MINUTES HOURS ADDITIONS OUTPUT [PARTS]")
         return 2
     }
-    const heights = fs.ReadArraySync(args[0], 40000000) else { panic("cannot read the heights") }
-    const near = fs.ReadArraySync(args[1], 40000000) else { panic("cannot read the heights near the source") }
-    const stations = load(f"${args[2]}/stations.csv")
-    const rupture = tsunami.NewRupture(load(f"${args[2]}/fault.csv")) else { panic("the rupture has no such columns") }
+    const files = tsunami.Files {
+        Heights = bytes(args[0])
+        Near = bytes(args[1])
+        Fault = words(f"${args[2]}/fault.csv")
+        Stations = words(f"${args[2]}/stations.csv")
+    }
+    const stations = read(files.Stations)
+    const rupture = tsunami.NewRupture(read(files.Fault)) else { panic("the rupture has no such columns") }
     const minutes = number(args[4]) * 60
-    const plan = tsunami.NewPlan(rupture, number(args[3]), heights, near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
+    const plan = tsunami.NewPlan(rupture, number(args[3]), files.Heights, files.Near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
     const region = plan.Ocean
     const step = plan.Step
     print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step")
@@ -58,13 +73,11 @@ fn main(args [String]) i32 {
     for i in 0..parts {
         const first = number(science.FixedText(shares[i], 0))
         const end = number(science.FixedText(shares[i + 1], 0))
-        const basin = tsunami.NewBasin(plan, rupture, heights, near, first, end - first)
+        const basin = tsunami.NewBasin(plan, rupture, files.Heights, files.Near, first, end - first)
         basins.Push($basin)
     }
     print(f"${parts} parts, ${science.FixedText(seconds(clock), 1)} s for the ground")
-    var names = "minute"
-    for row in 0..stations.Rows { names = names + "," + science.FixedText(stations.At(0, row), 0) }
-    var table = science.NewTable(names, minutes + 1)
+    var table = tsunami.LevelTable(stations, minutes)
     clock = time.MonotonicNow()
     var turns usize = 0
     var passed = 0.0
@@ -83,7 +96,6 @@ fn main(args [String]) i32 {
             }
             for i in 0..parts { basins[i].Advance() }
         }
-        table.Set(0, minute + 1, science.Real(minute + 1))
         for row in 0..stations.Rows {
             const latitude = stations.At(1, row)
             const longitude = stations.At(2, row)
@@ -94,12 +106,12 @@ fn main(args [String]) i32 {
     }
     const took = seconds(clock)
     print(f"${science.FixedText(took, 1)} s for ${turns * minutes} steps, ${science.FixedText(science.Real(region.Columns * region.Rows * minutes * turns) / took / 1000000.0, 0)} million cells a second")
-    var print1 = science.NewFingerprint()
-    print1.AddNumbers(table.Numbers)
-    print(f"levels at the buoys sha256:${print1.Text()}")
+    const record = tsunami.Report(files, plan, table)
+    print(record.Text())
+    save(f"${args[6]}.record", record.Text())
     save(args[6], table.Text())
     // The same levels as if the Earth yielded and the sea water were compressible. A finer grid only helps near the source, so the ocean counts.
-    const speeds = load(f"${args[2]}/speed4km.csv")
+    const speeds = read(words(f"${args[2]}/speed4km.csv"))
     const center = tsunami.CenterOf(rupture)
     for row in 0..stations.Rows {
         const way = tsunami.GreatCircle(center.North, center.East, stations.At(1, row), stations.At(2, row))

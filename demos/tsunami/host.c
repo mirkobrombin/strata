@@ -20,3 +20,14 @@ EXPORT("advance") void advance(void *at) { tsunami_advance(at); }
 EXPORT("watch") void watch(void *at, double minute) { tsunami_watch(at, minute); }
 EXPORT("level") double level(void *at, double latitude, double longitude) { return tsunami_level(at, latitude, longitude); }
 EXPORT("field") void field(void *at, int which, float *out) { tsunami_field(at, which, out); }
+EXPORT("correct") int correct(double *levels, size_t count, double latitude, double longitude, const uint8_t *fault, const uint8_t *speeds, int minutes, double step) { return tsunami_correct(levels, count, latitude, longitude, fault, speeds, minutes, step); }
+EXPORT("measure") int measure(const double *computed, const double *record, size_t count, double *out) { return tsunami_measure(computed, record, count, out); }
+/* Texts and files that the page copies and gives back with free. */
+EXPORT("print") uint8_t *print(const double *numbers, size_t count) { return tsunami_print(numbers, count); }
+EXPORT("draw") uint8_t *draw(const uint8_t *title, const double *record, const double *computed, const double *second, size_t count, double from, double to, double wide, double high, int dark) {
+    return tsunami_draw(title, record, computed, second, count, from, to, wide, high, dark);
+}
+EXPORT("record") uint8_t *record(const uint8_t *heights, size_t heightsSize, const uint8_t *near, size_t nearSize, const uint8_t *fault, const uint8_t *stations, int minutes, int floods, int nested, const double *levels, size_t count) {
+    return tsunami_record(heights, heightsSize, near, nearSize, fault, stations, minutes, floods, nested, levels, count);
+}
+EXPORT("netcdf") uint8_t *netcdf(int minutes, const float *highest, const float *arrival, double *size) { return tsunami_netcdf(minutes, highest, arrival, size); }

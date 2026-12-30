@@ -1,5 +1,6 @@
 package strata.tsunami
 
+import science.math
 import strata.science
 
 extern c fn take(size usize) *void as malloc
@@ -170,4 +171,83 @@ extern c fn Print(numbers *const f64, count usize) *u8 as tsunami_print {
     // SAFETY: The caller gives as many numbers as it says.
     unsafe { print1.AddNumbers(science.CopyNumbers(numbers, count)) }
     science.GiveText(print1.Text())
+}
+
+/// Draws the levels at one buoy as an SVG file: the record and two computed series, with one level for each minute from the earthquake on. `title` is a text.
+/// The last series can be null. The caller gives the text back with `free`.
+extern c fn Draw(title *const u8, record *const f64, computed *const f64, second *const f64, count usize, from f64, to f64, wide f64, high f64, dark bool) *u8 as tsunami_draw {
+    // SAFETY: The caller gives as many levels as it says.
+    unsafe {
+        const seen = science.CopyNumbers(record, count)
+        const mine = science.CopyNumbers(computed, count)
+        const other = science.CopyNumbers(second, 0 if isNull(second) else count)
+        var hours = science.Zeros(count)
+        var most = 0.05
+        for i in 0..count {
+            hours[i] = science.Real(i) / 60.0
+            if hours[i] >= from && hours[i] <= to {
+                for value in [seen[i], mine[i], other[i] if len(other) > 0 else 0.0] {
+                    if math.Hypot(value, 0.0) > most { most = math.Hypot(value, 0.0) }
+                }
+            }
+        }
+        var chart = science.NewChart(science.CopyText(title), wide, high, dark)
+        chart.HorizontalAxis("time after the earthquake", "h", from, to)
+        chart.VerticalAxis("level", "m", -most * 1.1, most * 1.1)
+        chart.Line("measured, NOAA", hours, seen)
+        chart.Line("computed", hours, mine)
+        if len(other) > 0 { chart.Line("computed in this browser", hours, other) }
+        return science.GiveText(chart.Svg())
+    }
+}
+
+/// Writes the record of a calculation. `levels` has one level for each buoy and minute, buoy after buoy, from the minute of the earthquake on.
+extern c fn Write(heights *const u8, heightsSize usize, near *const u8, nearSize usize, fault *const u8, stations *const u8, minutes i32, floods bool, nested bool, levels *const f64, count usize) *u8 as tsunami_record {
+    // SAFETY: The caller gives as many bytes and levels as it says, and two texts with a zero at the end.
+    unsafe {
+        const files = Files { Heights = science.CopyBytes(heights, heightsSize) Near = science.CopyBytes(near, nearSize) Fault = science.CopyText(fault) Stations = science.CopyText(stations) }
+        const places = science.ReadTable(files.Stations) else { return null<*u8>() }
+        const patches = science.ReadTable(files.Fault) else { return null<*u8>() }
+        const rupture = NewRupture($patches) else { return null<*u8>() }
+        const plan = NewPlan(rupture, countOf(minutes), files.Heights, files.Near, nested, floods)
+        var table = LevelTable(places, count - 1)
+        for column in 0..places.Rows {
+            for row in 0..count { table.Set(column + 1, row, *(levels + (column * count + row))) }
+        }
+        return science.GiveText(Report(files, plan, table).Text())
+    }
+}
+
+/// Writes the highest levels and the arrivals of the whole ocean as a NetCDF file, one f64 for each cell from the south-west corner on. `size` takes the
+/// length of the file. The caller gives the block back with `free`.
+extern c fn Export(minutes i32, highest *const f32, arrival *const f32, size *f64) *u8 as tsunami_netcdf {
+    const region = Pacific(countOf(minutes))
+    const count = region.Columns * region.Rows
+    var norths = science.Zeros(region.Rows)
+    var easts = science.Zeros(region.Columns)
+    for row in 0..region.Rows { norths[row] = region.South + (science.Real(row) + 0.5) * region.Size }
+    for column in 0..region.Columns { easts[column] = region.West + (science.Real(column) + 0.5) * region.Size }
+    var levels = science.Zeros(count)
+    var times = science.Zeros(count)
+    // SAFETY: The caller gives one number for each cell.
+    unsafe {
+        for i in 0..count {
+            levels[i] = f64.From(*(highest + i))
+            times[i] = f64.From(*(arrival + i))
+        }
+    }
+    var file = science.NewNetCdf("Tsunami computed with strata.tsunami")
+    file.Note("source", "strata.tsunami 0.6.0")
+    const north = file.Axis("latitude", "degrees_north", "latitude", norths)
+    const east = file.Axis("longitude", "degrees_east", "longitude", easts)
+    file.Variable("highest", "m", "highest level over the sea at rest", [north, east], levels)
+    file.Variable("arrival", "min", "time after the earthquake when the level first passes 1 cm up or down", [north, east], times)
+    const bytes = file.Bytes()
+    // SAFETY: The block has room for every byte.
+    unsafe {
+        *size = science.Real(len(bytes))
+        const block = pointerCast<*u8>(take(len(bytes) + 1))
+        for i in 0..len(bytes) { *(block + i) = bytes[i] }
+        return block
+    }
 }
