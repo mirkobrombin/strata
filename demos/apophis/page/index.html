@@ -25,23 +25,22 @@
 <canvas id="picture" tabindex="0" aria-label="The way of Apophis past the Earth"></canvas>
 <main>
   <h1>Apophis passes the Earth on 13 April 2029</h1>
-  <p>NASA excludes an impact for at least 100 years. Your browser calculates the flight from 1 January 2021 on, with the pull of the Sun, the planets, the Moon and 16 asteroids.</p>
+  <p>NASA excludes an impact for at least 100 years. The flight starts on 1 January 2021 and is calculated in your browser.</p>
   <dl>
     <dt>Time</dt><dd id="time">&nbsp;</dd>
     <dt>Distance from the centre</dt><dd id="distance"></dd>
     <dt>Above the ground</dt><dd id="height"></dd>
     <dt>Speed past the Earth</dt><dd id="speed"></dd>
-    <dt>Away from JPL Horizons</dt><dd id="gap"></dd>
+    <dt>Difference from JPL Horizons</dt><dd id="gap"></dd>
     <dt>Closest approach</dt><dd id="best"></dd>
   </dl>
-  <p class="key"><i></i> Apophis every hour, from JPL Horizons</p>
+  <p class="key"><i></i> Position every hour (JPL Horizons)</p>
   <p class="files"><button id="record" disabled>Save the record</button> <button id="table" disabled>Save the table (CSV)</button></p>
   <details>
-    <summary>What comes from JPL and what is calculated here</summary>
-    <p>From NASA/JPL: where every body was and how fast it moved on 1 January 2021, the masses, the shapes of the Earth, the Sun and the Moon, and the small push of sunlight on Apophis (orbit solution 220).</p>
-    <p>Calculated here: every movement after that day. The places that Horizons gives for 2029 are only drawn and compared. The calculation never reads them.</p>
-    <p>So the small difference shows that this calculation of the motion is right. It does not show that I found the orbit: the people at JPL did, from years of observations.</p>
-    <p>The closest distance is 12 m from the one of Horizons. It was 48 m before I added the shape and the tides of the Moon. I added them after I had seen that my Moon was 4.7 km off, with values from publications. Started from 2023 the difference is 153 m, from 2026 it is 39 m. JPL itself knows the distance to about 3 km.</p>
+    <summary>Data and accuracy</summary>
+    <p>Starting positions, speeds and masses: NASA/JPL Horizons, 1 January 2021 (DE441, orbit solution 220).</p>
+    <p>Forces: gravity of the Sun, the planets, the Moon, Pluto and 16 asteroids, general relativity, the shapes of the Earth, the Sun and the Moon, tides, sunlight on Apophis.</p>
+    <p>Closest distance: 1 to 153 m from the value of Horizons, depending on the starting date.</p>
   </details>
 </main>
 <footer>
