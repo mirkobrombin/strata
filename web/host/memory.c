@@ -49,6 +49,15 @@ __attribute__((used)) int memcmp(const void *left, const void *right, size_t siz
         if (a[i] != b[i]) return a[i] - b[i];
     return 0;
 }
+/* The product of two 128-bit numbers. The check that a product of two u64 fits in a u64 needs it. */
+__attribute__((used)) __int128 __multi3(__int128 left, __int128 right) {
+    uint64_t a = (uint64_t)left, b = (uint64_t)right;
+    uint64_t high = (uint64_t)((unsigned __int128)left >> 64) * b + a * (uint64_t)((unsigned __int128)right >> 64);
+    uint64_t low = (a & 0xffffffff) * (b & 0xffffffff), one = (a >> 32) * (b & 0xffffffff), two = (a & 0xffffffff) * (b >> 32);
+    uint64_t middle = (low >> 32) + (one & 0xffffffff) + (two & 0xffffffff);
+    high += (a >> 32) * (b >> 32) + (one >> 32) + (two >> 32) + (middle >> 32);
+    return (__int128)((unsigned __int128)high << 64 | (middle << 32 | (low & 0xffffffff)));
+}
 _Noreturn void fdn_hook_panic(fdn_string message, const fdn_panic_location *location) {
     (void)message;
     (void)location;

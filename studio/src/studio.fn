@@ -88,6 +88,10 @@ struct Studio {
     /// 1 for a page that has only the game.
     Alone i32
     Play Play
+    /// How the picture is shown: 0 is finished, and the others are the ones of Bare in a scene.
+    Look i32
+    /// Zero for a view with depth, one for a view without: far things are as large as near ones.
+    Flat i32
     Seen [400]i32
     /// 1 when the editor was built with a film in code, and where its parts are now.
     Reel i32

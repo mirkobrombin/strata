@@ -1,0 +1,295 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// He and the little light in the boat of the old one.
+
+fn heSits() math.Vec3 { at(0.0, 0.0, -1.34) }
+
+fn oldSits() math.Vec3 { at(-0.26, 0.0, 0.10) }
+
+/// The little light behind his back. With `out` it leans out at his side until one sees its face. The lower part of the drop stays hidden.
+/// The side is chosen by the eye of the camera, so that he really hides it.
+fn hiding(he Pose, eye math.Vec3, out f64, t f64, fear f64) Spark {
+    const share = math.Clamp(out, 0.0, 1.3)
+    const way = math.Unit(at(he.At.X - eye.X, 0.0, he.At.Z - eye.Z))
+    const ahead = at(math.Sine(he.Yaw), 0.0, math.Cosine(he.Yaw))
+    // Two sides are free. It takes the one that is further from what he looks at.
+    const over = at(way.Z, 0.0, -way.X)
+    const turned = math.Dot(over, ahead)
+    const k = (-1.0 if turned > 0.0 else 1.0) if math.Magnitude(turned) > 0.35 else 1.0
+    const side = math.Scale(over, k)
+    // Slow out, a stop, and never quite still.
+    const sway = 0.018 * share * math.Sine(t * 1.9) + 0.010 * share * math.Sine(t * 3.1)
+    // Where the outline of his body ends for the camera, as far behind him as the light is.
+    const deep = 0.36 * he.Size
+    const wide = 0.42 * he.Size * he.Wide / math.Root(math.Clamp(he.Tall, 0.45, 1.7))
+    const middle = web.Apply(frameOf(he), at(0.0, 0.42, 0.0))
+    const gap = math.Length(at(middle.X - eye.X, 0.0, middle.Z - eye.Z))
+    const outline = wide * (gap + deep) / math.Root(math.Most(gap * gap - wide * wide, 0.01))
+    // Seen from the side, his tail lies on the way, so it looks out above it.
+    const above = 0.15 * math.Smooth(0.35, 0.80, math.Magnitude(turned))
+    const far = outline - 0.16 + 0.170 * share - 0.30 * above + sway
+    var place = math.Add(middle, math.Add(math.Add(math.Scale(side, far), math.Scale(way, deep)), at(0.0, 0.03 * share + above, 0.0)))
+    place = math.Add(place, at(0.006 * math.Sine(t * 47.0) * fear, 0.005 * math.Sine(t * 53.0) * fear, 0.0))
+    var it = Spark { At = place Yaw = 0.0 Power = 0.22 + 0.16 * share Size = 0.92 Mouth = 2 Sad = 0.8 }
+    // It looks past him: half to what frightens him, half to the camera.
+    const look = math.Unit(math.Add(math.Scale(ahead, 0.75), math.Scale(way, -0.80)))
+    it.Yaw = math.Angle(look.X, look.Z)
+    // Seen from in front of it, its tip hangs out to the side to which it leans.
+    const right = at(math.Cosine(it.Yaw), 0.0, -math.Sine(it.Yaw))
+    it.Roll = -0.95 * math.Least(share, 1.0) * (1.0 if math.Dot(right, side) > 0.0 else -1.0)
+    it.Tall = 1.0 - 0.06 * fear + 0.14 * share
+    if share > 0.5 {
+        it.Mouth = 4
+        it.Sad = 0.3
+    }
+    it
+}
+
+/// The scenes in the boat. Shot 0 is the old one alone, and the last one shows the boat on its way.
+fn sailing(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    const b = afloat(0.0, 0.0, 0.5, t, s.Waves)
+    const seat = heSits()
+    const other = oldSits()
+    var he = aboard(b, seat.X, seat.Y, seat.Z, 0.0)
+    var old = aboard(b, other.X, other.Y, other.Z, 2.95)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    old.Droop = 0.22
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    var it = Spark { At = none() Yaw = he.Yaw Power = 0.6 }
+    var load = Load { Lamp = 1.0 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.8 }
+    var bun = web.Moved(at(0.0, -60.0, 0.0))
+    var bunMesh = m.Props[9]
+    var bits = false
+    var warm f64 = 0.0
+    var focus f64 = 0.0
+    if shot == 0 {
+        // He looks at the two who fell out of the sky. First with one eye, then with both, and from very near.
+        old.Face = curious()
+        old.Face.Mouth = 5
+        const near = spring(1.6, 2.3, u) * (1.0 - math.Smooth(6.0, 6.7, u))
+        old.Lean.X += 0.05 + 0.24 * near
+        old.Head.X += 0.06 * near
+        old.At = math.Add(old.At, web.Aim(web.TurnY(old.Yaw), at(0.0, 0.0, 0.14 * near)))
+        old.Head.Z += 0.24 * spring(0.5, 1.0, u) - 0.44 * spring(3.0, 3.6, u) + 0.20 * spring(5.0, 5.6, u)
+        old.Face.Lid = 0.35 * bump(2.3, 3.1, u)
+        glance(&old, 0.30, -0.10, 0.4, u)
+        glance(&old, -0.75, 0.25, 3.7, u)
+        glance(&old, 0.50, -0.15, 5.0, u)
+        feel(&old, tender(), 6.2, u)
+        talk(&old, 6.5, 7.9, u, 1.0)
+        he.Face = afraid()
+        he.Lean.X -= 0.16 * near
+        shiver(&he, t, 1.0)
+        lens.Eye = web.Apply(b.Frame, at(-1.10 + 0.02 * u, 1.02, -2.50 + 0.02 * u))
+        it = hiding(he, lens.Eye, 0.0, t, 1.0)
+        lens.To = web.Apply(b.Frame, at(-0.16, 0.60, -0.10))
+        lens.Zoom = 2.70
+        focus = 2.45
+    }
+    if shot == 1 {
+        // Fear, and behind it something that is as afraid. It leans out at his side, sees the old one, and slips back.
+        const up = bump(1.6, 3.2, u) + 1.15 * bump(4.2, 6.4, u) + 1.25 * math.Smooth(8.0, 8.8, u)
+        he.Face = afraid()
+        he.Face.LookY = 0.35
+        shiver(&he, t, 1.0 - 0.6 * math.Smooth(7.0, 9.0, u))
+        he.Lean.X -= 0.10
+        // He feels it on his back, and looks for it without turning his head.
+        he.Face.LookX = -0.95 * bump(1.9, 3.0, u) - 0.95 * bump(4.6, 5.6, u)
+        glance(&he, 0.35, 0.10, 6.6, u)
+        if u > 8.2 { feel(&he, Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.6 LookX = 0.0 LookY = 0.0 Mouth = 5 Wet = 0.3 Blush = 0.35 Pupil = 0.2 }, 8.2, u) }
+        const mine = frameOf(he)
+        paws(&he, mine, at(0.12, 0.30, 0.56), at(-0.12, 0.30, 0.56), 0.9)
+        lens.Eye = web.Apply(b.Frame, at(-0.42 + 0.02 * u, 0.70, 1.20 - 0.035 * u))
+        it = hiding(he, lens.Eye, math.Clamp(up, 0.0, 1.3), t, 1.0 - 0.5 * math.Clamp(up, 0.0, 1.0))
+        it.LookX = 0.5 * math.Sine(u * 2.1) * math.Clamp(up, 0.0, 1.0)
+        it.Lid = 0.9 * bump(3.0, 3.4, u) + 0.9 * bump(6.1, 6.6, u)
+        old.At.Y -= 30.0
+        load.Front = false
+        lens.To = web.Apply(b.Frame, at(-0.05, 0.56, -1.20))
+        lens.Zoom = 3.5
+    }
+    if shot == 2 {
+        // He turns around, opens the chest, and warm light falls on his face.
+        const turned = -1.38
+        hopTurn(&old, turned, 0.7, u)
+        const bow = math.Smooth(1.6, 2.2, u) * (1.0 - math.Smooth(5.6, 6.2, u))
+        old.Lean.X += 0.17 * bow
+        old.Head.X += 0.08 * bow
+        old.Face = happy()
+        glance(&old, 0.0, -0.4, 1.4, u)
+        load.Lid = spring(2.4, 3.2, u) * (1.0 - math.Smooth(7.2, 7.6, u))
+        warm = math.Smooth(2.5, 3.2, u) * (1.0 - math.Smooth(7.0, 7.6, u))
+        const chest = web.Apply(b.Frame, math.Add(chestAt(), at(0.0, 0.30, 0.0)))
+        hold_(&old, chest, 0.14, math.Smooth(1.8, 2.3, u))
+        talk(&old, 3.5, 5.0, u, 0.7)
+        if u > 3.3 { feel(&old, tender(), 3.3, u) }
+        const lift = math.Smooth(4.9, 5.7, u)
+        const held = web.Apply(frameOf(old), at(0.0, 0.40, 0.80))
+        bun = web.Join(web.Moved(math.Between(math.Subtract(chest, at(0.0, 0.16, 0.0)), held, lift)), web.TurnY(old.Yaw))
+        if u > 4.9 { hold_(&old, math.Add(bun.T, at(0.0, 0.06, 0.0)), 0.13, 1.0) }
+        hopTurn(&old, -turned, 6.5, u)
+        // This is what he sees from his place.
+        he.At.Y -= 30.0
+        it.At.Y -= 30.0
+        lens.Eye = web.Apply(b.Frame, at(0.16, 0.92, -1.95 + 0.03 * u))
+        lens.To = web.Apply(b.Frame, at(-0.02, 0.52, 0.0))
+        lens.Zoom = 1.95
+    }
+    if shot == 3 {
+        load.Lamp = 0.35
+        // A small round bread, still warm. He looks at it, at the old one, and at the bread again. Then hunger is stronger.
+        const give = spring(0.4, 1.1, u)
+        const take = math.Smooth(5.0, 5.7, u)
+        old.Lean.X += 0.20 * give * (1.0 - take)
+        old.Face = tender()
+        old.Head.Z += 0.14 * spring(1.4, 2.0, u)
+        talk(&old, 1.5, 2.9, u, 0.8)
+        talk(&old, 3.5, 4.1, u, 0.8)
+        const from = math.Between(web.Apply(frameOf(old), at(0.0, 0.62, 0.74)), web.Apply(b.Frame, at(-0.08, 0.40, -0.70)), give)
+        const to = web.Apply(frameOf(he), at(0.0, 0.250, 0.70))
+        bun = web.Join(web.Moved(math.Between(from, to, take)), web.TurnY(he.Yaw))
+        hold_(&old, math.Add(bun.T, at(0.0, 0.05, 0.0)), 0.13, 1.0 - math.Smooth(5.1, 5.5, u))
+        he.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 0.8 Sad = 0.6 LookX = 0.0 LookY = 0.0 Mouth = 5 Wet = 0.3 Blush = 0.35 Pupil = 0.2 }
+        glance(&he, 0.0, -0.55, 1.2, u)
+        glance(&he, 0.0, 0.75, 2.4, u)
+        glance(&he, 0.0, -0.65, 3.4, u)
+        // His nose knows it first.
+        he.Head.X += 0.03 * math.Sine(u * 15.0) * bump(1.6, 2.6, u) + 0.03 * math.Sine(u * 15.0) * bump(3.6, 4.6, u)
+        he.Yaw = toward(he, old)
+        he.Lean.X += 0.10 * math.Smooth(3.6, 5.0, u) * (1.0 - math.Smooth(5.6, 6.2, u))
+        feel(&he, curious(), 3.7, u)
+        feel(&he, amazed(), 5.8, u)
+        hold_(&he, math.Add(bun.T, at(0.0, 0.045, 0.0)), 0.12, math.Smooth(4.5, 5.2, u))
+        lens.Eye = web.Apply(b.Frame, at(-2.45 + 0.03 * u, 1.22, -0.68))
+        it = hiding(he, lens.Eye, 0.7 + 0.5 * math.Smooth(3.4, 4.6, u), t, 0.5)
+        lens.To = web.Apply(b.Frame, at(0.0, 0.44, -0.70))
+        lens.Zoom = 2.45
+    }
+    if shot == 4 {
+        // One careful bite, and then there is no more care at all. The little light gets the largest crumb.
+        const first = bump(0.9, 1.6, u)
+        const more = u > 3.0
+        old.At.Y -= 30.0
+        load.Front = false
+        he.Face = curious()
+        const mouth = web.Apply(headOf(he), at(0.0, 0.330, 0.605))
+        const low = web.Apply(frameOf(he), at(0.0, 0.230, 0.74))
+        const again = bump(3.1, 3.6, u) + bump(4.2, 4.7, u)
+        bun = web.Join(web.Moved(math.Between(low, mouth, math.Clamp(first + again, 0.0, 1.0))), web.TurnY(he.Yaw + 0.3))
+        if u > 1.3 { bunMesh = m.Props[10] }
+        he.Head.X += 0.10 * first + 0.12 * again
+        chew(&he, 1.6, 2.7, u)
+        // The taste arrives.
+        if u > 2.2 { feel(&he, amazed(), 2.2, u) }
+        he.Tall += 0.13 * bump(2.2, 2.8, u)
+        he.Flap -= 0.5 * bump(2.2, 2.7, u)
+        if more {
+            he.Face = laughing()
+            he.Face.Joy = 1.0
+            he.Face.Blush = 1.0
+        }
+        chew(&he, 3.6, 4.2, u)
+        chew(&he, 4.7, 6.6, u)
+        he.Head.Z += 0.09 * math.Sine(u * 6.0) * math.Smooth(4.6, 5.0, u) * (1.0 - math.Smooth(6.6, 7.0, u))
+        hold_(&he, math.Add(bun.T, at(0.0, 0.05, 0.0)), 0.12, 1.0)
+        // It comes around him, and he breaks a crumb off for it.
+        const come = math.Smooth(4.4, 5.6, u)
+        lens.Eye = web.Apply(b.Frame, at(0.44 - 0.03 * u, 0.62, 1.10 - 0.02 * u))
+        const shy = hiding(he, lens.Eye, 1.0, t, 0.2)
+        const front = web.Apply(frameOf(he), at(-0.44, 0.52, 0.52))
+        it = shy
+        it.At = math.Add(math.Between(shy.At, front, come), at(0.0, 0.10 * bump(4.4, 5.6, u), 0.0))
+        it.Yaw = web.Mix(shy.Yaw, he.Yaw + 0.55, come)
+        it.Roll = shy.Roll * (1.0 - come)
+        it.Power = 0.42
+        it.Mouth = 4
+        if u > 6.7 {
+            const k = math.Smooth(6.7, 7.2, u)
+            he.Face = blendFace(laughing(), tender(), k)
+            glance(&he, -0.8, 0.1, 6.7, u)
+            he.GoalR = shyOf(he.At, it.At, 0.24)
+            it.Lid = 0.9 * bump(7.4, 7.9, u)
+            // It swallows the crumb, swells, and hiccups a small star.
+            it.Tall = 1.0 + 0.24 * bump(7.8, 8.4, u) - 0.20 * bump(8.4, 8.8, u)
+            it.Size = 0.92 + 0.22 * bump(7.8, 8.6, u)
+            it.Power = 0.42 + 0.7 * bump(8.2, 9.2, u)
+            it.Mouth = 1 if u > 8.4 else 5
+            if u > 8.7 { he.Face = laughing() }
+            if u > 8.4 {
+                const v = u - 8.4
+                web.Blow(&s, math.Add(it.At, at(0.05 * math.Sine(v * 4.0), 0.12 + 0.55 * v, 0.0)), math.Scale(at(1.7, 1.05, 0.36), 1.4), math.Clamp(1.4 - v, 0.0, 1.0), 0.030, 1, 0.0)
+            }
+        }
+        bits = u > 1.0 && u < 6.4
+        lens.To = web.Apply(b.Frame, at(-0.06, 0.53, -1.22))
+        lens.Zoom = 3.3
+    }
+    if shot == 5 {
+        // The boat goes on, and the moon lays a road before it.
+        he.Face = happy()
+        old.Yaw += 3.14159
+        old.At = web.Apply(b.Frame, at(0.0, 0.0, 0.05))
+        glance(&he, 0.5, 0.4, 1.0, u)
+        it = lampOn(wear(headOf(he), he, t), he.Yaw, 0.6, t)
+        const k = math.Smooth(0.0, 9.0, u)
+        lens.Eye = web.Apply(b.Frame, at(5.2 - 1.4 * k, 1.2 + 1.5 * k, -6.6 - 1.2 * k))
+        lens.To = web.Apply(b.Frame, at(-0.4, 1.35, 1.6))
+        lens.Zoom = 1.95
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    boat(&s, m, b, load, t)
+    if he.At.Y > -10.0 {
+        const his = act(&s, m, false, he)
+        token(&s, torn(m), wear(his, he, t))
+    }
+    if old.At.Y > -10.0 { discard oldOne(&s, m, old, 3) }
+    if it.At.Y > -10.0 { shining(&s, m, it, t) }
+    s.Group = 4
+    if bun.T.Y > -10.0 {
+        // It is hot from the chest, and the gold light that carries it shines on its crust.
+        cast(&s, m, bunMesh, bun, at(1.0, 1.0, 1.0), at(0.048, 0.022, 0.006))
+        steam(&s, bun.T, t, 0.8)
+        // It never lies in a paw. First it floats in the light of the old one, then in his.
+        const given = math.Smooth(5.0, 5.7, u) if shot == 3 else 0.0 if shot == 2 else 1.0
+        magic(&s, old, bun.T, 0.165, oldLight(), t, (1.0 - given) * (math.Smooth(4.6, 5.2, u) if shot == 2 else 1.0))
+        magic(&s, he, bun.T, 0.165, hisLight(), t, given)
+        if shot == 4 && u > 6.7 && u < 7.9 {
+            // The largest crumb flies over to the little light.
+            const go = math.Smooth(6.8, 7.7, u)
+            const crumb = math.Add(math.Between(bun.T, math.Add(it.At, at(0.0, 0.06, 0.12)), go), at(0.0, 0.16 * math.Sine(go * 3.14159), 0.0))
+            s.Group = 4
+            cast(&s, m, m.Shapes[6], web.Join(web.Moved(crumb), web.Join(web.TurnY(t * 3.0), web.Grown(0.13 * (1.0 - 0.8 * math.Smooth(7.6, 7.9, u))))), at(0.95, 0.66, 0.30), none())
+            charm(&s, crumb, 0.06, hisLight(), t, 1.0)
+        }
+    }
+    if bits { crumbles(&s, m, bun.T, t) }
+    if warm > 0.0 {
+        const from = web.Apply(b.Frame, math.Add(chestAt(), at(0.0, 0.42, 0.0)))
+        web.Shine(&s, from, math.Scale(at(1.0, 0.58, 0.24), 2.6 * warm), 3.0)
+        steam(&s, math.Subtract(from, at(0.0, 0.12, 0.0)), t, 1.3 * warm)
+        magic(&s, old, from, 0.30, oldLight(), t, warm * (1.0 - math.Smooth(4.8, 5.4, u)))
+    }
+    aimAt(&s, lens, t, 0.02)
+    if focus > 0.0 { s.Focus = focus }
+}
+
+/// Crumbs that fall from a bread while somebody eats.
+fn crumbles(&s web.Scene, m Model, from math.Vec3, t f64) void {
+    s.Group = 14
+    var i i32 = 0
+    while i < 9 {
+        const c = t * 1.5 + web.Hash(i, 651)
+        const u = c - math.Floor(c)
+        const place = math.Add(from, at((web.Hash(i, 652) - 0.5) * (0.12 + 0.20 * u), 0.05 - 0.42 * u * u, (web.Hash(i, 653) - 0.5) * 0.18))
+        cast(&s, m, m.Shapes[6], web.Join(web.Moved(place), web.Grown(0.07 * (1.0 - 0.5 * u))), at(0.90, 0.62, 0.28), none())
+        i += 1
+    }
+}

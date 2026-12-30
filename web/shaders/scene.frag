@@ -13,7 +13,7 @@ layout(location = 3) out vec4 outBaked;
 
 /* Colors with roughness, and slopes with openness and height, one layer for each material. */
 uniform highp sampler2DArray layerMaps, reliefMaps;
-uniform vec4 sizes[24];
+uniform vec4 sizes[24], calms[6];
 
 #ifdef SOLIDS
 flat in vec4 finish;
@@ -39,7 +39,12 @@ vec3 bent(vec3 n, vec2 slope) {
 void side(vec2 uv, vec3 u, vec3 v, float layer, float weight, bool turned, inout vec4 color, inout vec4 relief, inout vec3 bump) {
     if (turned) { uv = uv.yx; vec3 t = u; u = v; v = t; }
     uv *= sizes[int(layer)].x;
-    vec4 c = texture(layerMaps, vec3(uv, layer)), r = texture(reliefMaps, vec3(uv, layer));
+    float calm = calms[int(layer) / 4][int(layer) % 4];
+    if (calm > 0.0) {
+        vec2 texels = vec2(textureSize(reliefMaps, 0).xy), a = dFdx(uv) * texels, b = dFdy(uv) * texels;
+        calm *= smoothstep(0.0, 2.0, 0.5 * log2(max(max(dot(a, a), dot(b, b)), 1e-8)));
+    }
+    vec4 c = texture(layerMaps, vec3(uv, layer)), r = texture(reliefMaps, vec3(uv, layer), calm);
     vec2 slope = r.xy * 2.0 - 1.0;
     /* Up close the same material comes back smaller, so that a wall never turns into a smear. */
     float close = smoothstep(4.0, 0.8, length(seen));

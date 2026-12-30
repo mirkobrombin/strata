@@ -1,0 +1,88 @@
+package strata.globe
+
+import strata.math
+import strata.web
+
+/// One number and one height for each degree of the Earth, from 180 degrees west and from the south pole.
+fn degrees() web.Net { web.Net { West = -180.0 South = -90.0 Wide = 360.0 High = 180.0 Columns = 360 Rows = 180 } }
+
+const sea i32 = 0x1b222b
+
+const ink i32 = 0xf2f2f5
+
+/// Fills the nets with an example: rings around a place, and hills in rows.
+extern c fn Start(paper *web.Paper, values *f32, heights *i16) void as globe_start {
+    var row usize = 0
+    while row < 180 {
+        const north = web.Count(row) - 89.5
+        var column usize = 0
+        while column < 360 {
+            const east = web.Count(column) - 179.5
+            const far = distance(38.0, 142.0, north, east)
+            const value = math.Cosine(far * 0.35) * math.Exponential(-far * 0.03) if far < 70.0 else web.NoValue
+            const tall = math.Sine(north * 0.4) * math.Sine(east * 0.4) * 3000.0 - 1000.0
+            // SAFETY: The host owns 360 times 180 numbers of each kind.
+            unsafe {
+                *(values + row * 360 + column) = web.Narrow(value)
+                *(heights + row * 360 + column) = short(tall)
+            }
+            column += 1
+        }
+        row += 1
+    }
+    // SAFETY: The host owns the sheet and both nets.
+    unsafe {
+        web.Field(&*paper, pointerCast<*const f32>(values), degrees(), 1.0, web.Colors.BothWays, false)
+        web.Relief(&*paper, pointerCast<*const i16>(heights), degrees(), 1.0)
+    }
+}
+
+fn short(value f64) i16 {
+    const small = i16.From(math.Whole(value)) else { return 0 }
+    small
+}
+
+/// Degrees between two places on the ground.
+fn distance(north f64, east f64, toNorth f64, toEast f64) f64 {
+    const k = 0.017453292519943295
+    const c = math.Sine(north * k) * math.Sine(toNorth * k) + math.Cosine(north * k) * math.Cosine(toNorth * k) * math.Cosine((toEast - east) * k)
+    math.Angle(math.Root(math.Most(0.0, 1.0 - c * c)), c) / k
+}
+
+/// Draws the globe with `north` and `east` in its middle.
+extern c fn Frame(stage *web.Stage, paper *web.Paper, wide i32, high i32, scale f64, north f64, east f64, size f64) void as globe_frame {
+    // SAFETY: The host owns both tables.
+    unsafe {
+        web.Blank(&*paper, wide, high, scale)
+        draw(&*paper, f64.From(wide) / scale, f64.From(high) / scale, north, east, size)
+        web.Print(&*stage, &*paper)
+    }
+}
+
+fn draw(&paper web.Paper, wide f64, high f64, north f64, east f64, size f64) void {
+    const ball = web.Facing(wide * 0.5, high * 0.5, math.Least(wide, high) * 0.45 * size, north, east)
+    web.Fill(&paper, 0.0, 0.0, wide, high, 0.0, web.Hex(0x0b0b0f, 1.0))
+    // A Sun of no length leaves the night away.
+    web.Globe(&paper, ball, math.Vector(0.0, 0.0, 0.0), web.Hex(0x6d6d74, 1.0), web.Hex(sea, 1.0), 0.15)
+    web.Way(&paper, ball, 38.0, 142.0, 19.7, -155.1, 1.5, web.Hex(ink, 0.9))
+    const corners [5] [2]f64 = [[34.0, 140.0], [41.0, 142.0], [41.0, 145.0], [34.0, 143.0], [34.0, 140.0]]
+    for i in 0..4 {
+        const at = web.Place(f64.From(i))
+        web.Way(&paper, ball, corners[at][0], corners[at][1], corners[at + 1][0], corners[at + 1][1], 1.5, web.Hex(ink, 1.0))
+        const from = web.Pinned(ball, corners[at][0], corners[at][1], 0.0)
+        const to = web.Pinned(ball, corners[at + 1][0], corners[at + 1][1], 0.0)
+        if from.Deep > 0.0 && to.Deep > 0.0 { web.Avoid(&paper, from.X, from.Y, to.X, to.Y) }
+    }
+    const places [3] [2]f64 = [[19.7, -155.1], [38.3, 141.5], [-33.0, -71.6]]
+    const names [3]String = ["Hilo", "Ishinomaki", "Valparaiso"]
+    for i in 0..3 {
+        const at = web.Place(f64.From(i))
+        const pin = web.Pinned(ball, places[at][0], places[at][1], 0.0)
+        if pin.Deep < 0.02 { continue }
+        web.Disc(&paper, pin.X, pin.Y, 4.0, web.Hex(ink, 1.0))
+        web.Reserve(&paper, pin.X - 5.0, pin.Y - 5.0, 10.0, 10.0)
+        discard web.Label(&paper, pin.X, pin.Y, 10.0, 0, 13.0, names[at], web.Hex(ink, 1.0), web.Hex(0x0b0b0f, 0.7))
+    }
+    web.ColorBar(&paper, 14.0, high - 26.0, 160.0, 10.0, web.Colors.BothWays, false, web.Hex(sea, 1.0))
+    discard web.Write(&paper, 14.0, high - 32.0, 0, 12.0, "-1 to 1", web.Hex(ink, 1.0))
+}

@@ -1,0 +1,63 @@
+package strata.orbit
+
+/// The moment when a small body is closest to another one.
+struct Passing {
+    /// Seconds since the start.
+    Time f64
+    /// Kilometres between the centres.
+    Distance f64
+    /// How fast one moves past the other, in km/s.
+    Speed f64
+    /// The place of the small body, seen from the centre of the other one.
+    Place Triple
+    /// Its speed, seen from the other one.
+    Going Triple
+}
+
+// How finely a step is searched for a closest place.
+const slices i32 = 8
+
+methods Heavens {
+    // Where a small body is in its last step, seen from another body, and how fast it goes.
+    fn seen(self, body Motion, which usize, from usize, time f64) Passing {
+        const one usize = 1
+        const two usize = 2
+        const at = Triple { X = body.Last.PlaceAt(which * 3, time) Y = body.Last.PlaceAt(which * 3 + one, time) Z = body.Last.PlaceAt(which * 3 + two, time) }
+        const going = Triple { X = body.Last.SpeedAt(which * 3, time) Y = body.Last.SpeedAt(which * 3 + one, time) Z = body.Last.SpeedAt(which * 3 + two, time) }
+        const place = minus(at, self.PlaceAt(from, time))
+        const speed = minus(going, self.SpeedAt(from, time))
+        Passing { Time = time Distance = Length(place) Speed = Length(speed) Place = place Going = speed }
+    }
+
+    /// Finds the closest place to a body in the last step of a small body, when there is one inside of it.
+    fn Closest(self, body Motion, from usize) Option<Passing> { self.ClosestOf(body, 0, from) }
+
+    /// The same for one of several small bodies.
+    fn ClosestOf(self, body Motion, which usize, from usize) Option<Passing> {
+        const part = body.Last.Size / f64.From(slices)
+        var low = body.Last.Time
+        var before = self.seen(body, which, from, low)
+        for i in 1..slices + 1 {
+            const high = body.Last.Time + part * f64.From(i)
+            const after = self.seen(body, which, from, high)
+            const closer = Dot(before.Place, before.Going) * part < 0.0
+            const farther = Dot(after.Place, after.Going) * part >= 0.0
+            if closer && farther { return .Some(self.narrow(body, which, from, low, high)) }
+            low = high
+            before = after
+        }
+        .None
+    }
+
+    // Halves the time around a closest place until nothing is left between.
+    fn narrow(self, body Motion, which usize, from usize, first f64, last f64) Passing {
+        var low = first
+        var high = last
+        for turn in 0..60 {
+            const middle = low + (high - low) * 0.5
+            const now = self.seen(body, which, from, middle)
+            if Dot(now.Place, now.Going) * (last - first) < 0.0 { low = middle } else { high = middle }
+        }
+        self.seen(body, which, from, high)
+    }
+}

@@ -103,9 +103,12 @@ fn shoot(&d Project, &s web.Scene) void {
     d.Things[group].Folded = 1
     const carry = d.Things[group].Id
     i = 0
-    while i < 60 {
+    // A long film gets its moments further apart, so that all of them have room.
+    var shots i32 = 0
+    while shots < 99 && reelName(0, shots).Count > 0 { shots += 1 }
+    const beat = math.Most(0.5, shotTime(shots) / 500.0)
+    while i < shots {
         const name = reelName(0, i)
-        if name.Count == 0 { break }
         // SAFETY: Only numbers cross.
         const from = shotTime(i)
         const to = shotTime(i + 1)
@@ -114,7 +117,7 @@ fn shoot(&d Project, &s web.Scene) void {
         one.Parent = carry
         const at = insert(&d, one)
         const id = d.Things[at].Id
-        const steps = math.Whole((to - from) / 0.5) + 1
+        const steps = math.Whole((to - from) / beat) + 1
         var last = v(0.0, 0.0, 0.0)
         var angle = 0.0
         var k i32 = 0

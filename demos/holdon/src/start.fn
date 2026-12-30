@@ -49,6 +49,24 @@ struct Model {
     AshEye i32
     Torn i32
     Petal i32
+    /// Which actor of the scene each of the two is. Others borrow the two places, see guise.
+    Slots [2]usize
+    /// Above zero the brows always show.
+    Bushy f64
+    /// What only the third episode needs, see crew.fn, boat.fn and port.fn.
+    Roles [9]Role
+    Props [48]i32
+    /// What only the fourth episode needs, see wraith.fn.
+    Wraith i32
+    Globe i32
+    /// Long ears are leaves: wide, flat and pointed.
+    Leafy bool
+    /// The way from the shot before into this one: when it began, and where the camera stood last.
+    Since f64
+    FromEye math.Vec3
+    FromAxes math.Axes
+    FromLens f64
+    FromFocus f64
 }
 
 /// Makes one more shape and tells how many are left, so that the page can show how far it is.
@@ -62,6 +80,8 @@ extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model, episode 
             web.Cards(&*t, &*c)
             (*model).Coats = coats()
             (*model).Creams = creams()
+            (*model).Slots = [0, 1]
+            (*model).Leafy = true
             (*model).Bodies[0] = sculptBody(&*c, &*model, false, coats()[0], creams()[0], at(0.80, 0.20, 0.10))
         }
         if n == 1 { (*model).Bodies[1] = sculptBody(&*c, &*model, true, coats()[1], creams()[1], at(1.0, 0.36, 0.38)) }
@@ -87,20 +107,31 @@ extern c fn Make(s *web.Scene, t *web.Stage, c *web.Clay, model *Model, episode 
         }
         // The table of the meadow keeps rocks and mushrooms behind the grass.
         if n > 16 && n < 25 { (*model).Shapes[web.Place(f64.From(n - 17))] = sculptThing(&*c, n - 17) }
-        const last i32 = 34 if episode == 2 else 26
-        if n == 25 && episode != 2 { (*model).House = sculptHouse(&*c) }
+        const last i32 = lastStep(episode)
+        if n == 25 && episode == 1 { (*model).House = sculptHouse(&*c) }
         if episode == 2 && n > 24 && n < last { sculptSecond(&*c, &*model, n - 25) }
+        if episode > 2 && n > 24 && n < last {
+            // The first five are the ones of the second episode that come back.
+            if n < 30 { sculptSecond(&*c, &*model, n - 21) } else { if n < 30 + thirdSteps() { sculptThird(&*c, &*model, n - 30) } else { (*model).Wraith = sculptWraith(&*c)
+                    (*model).Globe = sculptGlobe(&*c) } }
+        }
         if n == last {
-            if episode == 2 { sculptLand(&*s, &*c, 396.0, 5) } else { sculptLand(&*s, &*c, -28.0, 7) }
+            if episode == 1 { sculptLand(&*s, &*c, -28.0, 7) }
+            if episode == 2 { sculptLand(&*s, &*c, 396.0, 5) }
             web.Sort(&*s)
             web.Ship(&*s, &*c)
-            if episode == 2 { plantWood(&*model) } else { plant(&*model) }
+            if episode == 1 { plant(&*model) }
+            if episode == 2 { plantWood(&*model) }
+            if episode > 2 { web.Water(&*t, &*c) }
             settle(&*s)
         }
         (*model).Ready = n + 1
         return last - n
     }
 }
+
+/// The step that puts an episode together, after all of its shapes.
+fn lastStep(episode i32) i32 { 26 if episode == 1 else 34 if episode == 2 else 30 + thirdSteps() if episode == 3 else 31 + thirdSteps() }
 
 /// The shapes of the second episode, one or two for each step.
 fn sculptSecond(&c web.Clay, &m Model, which i32) void {
@@ -132,24 +163,39 @@ fn settle(&s web.Scene) void {
     s.Lens = 3.0
     s.Power = 1.0
     s.Fine = 1
-    const repeat = [1.5, 1.1, 1.0, 0.8, 0.8, 1.3, 1.6, 2.0, 7.0, 2.0, 1.6, 0.55, 0.80]
-    const deep = [0.3, 1.0, 0.1, 0.35, 1.4, 0.0, 0.3, 0.4, 0.9, 0.2, 0.3, 1.1, 1.3]
-    const coat = [0.22, 0.0, 0.9, 0.7, 0.0, 0.30, 0.20, 0.0, 0.0, 0.0, 0.20, 0.35, 0.10]
+    const repeat = [1.5, 1.1, 1.0, 0.8, 0.8, 1.3, 1.6, 2.0, 5.25, 2.0, 1.6, 0.55, 0.80, 0.90, 5.0, 0.70]
+    const deep = [0.3, 1.0, 0.1, 0.35, 1.4, 0.0, 0.3, 0.4, 0.9, 0.2, 0.3, 1.1, 1.3, 0.8, 0.8, 0.45]
+    const coat = [0.22, 0.0, 0.9, 0.7, 0.0, 0.30, 0.20, 0.0, 0.0, 0.0, 0.20, 0.35, 0.10, 0.18, 0.12, 0.05]
     // How much light passes through each: fur, leaves and grass.
-    const thin = [0.0, 0.0, 0.0, 0.0, 0.0, -0.25, -0.45, -0.85, 0.0, -0.75, -0.35, 0.0, 0.0]
+    const thin = [0.0, 0.0, 0.0, 0.0, 0.0, -0.25, -0.45, -0.85, 0.0, -0.75, -0.35, 0.0, 0.0, 0.0, 0.0, 0.0]
     var i usize = 0
-    while i < 13 {
+    while i < 16 {
         s.Sizes[i * 4] = repeat[i]
         s.Sizes[i * 4 + 1] = deep[i]
         s.Sizes[i * 4 + 2] = thin[i]
         s.Sizes[i * 4 + 3] = coat[i]
         i += 1
     }
+    s.Calm[8] = 3.0
 }
 
 extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as holdon_fit {
     // SAFETY: The host owns the tables for the whole program.
     unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// How one shot goes over into the next, in seconds: the camera glides there, or one picture melts into the other. With neither there is a cut.
+struct Passage {
+    Glide f64 = 0.0
+    Melt f64 = 0.0
+}
+
+fn passageInto(shot i32) Passage {
+    if shot > firstShot(1) && shot < lastShot(1) { return firstPassage(web.Place(f64.From(shot))) }
+    if shot > firstShot(2) && shot < lastShot(2) { return secondPassage(web.Place(f64.From(shot - firstShot(2)))) }
+    if shot > firstShot(3) && shot < lastShot(3) { return thirdPassage(web.Place(f64.From(shot - firstShot(3)))) }
+    if shot > firstShot(4) && shot < lastShot(4) { return fourthPassage(web.Place(f64.From(shot - firstShot(4)))) }
+    Passage {}
 }
 
 /// Shows one moment of the film.
@@ -159,12 +205,34 @@ extern c fn Frame(s *web.Scene, t *web.Stage, model *Model, time f64) void as ho
         const aspect = f64.From((*t).W) / f64.From((*t).H)
         const gone = math.Magnitude(time - (*model).Now)
         const shot = shotAt(time)
-        (*model).Warm = shot == (*model).Shot && gone < 0.3
+        const flows = gone < 0.3 && shot == (*model).Shot + 1
+        const way = passageInto(shot)
+        // The camera may go from one shot to the next without a cut, and then all goes on as before.
+        (*model).Warm = gone < 0.3 && (shot == (*model).Shot || flows && way.Glide > 0.0)
+        if shot != (*model).Shot { (*model).Since = time if flows else time - 100.0 }
+        if flows && way.Melt > 0.0 { web.Freeze(&*t) }
         if !(*model).Warm { web.Cut(&*t) }
+        if flows {
+            (*model).FromEye = (*s).Eye
+            (*model).FromAxes = (*s).Frame
+            (*model).FromLens = (*s).Lens
+            (*model).FromFocus = (*s).Focus
+        }
         (*model).Now = time
         (*model).Shot = shot
         web.Renew(&*s)
-        if time >= 1000.0 { portrait(&*s, *model, time) } else { play(&*s, *model, time, aspect) }
+        if time >= 1000.0 && time < 2000.0 { portrait(&*s, *model, time) } else { play(&*s, *model, time, aspect) }
+        const age = time - (*model).Since
+        if age < way.Glide {
+            // Slow at both ends, as a dolly on rails.
+            const v = age / way.Glide
+            const k = v * v * v * (10.0 - v * (15.0 - 6.0 * v))
+            (*s).Eye = math.Between((*model).FromEye, (*s).Eye, k)
+            (*s).Lens = web.Mix((*model).FromLens, (*s).Lens, k)
+            (*s).Focus = web.Mix((*model).FromFocus, (*s).Focus, k)
+            (*s).Frame = math.LookAlong(math.Between((*model).FromAxes.Ahead, (*s).Frame.Ahead, k))
+        }
         web.Show(&*t, &*s)
+        if age < way.Melt { web.Melt(&*t, 1.0 - math.Smooth(0.0, way.Melt, age)) }
     }
 }

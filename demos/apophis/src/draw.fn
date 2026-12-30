@@ -1,0 +1,266 @@
+package strata.apophis
+
+import science.math as math
+import strata.math as flat
+import strata.orbit
+import strata.web
+
+/// Where the picture looks from and how large it is.
+struct Lens {
+    middle orbit.Triple
+    right orbit.Triple
+    up orbit.Triple
+    back orbit.Triple
+    // The place of the middle on the page.
+    X f64
+    Y f64
+    // Units of the page for one km.
+    scale f64
+}
+
+/// A place in the picture. Deep is how far it lies in front of the middle, in km.
+struct Dot {
+    X f64
+    Y f64
+    Deep f64
+}
+
+methods Lens {
+    fn at(self, place orbit.Triple) Dot {
+        const way = orbit.Less(place, self.middle)
+        Dot {
+            X = self.X + orbit.Dot(way, self.right) * self.scale
+            Y = self.Y - orbit.Dot(way, self.up) * self.scale
+            Deep = orbit.Dot(way, self.back)
+        }
+    }
+}
+
+fn sum(a orbit.Triple, x f64, b orbit.Triple, y f64) orbit.Triple {
+    orbit.Triple { X = a.X * x + b.X * y Y = a.Y * x + b.Y * y Z = a.Z * x + b.Z * y }
+}
+
+/// Looks at a place from above or beside the plane in which the Earth goes around the Sun.
+fn lens(show Show, middle orbit.Triple, wide f64, high f64) Lens {
+    // The plane is tilted by 23.4 degrees against the axes of the stars.
+    const across = orbit.Triple { X = 1.0 Y = 0.0 Z = 0.0 }
+    const deep = orbit.Triple { X = 0.0 Y = 0.9174820620691818 Z = 0.3977771559319137 }
+    const north = orbit.Triple { X = 0.0 Y = -0.3977771559319137 Z = 0.9174820620691818 }
+    const t = math.SinCos(show.turn)
+    const l = math.SinCos(show.lift)
+    const right = sum(across, -t.Sine, deep, t.Cosine)
+    const back = sum(sum(across, t.Cosine, deep, t.Sine), l.Cosine, north, l.Sine)
+    const least = high if high < wide else wide
+    Lens { middle = middle right = right up = orbit.Cross(back, right) back = back X = wide * 0.5 Y = high * 0.5 scale = least * 0.5 / show.span }
+}
+
+const orange i32 = 0xf47a20
+
+const white i32 = 0xf2f2f5
+
+const grey i32 = 0x8a8a96
+
+/// Draws one picture for a page of this size.
+extern c fn Frame(at *void, stage *web.Stage, paper *web.Paper, seconds f64, wide i32, high i32, scale f64) void as apophis_frame {
+    // SAFETY: The page gives back what Start returned and owns the two tables.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        web.Blank(&*paper, wide, high, scale)
+        web.Fill(&*paper, 0.0, 0.0, f64.From(wide) / scale, f64.From(high) / scale, 0.0, web.Hex(0x0b0b0f, 1.0))
+        draw(&*show, &*paper, seconds, f64.From(wide) / scale, f64.From(high) / scale)
+        web.Print(&*stage, &*paper)
+    }
+}
+
+const ground i32 = 0x0b0b0f
+
+/// A color of a line on the dark ground. Its pieces overlap, and so it may not let the ground through.
+fn muted(value i32, share_ f64) web.Tone { web.Tinge(web.Hex(ground, 1.0), web.Hex(value, 1.0), share_) }
+
+fn draw(&show Show, &paper web.Paper, seconds f64, wide f64, high f64) void {
+    if show.flight.Way.Steps == 0 return
+    // The camera goes nearly to its goal in a second, and the scale changes by equal factors.
+    const ease = limited(seconds * 2.6, 0.0, 1.0)
+    const goal = 1.0 if show.close else 0.0
+    show.near = show.near + (goal - show.near) * limited(seconds * 6.0, 0.0, 1.0)
+    show.span = show.span * math.Exp(math.Log(show.goal / show.span) * ease)
+    const left = (show.near - goal) * (show.near - goal) + (show.goal / show.span - 1.0) * (show.goal / show.span - 1.0)
+    show.moves = left > 0.0000001
+    if !show.moves {
+        show.near = goal
+        show.span = show.goal
+    }
+    const time = show.time
+    const home = show.flight.Sky.PlaceAt(earth, time)
+    const eye = lens(show, sum(show.flight.Sky.PlaceAt(sun, time), 1.0 - show.near, home, show.near), wide, high)
+    web.Reserve(&paper, 0.0, high - 46.0, 170.0, 46.0)
+    if show.span > 3000000.0 { around(show, &paper, eye, time) }
+    if show.span < 30000000.0 { pass(show, &paper, eye, time, home) }
+    web.Ruler(&paper, 14.0, high - 16.0, 140.0, 1.0 / eye.scale, "km", web.Hex(0xc9c9d2, 1.0))
+}
+
+fn mark(&paper web.Paper, at Dot, size f64, color web.Tone) void { web.Disc(&paper, at.X, at.Y, size, color) }
+
+fn keep(&paper web.Paper, at Dot, size f64) void { web.Reserve(&paper, at.X - size, at.Y - size, size * 2.0, size * 2.0) }
+
+fn apart(a Dot, b Dot) f64 { math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)) }
+
+/// Keeps the way between two places free of labels.
+fn along(&paper web.Paper, from Dot, to Dot) void { if apart(from, to) < 400.0 { web.Avoid(&paper, from.X, from.Y, to.X, to.Y) } }
+
+fn name(&paper web.Paper, at Dot, gap f64, words String, color web.Tone) void { discard web.Label(&paper, at.X, at.Y, gap, 0, 13.0, words, color, web.Hex(ground, 0.8)) }
+
+/// The Sun, the four inner planets and Apophis, each with the last part of its way.
+fn around(show Show, &paper web.Paper, eye Lens, time f64) void {
+    const names [6]String = ["Sun", "Mercury", "Venus", "Earth", "", "Mars"]
+    const turns [6]f64 = [0.0, 88.0, 224.7, 365.25, 0.0, 687.0]
+    const star = eye.at(show.flight.Sky.PlaceAt(sun, time))
+    for i in one..len(names) {
+        if i == moon { continue }
+        var before = eye.at(show.flight.Sky.PlaceAt(i, time))
+        var kept = before
+        for part in 1..181 {
+            const then = time - turns[i] * day * f64.From(part) / 180.0
+            if then < 0.0 { break }
+            const now = eye.at(show.flight.Sky.PlaceAt(i, then))
+            web.Line(&paper, before.X, before.Y, now.X, now.Y, 1.3, muted(grey, 0.75 * (1.0 - f64.From(part) / 195.0)))
+            if apart(kept, now) > 8.0 {
+                along(&paper, kept, now)
+                kept = now
+            }
+            before = now
+        }
+    }
+    const here = eye.at(show.flight.Way.PlaceAt(sun, time))
+    var before = here
+    var kept = here
+    for part in 1..241 {
+        const then = time - 324.0 * day * f64.From(part) / 240.0
+        if then < 0.0 { break }
+        const now = eye.at(show.flight.Way.PlaceAt(sun, then))
+        web.Line(&paper, before.X, before.Y, now.X, now.Y, 2.2, muted(orange, 1.0 - f64.From(part) / 260.0))
+        if apart(kept, now) > 8.0 {
+            along(&paper, kept, now)
+            kept = now
+        }
+        before = now
+    }
+    mark(&paper, star, 7.0, web.Hex(0xffd27a, 1.0))
+    keep(&paper, star, 8.0)
+    keep(&paper, here, 6.0)
+    for i in one..len(names) { if i != moon { keep(&paper, eye.at(show.flight.Sky.PlaceAt(i, time)), 5.0) } }
+    name(&paper, here, 11.0, "Apophis", web.Hex(white, 1.0))
+    for i in sun..len(names) {
+        if i == moon { continue }
+        const at = eye.at(show.flight.Sky.PlaceAt(i, time))
+        if i != sun { mark(&paper, at, 4.0, web.Hex(0x7fb4e6, 1.0) if i == earth else web.Hex(0xb0b0bb, 1.0)) }
+        name(&paper, at, 11.0, names[i], web.Hex(0xc9c9d2, 1.0))
+    }
+    mark(&paper, here, 5.0, web.Hex(orange, 1.0))
+}
+
+/// The Earth, the orbit of the satellites that stand still, the Moon and the way of Apophis past them.
+fn pass(show Show, &paper web.Paper, eye Lens, time f64, home orbit.Triple) void {
+    const standing = orbit.Stand(time, late)
+    const middle = eye.at(home)
+    const size = limited(1737.4 * eye.scale, 2.5, 4000.0)
+    const luna = eye.at(show.flight.Sky.PlaceAt(moon, time))
+    const here = eye.at(show.flight.Way.PlaceAt(sun, time))
+    ways(show, &paper, eye, time, home, standing, false)
+    if luna.Deep < middle.Deep { mark(&paper, luna, size, web.Hex(0xa9a9b4, 1.0)) }
+    globe(show, &paper, eye, time, home, standing)
+    ways(show, &paper, eye, time, home, standing, true)
+    if luna.Deep >= middle.Deep { mark(&paper, luna, size, web.Hex(0xa9a9b4, 1.0)) }
+    const seen = !hidden(eye, here, home)
+    if seen { mark(&paper, here, 5.0, web.Hex(orange, 1.0)) }
+    keep(&paper, middle, limited(6378.0 * eye.scale, 3.0, 100000.0))
+    keep(&paper, luna, size + 1.0)
+    keep(&paper, here, 7.0)
+    if seen { name(&paper, here, 12.0, "Apophis", web.Hex(white, 1.0)) }
+    if 6378.0 * eye.scale < 12.0 { name(&paper, middle, 12.0, "Earth", web.Hex(0xc9c9d2, 1.0)) }
+    if !hidden(eye, luna, home) { name(&paper, luna, size + 6.0, "Moon", web.Hex(0xc9c9d2, 1.0)) }
+    if stationary * eye.scale > 40.0 {
+        // The name stays at the lowest place of the circle while the Earth turns.
+        const x = orbit.Dot(standing.Ahead, eye.up)
+        const y = orbit.Dot(standing.Side, eye.up)
+        const low = eye.at(sum(home, 1.0, sum(standing.Ahead, x, standing.Side, y), -stationary / math.Sqrt(x * x + y * y)))
+        name(&paper, low, 9.0, "Geostationary orbit, 42,164 km", web.Hex(0xa0a0ac, 1.0))
+    }
+}
+
+/// Whether the Earth is in front of a place.
+fn hidden(eye Lens, at Dot, home orbit.Triple) bool {
+    const middle = eye.at(home)
+    const x = at.X - middle.X
+    const y = at.Y - middle.Y
+    const r = 6371.0 * eye.scale
+    at.Deep < middle.Deep && x * x + y * y < r * r
+}
+
+/// The ways that lie behind the middle of the Earth, or those before it.
+fn ways(show Show, &paper web.Paper, eye Lens, time f64, home orbit.Triple, standing orbit.Standing, front bool) void {
+    const middle = eye.at(home).Deep
+    var before = eye.at(sum(home, 1.0, standing.Ahead, stationary))
+    var kept = before
+    for part in 1..181 {
+        const at = math.SinCos(f64.From(part) * 0.03490658503988659)
+        const now = eye.at(sum(home, 1.0, sum(standing.Ahead, at.Cosine, standing.Side, at.Sine), stationary))
+        if (now.Deep >= middle) == front {
+            web.Line(&paper, before.X, before.Y, now.X, now.Y, 1.3, muted(grey, 0.85 if front else 0.45))
+            if apart(kept, now) > 8.0 {
+                along(&paper, kept, now)
+                kept = now
+            }
+        }
+        before = now
+    }
+    if show.flight.Body.Time != lastSecond return
+    const step = 300.0
+    var then = firstSecond
+    var part = 0
+    before = eye.at(sum(home, 1.0, show.flight.FromEarth(then), 1.0))
+    kept = before
+    while then < lastSecond {
+        const next = then + step
+        const now = eye.at(sum(home, 1.0, show.flight.FromEarth(next), 1.0))
+        if (now.Deep >= middle) == front {
+            web.Line(&paper, before.X, before.Y, now.X, now.Y, 2.4, muted(orange, 1.0 if next <= time else 0.42))
+            if apart(kept, now) > 8.0 {
+                if now.X > -20.0 && now.Y > -20.0 && now.X < eye.X * 2.0 + 20.0 && now.Y < eye.Y * 2.0 + 20.0 { along(&paper, kept, now) }
+                kept = now
+            }
+        }
+        before = now
+        then = next
+        part += 1
+    }
+    // The place that JPL Horizons gives, every hour. From far away the circles would lie on each other.
+    if eye.scale * 21600.0 < 14.0 return
+    const long usize = 7
+    var row usize = 0
+    while (row + one) * long <= len(show.known) {
+        const place = orbit.Triple { X = show.known[row * long + one] Y = show.known[row * long + 2] Z = show.known[row * long + 3] }
+        const now = eye.at(sum(home, 1.0, place, 1.0))
+        if (now.Deep >= middle) == front {
+            web.Frame(&paper, now.X - 6.0, now.Y - 6.0, 12.0, 12.0, 6.0, 1.3, muted(white, 0.85))
+            keep(&paper, now, 7.0)
+        }
+        row += 12
+    }
+}
+
+/// The Earth as it stands at this time, with the night.
+fn globe(show Show, &paper web.Paper, eye Lens, time f64, home orbit.Triple, standing orbit.Standing) void {
+    const middle = eye.at(home)
+    const r = 6378.137 * eye.scale
+    if r < 3.0 {
+        mark(&paper, middle, 3.5, web.Hex(0x7fb4e6, 1.0))
+        return
+    }
+    const ball = web.Ball { X = middle.X Y = middle.Y Radius = r Right = turned(standing, eye.right) Up = turned(standing, eye.up) Back = turned(standing, eye.back) }
+    const light = turned(standing, orbit.Less(show.flight.Sky.PlaceAt(sun, time), home))
+    web.Globe(&paper, ball, light, web.Hex(0x93a88c, 1.0), web.Hex(0x274a6d, 1.0), 0.2)
+}
+
+/// A direction in the axes that turn with the Earth.
+fn turned(standing orbit.Standing, way orbit.Triple) flat.Vec3 { flat.Vector(orbit.Dot(way, standing.Ahead), orbit.Dot(way, standing.Side), orbit.Dot(way, standing.Pole)) }

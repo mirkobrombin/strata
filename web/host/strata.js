@@ -20,7 +20,7 @@ const thin = (made, slim, full) => {
 /* Returns the functions that the program imports. `memory` gives the memory of the program once it runs. `photos` has the three pictures
    of every material that is not painted: color, slope with roughness in blue, and how open it is. `fonts` are the names that strata.web
    writes with, as in CSS: FONT stands for the weight and the size. */
-export function browser(gl, shaders, memory, photos = [], fonts = ['400 FONT sans-serif']) {
+export function browser(gl, shaders, memory, photos = [], fonts = ['400 FONT sans-serif'], coast) {
   for (const name of ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'OES_texture_float_linear']) gl.getExtension(name)
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
   const programs = [null], images = [null], targets = [null], meshes = [null], given = new Map(), names = new Map(), empty = gl.createVertexArray(), batch = gl.createBuffer()
@@ -55,6 +55,27 @@ export function browser(gl, shaders, memory, photos = [], fonts = ['400 FONT san
     return program
   }
   const final = link('screen and last', SCREEN, LAST), corner = gl.getUniformLocation(final, 'at')
+  let kept, keptIs = []
+
+  /* Draws a finished picture on the page. The first row of the picture is the top one, so it turns around here. Some phones turn a blit wrongly, a draw never. */
+  const present = (texture, x, y, w, h, much) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, gl.drawingBufferHeight - y - h, w, h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE)
+    if (much < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, much); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA) } else gl.disable(gl.BLEND)
+    gl.useProgram(final); gl.uniform2i(corner, x, gl.drawingBufferHeight - y - h); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.disable(gl.BLEND)
+  }
+
+  /* The picture coast.png as a map for Globe in strata.web. It goes around the Earth without an edge. */
+  const shore = picture => {
+    const texture = gl.createTexture(), flat = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true }), one = new Uint8Array(picture.width * picture.height)
+    flat.drawImage(picture, 0, 0)
+    const from = flat.getImageData(0, 0, picture.width, picture.height).data; for (let i = 0; i < one.length; i++) one[i] = from[i * 4]
+    gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(picture.width)) + 1, gl.R8, picture.width, picture.height)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, picture.width, picture.height, gl.RED, gl.UNSIGNED_BYTE, one); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return images.push({ texture, kind: gl.TEXTURE_2D }) - 1
+  }
 
   /* The letters that were written so far lie next to each other in one picture. */
   const open = () => {
@@ -223,18 +244,34 @@ export function browser(gl, shaders, memory, photos = [], fonts = ['400 FONT san
       const at = lay(size, size); if (!at) return 0; floats(out, 7).set([...at, size, size, 0, 0, size]); return 1
     },
     js_wipe() { if (paper) { paper.x = paper.y = 1; paper.high = 0 } },
+    /* Takes a net of numbers for Globe: 0 values as floats, 1 heights as 16-bit whole numbers. The first row is the southernmost. */
+    js_net(which, at, w, h) {
+      const n = which ? 'heightMap' : 'fieldMap', whole = which === 1, old = images[given.get(n)]; let texture = old && old.w === w && old.h === h && old.texture
+      gl.activeTexture(gl.TEXTURE15)
+      if (!texture) {
+        texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, whole ? gl.R16F : gl.R32F, w, h)
+        for (const what of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, what, whole ? gl.LINEAR : gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        if (old) { gl.deleteTexture(old.texture); Object.assign(old, { texture, w, h }) } else given.set(n, images.push({ texture, kind: gl.TEXTURE_2D, w, h }) - 1)
+      } else gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.FLOAT, whole ? Float32Array.from(new Int16Array(memory().buffer, at, w * h)) : floats(at, w * h))
+    },
     /* Draws quads over the finished picture, in the order of the list. */
     js_paper(at, count, w, h) {
       if (!paper) open()
+      if (coast) { given.set('coastMap', shore(coast)); coast = undefined }
       given.set('paperMap', paper.image); ready(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       gl.bindVertexArray(paper.array); gl.bindBuffer(gl.ARRAY_BUFFER, paper.rows); gl.bufferData(gl.ARRAY_BUFFER, floats(at, count * 24), gl.STREAM_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
     },
     js_triangle() { ready(); gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3) },
-    js_show(target, x, y, w, h) {
-      /* The first row of the picture is the top one, so it turns around here. Some phones turn a blit wrongly, a draw never. */
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, gl.drawingBufferHeight - y - h, w, h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE)
-      gl.useProgram(final); gl.uniform2i(corner, x, gl.drawingBufferHeight - y - h); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, images[targets[target].first].texture); gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3)
-    }
+    js_show(target, x, y, w, h) { present(images[targets[target].first].texture, x, y, w, h, 1) },
+    /* Keeps a copy of a finished picture, and lays it over the next ones, so that one place can melt into another. */
+    js_keep(target, w, h) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targets[target].frame); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, kept ||= gl.createTexture())
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
+      gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 0, 0, w, h, 0); keptIs = [w, h]
+    },
+    js_melt(x, y, w, h, much) { if (kept && keptIs[0] === w && keptIs[1] === h) present(kept, x, y, w, h, much) }
   }
 }
 

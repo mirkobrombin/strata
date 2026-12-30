@@ -212,7 +212,7 @@ fn readProject(&d Project, &l Line) bool {
                 if id > d.Next { d.Next = id }
             }
         }
-        if alike(l.Head, say("key")) && l.Count >= 6 && d.MomentCount < 1200 {
+        if alike(l.Head, say("key")) && l.Count >= 6 && d.MomentCount < 2400 {
             const at = d.MomentCount
             d.Moments[at] = Moment {
                 Thing = count(&l, 0, 1, 2000000) Track = count(&l, 1, 0, 5) Time = number(&l, 2, 0.0) Value = triple(&l, 3) Ease = count(&l, 6, 0, 2)

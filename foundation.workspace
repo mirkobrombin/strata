@@ -11,6 +11,9 @@ member play play library
 member web web library
 member actors actors library
 member studio studio library
+member science science library
+member science_files science/files library
+member tsunami demos/tsunami library
 member blocks demos/blocks
 member blocks_edit demos/blocks/edit
 member headless demos/headless
@@ -22,6 +25,9 @@ member nightrun demos/nightrun
 member one demos/one
 member player demos/player
 member room demos/room
+member tsunami_known demos/tsunami/known
+member tsunami_page demos/tsunami/browser library
+member tsunami_run demos/tsunami/run
 member valley demos/valley
 member vulkan demos/vulkan
 member cooker tools/cooker

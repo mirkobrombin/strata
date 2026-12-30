@@ -1,0 +1,254 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// What a calculation reads and how it runs.
+struct Plan {
+    /// The whole ocean and the part with the finer grid.
+    Ocean Region
+    Close Region
+    /// Whether the finer grid takes part, and whether water can climb the land.
+    Nested bool
+    Floods bool
+    /// Seconds in a step of the ocean, and steps of the finer grid in one of them.
+    Step f64
+    Turns usize
+    Manning f64
+    /// Rows of the neighbour on each side of a part. They come from it before every step.
+    Edge usize
+}
+
+/// The plan for a rupture in the Pacific with cells of `minutes` arc-minutes and a fifth of that near the rupture. `heights` are those of
+/// `OceanRelief` and `near` those of `CloseRelief(plan.Close)`.
+fn NewPlan(rupture Rupture, minutes usize, heights [u8], near [u8], nested bool, floods bool) Plan {
+    const ocean = Pacific(minutes)
+    const close = Around(ocean, rupture, 5)
+    const relief = CloseRelief(close)
+    if nested && len(near) != relief.Columns * relief.Rows * 2 { panic("the heights near the rupture are of another region") }
+    const step = StepFor(ocean, OceanRelief(), heights)
+    const turns = if nested { TurnsFor(close, relief, near, step) } else { 1 }
+    const fine = placeOf(ocean.Size / close.Size)
+    Plan {
+        Ocean = ocean
+        Close = close
+        Nested = nested
+        Floods = floods
+        Step = step
+        Turns = turns
+        Manning = 0.025
+        Edge = edgeFor(turns, fine, nested)
+    }
+}
+
+/// Rows of the ocean that one processor computes, with the rows of the finer grid that lie in them.
+struct Basin {
+    Plan Plan
+    First usize
+    Outer Sea
+    Inner Sea
+    Nest Nest
+    /// The highest level so far in each cell of these rows, and the minute when it first passed `Trace`. A NaN is land or not yet.
+    Highest science.Numbers
+    Arrival science.Numbers
+}
+
+/// The level in metres that counts as the arrival of the wave, above or below the sea at rest.
+const Trace f64 = 0.01
+
+// The rows beyond the last one have no neighbours, so a step makes the three outermost rows wrong. In the finer grid that happens in each
+// of its steps, and the water that comes in is wrong along two rows of the ocean. All of this has to end one row before the part.
+fn edgeFor(turns usize, fine usize, nested bool) usize {
+    if !nested return 3
+    1 + (fine * 2 + turns * 3 + fine - 1) / fine
+}
+
+/// Makes the part of the ocean with `rows` rows from `first` on, at rest. A part that is the whole ocean has all rows and needs no neighbour.
+fn NewBasin(plan Plan, rupture Rupture, heights [u8], near [u8], first usize, rows usize) Basin {
+    var outer = NewOcean(plan.Ocean, OceanRelief(), heights, plan.Step, plan.Manning, plan.Floods, first, rows, plan.Edge)
+    const fine = placeOf(plan.Ocean.Size / plan.Close.Size)
+    const start = placeOf((plan.Close.South - plan.Ocean.South) / plan.Ocean.Size)
+    const end = start + plan.Close.Rows / fine
+    // The rows of the finer grid under the lines of this part, margin included.
+    const zero usize = 0
+    const one usize = 1
+    var low = first - plan.Edge if first > plan.Edge else zero
+    if low < start { low = start }
+    var high = smallerOf(first + rows + plan.Edge, end)
+    if high < low || !plan.Nested { high = low }
+    const nest = Nest {
+        Column = placeOf((plan.Close.West - plan.Ocean.West) / plan.Ocean.Size)
+        Line = low + plan.Edge - first
+        Columns = plan.Close.Columns / fine
+        Rows = high - low
+        Fine = fine
+        Turns = plan.Turns
+    }
+    const empty = high == low
+    const firstInside = zero if empty else (low - start) * fine
+    // A part without the finer grid keeps one row of five cells and does not read their heights.
+    const turn = plan.Step / science.Real(plan.Turns)
+    var inner = if empty { NewSea(5, one, 2, 1.0, 1.0, turn) } else { NewOcean(plan.Close, CloseRelief(plan.Close), near, turn, plan.Manning, plan.Floods, firstInside, (high - low) * fine, 2) }
+    inner.OpenSides = false
+    inner.OpenEnds = false
+    inner.Fed = true
+    inner.SetFaces(!plan.Floods, plan.Manning)
+    const wide = Raise(outer, plan.Ocean, first, rupture, true)
+    outer.Rise = $wide
+    if !empty {
+        const close = Raise(inner, plan.Close, firstInside, rupture, true)
+        inner.Rise = $close
+    }
+    Basin {
+        Plan = plan
+        First = first
+        Outer = $outer
+        Inner = $inner
+        Nest = nest
+        Highest = filled(plan.Ocean.Columns * rows, 0.0)
+        Arrival = filled(plan.Ocean.Columns * rows, nan)
+    }
+}
+
+const nan f64 = 0.0 / 0.0
+
+fn filled(count usize, value f64) science.Numbers {
+    var out = science.Zeros(count)
+    for i in 0..count { out[i] = value }
+    out
+}
+
+/// The first row of each part when `parts` processors share the work evenly, and one more for the end. A row with the finer grid costs more.
+fn Shares(plan Plan, parts usize) science.Numbers {
+    const fine = placeOf(plan.Ocean.Size / plan.Close.Size)
+    const start = placeOf((plan.Close.South - plan.Ocean.South) / plan.Ocean.Size)
+    const end = start + plan.Close.Rows / fine
+    const plain = science.Real(plan.Ocean.Columns)
+    const more f64 = science.Real(plan.Close.Columns * fine * plan.Turns) if plan.Nested else 0.0
+    const all = plain * science.Real(plan.Ocean.Rows) + more * science.Real(end - start)
+    var out = science.Zeros(0)
+    out.Push(0.0)
+    var sum = 0.0
+    for row in 0..plan.Ocean.Rows {
+        sum += plain + (more if row >= start && row < end else 0.0)
+        const before = placeOf(out[len(out) - 1])
+        if len(out) < parts && sum >= all * science.Real(len(out)) / science.Real(parts) && row + 1 >= before + plan.Edge { out.Push(science.Real(row + 1)) }
+    }
+    out.Push(science.Real(plan.Ocean.Rows))
+    out
+}
+
+methods Basin {
+    fn Advance(&self) void {
+        const nest = self.Nest
+        if nest.Rows == 0 {
+            self.Outer.Alone()
+            return
+        }
+        const flow = self.Outer.begin(nest)
+        for turn in 0..nest.Turns { self.Inner.deepen(nest, flow, turn == 0) }
+        const means = self.Inner.Means(nest)
+        self.Outer.end(nest, means)
+    }
+
+    /// Notes the highest level and the arrival in every cell. Called once in a minute.
+    fn Watch(&self, minute f64) void {
+        const columns = self.Outer.Columns
+        const rows = self.Outer.Rows
+        for row in 0..rows {
+            const first = self.Outer.At(0, row)
+            for column in 0..columns {
+                const level = self.Outer.Level[first + column]
+                const at = row * columns + column
+                if self.Outer.Floor[first + column] < 0.0 {
+                    if level > self.Highest[at] { self.Highest[at] = level }
+                    if (level > Trace || level < -Trace) && self.Arrival[at] != self.Arrival[at] { self.Arrival[at] = minute }
+                } else { self.Highest[at] = nan }
+            }
+        }
+    }
+
+    /// Numbers that a neighbour gets before each step. They are the state of the three rows at one side, and of the finer grid in them.
+    fn Packed(self) usize {
+        (self.Outer.Wide * self.Plan.Edge + self.insideWide() * self.Plan.Edge * self.Nest.Fine) * 3
+    }
+
+    // The numbers in one row of the finer grid, also for a part without it.
+    fn insideWide(self) usize { self.Plan.Close.Columns + 2 }
+
+    /// Writes the state of the rows next to the neighbour in the north or in the south to `out`, which has room for Packed numbers.
+    fn Give(self, north bool, out *f64) void {
+        const line = self.Outer.Rows if north else self.Plan.Edge
+        var at = pack(self.Outer, line, self.Plan.Edge, out, 0)
+        const rows = self.Plan.Edge * self.Nest.Fine
+        // Lines of the ocean from the first one with the finer grid.
+        for row in 0..rows {
+            const inside = self.insideOf(line * self.Nest.Fine + row)
+            if inside < self.Inner.Rows && self.Nest.Rows > 0 { at = pack(self.Inner, inside + self.Inner.Margin, 1, out, at) } else { at += self.insideWide() * 3 }
+        }
+    }
+
+    /// Takes what the neighbour gave.
+    fn Take(&self, north bool, from *const f64) void {
+        const line = self.Outer.Rows + self.Plan.Edge if north else 0
+        const edge = self.Plan.Edge
+        var at = unpack(&self.Outer, line, edge, from, 0)
+        const rows = edge * self.Nest.Fine
+        for row in 0..rows {
+            const inside = self.insideOf(line * self.Nest.Fine + row)
+            if inside < self.Inner.Rows && self.Nest.Rows > 0 {
+                const margin = self.Inner.Margin
+                at = unpack(&self.Inner, inside + margin, 1, from, at)
+            } else { at += self.insideWide() * 3 }
+        }
+    }
+
+    // The row of the finer grid at a height given in its cells from the first line of the ocean. Far too large when there is none.
+    fn insideOf(self, fineLine usize) usize {
+        const start = self.Nest.Line * self.Nest.Fine
+        fineLine - start if fineLine >= start else 1000000000
+    }
+
+    /// Whether this part has the level at a place, from the finer grid when that covers it.
+    fn Has(self, latitude f64, longitude f64) bool {
+        const row = floorOf((latitude - self.Plan.Ocean.South) / self.Plan.Ocean.Size)
+        row >= self.First && row < self.First + self.Outer.Rows
+    }
+
+    /// The level at a place that this part has.
+    fn LevelAt(self, latitude f64, longitude f64) f64 {
+        if self.Plan.Nested && Inside(self.Plan.Close, latitude, longitude) {
+            const start = placeOf((self.Plan.Close.South - self.Plan.Ocean.South) / self.Plan.Ocean.Size)
+            return self.Inner.LevelAt(self.Plan.Close, (self.First + self.Nest.Line - self.Plan.Edge - start) * self.Nest.Fine, latitude, longitude)
+        }
+        self.Outer.LevelAt(self.Plan.Ocean, self.First, latitude, longitude)
+    }
+}
+
+fn pack(sea Sea, line usize, lines usize, out *f64, start usize) usize {
+    const count = sea.Wide * lines
+    const first = line * sea.Wide
+    // SAFETY: Packed counts three numbers for each of these cells.
+    unsafe {
+        for i in 0..count {
+            *(out + (start + i)) = sea.Level[first + i]
+            *(out + (start + count + i)) = sea.East[first + i]
+            *(out + (start + count * 2 + i)) = sea.North[first + i]
+        }
+    }
+    start + count * 3
+}
+
+fn unpack(&sea Sea, line usize, lines usize, from *const f64, start usize) usize {
+    const count = sea.Wide * lines
+    const first = line * sea.Wide
+    // SAFETY: Packed counts three numbers for each of these cells.
+    unsafe {
+        for i in 0..count {
+            sea.Level[first + i] = *(from + (start + i))
+            sea.East[first + i] = *(from + (start + count + i))
+            sea.North[first + i] = *(from + (start + count * 2 + i))
+        }
+    }
+    start + count * 3
+}

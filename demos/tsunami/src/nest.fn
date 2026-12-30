@@ -1,0 +1,237 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// Where a finer grid lies inside a coarser one, in cells of the coarser one.
+struct Nest {
+    Column usize
+    /// The line of the coarser sea with the first row of the finer one, margin included.
+    Line usize
+    Columns usize
+    Rows usize
+    /// Cells of the finer grid along one side of a coarse cell.
+    Fine usize
+    /// Steps of the finer grid in one of the coarser one.
+    Turns usize
+}
+
+/// The part of a region around a rupture that gets the finer grid: the box around the centers of the rectangles, 6 degrees larger on
+/// each side, out to whole degrees, and inside of the region.
+fn Around(region Region, rupture Rupture, share usize) Region {
+    const box = boxOf(rupture, region, 6.0)
+    Region {
+        West = box.west
+        South = box.south
+        Size = region.Size / science.Real(share)
+        Columns = placeOf((box.east - box.west) / region.Size) * share
+        Rows = placeOf((box.north - box.south) / region.Size) * share
+    }
+}
+
+struct Box {
+    west f64
+    east f64
+    south f64
+    north f64
+}
+
+fn boxOf(rupture Rupture, region Region, more f64) Box {
+    var box = Box { west = 1000.0 east = -1000.0 south = 1000.0 north = -1000.0 }
+    for which in 0..rupture.Count() {
+        const patch = rupture.At(which)
+        const longitude = patch.Longitude + 360.0 if patch.Longitude < region.West else patch.Longitude
+        if longitude < box.west { box.west = longitude }
+        if longitude > box.east { box.east = longitude }
+        if patch.Latitude < box.south { box.south = patch.Latitude }
+        if patch.Latitude > box.north { box.north = patch.Latitude }
+    }
+    Box {
+        west = larger(science.Floor(box.west - more), region.West)
+        east = smaller(-science.Floor(-(box.east + more)), region.West + science.Real(region.Columns) * region.Size)
+        south = larger(science.Floor(box.south - more), region.South)
+        north = smaller(-science.Floor(-(box.north + more)), region.South + science.Real(region.Rows) * region.Size)
+    }
+}
+
+fn smaller(a f64, b f64) f64 { a if a < b else b }
+
+methods Sea {
+    // The lines of a step: all of them, but only one beyond a side of the grid.
+    fn first(self) usize { self.Margin - 1 if self.AtSouth else 0 }
+
+    fn last(self) usize {
+        const all = self.Rows + self.Margin * 2
+        all - self.Margin + 1 if self.AtNorth else all
+    }
+
+    /// The water that crosses the sides of a finer grid in one step: the west and the east side for each of its rows and one row more at both ends, then the
+    /// south and the north side for each column and one more at both ends.
+    fn Around(self, nest Nest) science.Numbers {
+        const corner = nest.Line * self.Wide + nest.Column + 1
+        const rows = nest.Rows + 2
+        const columns = nest.Columns + 2
+        var out = science.Zeros((rows + columns) * 2)
+        for row in 0..rows {
+            // The outermost lines of a part have no neighbours. What they hold is replaced before the next step.
+            if nest.Line + row == 0 || nest.Line + row > self.Rows + self.Margin * 2 continue
+            const at = corner + row * self.Wide - self.Wide - 1
+            out[row] = self.FlowEast[at]
+            out[rows + row] = self.FlowEast[at + nest.Columns]
+        }
+        for column in 0..columns {
+            if nest.Line > 0 { out[rows * 2 + column] = self.FlowNorth[corner + column - self.Wide - 1] }
+            out[rows * 2 + columns + column] = self.FlowNorth[corner + (nest.Rows - 1) * self.Wide + column - 1]
+        }
+        out
+    }
+
+    /// Takes what Around gave, and shares it among the faces that are wet.
+    fn Follow(&self, nest Nest, flow science.Numbers) void {
+        const rows = nest.Rows + 2
+        const columns = nest.Columns + 2
+        for row in 0..nest.Rows {
+            const first = self.At(0, row * nest.Fine)
+            const last = self.At(self.Columns - 1, row * nest.Fine)
+            const line = self.Margin + row * nest.Fine
+            for i in 0..nest.Fine {
+                self.FeedWest[line + i] = part(self.Floor, first, self.Wide, flow, row + 1, nest.Fine, i)
+                self.FeedEast[line + i] = part(self.Floor, last, self.Wide, flow, rows + row + 1, nest.Fine, i)
+            }
+        }
+        for column in 0..nest.Columns {
+            const first = self.At(column * nest.Fine, 0)
+            const last = self.At(column * nest.Fine, self.Rows - 1)
+            const place = column * nest.Fine + 1
+            for i in 0..nest.Fine {
+                self.FeedSouth[place + i] = part(self.Floor, first, 1, flow, rows * 2 + column + 1, nest.Fine, i)
+                self.FeedNorth[place + i] = part(self.Floor, last, 1, flow, rows * 2 + columns + column + 1, nest.Fine, i)
+            }
+        }
+        self.Fed = true
+    }
+
+    /// The mean level of the wet cells inside each cell of the coarser grid, or a NaN where all is land.
+    fn Means(self, nest Nest) science.Numbers {
+        var out = science.Zeros(nest.Rows * nest.Columns)
+        for row in 0..nest.Rows {
+            for column in 0..nest.Columns {
+                var sum = 0.0
+                var count = 0.0
+                for y in 0..nest.Fine {
+                    const from = self.At(column * nest.Fine, row * nest.Fine + y)
+                    for x in 0..nest.Fine {
+                        if self.Floor[from + x] < 0.0 {
+                            sum += self.Level[from + x]
+                            count += 1.0
+                        }
+                    }
+                }
+                out[row * nest.Columns + column] = sum / count if count > 0.0 else science.FromBits(0x7FF8000000000000)
+            }
+        }
+        out
+    }
+
+    /// Puts what Means gave in place of the levels of the sea.
+    fn Replace(&self, nest Nest, means science.Numbers) void {
+        for row in 0..nest.Rows {
+            for column in 0..nest.Columns {
+                const to = (nest.Line + row) * self.Wide + nest.Column + column + 1
+                const mean = means[row * nest.Columns + column]
+                if self.Floor[to] < 0.0 && mean == mean { self.Level[to] = mean }
+            }
+        }
+    }
+
+    // The part of a step before that of the finer grid, and the one after it.
+    fn begin(&self, nest Nest) science.Numbers {
+        self.Shake()
+        self.Fill(self.first(), self.last())
+        self.Around(nest)
+    }
+
+    fn end(&self, nest Nest, means science.Numbers) void {
+        self.Replace(nest, means)
+        self.Push(self.first(), self.last())
+    }
+
+    // One of the steps of a finer grid.
+    fn deepen(&self, nest Nest, flow science.Numbers, fresh bool) void {
+        if fresh { self.Follow(nest, flow) }
+        self.Shake()
+        self.Advance(self.first(), self.last())
+    }
+
+    /// One step of a sea without a finer grid.
+    fn Alone(&self) void {
+        self.Shake()
+        self.Advance(self.first(), self.last())
+    }
+
+    // Puts the water of the sides in place of what the line computed.
+    fn feed(&self, line usize) void {
+        const at = line * self.Wide
+        if line >= self.Margin && line < self.Margin + self.Rows {
+            self.FlowEast[at] = self.FeedWest[line]
+            self.FlowEast[at + self.Columns] = self.FeedEast[line]
+        }
+        if self.AtSouth && line + 1 == self.Margin {
+            for column in 1..self.Columns + 1 { self.FlowNorth[at + column] = self.FeedSouth[column] }
+        }
+        if self.AtNorth && line + 1 == self.Margin + self.Rows {
+            for column in 1..self.Columns + 1 { self.FlowNorth[at + column] = self.FeedNorth[column] }
+        }
+    }
+
+    // The speeds on the four sides follow from the water that crosses them, and those along a side from the cells inside.
+    fn settle(&self) void {
+        const south = self.Margin * self.Wide
+        const north = (self.Margin + self.Rows - 1) * self.Wide
+        for row in 0..self.Rows {
+            const at = south + row * self.Wide
+            const line = self.Margin + row
+            self.East[at] = self.speedOf(self.FeedWest[line], at + 1)
+            self.East[at + self.Columns] = self.speedOf(self.FeedEast[line], at + self.Columns)
+            self.North[at] = self.North[at + 1]
+            self.North[at + self.Columns + 1] = self.North[at + self.Columns]
+        }
+        for column in 1..self.Columns + 1 {
+            if self.AtSouth {
+                self.North[south - self.Wide + column] = self.speedOf(self.FeedSouth[column], south + column)
+                self.East[south - self.Wide + column] = self.East[south + column]
+            }
+            if self.AtNorth {
+                self.North[north + column] = self.speedOf(self.FeedNorth[column], north + column)
+                self.East[north + self.Wide + column] = self.East[north + column]
+            }
+        }
+    }
+
+    fn speedOf(self, flow f64, at usize) f64 {
+        const depth = self.Level[at] - self.Floor[at]
+        flow / depth if depth > 1.0 else 0.0
+    }
+}
+
+// The water of face `i` of the `fine` ones that make up one coarse face. In open water it changes evenly along the line, so that no steps
+// appear. Next to land only the faces with sea behind them get water. The sum is the same in both cases.
+fn part(ground science.Numbers, first usize, jump usize, flow science.Numbers, at usize, fine usize, i usize) f64 {
+    var wet = 0.0
+    for k in 0..fine {
+        if ground[first + k * jump] < 0.0 { wet += 1.0 }
+    }
+    const parts = science.Real(fine)
+    const whole = flow[at]
+    if wet == parts return whole + (flow[at + 1] - flow[at - 1]) * 0.5 / parts * (science.Real(i) + 0.5 - parts * 0.5)
+    if wet == 0.0 return whole
+    whole * parts / wet if ground[first + i * jump] < 0.0 else 0.0
+}
+
+/// One step of an ocean and the steps of the finer sea inside it. What crosses the line between them is the same in both, so no water is lost.
+/// All lines take part. On the sides that are not sides of the grid the three outermost lines are wrong after it.
+fn AdvanceBoth(&outer Sea, &inner Sea, nest Nest) void {
+    const flow = outer.begin(nest)
+    for turn in 0..nest.Turns { inner.deepen(nest, flow, turn == 0) }
+    outer.end(nest, inner.Means(nest))
+}

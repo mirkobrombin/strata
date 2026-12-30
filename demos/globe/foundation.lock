@@ -1,0 +1,9 @@
+format foundation.lock/v1
+root strata.globe 0.6.0
+target linux
+native c globe - sha256:bcf90191c265d6c7e5cf09ae5194192de1fc7356e71d8f4998359383b82dc108
+package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
+package strata.web 0.6.0 sha256:6c5d70d63eb88607af986b6f439f13a606f048e7a1a212b72e6075477bf0dc4f path ../../web
+edge strata.globe strata.math
+edge strata.globe strata.web
+edge strata.web strata.math

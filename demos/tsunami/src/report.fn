@@ -1,0 +1,60 @@
+package strata.tsunami
+
+import strata.science
+
+/// The files that a calculation reads, as they are on disk.
+struct Files {
+    Heights science.Bytes
+    Near science.Bytes
+    Fault String
+    Stations String
+}
+
+/// What went into a calculation and what came out. `levels` has the minute in the first column and one buoy in each of the others. Two runs with the same
+/// record gave the same bits.
+fn Report(files Files, plan Plan, levels science.Table) science.Record {
+    var record = science.NewRecord("strata.tsunami", "0.6.0")
+    record.Input("heights", sealOf(files.Heights), "ETOPO 2022, NOAA, 5 arc-minutes")
+    if plan.Nested { record.Input("heights near the rupture", sealOf(files.Near), "ETOPO 2022, NOAA, 1 arc-minute") }
+    record.Input("rupture", sealOfText(files.Fault), "finite fault, USGS")
+    record.Input("buoys", sealOfText(files.Stations), "places, NOAA")
+    record.Parameter("cell in arc-minutes", plan.Ocean.Size * 60.0)
+    if plan.Nested {
+        record.Parameter("cell near the rupture in arc-minutes", plan.Close.Size * 60.0)
+        record.Parameter("steps near the rupture in one step", science.Real(plan.Turns))
+    }
+    record.Parameter("step in seconds", plan.Step)
+    record.Parameter("Manning number", plan.Manning)
+    record.Note("land", "gets wet and dry" if plan.Floods else "is a wall")
+    record.Parameter("minutes", science.Real(levels.Rows - 1))
+    for column in 1..levels.Columns {
+        var highest = 0.0
+        for row in 0..levels.Rows {
+            if levels.At(column, row) > highest { highest = levels.At(column, row) }
+        }
+        record.Result(f"highest level at ${levels.Name(column)} in metres", highest)
+    }
+    record.Fingerprint("levels at the buoys", levels.Numbers)
+    record
+}
+
+fn sealOf(bytes [u8]) String {
+    var print1 = science.NewFingerprint()
+    print1.AddBytes(bytes)
+    "sha256:" + print1.Text()
+}
+
+fn sealOfText(words String) String {
+    var print1 = science.NewFingerprint()
+    print1.AddText(words)
+    "sha256:" + print1.Text()
+}
+
+/// The table for the levels at the buoys: a row for each minute from the earthquake on, all zero.
+fn LevelTable(stations science.Table, minutes usize) science.Table {
+    var names = "minute"
+    for row in 0..stations.Rows { names = names + "," + science.FixedText(stations.At(0, row), 0) }
+    var table = science.NewTable(names, minutes + 1)
+    for minute in 0..minutes { table.Set(0, minute + 1, science.Real(minute + 1)) }
+    table
+}

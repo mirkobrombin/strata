@@ -1,0 +1,101 @@
+package strata.orbit
+
+import science.math as math
+
+/// How the Earth stands at a moment, as three directions in the axes of the stars.
+struct Standing {
+    /// Toward the place where the equator crosses the meridian of Greenwich.
+    Ahead Triple
+    /// Toward 90 degrees east on the equator.
+    Side Triple
+    /// Toward the north pole.
+    Pole Triple
+}
+
+const turnOf f64 = 6.283185307179586
+
+const arcSecond f64 = 0.00000484813681109536
+
+// One wave of the pole: how often each of the five angles enters, then its size in longitude and in obliquity in
+// units of 0.1 microarcseconds, both with their second part.
+struct wave {
+    many [5]f64
+    long [3]f64
+    tilt [3]f64
+}
+
+// The 16 largest waves of the nutation IAU 2000B. The others together move a place on the ground by a few metres.
+fn waves() [16]wave {
+    [
+        wave { many = [0.0, 0.0, 0.0, 0.0, 1.0] long = [-172064161.0, -174666.0, 33386.0] tilt = [92052331.0, 9086.0, 15377.0] },
+        wave { many = [0.0, 0.0, 2.0, -2.0, 2.0] long = [-13170906.0, -1675.0, -13696.0] tilt = [5730336.0, -3015.0, -4587.0] },
+        wave { many = [0.0, 0.0, 2.0, 0.0, 2.0] long = [-2276413.0, -234.0, 2796.0] tilt = [978459.0, -485.0, 1374.0] },
+        wave { many = [0.0, 0.0, 0.0, 0.0, 2.0] long = [2074554.0, 207.0, -698.0] tilt = [-897492.0, 470.0, -291.0] },
+        wave { many = [0.0, 1.0, 0.0, 0.0, 0.0] long = [1475877.0, -3633.0, 11817.0] tilt = [73871.0, -184.0, -1924.0] },
+        wave { many = [0.0, 1.0, 2.0, -2.0, 2.0] long = [-516821.0, 1226.0, -524.0] tilt = [224386.0, -677.0, -174.0] },
+        wave { many = [1.0, 0.0, 0.0, 0.0, 0.0] long = [711159.0, 73.0, -872.0] tilt = [-6750.0, 0.0, 358.0] },
+        wave { many = [0.0, 0.0, 2.0, 0.0, 1.0] long = [-387298.0, -367.0, 380.0] tilt = [200728.0, 18.0, 318.0] },
+        wave { many = [1.0, 0.0, 2.0, 0.0, 2.0] long = [-301461.0, -36.0, 816.0] tilt = [129025.0, -63.0, 367.0] },
+        wave { many = [0.0, -1.0, 2.0, -2.0, 2.0] long = [215829.0, -494.0, 111.0] tilt = [-95929.0, 299.0, 132.0] },
+        wave { many = [0.0, 0.0, 2.0, -2.0, 1.0] long = [128227.0, 137.0, 181.0] tilt = [-68982.0, -9.0, 39.0] },
+        wave { many = [-1.0, 0.0, 2.0, 0.0, 2.0] long = [123457.0, 11.0, 19.0] tilt = [-53311.0, 32.0, -4.0] },
+        wave { many = [-1.0, 0.0, 0.0, 2.0, 0.0] long = [156994.0, 10.0, -168.0] tilt = [-1235.0, 0.0, 82.0] },
+        wave { many = [1.0, 0.0, 0.0, 0.0, 1.0] long = [63110.0, 63.0, 27.0] tilt = [-33228.0, 0.0, -9.0] },
+        wave { many = [-1.0, 0.0, 0.0, 0.0, 1.0] long = [-57976.0, -63.0, -189.0] tilt = [31429.0, 0.0, -75.0] },
+        wave { many = [-1.0, 0.0, 2.0, 2.0, 2.0] long = [-59641.0, -11.0, 149.0] tilt = [25543.0, -11.0, 66.0] }
+    ]
+}
+
+/// How the Earth stands at a time in seconds since 1 January 2021 (TDB). `late` is how many seconds the clock of the
+/// turning Earth, UT1, is behind that time. It can only be measured, so for the future it is a prediction.
+///
+/// The pole moves with the precession IAU 2006 and the largest waves of the nutation IAU 2000B.
+fn Stand(time f64, late f64) Standing {
+    const t = (7670.5 + time / 86400.0) / 36525.0
+    const angles [5]f64 = [
+        485868.249036 + t * (1717915923.2178 + t * 31.8792),
+        1287104.79305 + t * (129596581.0481 - t * 0.5532),
+        335779.526232 + t * (1739527262.8478 - t * 12.7512),
+        1072260.70369 + t * (1602961601.2090 - t * 6.3706),
+        450160.398036 - t * (6962890.5431 - t * 7.4722)
+    ]
+    var long = 0.0
+    var tilt = 0.0
+    for one in waves() {
+        var angle = 0.0
+        for i in theSun..len(angles) { angle += one.many[i] * angles[i] }
+        const now = math.SinCos(angle * arcSecond)
+        long += (one.long[0] + one.long[1] * t) * now.Sine + one.long[2] * now.Cosine
+        tilt += (one.tilt[0] + one.tilt[1] * t) * now.Cosine + one.tilt[2] * now.Sine
+    }
+    const lean = (84381.406 - t * 46.836769) * arcSecond
+    const x = ((-0.016617 + t * (2004.191898 - t * 0.4297829)) + long * 0.0000001 * math.Sin(lean)) * arcSecond
+    const y = ((-0.006951 - t * (0.025896 + t * 22.4072747)) + tilt * 0.0000001) * arcSecond
+    // From the pole and the place on the equator that does not turn with it to the axes of the stars.
+    const a = 0.5 + 0.125 * (x * x + y * y)
+    const s = -0.5 * x * y
+    const first = Triple { X = 1.0 - a * x * x Y = -a * x * y Z = -x }
+    const second = Triple { X = -a * x * y Y = 1.0 - a * y * y Z = -y }
+    const pole = Triple { X = x Y = y Z = 1.0 - a * (x * x + y * y) }
+    const days = 7670.5 + (time - late) / 86400.0
+    const turns = 0.779057273264 + 0.00273781191135448 * days + days
+    const spin = math.SinCos((turns - whole(turns)) * turnOf - s)
+    Standing {
+        Ahead = plus(times(first, spin.Cosine), times(second, spin.Sine))
+        Side = minus(times(second, spin.Cosine), times(first, spin.Sine))
+        Pole = pole
+    }
+}
+
+/// A place on the ground, seen from the centre of the Earth, in km and in the axes of the stars. The angles are in
+/// degrees, east and north are positive. The ground is the ellipsoid WGS 84.
+fn Ground(standing Standing, north f64, east f64, height f64) Triple {
+    const up = math.SinCos(north / 360.0 * turnOf)
+    const round = math.SinCos(east / 360.0 * turnOf)
+    const flat = 0.0033528106647474805
+    const square = flat * (2.0 - flat)
+    const wide = 6378.137 / math.Sqrt(1.0 - square * up.Sine * up.Sine)
+    const out = (wide + height) * up.Cosine
+    const high = (wide * (1.0 - square) + height) * up.Sine
+    plus(plus(times(standing.Ahead, out * round.Cosine), times(standing.Side, out * round.Sine)), times(standing.Pole, high))
+}

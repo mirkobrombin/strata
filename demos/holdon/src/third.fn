@@ -1,0 +1,148 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The third episode: The Harbor. Shots are counted from its own first one.
+
+/// Where each shot starts on the clock of the film.
+fn thirdStart(n usize) f64 {
+    const long = thirdLong()
+    var t f64 = 2000.0
+    var i usize = 0
+    while i < n {
+        t += long[i]
+        i += 1
+    }
+    t
+}
+
+/// How long each shot is, scene after scene.
+fn thirdLong() [64]f64 {
+    [
+        9.0, 7.0, 6.4, 5.4, 6.6, 8.4, 9.6, 9.0,
+        8.0, 5.0, 3.6, 5.8, 8.0, 8.2,
+        8.0, 10.0, 8.4, 6.8, 10.0, 9.0,
+        7.6, 6.8, 14.0, 4.6, 11.0, 9.4,
+        3.8, 3.4, 4.2,
+        8.0, 8.0, 9.0, 8.6,
+        8.0, 9.4, 8.0,
+        10.0, 9.0, 7.0, 8.6,
+        9.0, 8.0,
+        4.6, 8.6,
+        7.2, 7.4, 7.2,
+        8.6, 8.4, 9.0,
+        7.4,
+        10.0, 8.0, 9.0, 8.4, 8.6, 9.6, 8.0,
+        8.0, 7.6,
+        11.0, 9.0,
+        10.0, 9.0
+    ]
+}
+
+/// How many shots each scene has, in the same order.
+fn thirdActs() [17]i32 { [8, 6, 6, 6, 3, 4, 3, 4, 2, 2, 3, 3, 1, 7, 2, 2, 2] }
+
+fn thirdShots() i32 { 64 }
+
+/// How the film goes over into each shot. One hard cut is left, for the sneeze.
+fn thirdPassage(n usize) Passage {
+    const glide = [0.0, 1.6, 0.0, 0.0, 0.0, 0.0, 0.0, 1.8, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.4, 0.0, 0.0, 0.0, 1.8, 0.0, 2.4, 2.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.6, 0.0, 0.0, 0.0, 0.0, 1.6, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.8]
+    const melt = [0.0, 0.0, 0.0, 0.6, 0.6, 0.5, 0.8, 0.0, 1.6, 1.0, 0.0, 0.4, 0.3, 1.2, 1.0, 0.5, 0.6, 0.6, 0.6, 1.4, 1.2, 0.7, 0.8, 0.6, 0.6, 1.0, 1.8, 0.9, 0.0, 1.6, 1.0, 1.0, 0.0, 1.6, 0.0, 0.0, 2.0, 1.6, 1.2, 1.2, 1.4, 1.0, 1.4, 0.0, 2.0, 1.4, 1.4, 1.8, 0.0, 0.0, 1.8, 1.4, 0.9, 0.8, 0.7, 1.0, 1.4, 1.2, 1.6, 1.0, 1.6, 1.4, 2.0, 0.0]
+    Passage {
+        Glide = glide[n]
+        Melt = melt[n]
+    }
+}
+
+/// How many steps its own shapes take, see sculptThird.
+fn thirdSteps() i32 { 21 }
+
+fn sculptThird(&c web.Clay, &m Model, which i32) void {
+    if which == 0 { sculptRole(&c, &m, 0) }
+    if which == 1 {
+        m.Props[0] = sculptBeard(&c)
+        m.Props[1] = sculptCap_(&c)
+        m.Props[29] = sculptScarf(&c)
+        m.Props[30] = sculptApron(&c)
+    }
+    if which == 2 {
+        m.Props[3] = sculptHull(&c)
+        m.Props[4] = sculptMast(&c)
+        m.Props[5] = sculptSail(&c)
+    }
+    if which == 3 {
+        m.Props[7] = sculptChest(&c, false)
+        m.Props[8] = sculptChest(&c, true)
+    }
+    if which == 4 {
+        m.Props[9] = sculptBun(&c, 0)
+        m.Props[10] = sculptBun(&c, 2)
+        m.Props[11] = sculptLantern(&c)
+        m.Props[12] = sculptNet(&c)
+    }
+    if which == 5 { sculptPapers(&c, &m) }
+    if which > 5 && which < 10 { sculptPort(&c, &m, which - 6) }
+    if which == 10 || which == 11 { sculptInn(&c, &m, which - 10) }
+    if which > 11 && which < 20 { sculptRole(&c, &m, which - 11) }
+    if which == 20 {
+        m.Props[37] = sculptWhale(&c)
+        for n in [0, 1, 2] { m.Props[web.Place(f64.From(45 + n))] = sculptAsh(&c, n) }
+    }
+}
+
+/// The night over the open sea: a large moon low over the water.
+fn seaNight(&s web.Scene, t f64) void {
+    s.Clock = t
+    s.Sun = math.Unit(at(-0.62, 0.36, 0.55))
+    s.Sunlight = 0.16
+    s.Rift = 0.0
+    s.Exposure = -4.6
+    s.Mist = at(0.018, 0.028, 0.056)
+    s.Thick = 0.004
+    s.Low = 16.0
+    s.Shafts = 0.8
+    s.Vivid = 0.28
+    s.Contrast = 0.52
+    s.Shade = at(-0.08, 0.0, 0.14)
+    s.Glare = at(0.05, 0.02, 0.0)
+    s.Wind = at(0.28, 0.0, 0.16)
+    s.Air = at(0.030, 0.038, 0.055)
+    s.Outside = 1
+    s.Sky = none()
+    s.Direct = 3.6
+    s.SeaAt = 0.0
+    s.Waves = 0.42
+    s.Deep = at(0.006, 0.030, 0.046)
+}
+
+/// Shows one moment of the third episode.
+fn later(&s web.Scene, m Model, number i32, t f64, u f64) void {
+    s.Waves = 0.0
+    const many = thirdActs()
+    var part i32 = 0
+    var shot = number
+    for n in many {
+        if shot < n { break }
+        shot -= n
+        part += 1
+    }
+    if part > 0 { seaNight(&s, t) }
+    if part == 0 { petalScene(&s, m, shot, t, u) }
+    if part == 1 { falling(&s, m, shot, t, u) }
+    if part == 2 { sailing(&s, m, shot, t, u) }
+    if part == 3 { telling(&s, m, shot, t, u) }
+    if part == 4 { helm(&s, m, shot, t, u) }
+    if part == 5 { leviathan(&s, m, shot, t, u) }
+    if part == 6 { skyward(&s, m, shot, t, u) }
+    if part == 7 { arrival(&s, m, shot, t, u) }
+    if part == 8 { strolling(&s, m, shot, t, u) }
+    if part == 9 { remembering(&s, m, shot, t, u) }
+    if part == 10 { vigil(&s, m, shot, t, u) }
+    if part == 11 { lesson(&s, m, shot, t, u) }
+    if part == 12 { strolling(&s, m, 4, t, u) }
+    if part == 13 { evening(&s, m, shot, t, u) }
+    if part == 14 { ready(&s, m, shot, t, u) }
+    if part == 15 { leaving(&s, m, shot, t, u) }
+    if part == 16 { listening(&s, m, shot, t, u) }
+}

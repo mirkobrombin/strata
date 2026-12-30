@@ -1,0 +1,442 @@
+package strata.eclipse
+
+import science.math as math
+import strata.orbit
+import strata.science
+import strata.web
+
+const exact f64 = 0.000000001
+
+const day f64 = 86400.0
+
+/// Delta T on 2 August 2027 as the USNO expects it, in seconds.
+const late f64 = 69.26
+
+/// TDB is ahead of UTC by this many seconds.
+const ahead f64 = 69.184
+
+/// 2 August 2027 at 0 hours UTC, in seconds since 1 January 2021 (TDB).
+const midnight f64 = 207705669.184
+
+/// A time near the middle of the eclipse.
+const near f64 = 207742032.0
+
+/// The middle of the shadow and the edges of the band at one time.
+struct Slice {
+    time f64
+    middle orbit.Spot
+    left orbit.Spot
+    right orbit.Spot
+    totality f64
+    height f64
+}
+
+/// What is calculated so far and what the picture shows of it.
+struct Show {
+    shadow orbit.Shadow
+    // Seven numbers for each slice of the band: time, middle, left and right edge.
+    band science.Numbers
+    // Seconds of totality and degrees of the Sun for each slice.
+    lasts science.Numbers
+    heights science.Numbers
+    greatest f64
+    next f64
+    // The parts of the work: 0 the sky, 1 the middle of the eclipse, 2 the band, 3 all is done.
+    stage i32
+    time f64
+    place orbit.Spot
+    local orbit.Local
+    // The place in the middle of the globe, and where it is on the way to.
+    north f64
+    east f64
+    size f64
+    goal f64
+    moves bool
+    ball web.Ball
+}
+
+extern c fn take(size usize) *void as malloc
+
+const startNorth f64 = 28.0
+
+const startEast f64 = 16.0
+
+/// Starts on 1 January 2021 with the places of JPL.
+extern c fn Start() *void as eclipse_start {
+    const home = orbit.Spot { North = 25.6872 East = 32.6396 }
+    const show = Show {
+        shadow = orbit.Shadow { Sky = orbit.Begin(orbit.Usual(), orbit.Laws {}, exact, false) Late = late }
+        band = science.Zeros(0)
+        lasts = science.Zeros(0)
+        heights = science.Zeros(0)
+        greatest = 0.0
+        next = 0.0
+        stage = 0
+        time = near
+        place = home
+        local = orbit.Local { First = 0.0 Last = 0.0 Second = 0.0 Third = 0.0 Middle = 0.0 Height = 0.0 Part = 0.0 }
+        north = startNorth
+        east = startEast
+        size = 1.0
+        goal = 1.0
+        moves = true
+        ball = web.Facing(0.0, 0.0, 1.0, startNorth, startEast)
+    }
+    // SAFETY: The place is as large as the value, and the page keeps it until it closes.
+    unsafe {
+        const at = pointerCast<*Show>(take(sizeOf<Show>()))
+        moveInto(at, $show)
+        return at
+    }
+}
+
+/// Shows an eclipse that text 4 of Save gave, at its greatest. Returns 0 when the numbers are something else.
+extern c fn Open(at *void, numbers *const f64, count i32) i32 as eclipse_open {
+    var list = science.Zeros(0)
+    const none usize = 0
+    for i in none..web.Place(f64.From(count)) {
+        // SAFETY: The page gives as many numbers as it says.
+        unsafe { list.Push(*(numbers + i)) }
+    }
+    var from = orbit.NewReader($list)
+    const sky = orbit.ReadHeavens(&from) else { return 0 }
+    const greatest = from.Next()
+    var band = science.Zeros(0)
+    var lasts = science.Zeros(0)
+    var heights = science.Zeros(0)
+    for row in none..from.Count() {
+        for i in 0..7 { band.Push(from.Next()) }
+        lasts.Push(from.Next())
+        heights.Push(from.Next())
+    }
+    if !from.Ended() return 0
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).shadow = orbit.Shadow { Sky = sky Late = late }
+        (*show).band = band
+        (*show).lasts = lasts
+        (*show).heights = heights
+        (*show).greatest = greatest
+        (*show).time = greatest
+        (*show).stage = 3
+        (*show).local = (*show).shadow.At((*show).place, 0.0, greatest)
+    }
+    1
+}
+
+/// The numbers for Open: the sky for as long as the page can ask for it, and the band.
+fn numbers(show Show) science.Numbers {
+    var out = science.Zeros(0)
+    const around = 17000.0
+    show.shadow.Sky.Save(show.greatest - around, show.greatest + around, 5, 0, 1.0, &out)
+    out.Push(show.greatest)
+    out.Push(science.Real(len(show.lasts)))
+    for row in 0..len(show.lasts) {
+        for i in 0..7 { out.Push(show.band[row * 7 + web.Place(f64.From(i))]) }
+        out.Push(show.lasts[row])
+        out.Push(show.heights[row])
+    }
+    out
+}
+
+/// Does the next piece of work and returns how much of it is done, from 0 to 1.
+extern c fn Work(at *void) f64 as eclipse_work {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        return work(&*show)
+    }
+}
+
+fn work(&show Show) f64 {
+    const until = near + day
+    if show.stage == 0 {
+        show.shadow.Sky.Extend(until)
+        if show.shadow.Sky.Until == until { show.stage = 1 }
+        return show.shadow.Sky.Until / until * 0.4
+    }
+    if show.stage == 1 {
+        show.greatest = show.shadow.Greatest(near)
+        // The shadow touches the Earth for 200 minutes. The first moment is found by halving.
+        show.next = border(show.shadow, show.greatest, show.greatest - 9000.0)
+        show.local = show.shadow.At(show.place, 0.0, show.greatest)
+        show.stage = 2
+        return 0.4
+    }
+    if show.stage == 2 {
+        const last = border(show.shadow, show.greatest, show.greatest + 9000.0)
+        const now = show.next
+        slice(&show, now)
+        if show.next >= last {
+            show.stage = 3
+            return 1.0
+        }
+        // The shadow is fast at both ends, and there the slices lie closer.
+        const since = show.next - show.greatest
+        const far = 6000.0 - since if since > 0.0 else 6000.0 + since
+        show.next = show.next + limited(far * 0.1, 4.0, 180.0)
+        if show.next > last { show.next = last }
+        // The band has about 190 slices and is six tenths of the work.
+        return 0.4 + 0.6 * limited(science.Real(len(show.lasts)) / 193.0, 0.0, 0.99)
+    }
+    1.0
+}
+
+/// The last moment on the way to a time when the middle of the shadow still falls on the Earth.
+fn border(shadow orbit.Shadow, from f64, to f64) f64 {
+    var within = from
+    var out = to
+    for turn in 0..34 {
+        const now = (within + out) * 0.5
+        match shadow.Centre(now) {
+            Some(spot): { within = now }
+            None: { out = now }
+        }
+    }
+    within
+}
+
+fn slice(&show Show, time f64) void {
+    const middle = show.shadow.Centre(time) else { return }
+    const edges = show.shadow.Edges(time) else { return }
+    const one usize = 1
+    for value in [time, middle.North, middle.East, edges[0].North, edges[0].East, edges[one].North, edges[one].East] { show.band.Push(value) }
+    const local = show.shadow.At(middle, 0.0, time)
+    show.lasts.Push(local.Third - local.Second)
+    show.heights.Push(local.Height)
+}
+
+/// Shows another time.
+extern c fn Time(at *void, time f64) void as eclipse_time {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).time = time
+    }
+}
+
+/// Chooses the place whose times are told. A picture from close by moves to it.
+extern c fn Place(at *void, north f64, east f64) void as eclipse_place {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        choose(&*show, orbit.Spot { North = north East = east })
+        if (*show).goal > 1.3 {
+            (*show).north = north
+            (*show).east = east
+        }
+    }
+}
+
+fn choose(&show Show, spot orbit.Spot) void {
+    show.place = spot
+    if show.stage > 1 { show.local = show.shadow.At(spot, 0.0, show.greatest) }
+}
+
+/// Chooses the place at a point of the picture. Returns 0 beside the Earth.
+extern c fn Pick(at *void, x f64, y f64) i32 as eclipse_pick {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        const found = web.Under((*show).ball, x, y) else { return 0 }
+        choose(&*show, orbit.Spot { North = found[0] East = found[1] })
+        return 1
+    }
+}
+
+/// Turns the globe by some degrees and brings it closer by a factor.
+extern c fn Look(at *void, north f64, east f64, by f64) void as eclipse_look {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        look(&*show, north, east, by)
+    }
+}
+
+fn look(&show Show, north f64, east f64, by f64) void {
+    const goal = limited(show.goal * by, 0.5, 60.0)
+    // The chosen place stays where it is in the picture, so closer means closer to it. Out of the picture it has no say.
+    const pin = web.Pinned(show.ball, show.place.North, show.place.East, 0.0)
+    const seen = pin.Deep > 0.0 && pin.X > 0.0 && pin.Y > 0.0 && pin.X < show.ball.X * 2.0 && pin.Y < show.ball.Y * 2.0
+    const left = show.goal / goal if seen else 1.0
+    var over = show.east - show.place.East
+    while over > 180.0 { over -= 360.0 }
+    while over < -180.0 { over += 360.0 }
+    show.north = limited(show.place.North + (show.north - show.place.North) * left + north, -89.0, 89.0)
+    show.east = show.place.East + over * left + east
+    show.goal = goal
+}
+
+/// Puts the globe where it was at the start.
+extern c fn Reset(at *void) void as eclipse_reset {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).north = startNorth
+        (*show).east = startEast
+        (*show).goal = 1.0
+    }
+}
+
+fn limited(value f64, low f64, high f64) f64 {
+    if value < low return low
+    if value > high return high
+    value
+}
+
+/// A number for the page: 0 time, 1 and 2 the chosen place, 3 to 7 the first touch, the beginning, the middle, the end and the last
+/// touch there, 8 the height of the Sun then, 9 the part of its width that is covered then, 10 the part that is covered now, 11 the
+/// greatest eclipse, 12 and 13 the middle of the shadow now, 14 the height of the Sun now, 15 how close the picture is, 16 whether it moves.
+extern c fn Tell(at *void, which i32) f64 as eclipse_tell {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        return tell(*show, which)
+    }
+}
+
+fn tell(show Show, which i32) f64 {
+    match which {
+        0: show.time
+        1: show.place.North
+        2: show.place.East
+        3: show.local.First
+        4: show.local.Second
+        5: show.local.Middle
+        6: show.local.Third
+        7: show.local.Last
+        8: show.local.Height
+        9: show.local.Part
+        10: show.shadow.Part(show.place, 0.0, show.time) if show.stage > 0 else 0.0
+        11: show.greatest
+        12: middleNow(show).North
+        13: middleNow(show).East
+        14: show.shadow.See(show.place, 0.0, show.time).Height if show.stage > 0 else 0.0
+        15: show.size
+        _: 1.0 if show.moves else 0.0
+    }
+}
+
+fn middleNow(show Show) orbit.Spot {
+    const nowhere = orbit.Spot { North = 99.0 East = 0.0 }
+    if show.stage == 0 return nowhere
+    const spot = show.shadow.Centre(show.time) else { return nowhere }
+    spot
+}
+
+/// Writes a file for the page: 0 the record of the calculation, 1 the band as a table, 2 a chart of the time in the dark along the
+/// band, 3 a chart of the covered part at the chosen place, 4 the numbers for Open. `wide` is the width of a chart in pixels.
+extern c fn Save(at *void, which i32, wide f64) *u8 as eclipse_save {
+    // SAFETY: The page gives back what Start returned and frees the text.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        return web.Give(file(*show, which, wide))
+    }
+}
+
+fn file(show Show, which i32, wide f64) String {
+    match which {
+        0: record(show).Text()
+        1: table(show).Text()
+        2: along(show, wide)
+        3: covered(show, wide)
+        _: orbit.SavedText(numbers(show))
+    }
+}
+
+fn record(show Show) science.Record {
+    var record = science.NewRecord("strata.eclipse", "0.6.0")
+    record.Note("data", "NASA/JPL Horizons, states of 1 January 2021, masses (DE441)")
+    record.Note("forces", "gravity of 27 bodies, relativity (EIH), shapes of the Earth, the Sun and the Moon, tides")
+    record.Parameter("part of a step that may be left out", exact)
+    record.Parameter("delta T (seconds)", late)
+    record.Parameter("half the width of the Sun at one astronomical unit (seconds of arc)", show.shadow.Sun)
+    record.Fingerprint("states of the sky at the start", orbit.Usual().Bodies)
+    record.Result("steps of the sky", science.Real(show.shadow.Sky.Paths.Steps))
+    record.Result("greatest eclipse (seconds since 2021 January 1 TDB)", show.greatest)
+    const spot = show.shadow.Centre(show.greatest) else { return record }
+    const local = show.shadow.At(spot, 0.0, show.greatest)
+    record.Result("greatest eclipse, degrees north", spot.North)
+    record.Result("greatest eclipse, degrees east", spot.East)
+    record.Result("greatest eclipse, totality (seconds)", local.Third - local.Second)
+    record.Result("chosen place, degrees north", show.place.North)
+    record.Result("chosen place, degrees east", show.place.East)
+    const names [5]String = ["partial from", "total from", "middle", "total until", "partial until"]
+    const times [5]f64 = [show.local.First, show.local.Second, show.local.Middle, show.local.Third, show.local.Last]
+    for i in 0..len(names) { record.Result("chosen place, " + names[i] + " (seconds)", times[i]) }
+    var print = science.NewFingerprint()
+    for value in show.band { print.AddNumber(value) }
+    record.ResultFingerprint("the band", print)
+    record
+}
+
+fn table(show Show) science.Table {
+    const rows = len(show.lasts)
+    var table = science.NewTable("utc_seconds_of_2_august,middle_north,middle_east,left_north,left_east,right_north,right_east,sun_height,totality_s", rows)
+    table.Notes = "Band of the total eclipse of 2 August 2027, degrees on WGS 84, sea level\nData: NASA/JPL Horizons, 1 January 2021, DE441. Delta T 69.26 s (USNO)\nProgram: strata.orbit"
+    for row in 0..rows {
+        table.Set(0, row, show.band[row * 7] - midnight)
+        for k in 1..7 {
+            const column = web.Place(f64.From(k))
+            table.Set(column, row, show.band[row * 7 + column])
+        }
+        table.Set(7, row, show.heights[row])
+        table.Set(8, row, show.lasts[row])
+    }
+    table
+}
+
+/// Hours UTC of 2 August.
+fn hours(time f64) f64 { (time - midnight) / 3600.0 }
+
+fn along(show Show, wide f64) String {
+    var at = science.Zeros(0)
+    var row usize = 0
+    while row < len(show.lasts) {
+        at.Push(hours(show.band[row * 7]))
+        row += 1
+    }
+    const known = published()
+    var chart = science.NewChart("Totality on the central line", wide, 200.0 + wide * 0.25, true)
+    chart.HorizontalAxis("2 August 2027, UTC", "hour", 8.0, 12.0)
+    chart.VerticalAxis("totality", "s", 150.0, 400.0)
+    chart.Line("strata.orbit", at, show.lasts)
+    chart.Points("F. Espenak, NASA, every 10 minutes", known.times, known.lasts)
+    chart.Svg()
+}
+
+struct Known {
+    times science.Numbers
+    lasts science.Numbers
+}
+
+/// Seconds of totality on the central line: "Eclipse Predictions by Fred Espenak, NASA's GSFC".
+fn published() Known {
+    const seconds [20]f64 = [231.1, 270.3, 299.1, 322.4, 341.5, 356.8, 368.5, 376.7, 381.6, 383.2, 381.8, 377.5, 370.5, 360.8, 348.7, 334.0, 316.6, 296.3, 272.1, 241.1]
+    var times = science.Zeros(0)
+    var lasts = science.Zeros(0)
+    for i in 0..len(seconds) {
+        // The table counts in UT1, and UTC is 0.076 seconds behind it then.
+        times.Push(8.5 + science.Real(i) / 6.0)
+        lasts.Push(seconds[i])
+    }
+    Known { times = times lasts = lasts }
+}
+
+fn covered(show Show, wide f64) String {
+    var at = science.Zeros(0)
+    var part = science.Zeros(0)
+    var step = 0.0
+    while step <= 300.0 {
+        const time = midnight + 7.0 * 3600.0 + step * 72.0
+        at.Push(hours(time))
+        part.Push(100.0 * limited(show.shadow.Part(show.place, 0.0, time), 0.0, 1.0))
+        step += 1.0
+    }
+    var chart = science.NewChart("Covered part of the Sun at the chosen place", wide, 200.0 + wide * 0.25, true)
+    chart.HorizontalAxis("2 August 2027, UTC", "hour", 7.0, 13.0)
+    chart.VerticalAxis("part of the diameter", "%", 0.0, 105.0)
+    chart.Line("strata.orbit", at, part)
+    chart.Svg()
+}

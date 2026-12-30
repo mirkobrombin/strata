@@ -1,0 +1,880 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The music and every sound of the third episode. It has two tunes of its own: the lullaby of the sea, which goes from the old one to the
+// shadow, and the dance of the harbor.
+
+/// The lullaby has eight bars of three beats. A key of zero lets the note before it sound on. In sorrow it is the same tune in a darker scale.
+fn lullAt(i usize, sad bool) f64 {
+    const tune = [71.0, 0.0, 74.0, 69.0, 0.0, 0.0, 67.0, 0.0, 71.0, 64.0, 0.0, 0.0, 72.0, 0.0, 76.0, 74.0, 0.0, 71.0, 69.0, 0.0, 66.0, 67.0, 0.0, 0.0]
+    const dark = [70.0, 0.0, 74.0, 69.0, 0.0, 0.0, 67.0, 0.0, 70.0, 63.0, 0.0, 0.0, 72.0, 0.0, 75.0, 74.0, 0.0, 70.0, 69.0, 0.0, 66.0, 67.0, 0.0, 0.0]
+    if sad return dark[i]
+    tune[i]
+}
+
+fn lull(who i32, when f64, beat f64, first usize, last usize, sad bool, up f64, loud f64, side f64) void {
+    var i = first * 3
+    while i < last * 3 {
+        const key = lullAt(i, sad)
+        if key > 0.0 {
+            var long f64 = 1.0
+            var k = i + 1
+            while k < 24 && lullAt(k, sad) == 0.0 {
+                long += 1.0
+                k += 1
+            }
+            const breath = 0.35 if who < 4 else 0.05
+            slow(who, when + web.Count(i - first * 3) * beat, key + up, loud * (1.0 if i % 3 == 0 else 0.82), math.Least(long * beat + breath, 3.0 if who > 8 && who < 14 else 9.0), side, 0.0 if who < 4 else 0.05)
+        }
+        i += 1
+    }
+}
+
+/// A bass and three notes for each bar of the lullaby.
+fn lullChord(bar usize, sad bool, n usize) f64 {
+    const day = [43.0, 59.0, 62.0, 67.0, 42.0, 57.0, 62.0, 66.0, 40.0, 59.0, 64.0, 67.0, 47.0, 59.0, 62.0, 66.0, 48.0, 60.0, 64.0, 67.0, 43.0, 59.0, 62.0, 67.0, 38.0, 57.0, 62.0, 66.0, 43.0, 59.0, 62.0, 67.0]
+    const dark = [43.0, 58.0, 62.0, 67.0, 42.0, 57.0, 62.0, 66.0, 39.0, 58.0, 63.0, 67.0, 48.0, 60.0, 63.0, 67.0, 36.0, 60.0, 63.0, 67.0, 43.0, 58.0, 62.0, 67.0, 38.0, 57.0, 62.0, 66.0, 43.0, 58.0, 62.0, 67.0]
+    if sad return dark[bar * 4 + n]
+    day[bar * 4 + n]
+}
+
+/// Strings below the lullaby, and with `bright` a choir too.
+fn lullPads(when f64, beat f64, first usize, last usize, sad bool, loud f64, end f64, bright bool) void {
+    var b = first
+    while b < last {
+        const at_ = when + web.Count(b - first) * beat * 3.0
+        const now = web.Mix(loud, end, web.Count(b - first) / math.Most(1.0, web.Count(last - first) - 1.0))
+        for n in [1.0, 2.0, 3.0] {
+            slow(2, at_ - 0.08, lullChord(b, sad, web.Place(n)), now, beat * 3.0 + 0.6, (n - 2.0) * 0.25, 0.20)
+            if bright { slow(7, at_ - 0.05, lullChord(b, sad, web.Place(n)), now * 0.55, beat * 3.0 + 0.5, (2.0 - n) * 0.3, 0.25) }
+        }
+        slow(2, at_ - 0.05, lullChord(b, sad, 0), now * 1.35, beat * 3.0 + 0.4, 0.0, 0.10)
+        b += 1
+    }
+}
+
+/// The harp rocks through the chords as a boat does.
+fn lullHarp(when f64, beat f64, first usize, last usize, sad bool, loud f64, up f64) void {
+    var b = first
+    while b < last {
+        var k usize = 0
+        while k < 6 {
+            const n = [0.0, 1.0, 2.0, 3.0, 2.0, 1.0]
+            note(3, when + (web.Count(b - first) * 3.0 + web.Count(k) * 0.5) * beat, lullChord(b, sad, web.Place(n[k])) + (12.0 if k == 0 else 0.0) + up, loud * (1.0 if k == 0 else 0.70), 0.0, 0.40 - 0.16 * web.Count(k))
+            k += 1
+        }
+        b += 1
+    }
+}
+
+/// The dance of the harbor: eight bars of four short notes.
+fn danceAt(i usize) f64 {
+    const tune = [72.0, 72.0, 76.0, 72.0, 67.0, 67.0, 69.0, 71.0, 72.0, 74.0, 76.0, 72.0, 74.0, 0.0, 71.0, 67.0, 72.0, 72.0, 76.0, 79.0, 77.0, 76.0, 74.0, 72.0, 71.0, 74.0, 67.0, 71.0, 72.0, 0.0, 72.0, 0.0]
+    tune[i]
+}
+
+fn dance(who i32, when f64, step f64, first usize, last usize, up f64, loud f64, side f64) void {
+    var i = first * 4
+    while i < last * 4 {
+        const key = danceAt(i % 32)
+        if key > 0.0 {
+            const held = 2.0 if danceAt((i + 1) % 32) == 0.0 else 1.0
+            note(who, when + web.Count(i - first * 4) * step, key + up, loud * (1.0 if i % 4 == 0 else 0.86 if i % 2 == 0 else 0.72), held * step * 0.86, side)
+        }
+        i += 1
+    }
+}
+
+/// Bass and chords below the dance, and with `drums` the skin and the shaker.
+fn stomp(when f64, step f64, first usize, last usize, loud f64, drums f64, far f64) void {
+    const root = [48.0, 43.0, 48.0, 43.0, 48.0, 41.0, 43.0, 48.0]
+    const third = [64.0, 62.0, 64.0, 62.0, 64.0, 65.0, 62.0, 64.0]
+    const fifth = [67.0, 67.0, 67.0, 65.0, 67.0, 69.0, 65.0, 67.0]
+    var b = first
+    while b < last {
+        const n = b % 8
+        const t = when + web.Count(b - first) * step * 4.0
+        note(8, t, root[n], loud, step * 0.9, 0.0)
+        note(8, t + step * 2.0, root[n] - 5.0 if root[n] > 44.0 else root[n] + 7.0, loud * 0.85, step * 0.9, 0.0)
+        for k in [1.0, 3.0] {
+            note(11, t + step * k, third[n], loud * 0.26, step * 0.55, 0.25)
+            note(11, t + step * k, fifth[n], loud * 0.26, step * 0.55, 0.25)
+            note(3, t + step * k, third[n], loud * 0.42, 0.0, -0.45)
+        }
+        if drums > 0.0 {
+            hit(31, t, 0.30 * drums, -0.2, 0.9, far)
+            hit(31, t + step * 2.0, 0.22 * drums, -0.2, 1.05, far)
+            for k in [0.0, 1.0, 2.0, 3.0] { hit(36, t + step * k, (0.10 if k == 1.0 || k == 3.0 else 0.055) * drums, 0.35, 1.0, far) }
+            if n == 7 { for k in [2.0, 2.5, 3.0, 3.5] { hit(31, t + step * k, 0.16 * drums, -0.2, 1.3, far) } }
+        }
+        b += 1
+    }
+}
+
+/// The open sea at night: long water, small water on the hull, wood.
+fn seaBed(from f64, till f64, loud f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        const long = math.Least(8.0, till - t + 1.0)
+        mark(80, t, 0.40 * loud, -0.55 if n % 2 == 0 else 0.55, 0.86 + 0.20 * web.Hash(n, 861), long, 0.12, 0.8)
+        mark(62, t + 0.7, 0.12 * loud, 0.4 if n % 2 == 0 else -0.4, 0.9, long, 0.25, 1.5)
+        if web.Hash(n, 862) < 0.62 && t + 2.6 < till { hit(81, t + 1.2 + 1.3 * web.Hash(n, 863), 0.085 * loud, web.Hash(n, 864) * 1.0 - 0.5, 0.65 + 0.35 * web.Hash(n, 865), 0.18) }
+        t += 3.7
+        n += 1
+    }
+}
+
+/// The harbor by day: water at the pier, gulls near and far, a bell now and then.
+fn harborBed(from f64, till f64, loud f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        mark(80, t, 0.22 * loud, -0.5 if n % 2 == 0 else 0.5, 1.05, math.Least(8.0, till - t + 1.0), 0.15, 0.8)
+        hit(83, t + 0.6 + 1.6 * web.Hash(n, 871), (0.045 + 0.05 * web.Hash(n, 872)) * loud, web.Hash(n, 873) * 1.8 - 0.9, 0.86 + 0.3 * web.Hash(n, 874), 0.45 + 0.4 * web.Hash(n, 875))
+        if n % 3 == 2 { hit(84, t + 2.0, 0.035 * loud, 0.7, 0.75, 0.85) }
+        if web.Hash(n, 876) < 0.5 { hit(81, t + 1.0, 0.045 * loud, -0.6, 0.8, 0.3) }
+        t += 3.1
+        n += 1
+    }
+}
+
+/// The old one talks: slow and low, with a rough edge. Even is a question and odd is an answer.
+/// Kind 0 asks, 1 answers, 2 is a short word, 3 a hum and 4 a sigh.
+fn elder(when f64, kind i32, loud f64, side f64) void { hit([88, 89, 93, 91, 92][web.Place(f64.From(kind))], when, loud * 1.35, side, 0.97 + 0.05 * web.Hash(math.Whole(when), 881), 0.16) }
+
+fn elderLaughs(when f64, loud f64, side f64) void { hit(90, when, loud * 1.35, side, 1.0, 0.18) }
+
+/// The one who keeps the inn, and the baker.
+fn keeperSays(when f64, loud f64, side f64) void { hit(94, when, loud, side, 0.98, 0.18) }
+
+fn bakerSays(when f64, loud f64, side f64) void { hit(95, when, loud, side, 1.0, 0.18) }
+
+/// Many who laugh at the same time, each with another voice.
+fn allLaugh(when f64, many i32, loud f64) void {
+    var n i32 = 0
+    while n < many {
+        const k = web.Hash(n, 883)
+        hit(42 + n % 2, when + 0.7 * web.Hash(n, 884), loud * (0.6 + 0.5 * web.Hash(n, 885)), web.Hash(n, 886) * 1.6 - 0.8, 0.62 + 0.85 * k, 0.22)
+        n += 1
+    }
+}
+
+/// The talk of many, far enough that no voice stands out.
+fn voicesOf(from f64, till f64, loud f64) void {
+    var t = from
+    var n i32 = 0
+    while t < till {
+        const k = web.Hash(n, 887)
+        const who = web.Place(k * 8.99)
+        hit([44, 45, 42, 39, 41, 43, 94, 95, 89][who], t, loud * (0.5 + 0.7 * web.Hash(n, 888)), web.Hash(n, 889) * 1.8 - 0.9, 0.85 + 0.35 * web.Hash(n, 890) if who > 5 else 0.80 + 0.65 * web.Hash(n, 890), 0.40)
+        t += 0.16 + 0.42 * web.Hash(n, 891)
+        n += 1
+    }
+}
+
+/// A run over plucked strings, up or down.
+fn sweep(when f64, from f64, count i32, step f64, loud f64, down bool) void {
+    var n i32 = 0
+    while n < count {
+        const major = [0.0, 2.0, 4.0, 7.0, 9.0][web.Place(f64.From(n % 5))] + 12.0 * f64.From(n / 5)
+        note(3, when + f64.From(n) * step, from - major if down else from + major, loud, 0.0, f64.From(n) / f64.From(count) * 1.2 - 0.6)
+        n += 1
+    }
+}
+
+fn third_() void {
+    const o = Opens(3)
+    petalSounds(o)
+    fallSounds(o + 61.4)
+    boatSounds(o + 100.0)
+    taleSounds(o + 152.2)
+    helmSounds(o + 205.6)
+    whaleSounds(o + 217.0)
+    starSounds(o + 250.6)
+    dawnSounds(o + 276.0)
+    daySounds(o + 310.6)
+    lessonSounds(o + 362.6)
+    innSounds(o + 388.6)
+    readySounds(o + 457.6)
+    lastSounds(o + 493.2)
+}
+
+fn petalSounds(o f64) void {
+    storm(o, o + 60.0, 0.22)
+    var n i32 = 0
+    while n < 17 {
+        hit(86, o + 1.1 + 3.5 * f64.From(n) + 1.4 * web.Hash(n, 901), 0.045, web.Hash(n, 902) * 1.6 - 0.8, 0.7 + 0.5 * web.Hash(n, 903), 0.92)
+        n += 1
+    }
+    // Curious, on tiptoe, in three: a waltz of short bows. It stops whenever the shadow stops.
+    const beat = 0.40
+    const low = [45.0, 40.0, 45.0, 41.0, 38.0, 45.0, 40.0, 45.0, 45.0, 40.0, 45.0, 41.0]
+    const top = [57.0, 60.0, 64.0, 56.0, 59.0, 64.0, 57.0, 60.0, 64.0, 57.0, 60.0, 65.0, 57.0, 62.0, 65.0, 57.0, 60.0, 64.0, 56.0, 59.0, 64.0, 57.0, 60.0, 64.0, 57.0, 60.0, 64.0, 56.0, 59.0, 64.0, 57.0, 60.0, 64.0, 57.0, 60.0, 65.0]
+    const line = [69.0, 0.0, 72.0, 71.0, 0.0, 68.0, 69.0, 0.0, 76.0, 77.0, 0.0, 74.0, 74.0, 0.0, 77.0, 76.0, 0.0, 72.0, 71.0, 0.0, 74.0, 72.0, 0.0, 0.0, 69.0, 0.0, 72.0, 71.0, 0.0, 68.0, 69.0, 0.0, 76.0, 77.0, 0.0, 0.0]
+    var b usize = 0
+    while b < 12 {
+        const t = o + 0.6 + web.Count(b) * beat * 3.0
+        const now = 0.7 + 0.03 * web.Count(b)
+        note(8, t, low[b], 0.17 * now, 0.30, -0.2)
+        note(3, t + beat, top[b * 3 + 1], 0.17 * now, 0.0, 0.2)
+        note(3, t + beat * 2.0, top[b * 3 + 2], 0.17 * now, 0.0, 0.3)
+        for k in [0.0, 1.0, 2.0] {
+            const key = line[b * 3 + web.Place(k)]
+            if key > 0.0 { note(6 if b < 6 else 4, t + k * beat, key, 0.10 * now, beat * (1.5 if k == 0.0 else 0.8), 0.15) }
+        }
+        b += 1
+    }
+    mark(57, o + 2.0, 0.22, 0.2, 1.25, 1.6, 0.30, 0.3)
+    mark(57, o + 6.2, 0.20, 0.2, 1.40, 1.5, 0.30, 0.3)
+    hit(74, o + 10.6, 0.070, 0.2, 1.1, 0.5)
+    // Something itches: a tremble that climbs.
+    n = 0
+    while n < 30 {
+        const u = f64.From(n) / 30.0
+        note(8, o + 12.6 + 3.4 * u, 57.0 + math.Floor(u * 13.0), 0.05 + 0.12 * u, 0.09, 0.1)
+        n += 1
+    }
+    for k in [0.0, 1.0, 2.0] { mark(59, o + 13.6 + k * 0.85, 0.16 + 0.10 * k, 0.2, 1.3 + 0.25 * k, 0.6, 0.15, 0.05) }
+    // The sneeze.
+    hit(87, o + 16.42, 0.62, 0.2, 1.7, 0.30)
+    mark(58, o + 16.42, 0.55, 0.2, 2.1, 0.55, 0.35, 0.0)
+    hit(35, o + 16.45, 0.16, 0.2, 1.2, 0.6)
+    hit(30, o + 17.05, 0.60, 0.3, 1.0, 0.35)
+    hit(46, o + 17.05, 0.25, 0.3, 0.6, 0.3)
+    hit(47, o + 16.55, 0.24, -0.3, 1.18, 0.25)
+    n = 0
+    while n < 9 {
+        hit(60, o + 17.3 + 0.21 * f64.From(n), 0.05 * (1.0 - 0.08 * f64.From(n)), 0.5, 1.6 + 0.2 * web.Hash(n, 905), 0.7)
+        n += 1
+    }
+    // Who was that?
+    hit(33, o + 18.5, 0.10, 0.2, 1.5, 0.1)
+    hit(33, o + 18.85, 0.10, 0.2, 1.5, 0.1)
+    note(8, o + 19.1, 52.0, 0.15, 0.2, 0.4)
+    note(8, o + 19.9, 47.0, 0.15, 0.2, -0.1)
+    note(8, o + 21.0, 52.0, 0.12, 0.2, 0.2)
+    // She sees it. The lullaby is not here yet: only its first three notes, and they do not come to an end.
+    note(1, o + 23.2, 71.0, 0.10, 0.0, -0.3)
+    note(1, o + 24.4, 74.0, 0.09, 0.0, -0.2)
+    note(1, o + 25.4, 69.0, 0.09, 0.0, -0.3)
+    slow(2, o + 22.6, 50.0, 0.050, 5.2, 0.0, 1.2)
+    slow(2, o + 22.9, 65.0, 0.030, 4.9, -0.2, 1.5)
+    hit(45, o + 23.8, 0.13, -0.3, 1.25, 0.22)
+    hit(54, o + 25.6, 0.14, -0.3, 1.25, 0.28)
+    // It sulks: three notes that go down the stairs and stop at each step.
+    for t in [o + 30.8, o + 38.0] {
+        for k in [0.0, 1.0, 2.0, 3.0] { note(8, t + k * 0.24, [55.0, 53.0, 51.0, 46.0][web.Place(k)], 0.19, 0.17, 0.2) }
+        mark(57, t + 0.1, 0.30, 0.3, 1.75, 0.9, 0.25, 0.1)
+        hit(55, t + 0.95, 0.18, 0.3, 0.7, 0.15)
+    }
+    note(3, o + 32.8, 64.0, 0.16, 0.0, 0.2)
+    note(3, o + 33.0, 65.0, 0.16, 0.0, 0.2)
+    // She calls, twice.
+    for t in [o + 35.0, o + 39.4] {
+        mark(75, t, 0.20, -0.3, 0.80, 0.34, 0.22, 0.0)
+        mark(75, t + 0.36, 0.22, -0.3, 0.95, 0.60, 0.22, 0.0)
+    }
+    note(3, o + 36.2, 60.0, 0.16, 0.0, 0.2)
+    note(3, o + 36.4, 64.0, 0.16, 0.0, 0.25)
+    note(3, o + 41.0, 60.0, 0.14, 0.0, 0.2)
+    note(3, o + 41.2, 65.0, 0.14, 0.0, 0.25)
+    // The petal goes from her to the shadow, and the first half of the lullaby with it.
+    lullHarp(o + 43.2, 0.62, 0, 4, false, 0.13, 0.0)
+    lull(1, o + 43.2, 0.62, 0, 4, false, 0.0, 0.13, -0.2)
+    lullPads(o + 43.2, 0.62, 0, 8, false, 0.022, 0.060, false)
+    lullHarp(o + 50.64, 0.62, 4, 8, false, 0.15, 0.0)
+    lull(6, o + 50.64, 0.62, 4, 8, false, 0.0, 0.11, 0.1)
+    lull(1, o + 50.64, 0.62, 4, 8, false, 12.0, 0.07, -0.2)
+    hit(44, o + 46.3, 0.16, -0.3, 1.25, 0.20)
+    for t in [47.4, 49.2, 50.6] { hit(56, o + t, 0.15, 0.3, 0.7, 0.2) }
+    hit(74, o + 56.2, 0.10, 0.1, 1.0, 0.5)
+    mark(85, o + 57.6, 0.24, 0.25, 1.26, 0.7, 0.35, 0.1)
+    mark(85, o + 58.4, 0.24, 0.25, 1.50, 1.0, 0.35, 0.1)
+    hit(42, o + 58.9, 0.17, -0.3, 1.25, 0.22)
+    slow(2, o + 58.1, 43.0, 0.055, 3.6, 0.0, 0.3)
+    slow(2, o + 58.1, 62.0, 0.040, 3.6, 0.2, 0.3)
+    slow(2, o + 58.1, 71.0, 0.035, 3.6, -0.2, 0.3)
+}
+
+fn fallSounds(o f64) void {
+    storm(o - 0.4, o + 14.0, 0.60)
+    // High up, and in a good mood. This is the walk of the second episode, for the last time.
+    const beat = 0.62
+    var k usize = 0
+    while k < 12 {
+        const t = o + 0.2 + web.Count(k) * beat
+        hit(56, t, 0.13, 0.0, 1.0, 0.15)
+        note(3, t, [53.0, 57.0, 60.0, 57.0][k % 4], 0.20, 0.0, -0.2)
+        note(3, t + beat * 0.5, [65.0, 69.0, 72.0, 69.0][k % 4], 0.13, 0.0, 0.3)
+        k += 1
+    }
+    song(4, o + 0.2, beat, 0, 3, 0.0, 0.11, 0.2)
+    hit(42, o + 3.5, 0.18, 0.1, 1.0, 0.2)
+    chirp(o + 4.3, 0.15, 0.2, 1.8)
+    // The lights go out, one after the other.
+    k = 0
+    while k < 9 {
+        note(1, o + 7.7 + web.Count(k) * 0.42, [89.0, 88.0, 84.0, 81.0, 79.0, 77.0, 74.0, 71.0, 68.0][k], 0.13, 0.0, 0.5 - 0.1 * web.Count(k))
+        hit(60, o + 7.7 + web.Count(k) * 0.42, 0.07, 0.4, 1.7, 0.6)
+        k += 1
+    }
+    slow(2, o + 8.0, 44.0, 0.075, 5.4, 0.0, 2.0)
+    slow(2, o + 8.0, 50.0, 0.055, 5.4, 0.2, 2.0)
+    slow(2, o + 9.4, 65.0, 0.045, 4.0, -0.3, 1.6)
+    heartbeat(o + 9.6, 4, 0.72, 0.18, 0.04)
+    hit(47, o + 11.9, 0.26, 0.0, 1.0, 0.2)
+    // A moment on nothing at all. Then down.
+    hit(49, o + 13.3, 0.34, 0.0, 1.12, 0.35)
+    hit(30, o + 13.2, 0.55, 0.0, 0.9, 0.4)
+    hit(34, o + 13.2, 0.20, 0.0, 0.9, 0.5)
+    mark(61, o + 13.3, 0.55, -0.5, 0.75, 0.0, 0.1, 0.1)
+    mark(63, o + 13.6, 0.75, 0.4, 1.35, 8.4, 0.2, 0.4)
+    mark(62, o + 13.6, 0.80, -0.4, 1.6, 5.4, 0.1, 0.4)
+    mark(62, o + 17.6, 0.80, 0.4, 1.7, 4.6, 0.1, 0.4)
+    k = 0
+    while k < 52 {
+        const t = o + 13.4 + web.Count(k) * 0.16
+        note(8, t, [62.0, 60.0, 58.0, 57.0, 55.0, 53.0, 52.0, 50.0][k % 8] - (2.0 if k > 25 else 0.0), 0.15 if k % 4 == 0 else 0.10, 0.12, -0.3 + 0.6 * web.Hash(math.Whole(web.Count(k)), 911))
+        if k % 8 == 0 { hit(30, t, 0.32, 0.0, 1.1, 0.25) }
+        if k % 8 == 4 { hit(31, t, 0.26, 0.2, 1.0, 0.25) }
+        k += 1
+    }
+    slow(5, o + 13.3, 50.0, 0.12, 4.0, 0.2, 0.1)
+    slow(5, o + 17.3, 48.0, 0.12, 4.2, 0.2, 0.1)
+    hit(48, o + 17.6, 0.22, 0.2, 1.0, 0.3)
+    chirp(o + 18.6, 0.20, -0.3, 2.0)
+    chirp(o + 19.3, 0.20, 0.3, 2.1)
+    // The little light opens a flower of light above them, and time becomes slow.
+    const open = o + 22.6
+    hit(35, open, 0.26, 0.0, 1.0, 0.6)
+    hit(74, open + 0.1, 0.22, 0.0, 0.9, 0.5)
+    sweep(open, 55.0, 16, 0.075, 0.18, false)
+    lullPads(open + 0.6, 0.66, 0, 8, false, 0.075, 0.060, true)
+    lullHarp(open + 0.6, 0.66, 0, 8, false, 0.16, 12.0)
+    lull(4, open + 0.6, 0.66, 0, 8, false, 0.0, 0.16, 0.15)
+    lull(1, open + 0.6, 0.66, 0, 4, false, 12.0, 0.08, -0.2)
+    hit(42, o + 27.0, 0.18, 0.0, 1.0, 0.25)
+    // Water, wood, and somebody else.
+    seaBed(o + 27.0, o + 40.0, 0.8)
+    hit(73, o + 33.7, 0.38, 0.0, 0.85, 0.15)
+    hit(81, o + 33.8, 0.20, 0.0, 0.9, 0.15)
+    hit(80, o + 33.7, 0.20, 0.2, 1.8, 0.2)
+    elder(o + 34.6, 0, 0.26, 0.2)
+}
+
+fn boatSounds(o f64) void {
+    seaBed(o, o + 53.0, 1.0)
+    // Low strings and one player: nobody knows yet what kind of place this is.
+    slow(2, o + 0.4, 40.0, 0.060, 7.6, 0.0, 1.5)
+    slow(2, o + 0.8, 55.0, 0.030, 7.0, 0.2, 1.8)
+    lull(6, o + 1.0, 0.85, 0, 3, true, -12.0, 0.13, -0.15)
+    elder(o + 1.9, 3, 0.20, 0.2)
+    elder(o + 6.55, 0, 0.26, 0.2)
+    // Fear in the back: it looks over the shoulder, and is gone again.
+    heartbeat(o + 8.4, 7, 0.95, 0.11, -0.008)
+    for t in [9.6, 11.9, 14.2] {
+        chirp(o + t, 0.075, -0.25, 2.05)
+        note(8, o + t, 76.0, 0.045, 0.12, -0.2)
+        note(8, o + t + 0.14, 80.0, 0.045, 0.12, -0.2)
+        note(3, o + t + 0.75, 68.0, 0.08, 0.0, -0.2)
+        note(3, o + t + 0.87, 64.0, 0.08, 0.0, -0.2)
+    }
+    slow(2, o + 8.2, 41.0, 0.055, 9.6, 0.0, 1.5)
+    slow(2, o + 8.8, 56.0, 0.028, 8.8, -0.3, 2.0)
+    // The chest opens, and what comes out is warm.
+    hit(81, o + 20.2, 0.30, 0.2, 1.25, 0.12)
+    hit(81, o + 20.8, 0.20, 0.2, 1.5, 0.12)
+    hit(74, o + 21.0, 0.10, 0.2, 0.9, 0.5)
+    elder(o + 21.5, 1, 0.26, 0.2)
+    lullHarp(o + 20.8, 0.74, 0, 8, false, 0.15, 0.0)
+    lullPads(o + 20.8, 0.74, 0, 8, false, 0.030, 0.055, false)
+    lull(0, o + 20.8, 0.74, 0, 8, false, 0.0, 0.27, -0.1)
+    lull(11, o + 29.68, 0.74, 4, 8, false, 0.0, 0.055, 0.25)
+    elder(o + 27.9, 0, 0.24, 0.2)
+    elder(o + 29.9, 2, 0.22, 0.2)
+    hit(52, o + 30.6, 0.20, -0.1, 1.2, 0.05)
+    hit(52, o + 31.1, 0.20, -0.1, 1.3, 0.05)
+    hit(47, o + 32.3, 0.20, -0.1, 0.95, 0.15)
+    // They eat.
+    for t in [34.8, 35.05, 35.35, 36.8, 37.05, 37.9, 38.12, 38.36, 38.6, 38.86, 39.1, 39.4] { hit(46, o + t, 0.13, -0.1, 0.75 + 0.35 * web.Hash(math.Whole(t * 10.0), 921), 0.05) }
+    hit(43, o + 35.7, 0.24, -0.1, 0.95, 0.15)
+    chirp(o + 40.2, 0.17, -0.3, 1.9)
+    chirp(o + 41.5, 0.17, -0.3, 2.1)
+    elderLaughs(o + 41.9, 0.24, 0.2)
+    lullHarp(o + 39.0, 0.74, 0, 6, false, 0.14, 0.0)
+    lullPads(o + 39.0, 0.74, 0, 6, false, 0.050, 0.030, false)
+    lull(6, o + 39.0, 0.74, 0, 6, false, 0.0, 0.13, 0.1)
+}
+
+fn taleSounds(o f64) void {
+    seaBed(o, o + 54.0, 0.75)
+    // He asks for her with their song.
+    hit(44, o + 0.6, 0.22, -0.2, 0.98, 0.15)
+    callHer(9, o + 2.3, 0.42, 0.24, -0.2, 0.20)
+    slow(2, o + 1.6, 45.0, 0.050, 6.2, 0.0, 1.5)
+    slow(2, o + 1.6, 60.0, 0.030, 6.2, 0.2, 1.8)
+    hit(54, o + 5.4, 0.15, -0.2, 0.95, 0.25)
+    elder(o + 9.8, 0, 0.26, 0.2)
+    chirp(o + 11.4, 0.16, 0.0, 1.9)
+    hit(74, o + 12.2, 0.09, 0.0, 1.2, 0.4)
+    // The theater: a plucked dance made of paper, for two on a hill.
+    const p = o + 14.4
+    var k usize = 0
+    while k < 11 {
+        const t = p + 0.2 + web.Count(k) * 0.40
+        note(3, t, [43.0, 50.0, 55.0, 50.0][k % 4], 0.19, 0.0, -0.3)
+        note(1, t + 0.20, [74.0, 71.0, 74.0, 79.0, 78.0, 74.0, 76.0, 72.0, 74.0, 71.0, 67.0, 69.0][k % 12], 0.085, 0.0, 0.3)
+        k += 1
+    }
+    lull(4, p + 0.4, 0.48, 0, 3, false, 0.0, 0.085, 0.2)
+    // Something comes out of the mountain, and takes her.
+    heartbeat(p + 3.8, 7, 0.85, 0.16, 0.022)
+    mark(57, p + 3.6, 0.42, 0.5, 0.95, 5.6, 0.45, 0.8)
+    slow(2, p + 3.8, 39.0, 0.10, 6.0, 0.0, 1.6)
+    slow(2, p + 4.4, 45.0, 0.075, 5.4, 0.3, 1.6)
+    slow(2, p + 5.0, 51.0, 0.060, 4.6, -0.3, 1.6)
+    k = 0
+    while k < 20 {
+        note(8, p + 5.2 + web.Count(k) * 0.19, [51.0, 51.0, 54.0, 51.0, 57.0, 51.0, 54.0, 60.0][k % 8], 0.07 + 0.004 * web.Count(k), 0.13, -0.3)
+        k += 1
+    }
+    hit(48, p + 6.7, 0.17, -0.2, 1.3, 0.75)
+    hit(30, p + 9.0, 0.34, 0.3, 0.8, 0.5)
+    // Petals: one tone for each, and he walks on them.
+    k = 0
+    while k < 18 {
+        note(1, p + 9.55 + 0.055 * web.Count(k), 67.0 + [0.0, 2.0, 4.0, 7.0, 9.0][k % 5] + 12.0 * web.Count(k / 5) * 0.5, 0.075, 0.0, web.Count(k) * 0.08 - 0.6)
+        k += 1
+    }
+    lullHarp(p + 10.4, 0.36, 0, 2, false, 0.10, 0.0)
+    for t in [10.45, 10.8, 11.15, 11.5, 11.85, 12.2] { hit(39, p + t, 0.055, t * 0.3 - 3.4, 0.9 + 0.1 * (t - 10.0), 0.15) }
+    // It breaks.
+    hit(60, p + 12.5, 0.30, 0.1, 1.2, 0.4)
+    sweep(p + 12.6, 91.0, 16, 0.055, 0.13, true)
+    hit(47, p + 12.75, 0.20, 0.1, 1.1, 0.3)
+    hit(30, p + 13.9, 0.44, 0.0, 0.8, 0.5)
+    hit(47, o + 29.3, 0.22, -0.2, 0.92, 0.2)
+    // What the old one answers: the same tale, long ago, and slower.
+    const q = o + 33.0
+    elder(q + 0.2, 3, 0.18, 0.2)
+    lullPads(q, 0.80, 0, 8, true, 0.045, 0.070, true)
+    lullHarp(q, 0.80, 0, 8, true, 0.12, 0.0)
+    lull(6, q, 0.80, 0, 8, true, 0.0, 0.18, 0.0)
+    mark(57, q + 1.1, 0.34, 0.4, 0.85, 3.6, 0.45, 0.8)
+    hit(48, q + 2.7, 0.10, -0.2, 1.55, 0.80)
+    for t in [5.4, 6.1, 6.8, 7.5] { hit(32, q + t, 0.20 + 0.03 * (t - 5.0), 0.0, 0.9, 0.5) }
+    mark(80, q + 5.8, 0.34, 0.4, 1.5, 3.2, 0.3, 0.6)
+    mark(58, q + 6.4, 0.30, 0.4, 0.85, 1.8, 0.55, 0.2)
+    hit(66, q + 7.4, 0.24, 0.2, 1.1, 0.5)
+    lull(2, o + 42.2, 0.80, 4, 8, true, 0.0, 0.055, 0.0)
+    elder(o + 45.0, 4, 0.22, 0.2)
+    hit(74, o + 47.8, 0.09, 0.0, 1.0, 0.5)
+    hit(44, o + 48.4, 0.18, -0.2, 0.9, 0.15)
+    elder(o + 50.4, 3, 0.24, 0.2)
+}
+
+fn helmSounds(o f64) void {
+    seaBed(o, o + 11.4, 0.8)
+    // He has seen the cold light. The strings pull as he does, one step higher each time.
+    hit(44, o + 0.5, 0.22, -0.1, 1.02, 0.15)
+    slow(2, o + 0.6, 38.0, 0.085, 4.2, 0.0, 1.4)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0] {
+        note(8, o + 1.5 + 0.30 * k, 50.0 + [0.0, 0.0, 1.0, 1.0, 3.0, 3.0, 4.0, 4.0, 6.0, 7.0][web.Place(k)], 0.09 + 0.013 * k, 0.24, -0.2 + 0.05 * k)
+    }
+    slow(2, o + 1.6, 57.0, 0.040, 3.0, -0.2, 1.6)
+    slow(2, o + 2.8, 63.0, 0.045, 1.8, 0.2, 1.0)
+    for k in [1.7, 2.6, 3.3, 3.9] { hit(81, o + k, 0.20 + 0.03 * k, 0.1, 0.75 + 0.06 * k, 0.12) }
+    mark(80, o + 2.2, 0.32, -0.5, 1.7, 2.4, 0.10, 0.2)
+    // The old one holds the helm. The boat stands still in the middle of a wave.
+    note(2, o + 4.5, 31.0, 0.20, 1.6, 0.0)
+    hit(81, o + 4.5, 0.36, 0.0, 0.62, 0.2)
+    mark(80, o + 4.5, 0.34, 0.4, 1.3, 2.2, 0.15, 0.2)
+    heartbeat(o + 5.0, 5, 0.72, 0.15, 0.0)
+    elder(o + 5.2, 2, 0.24, 0.2)
+    // Once more, and the answer is no. It is a soft one.
+    hit(45, o + 6.4, 0.20, -0.2, 1.0, 0.15)
+    note(8, o + 6.4, 53.0, 0.10, 0.24, -0.2)
+    note(8, o + 6.7, 54.0, 0.10, 0.24, 0.2)
+    elder(o + 7.0, 1, 0.24, 0.2)
+    hit(53, o + 8.1, 0.20, -0.2, 0.66, 0.2)
+    // The course that both of them can keep.
+    lull(6, o + 8.8, 0.62, 0, 1, false, -12.0, 0.17, 0.1)
+    slow(2, o + 8.8, 43.0, 0.050, 2.8, 0.0, 0.8)
+    elder(o + 9.7, 3, 0.19, 0.2)
+}
+
+fn whaleSounds(o f64) void {
+    seaBed(o, o + 34.0, 0.55)
+    for t in [2.95, 3.4, 4.0] { hit(86, o + t, 0.17, 0.1, 0.9 + 0.1 * t, 0.45) }
+    for t in [3.6, 4.4, 5.0, 5.7, 6.3, 7.0] { note(1, o + t, [79.0, 86.0, 83.0, 91.0, 88.0, 93.0][web.Place((t - 3.5) * 1.6)], 0.055, 0.0, math.Sine(t * 5.0) * 0.6) }
+    hit(47, o + 4.7, 0.16, 0.0, 1.0, 0.2)
+    // Very deep: one feels it before one hears it.
+    slow(2, o + 5.0, 31.0, 0.090, 9.0, 0.0, 4.0)
+    slow(7, o + 7.0, 55.0, 0.060, 8.8, -0.2, 3.0)
+    slow(7, o + 7.6, 62.0, 0.050, 8.4, 0.3, 3.0)
+    mark(82, o + 8.4, 0.34, -0.5, 0.80, 0.0, 0.85, 0.5)
+    slow(2, o + 12.4, 36.0, 0.085, 5.0, 0.0, 1.5)
+    slow(7, o + 12.4, 60.0, 0.055, 5.0, -0.2, 1.5)
+    slow(7, o + 12.4, 67.0, 0.050, 5.0, 0.3, 1.5)
+    // It rises, and the water runs from its back.
+    mark(80, o + 16.4, 0.60, 0.4, 0.70, 7.0, 0.25, 0.6)
+    mark(80, o + 17.4, 0.45, -0.3, 1.1, 6.0, 0.25, 0.6)
+    lullPads(o + 17.0, 0.95, 0, 6, false, 0.060, 0.110, true)
+    lull(5, o + 17.0, 0.95, 0, 3, false, -12.0, 0.12, 0.2)
+    lullHarp(o + 17.0, 0.95, 0, 6, false, 0.14, 12.0)
+    mark(82, o + 19.6, 0.52, 0.3, 1.0, 0.0, 0.55, 0.2)
+    // The little light answers it.
+    mark(75, o + 23.4, 0.17, 0.1, 1.33, 0.6, 0.6, 0.0)
+    mark(75, o + 24.0, 0.17, 0.1, 1.68, 0.8, 0.6, 0.0)
+    // It breathes out, and what comes down is light.
+    hit(87, o + 25.75, 0.95, 0.2, 0.62, 0.45)
+    hit(35, o + 25.8, 0.30, 0.0, 0.85, 0.7)
+    hit(30, o + 25.8, 0.40, 0.0, 0.8, 0.5)
+    lull(2, o + 25.55, 0.95, 3, 6, false, 0.0, 0.11, 0.0)
+    lull(4, o + 25.55, 0.95, 3, 6, false, 12.0, 0.10, 0.2)
+    lull(0, o + 25.55, 0.95, 3, 6, false, 12.0, 0.16, 0.0)
+    var n i32 = 0
+    while n < 22 {
+        const u = f64.From(n) / 22.0
+        note(1, o + 26.4 + 6.6 * u, [79.0, 83.0, 86.0, 91.0, 95.0, 88.0][web.Place(web.Hash(n, 931) * 5.99)], 0.075 * (1.0 - 0.6 * u), 0.0, web.Hash(n, 932) * 1.6 - 0.8)
+        n += 1
+    }
+    hit(42, o + 27.4, 0.24, 0.0, 1.0, 0.2)
+    elderLaughs(o + 28.2, 0.20, 0.2)
+    chirp(o + 28.9, 0.15, 0.1, 2.0)
+    mark(82, o + 30.4, 0.26, 0.6, 0.72, 0.0, 0.95, 0.4)
+}
+
+fn starSounds(o f64) void {
+    seaBed(o, o + 27.0, 0.60)
+    // Now the old one sings it. This is where the lullaby comes from.
+    const beat = 0.86
+    elder(o + 1.6, 0, 0.17, -0.2)
+    lull(9, o + 3.2, beat, 0, 8, false, -12.0, 0.23, -0.15)
+    lullHarp(o + 3.2, beat, 0, 8, false, 0.085, 0.0)
+    lullPads(o + 3.2, beat, 0, 8, false, 0.018, 0.036, false)
+    // One small bell for each star.
+    var n i32 = 0
+    while n < 15 {
+        const u = f64.From(n) / 15.0
+        note(1, o + 9.0 + 5.0 * u, [79.0, 83.0, 86.0, 91.0, 90.0, 86.0, 83.0, 88.0][web.Place(f64.From(n % 8))], 0.070, 0.0, 0.7 * math.Sine(f64.From(n) * 1.1))
+        n += 1
+    }
+    hit(74, o + 14.9, 0.13, 0.0, 1.0, 0.6)
+    hit(75, o + 16.3, 0.0, 0.0, 1.0, 0.0)
+    note(1, o + 15.8, 95.0, 0.07, 0.0, 0.4)
+    callHer(10, o + 16.4, 0.50, 0.090, 0.2, 1.0)
+    hit(54, o + 19.4, 0.15, 0.1, 1.0, 0.2)
+    slow(2, o + 23.8, 43.0, 0.045, 3.6, 0.0, 0.8)
+    slow(2, o + 23.8, 59.0, 0.025, 3.6, 0.2, 0.8)
+    slow(2, o + 23.8, 67.0, 0.022, 3.6, -0.2, 0.8)
+}
+
+fn dawnSounds(o f64) void {
+    seaBed(o, o + 28.0, 0.70)
+    // He sleeps. Somebody hums very low, and far away there is a bell.
+    lull(9, o + 0.8, 0.90, 4, 7, false, -12.0, 0.15, -0.2)
+    lullHarp(o + 0.8, 0.90, 4, 7, false, 0.075, 0.0)
+    slow(2, o + 0.6, 48.0, 0.030, 8.4, 0.0, 2.0)
+    mark(53, o + 3.4, 0.10, 0.2, 0.7, 0.0, 0.1, 0.1)
+    for t in [6.6, 10.4, 14.2] { hit(84, o + t, 0.085, 0.4, 0.62, 0.85) }
+    // The sun. The same tune, and now everybody plays it.
+    const beat = 0.66
+    const sun = o + 10.0
+    lullPads(sun, beat, 0, 8, false, 0.050, 0.120, true)
+    lullHarp(sun, beat, 0, 8, false, 0.19, 0.0)
+    lull(5, sun, beat, 0, 8, false, -12.0, 0.17, 0.2)
+    lull(2, sun + beat * 12.0, beat, 4, 8, false, 0.0, 0.10, 0.0)
+    lull(4, sun, beat, 0, 8, false, 12.0, 0.085, 0.3)
+    hit(35, sun - 0.02, 0.17, 0.0, 0.8, 0.7)
+    hit(34, sun + beat * 12.0, 0.17, 0.0, 1.0, 0.6)
+    hit(30, sun + beat * 12.0, 0.30, 0.0, 0.9, 0.4)
+    hit(47, o + 13.5, 0.22, 0.0, 1.0, 0.15)
+    hit(43, o + 20.9, 0.24, 0.0, 1.0, 0.15)
+    chirp(o + 20.6, 0.17, -0.2, 1.9)
+    harborBed(o + 11.0, o + 34.0, 0.9)
+    // The village stands on the pier.
+    voicesOf(o + 25.8, o + 34.4, 0.10)
+    hit(42, o + 27.0, 0.17, 0.5, 1.35, 0.3)
+    hit(43, o + 28.2, 0.17, 0.4, 1.4, 0.3)
+    elder(o + 27.6, 0, 0.26, -0.2)
+    hit(81, o + 29.9, 0.24, 0.0, 0.9, 0.15)
+    hit(73, o + 30.1, 0.24, 0.0, 0.8, 0.15)
+    dance(11, o + 26.6, 0.235, 0, 8, 0.0, 0.050, 0.3)
+    stomp(o + 26.6, 0.235, 0, 8, 0.10, 0.35, 0.4)
+}
+
+fn daySounds(o f64) void {
+    harborBed(o, o + 17.0, 0.8)
+    voicesOf(o + 0.5, o + 16.6, 0.055)
+    // The children do not dare. Only the bass goes on, on tiptoe.
+    const step = 0.225
+    stomp(o + 0.1, step, 0, 5, 0.12, 0.0, 0.0)
+    for t in [1.2, 2.4, 3.4] { hit(39 + math.Whole(t) % 3, o + t, 0.14, -0.2 + 0.2 * t, 1.35, 0.15) }
+    chirp(o + 4.35, 0.22, 0.0, 1.9)
+    hit(47, o + 4.6, 0.19, -0.3, 1.35, 0.2)
+    hit(47, o + 4.75, 0.17, 0.3, 1.5, 0.2)
+    allLaugh(o + 5.5, 6, 0.15)
+    // The whole dance, up the street. It ends where he stops.
+    const go = o + 5.5
+    dance(11, go, step, 0, 6, 0.0, 0.095, 0.2)
+    dance(4, go, step, 0, 6, 12.0, 0.060, -0.3)
+    dance(8, go + step * 16.0, step, 4, 6, 0.0, 0.080, -0.1)
+    stomp(go, step, 0, 6, 0.19, 0.8, 0.12)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] { hit(56, o + 9.0 + 0.9 * (n + 1.0), 0.12, 0.0, 1.0, 0.08) }
+    elder(o + 10.6, 1, 0.20, 0.2)
+    slow(2, o + 15.4, 43.0, 0.040, 2.8, 0.0, 1.0)
+    rememberSounds(o + 17.0)
+    vigilSounds(o + 30.2)
+}
+
+/// Two children and a flower. Their song comes back, as it was in the meadow, and then it stops in the middle.
+fn rememberSounds(o f64) void {
+    harborBed(o, o + 5.0, 0.45)
+    voicesOf(o + 0.2, o + 4.6, 0.026)
+    // The flower goes from one to the other.
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0] { note(1, o + 1.1 + 0.36 * k, [79.0, 83.0, 86.0, 88.0, 91.0][web.Place(k)], 0.070, 0.0, -0.3 + 0.1 * k) }
+    hit(39, o + 0.9, 0.14, -0.4, 1.35, 0.15)
+    hit(47, o + 2.8, 0.15, -0.4, 1.45, 0.15)
+    hit(40, o + 3.8, 0.13, -0.4, 1.40, 0.15)
+    hit(54, o + 3.4, 0.13, 0.1, 1.00, 0.2)
+    // All others are far away at once. She is here for one breath, and hums what she always hummed.
+    mark(80, o + 4.6, 0.10, 0.0, 0.8, 7.0, 0.5, 1.0)
+    song(0, o + 3.2, 0.74, 0, 2, 0.0, 0.25, 0.0)
+    slow(2, o + 4.4, 46.0, 0.045, 5.0, 0.0, 1.8)
+    slow(2, o + 4.8, 61.0, 0.028, 4.6, 0.2, 1.8)
+    slow(2, o + 5.6, 65.0, 0.026, 3.6, -0.2, 1.6)
+    callHer(10, o + 6.7, 0.62, 0.105, -0.35, 0.85)
+    // The place beside him is empty. Nothing plays any more, only the sea.
+    seaBed(o + 8.6, o + 13.6, 0.35)
+    note(0, o + 9.7, 62.0, 0.16, 0.0, 0.0)
+    hit(53, o + 10.4, 0.21, 0.0, 0.64, 0.2)
+    note(0, o + 11.3, 58.0, 0.13, 0.0, 0.0)
+    chirp(o + 12.0, 0.09, 0.2, 1.5)
+}
+
+/// The blue lights before the doors. Each one that wakes has its own bell, and the last one is hers.
+fn vigilSounds(o f64) void {
+    seaBed(o, o + 21.9, 0.42)
+    harborBed(o, o + 7.0, 0.22)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0] { hit(56, o + 0.6 + 0.8 * n, 0.08, 0.0, 0.95, 0.12) }
+    lullHarp(o + 0.2, 1.20, 0, 4, true, 0.070, 0.0)
+    lullPads(o + 0.2, 1.20, 1, 4, true, 0.016, 0.030, false)
+    hit(59, o + 1.8, 0.07, -0.4, 1.4, 0.2)
+    note(12, o + 1.9, 70.0, 0.060, 0.0, -0.4)
+    hit(54, o + 4.4, 0.15, 0.0, 0.94, 0.2)
+    elder(o + 5.6, 4, 0.17, 0.3)
+    // One flame after the other, up to the last house.
+    const hill = o + 7.2
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] {
+        const t = hill + 0.35 + 0.60 * n
+        note(12, t, [62.0, 67.0, 70.0, 74.0, 75.0, 74.0, 79.0, 82.0][web.Place(n)], 0.058 - 0.004 * n, 0.0, (0.5 if web.Place(n) % 2 == 0 else -0.5) * (1.0 - 0.08 * n))
+        hit(59, t - 0.1, 0.030, 0.4 if web.Place(n) % 2 == 0 else -0.4, 1.3 + 0.04 * n, 0.3)
+    }
+    for k in [55.0, 62.0, 67.0, 70.0] { slow(7, hill + 0.8, k, 0.034, 6.8, (k - 62.0) * 0.04, 3.0) }
+    slow(2, hill + 0.8, 43.0, 0.060, 6.8, 0.0, 2.4)
+    // One of them is meant for her.
+    const hers = o + 14.6
+    hit(59, hers + 0.3, 0.06, 0.2, 1.3, 0.1)
+    slow(2, hers + 0.2, 39.0, 0.045, 4.2, 0.0, 1.0)
+    slow(2, hers + 0.4, 58.0, 0.028, 3.9, 0.2, 1.0)
+    elder(hers + 0.7, 3, 0.17, 0.3)
+    hit(53, hers + 2.1, 0.20, -0.2, 0.62, 0.2)
+    // No goodbye. The flame turns to gold, and the dark tune to the bright one.
+    hit(52, hers + 4.1, 0.17, -0.2, 0.92, 0.1)
+    sweep(hers + 4.4, 67.0, 9, 0.11, 0.10, false)
+    hit(59, hers + 4.6, 0.11, 0.0, 1.7, 0.1)
+    for k in [43.0, 59.0, 62.0, 67.0, 71.0] { slow(2, hers + 4.7, k, 0.044, 3.2, (k - 59.0) * 0.02, 0.7) }
+    note(12, hers + 5.4, 83.0, 0.070, 0.0, 0.0)
+    elder(hers + 5.4, 0, 0.17, 0.3)
+}
+
+fn lessonSounds(o f64) void {
+    storm(o, o + 26.0, 0.18)
+    // She sings the tune. She has it from the night, or the night has it from her.
+    lull(10, o + 0.5, 0.44, 0, 3, false, 0.0, 0.17, -0.3)
+    lullHarp(o + 0.5, 0.44, 0, 3, false, 0.060, 0.0)
+    // It draws in all the air there is.
+    mark(61, o + 5.0, 0.42, 0.3, 0.9, 1.4, 0.30, 0.6)
+    slow(2, o + 5.1, 45.0, 0.060, 1.3, 0.0, 1.0)
+    mark(58, o + 6.4, 0.85, 0.2, 1.05, 1.6, 0.55, 0.0)
+    hit(5, o + 6.4, 0.0, 0.0, 1.0, 0.0)
+    slow(5, o + 6.4, 44.0, 0.15, 1.1, 0.2, 0.0)
+    slow(5, o + 6.4, 45.0, 0.15, 1.1, 0.3, 0.0)
+    hit(30, o + 6.45, 0.45, 0.0, 0.8, 0.6)
+    hit(47, o + 6.6, 0.24, -0.3, 1.25, 0.2)
+    // A stone comes down. Then nothing. Then she cannot hold it any longer.
+    mark(59, o + 8.7, 0.20, 0.0, 0.8, 0.9, 0.3, 0.2)
+    hit(30, o + 9.6, 0.62, 0.0, 1.05, 0.35)
+    hit(60, o + 9.6, 0.42, 0.0, 0.8, 0.35)
+    for t in [9.95, 10.15, 10.28] { hit(60, o + t, 0.10, 0.2, 1.7, 0.4) }
+    mark(85, o + 11.2, 0.20, 0.3, 1.33, 0.5, 0.35, 0.1)
+    mark(85, o + 11.7, 0.18, 0.3, 1.12, 0.8, 0.35, 0.1)
+    hit(42, o + 12.6, 0.30, -0.3, 1.25, 0.2)
+    hit(43, o + 13.5, 0.27, -0.3, 1.3, 0.2)
+    hit(42, o + 14.2, 0.24, -0.3, 1.22, 0.2)
+    for t in [14.9, 15.3, 15.7] { mark(85, o + t, 0.24, 0.3, 1.6, 0.30, 0.3, 0.03) }
+    // Two voices.
+    const both = o + 17.8
+    lull(10, both, 0.52, 0, 5, false, 0.0, 0.15, -0.3)
+    lull(13, both, 0.52, 0, 5, false, -12.0, 0.25, 0.3)
+    lullHarp(both, 0.52, 0, 5, false, 0.090, 0.0)
+    lullPads(both, 0.52, 0, 5, false, 0.020, 0.050, false)
+}
+
+fn innSounds(o f64) void {
+    // The dance comes through a closed door.
+    harborBed(o, o + 7.4, 0.35)
+    voicesOf(o + 1.0, o + 7.4, 0.030)
+    const step = 0.205
+    dance(11, o, step, 0, 9, 0.0, 0.030, 0.2)
+    stomp(o, step, 0, 9, 0.070, 0.35, 0.55)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] { hit(56, o + 0.7 + n * 0.68, 0.11, 0.0, 1.0, 0.08) }
+    // Inside. The same tune, eight times as near.
+    const go = o + step * 36.0
+    dance(11, go, step, 1, 34, 0.0, 0.105, 0.25)
+    dance(4, go, step, 1, 34, 12.0, 0.075, -0.3)
+    dance(6, go + step * 60.0, step, 0, 18, 0.0, 0.085, 0.35)
+    stomp(go, step, 1, 34, 0.20, 1.0, 0.10)
+    voicesOf(go, go + 26.0, 0.050)
+    keeperSays(go + 3.2, 0.18, 0.4)
+    keeperSays(go + 7.0, 0.15, 0.5)
+    // The soup.
+    const soup = o + 17.4
+    for t in [1.3, 1.9, 2.5, 3.0] { hit(52, soup + t, 0.14, 0.0, 0.7 + 0.05 * t, 0.05) }
+    hit(47, soup + 3.7, 0.20, 0.0, 1.0, 0.1)
+    elder(soup + 4.7, 3, 0.20, 0.3)
+    hit(42, soup + 5.6, 0.25, 0.0, 0.98, 0.1)
+    // In the round.
+    const round = o + 25.4
+    hit(47, round + 0.7, 0.20, 0.0, 1.0, 0.1)
+    for t in [2.0, 3.8, 5.6, 7.2] { hit(42 + math.Whole(t) % 2, round + t, 0.17, math.Sine(t * 2.0) * 0.5, 1.0 + 0.3 * math.Sine(t), 0.15) }
+    chirp(round + 4.6, 0.15, 0.2, 2.0)
+    // He sees the picture, and the players see him. One after the other they stop.
+    const wall = o + 34.4
+    dance(11, go + step * 132.0, step, 2, 5, 0.0, 0.060, 0.25)
+    note(11, wall + 3.1, 71.0, 0.035, 0.5, 0.25)
+    fireBed(wall, o + 69.0)
+    hit(54, wall + 2.4, 0.14, 0.0, 0.95, 0.2)
+    slow(2, wall + 3.6, 43.0, 0.050, 5.0, 0.0, 1.6)
+    lull(0, wall + 4.0, 0.80, 0, 2, true, 0.0, 0.26, 0.0)
+    // Two long ears, and one of them bent.
+    const say = o + 42.8
+    lullPads(say, 0.96, 0, 3, true, 0.026, 0.046, false)
+    lullHarp(say + 0.2, 0.96, 2, 5, true, 0.080, 0.0)
+    hit(44, say + 0.3, 0.22, -0.2, 0.96, 0.15)
+    // A child of light with long ears stands before all of them, and goes out again.
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { note(1, say + 2.1 + 0.30 * k, [74.0, 79.0, 82.0, 86.0, 87.0, 91.0][web.Place(k)], 0.060, 0.0, -0.3 + 0.12 * k) }
+    callHer(10, say + 3.7, 0.55, 0.075, 0.0, 0.9)
+    for k in [0.0, 1.0, 2.0] { note(1, say + 5.7 + 0.5 * k, [87.0, 82.0, 74.0][web.Place(k)], 0.040, 0.0, 0.2 - 0.2 * k) }
+    hit(53, say + 7.2, 0.22, -0.1, 0.62, 0.2)
+    // The old one is silent for a long time.
+    const quiet = o + 51.4
+    lull(6, quiet, 0.92, 0, 4, true, 0.0, 0.17, 0.0)
+    lullPads(quiet, 0.92, 0, 4, true, 0.030, 0.060, true)
+    hit(53, quiet + 1.2, 0.20, 0.0, 0.58, 0.2)
+    hit(52, quiet + 5.6, 0.24, 0.0, 0.62, 0.1)
+    // The blue flame on the wall turns to gold.
+    hit(59, quiet + 5.4, 0.12, -0.1, 1.6, 0.1)
+    note(12, quiet + 5.7, 74.0, 0.085, 0.0, 0.0)
+    note(3, quiet + 5.8, 62.0, 0.14, 0.0, 0.0)
+    slow(5, quiet + 6.6, 43.0, 0.08, 3.6, 0.2, 0.8)
+    slow(5, quiet + 7.4, 50.0, 0.08, 3.0, -0.2, 0.8)
+    // One lamp, and another, and another.
+    const lamps = o + 61.0
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+        const t = lamps + 1.1 + 0.55 * n
+        const key = [67.0, 71.0, 74.0, 79.0, 83.0, 86.0, 91.0][web.Place(n)]
+        note(1, t, key, 0.12, 0.0, n * 0.2 - 0.6)
+        note(3, t, key - 12.0, 0.16, 0.0, n * 0.2 - 0.6)
+        slow(2, t, key - 12.0, 0.034, 8.0 - 0.55 * n, n * 0.2 - 0.6, 0.6)
+        hit(59, t - 0.1, 0.045, n * 0.2 - 0.6, 1.8, 0.1)
+    }
+    slow(5, lamps + 4.4, 55.0, 0.11, 3.6, 0.2, 0.8)
+    slow(5, lamps + 4.4, 50.0, 0.11, 3.6, -0.2, 0.8)
+    slow(2, lamps + 4.4, 43.0, 0.110, 3.7, 0.0, 0.8)
+}
+
+/// A fire in a corner.
+fn fireBed(from f64, till f64) void {
+    var t = from
+    while t < till {
+        mark(64, t, 0.10, -0.5, 0.8, math.Least(5.0, till - t + 0.4), 0.10, 0.5)
+        t += 3.6
+    }
+}
+
+fn readySounds(o f64) void {
+    // Everybody does something, and the drum keeps them together.
+    const beat = 0.60
+    seaBed(o, o + 36.0, 0.65)
+    voicesOf(o + 0.4, o + 15.0, 0.035)
+    var n i32 = 0
+    while n < 26 {
+        const t = o + f64.From(n) * beat
+        const now = 0.6 + 0.4 * f64.From(n) / 26.0
+        hit(32 if n % 6 == 0 else 30, t, (0.24 if n % 3 == 0 else 0.12) * now, 0.0, 1.0, 0.25)
+        if n % 3 != 0 { hit(31, t + beat * 0.5, 0.09 * now, 0.2, 1.0, 0.2) }
+        n += 1
+    }
+    lullPads(o, beat, 0, 8, true, 0.040, 0.070, false)
+    lull(8, o, beat, 0, 8, true, -12.0, 0.15, -0.2)
+    lull(5, o + beat * 12.0, beat, 4, 8, true, -12.0, 0.11, 0.2)
+    lullPads(o + beat * 24.0, beat, 0, 2, false, 0.055, 0.080, false)
+    for t in [1.2, 3.1, 5.2, 7.0] { hit(81, o + t, 0.11, math.Sine(t) * 0.6, 0.9 + 0.1 * t, 0.2) }
+    for t in [0.9, 2.7, 4.4, 6.3] { hit(84, o + t, 0.035, math.Sine(t * 2.0) * 0.5, 1.5, 0.4) }
+    mark(59, o + 9.2, 0.13, 0.0, 1.2, 0.0, 0.1, 0.2)
+    mark(59, o + 10.1, 0.13, 0.0, 1.35, 0.0, 0.1, 0.2)
+    hit(43, o + 12.3, 0.22, 0.0, 0.98, 0.15)
+    hit(45, o + 12.7, 0.16, -0.3, 1.02, 0.15)
+    // All of them. The tune that was a lullaby is now a promise.
+    const sail = o + 15.6
+    const wide = 0.68
+    hit(34, sail, 0.17, 0.0, 0.85, 0.6)
+    hit(32, sail, 0.38, 0.0, 1.0, 0.4)
+    lullPads(sail, wide, 0, 8, false, 0.110, 0.150, true)
+    lullHarp(sail, wide, 0, 8, false, 0.22, 0.0)
+    lull(5, sail, wide, 0, 8, false, -12.0, 0.22, 0.2)
+    lull(5, sail + wide * 12.0, wide, 4, 8, false, 0.0, 0.15, -0.2)
+    lull(2, sail, wide, 0, 8, false, 0.0, 0.110, 0.0)
+    lull(4, sail + wide * 12.0, wide, 4, 8, false, 12.0, 0.10, 0.3)
+    n = 0
+    while n < 24 {
+        const t = sail + f64.From(n) * wide
+        hit(32 if n % 3 == 0 else 31, t, 0.32 if n % 3 == 0 else 0.13, 0.0, 1.0, 0.3)
+        n += 1
+    }
+    hit(34, sail + wide * 12.0, 0.26, 0.0, 1.0, 0.6)
+    hit(84, sail + 2.0, 0.10, 0.6, 0.62, 0.8)
+    hit(84, sail + 6.1, 0.10, 0.6, 0.62, 0.8)
+    // In the end only the two of them hum it, in the wind.
+    lull(9, sail + wide * 18.0, wide, 6, 8, false, 0.0, 0.17, 0.1)
+    lull(9, sail + wide * 18.0, wide, 6, 8, false, -12.0, 0.19, -0.2)
+}
+
+fn lastSounds(o f64) void {
+    storm(o - 0.6, o + 18.0, 0.24)
+    // It sings alone, and she listens.
+    const beat = 0.62
+    lull(13, o + 0.7, beat, 0, 5, false, -12.0, 0.34, 0.25)
+    lullHarp(o + 0.7, beat, 0, 4, false, 0.050, 0.0)
+    lull(10, o + 0.7 + beat * 9.0, beat, 3, 5, false, 0.0, 0.10, -0.3)
+    slow(2, o + 0.7, 43.0, 0.034, 8.8, 0.0, 1.5)
+    hit(86, o + 4.1, 0.05, 0.6, 0.8, 0.9)
+    // The next note is missing. Then there is a breath that belongs to neither of them.
+    const end = o + 10.0
+    hit(47, end + 1.7, 0.10, -0.3, 1.2, 0.3)
+    mark(57, end + 2.3, 0.90, 0.0, 0.52, 6.0, 0.70, 1.6)
+    slow(2, end + 2.6, 31.0, 0.13, 5.9, 0.0, 2.4)
+    slow(2, end + 3.6, 37.0, 0.085, 5.0, 0.3, 2.0)
+    slow(7, end + 3.8, 49.0, 0.075, 4.8, -0.3, 2.0)
+    heartbeat(end + 4.6, 5, 0.62, 0.20, 0.05)
+    hit(54, end + 5.1, 0.20, -0.3, 1.25, 0.25)
+    mark(59, end + 5.8, 0.30, 0.2, 0.9, 0.0, 0.2, 0.2)
+    // Two eyes close, and open. The rest is the hall.
+    hit(32, end + 8.55, 0.90, 0.0, 0.75, 0.7)
+    hit(35, end + 8.55, 0.16, 0.0, 0.6, 0.9)
+}

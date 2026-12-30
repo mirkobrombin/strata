@@ -1,0 +1,190 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The harbor: reeds, bells, water, wood, and what lives in the sea.
+
+/// One note of an accordion: two reeds that are not quite in tune, and the bellows behind them.
+fn reed(&w Tape, which i32, key f64) void {
+    const tone = toneOf(key)
+    draw(&w, 0, tone, 0.72, 3400.0, 620.0, 1500.0, 2900.0, 0.45)
+    var i usize = 0
+    var a f64 = 0.0
+    const many = web.Place(2.5 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const push = 1.0 + 0.05 * turnOf(t * 5.1) + 0.04 * wander(t, 0.3)
+        a = a + (hiss(i, 211) - a) * 0.16
+        const both = 0.62 * wave(&w, 0, t * tone * 1.0026) + 0.52 * wave(&w, 0, t * tone * 0.9971 + 0.31)
+        lay(&w, i, (0.40 * both * push + 0.014 * a) * math.Smooth(0.0, 0.035, t) * math.Smooth(2.5, 2.3, t))
+        i += 1
+    }
+    keep(&w, which, 2.5)
+}
+
+/// A small bell. Its parts do not fit together as those of a string do.
+fn bell(&w Tape, which i32, key f64) void {
+    const tone = toneOf(key)
+    var i usize = 0
+    const many = web.Place(4.2 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var v f64 = 0.0
+        for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] {
+            const n = web.Place(k)
+            v += [0.10, 0.34, 0.20, 0.16, 0.12, 0.06][n] * turnOf(t * tone * [0.5, 1.0, 1.183, 1.506, 2.0, 2.66][n] + k * 0.17) * fade(t, [0.7, 1.0, 1.7, 2.1, 2.8, 4.5][n])
+        }
+        lay(&w, i, v * math.Smooth(0.0, 0.002, t) * math.Smooth(4.2, 3.5, t))
+        i += 1
+    }
+    keep(&w, which, 4.2)
+}
+
+/// Water along a boat: one long wave comes, and small ones slap against the wood.
+fn wash(&w Tape, which i32) void {
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    var c f64 = 0.0
+    var wide f64 = 0.02
+    const many = web.Place(8.0 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const swell_ = 0.30 + 0.70 * math.Smooth(0.4, 3.0, t) * math.Smooth(7.2, 3.4, t)
+        const slap = math.Exponential(-7.0 * math.Magnitude(t - 3.3)) + 0.7 * math.Exponential(-9.0 * math.Magnitude(t - 4.6)) + 0.6 * math.Exponential(-8.0 * math.Magnitude(t - 1.5))
+        if i % 32 == 0 { wide = 0.018 + 0.055 * swell_ + 0.12 * slap }
+        const h = hiss(i, 223)
+        a = a + (h - a) * wide
+        b = b + (a - b) * 0.006
+        c = c + (h - c) * 0.45
+        lay(&w, i, ((a - b) * (0.75 * swell_ + 0.9 * slap) + 0.035 * (h - c) * swell_ * swell_) * math.Smooth(0.0, 1.2, t) * math.Smooth(8.0, 6.4, t))
+        i += 1
+    }
+    keep(&w, which, 8.0)
+}
+
+/// Wood that gives way a little: it sticks and slips, faster and slower.
+fn creak(&w Tape, which i32) void {
+    var i usize = 0
+    var x f64 = 0.0
+    var low = [0.0, 0.0, 0.0]
+    var mid = [0.0, 0.0, 0.0]
+    const way = [stepOf(410.0), stepOf(980.0), stepOf(2150.0)]
+    const many = web.Place(1.3 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const before = math.Floor(x)
+        x += (26.0 + 46.0 * math.Smooth(0.0, 0.7, t) - 30.0 * math.Smooth(0.7, 1.3, t) + 9.0 * wander(t * 3.0, 0.4)) / rate()
+        const push = 1.0 if math.Floor(x) > before else 0.0
+        var sum f64 = 0.0
+        var k usize = 0
+        while k < 3 {
+            low[k] = low[k] + way[k] * mid[k]
+            mid[k] = mid[k] + way[k] * (push * 9.0 - low[k] - 0.10 * mid[k])
+            sum += [0.20, 0.15, 0.07][k] * mid[k]
+            k += 1
+        }
+        lay(&w, i, bend(sum) * math.Smooth(0.0, 0.12, t) * math.Smooth(1.3, 0.9, t))
+        i += 1
+    }
+    keep(&w, which, 1.3)
+}
+
+/// The song of the whale: one breath that slides through the water, with a second voice above.
+fn deepSong(&w Tape, which i32) void {
+    draw(&w, 0, 150.0, 1.35, 1500.0, 260.0, 540.0, 1100.0, 0.6)
+    const way = [128.0, 172.0, 236.0, 222.0, 158.0, 104.0]
+    var i usize = 0
+    var x f64 = 0.0
+    const many = web.Place(6.5 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        const u = t / 6.5
+        const tone = through(way, u) * (1.0 + 0.010 * turnOf(t * 3.1) * math.Smooth(0.8, 2.0, t))
+        x += tone / rate()
+        const high = turnOf(x * 3.0 + 0.6 * turnOf(t * 0.9)) * math.Smooth(1.5, 2.6, t) * math.Smooth(4.6, 3.4, t)
+        const body = wave(&w, 0, x)
+        lay(&w, i, (0.50 * body + 0.12 * high) * math.Smooth(0.0, 1.1, t) * math.Smooth(6.5, 4.7, t))
+        i += 1
+    }
+    keep(&w, which, 6.5)
+}
+
+/// A gull: three cries that fall, each a little shorter.
+fn gull(&w Tape, which i32) void {
+    draw(&w, 0, 1100.0, 0.55, 5200.0, 1700.0, 3000.0, 4800.0, 0.6)
+    var i usize = 0
+    var x f64 = 0.0
+    const many = web.Place(1.7 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        var from f64 = 0.0
+        var long f64 = 0.62
+        if t > 0.70 {
+            from = 0.70
+            long = 0.40
+        }
+        if t > 1.18 {
+            from = 1.18
+            long = 0.40
+        }
+        const v = (t - from) / long
+        x += (1080.0 + 420.0 * math.Smooth(0.0, 0.22, v) - 560.0 * math.Smooth(0.3, 1.0, v)) / rate()
+        const cry = wave(&w, 0, x)
+        lay(&w, i, 0.34 * cry * math.Smooth(0.0, 0.10, v) * math.Smooth(1.0, 0.55, v))
+        i += 1
+    }
+    keep(&w, which, 1.7)
+}
+
+/// The shadow sings: low, with much breath, and careful not to break anything.
+fn lowHum(&w Tape, which i32) void {
+    const tone = toneOf(50.0)
+    draw(&w, 0, tone, 1.05, 1100.0, 300.0, 640.0, 1500.0, 0.75)
+    var i usize = 0
+    var a f64 = 0.0
+    var b f64 = 0.0
+    var x f64 = 0.0
+    const many = web.Place(3.2 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        a = a + (hiss(i, 227) - a) * 0.055
+        b = b + (a - b) * 0.010
+        x += tone * (1.0 + 0.0065 * turnOf(t * 4.7) * math.Smooth(0.3, 0.9, t)) / rate()
+        const low = wave(&w, 0, x)
+        const fifth = wave(&w, 0, x * 1.5)
+        lay(&w, i, (0.46 * low + 0.06 * fifth + 0.30 * (a - b)) * math.Smooth(0.0, 0.16, t) * math.Smooth(3.2, 2.6, t))
+        i += 1
+    }
+    keep(&w, which, 3.2)
+}
+
+/// One drop.
+fn drop_(&w Tape, which i32) void {
+    var i usize = 0
+    var x f64 = 0.0
+    const many = web.Place(0.30 * rate())
+    while i < many {
+        const t = web.Count(i) / rate()
+        x += (640.0 + 1500.0 * math.Smooth(0.0, 0.085, t)) / rate()
+        lay(&w, i, 0.7 * turnOf(x) * math.Smooth(0.0, 0.003, t) * fade(t, 26.0) * math.Smooth(0.30, 0.24, t))
+        i += 1
+    }
+    keep(&w, which, 0.30)
+}
+
+/// The sounds from 77 to 87.
+fn harborSounds(&w Tape, which i32) void {
+    if which == 77 { reed(&w, 77, 55.0) }
+    if which == 78 { reed(&w, 78, 67.0) }
+    if which == 79 { reed(&w, 79, 79.0) }
+    if which == 80 { wash(&w, 80) }
+    if which == 81 { creak(&w, 81) }
+    if which == 82 { deepSong(&w, 82) }
+    if which == 83 { gull(&w, 83) }
+    if which == 84 { bell(&w, 84, 79.0) }
+    if which == 85 { lowHum(&w, 85) }
+    if which == 86 { drop_(&w, 86) }
+    if which == 87 { air(&w, 87, 2.8, 0.45, 0.10, 0.08, 1.9, 0.25, 229) }
+}

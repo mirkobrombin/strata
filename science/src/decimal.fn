@@ -1,0 +1,323 @@
+package strata.science
+
+import std.text
+
+// Whole numbers of up to 4,800 bits, the lowest 32 bits first.
+struct Large {
+    parts [150]u64
+    count usize
+}
+
+const partMask u64 = 0xFFFFFFFF
+
+fn large(value u64) Large {
+    var result = Large { parts = [0; 150] count = 2 }
+    result.parts[0] = value & partMask
+    result.parts[1] = value >> 32
+    result.trim()
+    result
+}
+
+methods Large {
+    fn trim(&self) void {
+        while self.count > 0 && self.parts[self.count - 1] == 0 { self.count -= 1 }
+    }
+
+    // Multiplies by a number below 2 ^ 32 and adds another one.
+    fn grow(&self, by u64, more u64) void {
+        var carry = more
+        for i in 0..self.count {
+            const now = self.parts[i] * by + carry
+            self.parts[i] = now & partMask
+            carry = now >> 32
+        }
+        if carry != 0 {
+            self.parts[self.count] = carry
+            self.count += 1
+        }
+    }
+
+    fn tens(&self, count i64) void {
+        for turn in 0..count { self.grow(10, 0) }
+    }
+
+    fn twos(&self, count i64) void {
+        var left = count
+        while left >= 31 {
+            self.grow(0x80000000, 0)
+            left -= 31
+        }
+        for turn in 0..left { self.grow(2, 0) }
+    }
+
+    fn compare(self, other Large) i32 {
+        if self.count != other.count return 1 if self.count > other.count else -1
+        var i = self.count
+        while i > 0 {
+            i -= 1
+            if self.parts[i] != other.parts[i] return 1 if self.parts[i] > other.parts[i] else -1
+        }
+        0
+    }
+}
+
+// Compares digits * 10 ^ ten with odd * 2 ^ two, without rounding.
+fn weigh(digits Large, ten i64, odd u64, two i64) i32 {
+    var left = Large { parts = digits.parts count = digits.count }
+    var right = large(odd)
+    if ten > 0 { left.tens(ten) } else { right.tens(-ten) }
+    if two < 0 { left.twos(-two) } else { right.twos(two) }
+    left.compare(right)
+}
+
+/// Reads a decimal number, such as `-12.5e-3`, and returns the f64 closest to it. A tie goes to the even one. The result is
+/// empty when the text is anything else. More than 700 digits are not read.
+fn Parse(words String) Option<f64> {
+    const length = text.ByteLen(words)
+    var at u64 = 0
+    var negative = false
+    if at < length && (byteOf(words, at) == 45 || byteOf(words, at) == 43) {
+        negative = byteOf(words, at) == 45
+        at += 1
+    }
+    var digits = large(0)
+    var first u64 = 0
+    var ten i64 = 0
+    var read = 0
+    var seen = false
+    var point = false
+    while at < length {
+        const byte = byteOf(words, at)
+        if byte == 46 {
+            if point return .None
+            point = true
+        } else {
+            if byte < 48 || byte > 57 break
+            seen = true
+            if read > 0 || byte != 48 {
+                read += 1
+                if read > 700 return .None
+                if read <= 18 { first = first * 10 + byte - 48 }
+                digits.grow(10, byte - 48)
+            }
+            if point { ten -= 1 }
+        }
+        at += 1
+    }
+    if !seen return .None
+    if at < length {
+        const byte = byteOf(words, at)
+        if byte != 101 && byte != 69 return .None
+        at += 1
+        var down = false
+        if at < length && (byteOf(words, at) == 45 || byteOf(words, at) == 43) {
+            down = byteOf(words, at) == 45
+            at += 1
+        }
+        if at == length return .None
+        var power i64 = 0
+        while at < length {
+            const next = byteOf(words, at)
+            if next < 48 || next > 57 return .None
+            if power < 100000 { power = power * 10 + signed(next) - 48 }
+            at += 1
+        }
+        ten += -power if down else power
+    }
+    const size = nearest(digits, first, read, ten)
+    .Some(-size if negative else size)
+}
+
+fn nearest(digits Large, first u64, read i32, ten i64) f64 {
+    if read == 0 return 0.0
+    const high = i64.From(read) + ten
+    if high > 310 return FromBits(0x7FF0000000000000)
+    if high < -330 return 0.0
+    // Up to 15 digits and a power of ten that is exact: one rounding, which is the right one.
+    var result = float(first)
+    var left = ten + (i64.From(read) - 18 if read > 18 else 0)
+    if read <= 15 && ten >= -22 && ten <= 22 {
+        return if ten < 0 { result / power(-ten) } else { result * power(ten) }
+    }
+    while left > 0 {
+        const now i64 = 22 if left > 22 else left
+        result *= power(now)
+        left -= now
+    }
+    while left < 0 {
+        const now i64 = -22 if left < -22 else left
+        result /= power(-now)
+        left -= now
+    }
+    // The result is off by a few units at most. The points halfway to its neighbours tell which way to go.
+    var bits = Bits(result)
+    if bits >= 0x7FF0000000000000 { bits = 0x7FEFFFFFFFFFFFFF }
+    while true {
+        const up = weigh(digits, ten, middleOf(bits), scaleOf(bits))
+        if up > 0 || (up == 0 && (bits & 1) == 1) {
+            bits += 1
+            if bits == 0x7FF0000000000000 return FromBits(bits)
+            continue
+        }
+        if bits == 0 return 0.0
+        const down = weigh(digits, ten, middleOf(bits - 1), scaleOf(bits - 1))
+        if down < 0 || (down == 0 && (bits & 1) == 1) {
+            bits -= 1
+            continue
+        }
+        break
+    }
+    FromBits(bits)
+}
+
+// The point halfway between a number and the next is middleOf * 2 ^ scaleOf.
+fn middleOf(bits u64) u64 {
+    const fraction = bits & 0xFFFFFFFFFFFFF
+    if bits < 0x10000000000000 return fraction * 2 + 1
+    (fraction | 0x10000000000000) * 2 + 1
+}
+
+fn scaleOf(bits u64) i64 {
+    const exponent = signed(bits >> 52)
+    if exponent == 0 return -1075
+    exponent - 1076
+}
+
+fn power(n i64) f64 {
+    var result = 1.0
+    for turn in 0..n { result *= 10.0 }
+    result
+}
+
+// A whole number below 10 ^ 18 as the closest f64.
+fn float(value u64) f64 {
+    const high = u32.From(value >> 32) else { panic("number out of range") }
+    const low = u32.From(value & partMask) else { panic("number out of range") }
+    f64.From(high) * 4294967296.0 + f64.From(low)
+}
+
+fn byteOf(words String, at u64) u64 {
+    const byte = text.ByteAt(words, at) else { return 0 }
+    byte
+}
+
+/// Writes a number with as few digits as `Parse` needs to read the same one.
+fn ShortestText(value f64) String {
+    if value != value return "NaN"
+    if value == 0.0 return "0"
+    const negative = value < 0.0
+    const size = -value if negative else value
+    if Bits(size) == 0x7FF0000000000000 return "-Infinity" if negative else "Infinity"
+    // Finds the power of ten of the first digit, then drops the digits that do not count.
+    const parts = allDigits(size)
+    const all = text.ByteLen(parts.digits)
+    var best = text.Copy(parts.digits)
+    var bestTen = parts.ten
+    // Every number with up to 15 digits comes out right from 15 digits without the zeros at the end. Only the very small
+    // numbers, which have fewer bits, need the search from the first digit on.
+    var count u64 = 15 if size >= 2.2250738585072014e-308 else 1
+    while count < all {
+        const cut = cutAt(parts.digits, count)
+        const shift i64 = 1 if text.ByteLen(cut) > count else 0
+        // Seventeen digits are always enough.
+        if count == 17 || readsAs(f"${cut}e${whole(parts.ten - signed(count) + 1)}", size) {
+            best = cut
+            bestTen = parts.ten + shift
+            break
+        }
+        count += 1
+    }
+    var out = plain(best, bestTen)
+    if negative { out = "-" + out }
+    out
+}
+
+fn readsAs(words String, size f64) bool {
+    const back = Parse(words) else { return false }
+    Bits(back) == Bits(size)
+}
+
+struct Digits {
+    digits String
+    // The power of ten of the first digit.
+    ten i64
+}
+
+fn trimmed(digits String) String {
+    var end = text.ByteLen(digits)
+    while end > 1 && byteOf(digits, end - 1) == 48 { end -= 1 }
+    const kept = text.Slice(digits, 0, end) else { return "0" }
+    kept
+}
+
+// The first `count` digits, rounded with the next one. A carry out of the first digit makes the text one digit longer.
+fn rounded(digits String, count u64) String {
+    var carry = byteOf(digits, count) >= 53
+    var out = ""
+    var at = count
+    while at > 0 {
+        at -= 1
+        var d = byteOf(digits, at) - 48
+        if carry {
+            d += 1
+            carry = false
+            if d == 10 {
+                d = 0
+                carry = true
+            }
+        }
+        out = digit(d) + out
+    }
+    if carry { out = "1" + out }
+    out
+}
+
+fn plain(digits String, ten i64) String {
+    const kept = trimmed(digits)
+    const count = signed(text.ByteLen(kept))
+    if ten >= 0 && ten < 16 {
+        if count <= ten + 1 return kept + zeros(ten + 1 - count)
+        const whole = text.Slice(kept, 0, unsigned(ten + 1)) else { return "" }
+        const rest = text.Slice(kept, unsigned(ten + 1), unsigned(count)) else { return "" }
+        return f"${whole}.${rest}"
+    }
+    if ten < 0 && ten >= -5 return "0." + zeros(-ten - 1) + kept
+    const first = text.Slice(kept, 0, 1) else { return "" }
+    if count == 1 return f"${first}e${whole(ten)}"
+    const rest = text.Slice(kept, 1, unsigned(count)) else { return "" }
+    f"${first}.${rest}e${whole(ten)}"
+}
+
+fn zeros(count i64) String {
+    var out = ""
+    for turn in 0..count { out = out + "0" }
+    out
+}
+
+/// Writes a number with this many digits after the point, up to 15.
+fn FixedText(value f64, digits i32) String {
+    if value != value return "NaN"
+    const size = -value if value < 0.0 else value
+    const scale = power(i64.From(digits))
+    const units = Floor(size * scale + 0.5)
+    if units >= 1.0e15 return ShortestText(value)
+    var left = wholeOf(units)
+    var out = ""
+    for turn in 0..digits {
+        out = digit(left % 10) + out
+        left = left / 10
+    }
+    if digits > 0 { out = "." + out }
+    if left == 0 { out = "0" + out }
+    while left > 0 {
+        out = digit(left % 10) + out
+        left = left / 10
+    }
+    if value < 0.0 && units > 0.0 { out = "-" + out }
+    out
+}
+
+// The u64 of a whole number from 0 to 2 ^ 52.
+fn wholeOf(value f64) u64 {
+    (Bits(value + 4503599627370496.0) & 0xFFFFFFFFFFFFF)
+}

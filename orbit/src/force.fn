@@ -1,0 +1,214 @@
+package strata.orbit
+
+import science.math as math
+
+/// Three numbers of a place, a speed or an acceleration.
+struct Triple {
+    X f64 = 0.0
+    Y f64 = 0.0
+    Z f64 = 0.0
+}
+
+fn plus(a Triple, b Triple) Triple { Triple { X = a.X + b.X Y = a.Y + b.Y Z = a.Z + b.Z } }
+
+/// The way from the second place to the first.
+fn Less(a Triple, b Triple) Triple { minus(a, b) }
+
+fn minus(a Triple, b Triple) Triple { Triple { X = a.X - b.X Y = a.Y - b.Y Z = a.Z - b.Z } }
+
+fn times(a Triple, k f64) Triple { Triple { X = a.X * k Y = a.Y * k Z = a.Z * k } }
+
+/// The sum of the products of the three numbers.
+fn Dot(a Triple, b Triple) f64 { a.X * b.X + a.Y * b.Y + a.Z * b.Z }
+
+/// Turns the axes of two directions into a third one.
+fn Cross(a Triple, b Triple) Triple {
+    Triple { X = a.Y * b.Z - a.Z * b.Y Y = a.Z * b.X - a.X * b.Z Z = a.X * b.Y - a.Y * b.X }
+}
+
+/// How long a vector is.
+fn Length(a Triple) f64 { math.Sqrt(Dot(a, a)) }
+
+/// The Sun, eight planets, the Moon and Pluto come first, then sixteen asteroids.
+const heavy usize = 11
+
+const all usize = 27
+
+// No body: the one that is pulled is not in the list.
+const nobody usize = 99
+
+const theSun usize = 0
+
+const theEarth usize = 3
+
+const theMoon usize = 4
+
+/// Which effects act on a small body. Leaving one out shows how much it matters.
+struct Effects {
+    /// How strongly each of the 27 bodies pulls: 1 as measured, 0 not at all.
+    Weights [27]f64 = [1.0; 27]
+    /// The first terms of general relativity after Newton, for the Sun, the planets, the Moon and Pluto.
+    Relativity bool = true
+    /// Relativity of the Sun alone, with the Sun at rest.
+    OnlySun bool = false
+    /// The bulge of the Earth.
+    EarthShape bool = true
+    /// The next two terms of the shape of the Earth. JPL leaves them out for Apophis.
+    EarthFiner bool = false
+    /// The bulge of the Sun.
+    SunShape bool = true
+    /// Push away from the Sun at one astronomical unit, in au/day^2.
+    Outward f64 = 0.0
+    /// Push along the path at one astronomical unit, in au/day^2. This is the effect of Yarkovsky: a turning
+    /// body gives off the heat of the day in the evening.
+    Along f64 = 0.0
+}
+
+// Where the bodies are at one time.
+struct Sky {
+    Mass [27]f64 = masses()
+    Place [27]Triple = [Triple {}; 27]
+    Speed [11]Triple = [Triple {}; 11]
+    Pull [11]Triple = [Triple {}; 11]
+    /// The sum of mass over distance of the other heavy bodies, at each heavy body.
+    Depth [11]f64 = [0.0; 11]
+}
+
+fn deepen(&sky Sky) void {
+    for i in theSun..heavy { sky.Depth[i] = 0.0 }
+    for i in theSun..heavy {
+        for j in i + 1..heavy {
+            const near = 1.0 / Length(minus(sky.Place[i], sky.Place[j]))
+            sky.Depth[i] = sky.Depth[i] + sky.Mass[j] * near
+            sky.Depth[j] = sky.Depth[j] + sky.Mass[i] * near
+        }
+    }
+}
+
+// The pull of Newton of the bodies from one to another on a place.
+fn newton(sky Sky, weights [f64], skip usize, from usize, until usize, place Triple) Triple {
+    var sum = Triple {}
+    for j in from..until {
+        if j == skip continue
+        const way = minus(sky.Place[j], place)
+        const square = Dot(way, way)
+        sum = plus(sum, times(way, sky.Mass[j] * weights[j] / (square * math.Sqrt(square))))
+    }
+    sum
+}
+
+// What general relativity adds to the pull of the heavy bodies, to the first order in 1/c^2: the equations of
+// Einstein, Infeld and Hoffmann (1938) as Moyer (2003) writes them for ephemerides.
+fn einstein(sky Sky, weights [f64], skip usize, place Triple, speed Triple) Triple {
+    var near [11]f64 = [0.0; 11]
+    var depth = 0.0
+    for j in theSun..heavy {
+        if j == skip continue
+        near[j] = 1.0 / Length(minus(sky.Place[j], place))
+        depth += sky.Mass[j] * weights[j] * near[j]
+    }
+    var sum = Triple {}
+    const square = Dot(speed, speed)
+    for j in theSun..heavy {
+        if j == skip continue
+        const mass = sky.Mass[j] * weights[j]
+        const way = minus(sky.Place[j], place)
+        const other = sky.Speed[j]
+        const cube = mass * near[j] * near[j] * near[j]
+        const closing = Dot(way, other) * near[j]
+        const factor = square + 2.0 * Dot(other, other) - 4.0 * Dot(speed, other) - 4.0 * depth - sky.Depth[j] -
+            1.5 * closing * closing + 0.5 * Dot(way, sky.Pull[j])
+        sum = plus(sum, times(way, cube * factor))
+        const along = minus(times(other, 3.0), times(speed, 4.0))
+        sum = plus(sum, times(minus(speed, other), cube * Dot(way, along)))
+        sum = plus(sum, times(sky.Pull[j], 3.5 * mass * near[j]))
+    }
+    times(sum, 1.0 / (lightSpeed * lightSpeed))
+}
+
+// The same for a Sun that stands still and nothing else, as many programs do it.
+fn schwarzschild(sky Sky, place Triple, speed Triple) Triple {
+    const way = minus(place, sky.Place[theSun])
+    const going = minus(speed, sky.Speed[theSun])
+    const far = Length(way)
+    const mass = sky.Mass[theSun]
+    const sum = plus(times(way, 4.0 * mass / far - Dot(going, going)), times(going, 4.0 * Dot(way, going)))
+    times(sum, mass / (far * far * far * lightSpeed * lightSpeed))
+}
+
+// What the bulge of a turning body adds to its pull, at a place seen from its centre.
+fn bulge(mass f64, flattening f64, radius f64, pole Triple, way Triple) Triple {
+    const square = Dot(way, way)
+    const far = math.Sqrt(square)
+    const high = Dot(way, pole)
+    const factor = -1.5 * flattening * mass * radius * radius / (square * square * far)
+    plus(times(way, factor * (1.0 - 5.0 * high * high / square)), times(pole, factor * 2.0 * high))
+}
+
+// The next two terms, J3 and J4, of the shape of the Earth.
+fn finer(mass f64, pole Triple, way Triple) Triple {
+    const far = Length(way)
+    const out = times(way, 1.0 / far)
+    const s = Dot(out, pole)
+    const near = earthRadius / far
+    const pull = mass / (far * far)
+    const three = -pull * earthPear * near * near * near
+    const four = -pull * earthFourth * near * near * near * near
+    const first = plus(
+        times(pole, 7.5 * s * s - 1.5), times(out, -0.5 * (35.0 * s * s * s - 15.0 * s)))
+    const second = plus(times(pole, 17.5 * s * s * s - 7.5 * s),
+        times(out, -0.125 * (315.0 * s * s * s * s - 210.0 * s * s + 15.0)))
+    plus(times(first, three), times(second, four))
+}
+
+// The pull of the tide that the Moon raises on the Earth. The Earth turns faster than the Moon goes around, so
+// the tide runs ahead of the Moon and takes it along: the formula of Mignard (1979) with the values of Neron
+// de Surgy and Laskar (1997), a Love number of 0.305 and a delay of 638 s.
+fn tide(moon f64, time f64, way Triple, going Triple) Triple {
+    const square = Dot(way, way)
+    const spin = times(earthPole(time), 0.0000729211515)
+    const late = plus(times(way, 2.0 * Dot(way, going) / square), plus(Cross(way, spin), going))
+    const near = earthRadius * earthRadius / square
+    const factor = -3.0 * 0.305 * moon * earthRadius * near * near / (square * square)
+    times(plus(way, times(late, 638.0)), factor)
+}
+
+// The north pole of the Earth, which moves by 20 arc seconds each year (IAU 2006, without nutation).
+fn earthPole(time f64) Triple {
+    // Centuries since the year 2000.
+    const t = (7670.5 + time / 86400.0) / 36525.0
+    const second = 0.00000484813681109536
+    const x = (-0.016617 + t * (2004.191898 - t * 0.4297829)) * second
+    const y = (-0.006951 - t * (0.025896 + t * 22.4072747)) * second
+    Triple { X = x Y = y Z = math.Sqrt(1.0 - x * x - y * y) }
+}
+
+// The pole of the Sun: right ascension 286.13 degrees, declination 63.87 degrees (IAU).
+fn sunPole() Triple { Triple { X = 0.12235349347232782 Y = -0.42307208364764326 Z = 0.8977971010607901 } }
+
+/// The acceleration of a body too light to pull the others, in km/s^2.
+fn small(sky Sky, effects Effects, time f64, place Triple, speed Triple) Triple {
+    var sum = newton(sky, effects.Weights, nobody, heavy, all, place)
+    if effects.Relativity {
+        sum = plus(sum, schwarzschild(sky, place, speed) if effects.OnlySun else einstein(sky, effects.Weights, nobody, place, speed))
+    }
+    if effects.EarthShape {
+        sum = plus(sum, bulge(sky.Mass[theEarth] * effects.Weights[theEarth], earthFlattening, earthRadius, earthPole(time),
+                minus(place, sky.Place[theEarth])))
+    }
+    if effects.EarthFiner {
+        sum = plus(sum, finer(sky.Mass[theEarth], earthPole(time), minus(place, sky.Place[theEarth])))
+    }
+    const way = minus(place, sky.Place[theSun])
+    if effects.SunShape { sum = plus(sum, bulge(sky.Mass[theSun], sunFlattening, sunRadius, sunPole(), way)) }
+    if effects.Outward != 0.0 || effects.Along != 0.0 {
+        const going = minus(speed, sky.Speed[theSun])
+        const square = Dot(way, way)
+        const out = times(way, 1.0 / math.Sqrt(square))
+        const side = minus(going, times(out, Dot(going, out)))
+        const force = unitLength * unitLength / square * unitLength / (86400.0 * 86400.0)
+        sum = plus(sum, times(out, effects.Outward * force))
+        sum = plus(sum, times(side, effects.Along * force / Length(side)))
+    }
+    plus(newton(sky, effects.Weights, nobody, theSun, heavy, place), sum)
+}

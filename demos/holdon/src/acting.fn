@@ -1,0 +1,155 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// Small pieces of acting that many scenes share, so that a scene only says what somebody feels and when.
+
+/// Goes to another expression at a moment. Calls follow each other, and the eyes shut for a blink on the way, as they do in life.
+fn feel(&p Pose, next Face, when f64, now f64) void {
+    if now <= when return
+    const k = math.Smooth(when, when + 0.22, now)
+    const x = p.Face.LookX
+    const y = p.Face.LookY
+    p.Face = blendFace(p.Face, next, k)
+    // Where the eyes look belongs to the glances.
+    p.Face.LookX = x
+    p.Face.LookY = y
+    if next.Joy < 0.6 { p.Face.Lid = math.Most(p.Face.Lid, 0.85 * bump(when, when + 0.20, now)) }
+}
+
+fn curious() Face { Face { Lid = 0.0 Joy = 0.0 Brow = 0.75 Sad = 0.0 LookX = 0.0 LookY = 0.0 Mouth = 4 Wet = 0.25 Blush = 0.50 Pupil = 0.7 } }
+
+fn tender() Face { Face { Lid = 0.12 Joy = 0.18 Brow = 0.35 Sad = 0.45 LookX = 0.0 LookY = 0.0 Mouth = 0 Wet = 0.55 Blush = 0.65 Pupil = 0.8 } }
+
+fn sorry() Face { Face { Lid = 0.10 Joy = 0.0 Brow = 0.40 Sad = 0.95 LookX = 0.0 LookY = 0.0 Mouth = 2 Wet = 0.75 Blush = 0.50 Pupil = 0.4 } }
+
+fn amazed() Face { Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.1 LookX = 0.0 LookY = 0.0 Mouth = 1 Wet = 0.65 Blush = 0.75 Pupil = 1.0 } }
+
+/// Small talk: the mouth opens and shuts with the voice, and the head goes with it. The voice itself is in the score.
+fn talk(&p Pose, from f64, till f64, now f64, lively f64) void {
+    if now < from || now > till return
+    const share = math.Smooth(from, from + 0.12, now) * math.Smooth(till, till - 0.12, now)
+    const beat = math.Sine((now - from) * 16.5) * math.Sine((now - from) * 5.3 + 0.6)
+    if beat > 0.10 { p.Face.Mouth = 4 if math.Sine((now - from) * 7.1) > 0.0 else 1 }
+    p.Head.X += (0.045 * beat - 0.03) * share * lively
+    p.Head.Z += 0.075 * math.Sine((now - from) * 4.1) * share * lively
+    p.Tall += 0.018 * beat * share * lively
+    p.Lean.Z += 0.035 * math.Sine((now - from) * 3.3 + 0.7) * share * lively
+}
+
+/// Both paws go to places beside the own body, as X, Y and Z of its frame.
+fn paws(&p Pose, mine web.Rigid, left math.Vec3, right math.Vec3, share f64) void {
+    if share <= 0.0 return
+    p.GoalL = web.Apply(mine, left)
+    p.GoalR = web.Apply(mine, right)
+    p.ReachL = share
+    p.ReachR = share
+}
+
+/// The color of the light that somebody lends to a thing: his is gold, the one of the old one is the sea at night, hers a petal, and the
+/// shadow has the cold of its eyes.
+fn hisLight() math.Vec3 { at(1.9, 1.05, 0.34) }
+
+fn oldLight() math.Vec3 { at(0.45, 1.25, 1.75) }
+
+fn herLight() math.Vec3 { at(1.9, 0.62, 0.85) }
+
+fn darkLight() math.Vec3 { at(0.80, 0.90, 2.0) }
+
+/// Light that goes around a thing in the air.
+fn charm(&s web.Scene, thing math.Vec3, size f64, color math.Vec3, now f64, share f64) void {
+    if share <= 0.02 return
+    const was = s.Group
+    s.Group = 14
+    web.Blow(&s, thing, color, 0.055 * share, size * 2.3, 1, 0.0)
+    var i i32 = 0
+    while i < 15 {
+        const h = web.Hash(i, 951)
+        const turn = now * (0.8 + 0.9 * h) * (1.0 if i % 3 > 0 else -1.0) + h * 6.2832
+        const rise = math.Sine(now * (0.7 + 0.5 * web.Hash(i, 952)) + 6.2832 * web.Hash(i, 953))
+        const r = size * (1.12 + 0.50 * web.Hash(i, 954)) * math.Root(1.0 - 0.72 * rise * rise)
+        const twinkle = math.Sine(now * (2.1 + 2.0 * h) + 6.2832 * web.Hash(i, 955))
+        web.Blow(&s, math.Add(thing, at(math.Sine(turn) * r, rise * size * 1.05, math.Cosine(turn) * r)), color, share * (0.25 + 0.75 * twinkle * twinkle), 0.008 + 0.010 * web.Hash(i, 956), 1, 0.0)
+        i += 1
+    }
+    s.Group = was
+}
+
+/// Somebody lets a thing float: light goes around it, and a little of it comes from the paws that reach for it.
+fn magic(&s web.Scene, p Pose, thing math.Vec3, size f64, color math.Vec3, now f64, share f64) void {
+    if share <= 0.02 return
+    charm(&s, thing, size, color, now, share)
+    const was = s.Group
+    s.Group = 14
+    for k in [-1.0, 1.0] {
+        const reach = p.ReachL if k > 0.0 else p.ReachR
+        if reach < 0.3 { continue }
+        const from = pawAt(p, k).End
+        var i i32 = 0
+        while i < 6 {
+            const c = now * 0.9 + web.Hash(i, 961) + 0.5 * k
+            const u = c - math.Floor(c)
+            const bow = 0.09 * math.Sine(u * 3.14159)
+            const place = math.Add(math.Between(from, thing, u * 0.86), at(bow * math.Sine(now * 1.7 + f64.From(i) * 2.1), bow * (0.4 + 0.6 * web.Hash(i, 962)), bow * math.Cosine(now * 1.3 + f64.From(i) * 1.7)))
+            web.Blow(&s, place, color, 0.85 * share * reach * math.Sine(u * 3.14159), 0.007 + 0.006 * web.Hash(i, 963), 1, 0.0)
+            i += 1
+        }
+    }
+    s.Group = was
+}
+
+/// A place on the way to something that stays `gap` away from it.
+fn shyOf(from math.Vec3, to math.Vec3, gap f64) math.Vec3 {
+    const way = math.Subtract(to, from)
+    const far = math.Most(math.Length(way), 0.001)
+    math.Add(from, math.Scale(way, math.Most(0.0, far - gap) / far))
+}
+
+/// The yaw with which one looks at the other.
+fn toward(p Pose, other Pose) f64 { math.Angle(other.At.X - p.At.X, other.At.Z - p.At.Z) }
+
+/// Both paws open on the two sides of something that floats before the chest. They never touch it: that is the rule for all of them.
+fn hold_(&p Pose, place math.Vec3, wide f64, share f64) void {
+    if share <= 0.0 return
+    const side = web.Aim(web.TurnY(p.Yaw), at(wide + 0.15, 0.0, 0.0))
+    const back = math.Add(place, web.Aim(web.TurnY(p.Yaw), at(0.0, -0.05, -0.16)))
+    p.GoalL = math.Add(back, side)
+    p.GoalR = math.Subtract(back, side)
+    p.ReachL = share
+    p.ReachR = share
+}
+
+/// Trembles, because of the cold or because of fear.
+fn shiver(&p Pose, now f64, much f64) void {
+    p.Lean.Z += 0.016 * math.Sine(now * 38.0) * much
+    p.Head.Z += 0.010 * math.Sine(now * 43.0) * much
+    p.Tall -= 0.07 * much
+    p.Droop = math.Most(p.Droop, 0.60 * much)
+}
+
+/// Chews with full cheeks.
+fn chew(&p Pose, from f64, till f64, now f64) void {
+    if now < from || now > till return
+    const share = math.Smooth(from, from + 0.1, now) * math.Smooth(till, till - 0.2, now)
+    const c = math.Sine((now - from) * 17.0)
+    p.Face.Mouth = 5 if c > 0.0 else 0
+    p.Head.X += 0.030 * c * share
+    p.Tall += 0.022 * c * share
+    p.Face.Blush = math.Most(p.Face.Blush, 0.85 * share)
+}
+
+/// Steam over something warm.
+fn steam(&s web.Scene, from math.Vec3, now f64, much f64) void {
+    s.Group = 14
+    if much <= 0.0 return
+    var i i32 = 0
+    while i < 16 {
+        const c = now * 0.55 + web.Hash(i, 641)
+        const u = c - math.Floor(c)
+        const turn = web.Hash(i, 642) * 6.28 + now * 0.4
+        const r = 0.03 + 0.07 * u
+        web.Blow(&s, math.Add(from, at(math.Sine(turn + u * 3.0) * r, 0.06 + 0.42 * u, math.Cosine(turn + u * 3.0) * r)), at(0.85, 0.78, 0.68), 0.13 * much * math.Sine(u * 3.14159), 0.05 + 0.12 * u, 0, turn)
+        i += 1
+    }
+}

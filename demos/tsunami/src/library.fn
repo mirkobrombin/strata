@@ -1,0 +1,253 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+extern c fn take(size usize) *void as malloc
+
+extern c fn giveBack(block *void) void as free
+
+/// One part of an ocean with the numbers that its neighbours get, for a page or for a program in another language.
+struct Part {
+    basin Basin
+    edge *f64
+}
+
+/// Makes a part of the ocean at rest. `heights` and `near` are the bytes of the two files with the heights, `fault` is the text of the table of the
+/// rupture. `minutes` is the size of a cell. `floods` lets water climb the land and `nested` adds the finer grid. Part `which` of `parts` begins at
+/// 0. Returns null when the table cannot be read.
+extern c fn Open(heights *const u8, heightsSize usize, near *const u8, nearSize usize, fault *const u8, minutes i32, floods bool, nested bool, which i32, parts i32) *void as tsunami_open {
+    // SAFETY: The caller gives as many bytes as it says, and gives the result back to Close.
+    unsafe {
+        const table = science.ReadTable(science.CopyText(fault)) else { return null<*void>() }
+        const rupture = NewRupture($table) else { return null<*void>() }
+        const whole = science.CopyBytes(heights, heightsSize)
+        const close = science.CopyBytes(near, nearSize)
+        const plan = NewPlan(rupture, countOf(minutes), whole, close, nested, floods)
+        const shares = Shares(plan, countOf(parts))
+        const first = placeOf(shares[countOf(which)])
+        const basin = NewBasin(plan, rupture, whole, close, first, placeOf(shares[countOf(which) + 1]) - first)
+        const edge = pointerCast<*f64>(take((basin.Packed() + 1) * 8))
+        const part = Part { basin = $basin edge = edge }
+        const at = pointerCast<*Part>(take(sizeOf<Part>()))
+        moveInto(at, $part)
+        return at
+    }
+}
+
+/// Ends a part and gives its memory back.
+extern c fn Close(at *void) void as tsunami_close {
+    // SAFETY: The caller gives what Open returned, once.
+    unsafe {
+        const part = moveFrom(pointerCast<*Part>(at))
+        giveBack(pointerCast<*void>(part.edge))
+        giveBack(at)
+    }
+}
+
+/// Tells a number about a part: 0 the seconds in a step, 1 its first row, 2 its rows, 3 its columns, 4 the numbers of an edge, 5 the
+/// columns of the finer grid or 0, 6 its rows in the whole region, 7 the steps of the finer grid in one of the ocean.
+extern c fn Tell(at *void, which i32) f64 as tsunami_tell {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        return match which {
+            0: (*part).basin.Plan.Step
+            1: science.Real((*part).basin.First)
+            2: science.Real((*part).basin.Outer.Rows)
+            3: science.Real((*part).basin.Outer.Columns)
+            4: science.Real((*part).basin.Packed())
+            5: science.Real((*part).basin.Plan.Close.Columns) if (*part).basin.Plan.Nested else 0.0
+            6: science.Real((*part).basin.Plan.Close.Rows) if (*part).basin.Plan.Nested else 0.0
+            _: science.Real((*part).basin.Plan.Turns)
+        }
+    }
+}
+
+/// Where the numbers for a neighbour are. Give fills them, and Take reads them.
+extern c fn Edge(at *void) *f64 as tsunami_edge {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { return (*pointerCast<*Part>(at)).edge }
+}
+
+/// Writes what the neighbour in the north, or in the south, needs before the next step.
+extern c fn Give(at *void, north bool) void as tsunami_give {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        (*part).basin.Give(north, (*part).edge)
+    }
+}
+
+/// Takes what the neighbour in the north, or in the south, wrote.
+extern c fn Take(at *void, north bool) void as tsunami_take {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        const edge = (*part).edge
+        (*part).basin.Take(north, edge)
+    }
+}
+
+/// One step of the part.
+extern c fn Advance(at *void) void as tsunami_advance {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { (*pointerCast<*Part>(at)).basin.Advance() }
+}
+
+/// Notes the highest level and the arrival in every cell at the end of a minute.
+extern c fn Watch(at *void, minute f64) void as tsunami_watch {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { (*pointerCast<*Part>(at)).basin.Watch(minute) }
+}
+
+/// The level at a place in degrees. It is a NaN when another part has the place.
+extern c fn Level(at *void, latitude f64, longitude f64) f64 as tsunami_level {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        return (*part).basin.LevelAt(latitude, longitude) if (*part).basin.Has(latitude, longitude) else nan
+    }
+}
+
+/// Writes one number for each cell of the part, row by row from the south: 0 the level, 1 the highest level so far, 2 the minute of the
+/// arrival. Land is a NaN.
+extern c fn Field(at *void, which i32, out *f32) void as tsunami_field {
+    // SAFETY: The caller gives what Open returned and has room for all cells.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        const columns = (*part).basin.Outer.Columns
+        for row in 0..(*part).basin.Outer.Rows {
+            const first = (*part).basin.Outer.At(0, row)
+            for column in 0..columns {
+                const spot = row * columns + column
+                const value = match which {
+                    0: (*part).basin.Outer.Level[first + column] if (*part).basin.Outer.Floor[first + column] < 0.0 else nan
+                    1: (*part).basin.Highest[spot]
+                    _: (*part).basin.Arrival[spot]
+                }
+                *(out + spot) = science.Single(value)
+            }
+        }
+    }
+}
+
+fn countOf(value i32) usize {
+    const result = usize.From(value) else { panic("a count below zero") }
+    result
+}
+
+/// Changes the levels of a buoy, one for each minute, by the phase correction of METHOD.md. `minutes` is the size of a cell and `step` the seconds of a
+/// step. Returns false when a table cannot be read.
+extern c fn Correct(levels *f64, count usize, latitude f64, longitude f64, fault *const u8, speeds *const u8, minutes i32, step f64) bool as tsunami_correct {
+    // SAFETY: The caller gives as many levels as it says, and two texts with a zero at the end.
+    unsafe {
+        const table = science.ReadTable(science.CopyText(fault)) else { return false }
+        const rupture = NewRupture($table) else { return false }
+        const slowness = science.ReadTable(science.CopyText(speeds)) else { return false }
+        const center = CenterOf(rupture)
+        const way = GreatCircle(center.North, center.East, latitude, longitude)
+        const moved = Yielding(science.CopyNumbers(levels, count), way, slowness, science.Real(countOf(minutes)) / 60.0, step)
+        for i in 0..count { *(levels + i) = moved[i] }
+        return true
+    }
+}
+
+/// Compares a computed series with a record and writes 11 numbers: arrival, crest and height of the record, the same of the computed series, the error in
+/// metres and relative, the relative error of three hours, the delay, and the relative error after it. Returns false when there is no first wave.
+extern c fn Measure(computed *const f64, record *const f64, count usize, out *f64) bool as tsunami_measure {
+    // SAFETY: The caller gives as many levels as it says and has room for 11 numbers.
+    unsafe {
+        const found = Compare(science.CopyNumbers(computed, count), science.CopyNumbers(record, count)) else { return false }
+        const numbers = [found.Record.Arrival, found.Record.Crest, found.Record.Height, found.Computed.Arrival, found.Computed.Crest, found.Computed.Height, found.Error, found.Relative, found.ThreeHours, found.Delay, found.Shape]
+        for i in 0..len(numbers) { *(out + i) = numbers[i] }
+        return true
+    }
+}
+
+/// The SHA-256 of a list of numbers, as text that the caller gives back with `free`.
+extern c fn Print(numbers *const f64, count usize) *u8 as tsunami_print {
+    var print1 = science.NewFingerprint()
+    // SAFETY: The caller gives as many numbers as it says.
+    unsafe { print1.AddNumbers(science.CopyNumbers(numbers, count)) }
+    science.GiveText(print1.Text())
+}
+
+/// Draws the levels at one buoy as an SVG file: the record and two computed series, with one level for each minute from the earthquake on. `title` is a text.
+/// The last series can be null. The caller gives the text back with `free`.
+extern c fn Draw(title *const u8, name *const u8, secondName *const u8, record *const f64, computed *const f64, second *const f64, count usize, from f64, to f64, wide f64, high f64, dark bool) *u8 as tsunami_draw {
+    // SAFETY: The caller gives as many levels as it says.
+    unsafe {
+        const seen = science.CopyNumbers(record, count)
+        const mine = science.CopyNumbers(computed, count)
+        const other = science.CopyNumbers(second, 0 if isNull(second) else count)
+        var hours = science.Zeros(count)
+        var most = 0.05
+        for i in 0..count {
+            hours[i] = science.Real(i) / 60.0
+            if hours[i] >= from && hours[i] <= to {
+                for value in [seen[i], mine[i], other[i] if len(other) > 0 else 0.0] {
+                    if math.Hypot(value, 0.0) > most { most = math.Hypot(value, 0.0) }
+                }
+            }
+        }
+        var chart = science.NewChart(science.CopyText(title), wide, high, dark)
+        chart.HorizontalAxis("time after the earthquake", "h", from, to)
+        chart.VerticalAxis("level", "m", -most * 1.1, most * 1.1)
+        chart.Line("measured, NOAA", hours, seen)
+        chart.Line(science.CopyText(name), hours, mine)
+        if len(other) > 0 { chart.Line(science.CopyText(secondName), hours, other) }
+        return science.GiveText(chart.Svg())
+    }
+}
+
+/// Writes the record of a calculation. `levels` has one level for each buoy and minute, buoy after buoy, from the minute of the earthquake on.
+extern c fn Write(heights *const u8, heightsSize usize, near *const u8, nearSize usize, fault *const u8, stations *const u8, minutes i32, floods bool, nested bool, levels *const f64, count usize) *u8 as tsunami_record {
+    // SAFETY: The caller gives as many bytes and levels as it says, and two texts with a zero at the end.
+    unsafe {
+        const files = Files { Heights = science.CopyBytes(heights, heightsSize) Near = science.CopyBytes(near, nearSize) Fault = science.CopyText(fault) Stations = science.CopyText(stations) }
+        const places = science.ReadTable(files.Stations) else { return null<*u8>() }
+        const patches = science.ReadTable(files.Fault) else { return null<*u8>() }
+        const rupture = NewRupture($patches) else { return null<*u8>() }
+        const plan = NewPlan(rupture, countOf(minutes), files.Heights, files.Near, nested, floods)
+        var table = LevelTable(places, count - 1)
+        for column in 0..places.Rows {
+            for row in 0..count { table.Set(column + 1, row, *(levels + (column * count + row))) }
+        }
+        return science.GiveText(Report(files, plan, table).Text())
+    }
+}
+
+/// Writes the highest levels and the arrivals of the whole ocean as a NetCDF file, one f64 for each cell from the south-west corner on. `size` takes the
+/// length of the file. The caller gives the block back with `free`.
+extern c fn Export(minutes i32, highest *const f32, arrival *const f32, size *f64) *u8 as tsunami_netcdf {
+    const region = Pacific(countOf(minutes))
+    const count = region.Columns * region.Rows
+    var norths = science.Zeros(region.Rows)
+    var easts = science.Zeros(region.Columns)
+    for row in 0..region.Rows { norths[row] = region.South + (science.Real(row) + 0.5) * region.Size }
+    for column in 0..region.Columns { easts[column] = region.West + (science.Real(column) + 0.5) * region.Size }
+    var levels = science.Zeros(count)
+    var times = science.Zeros(count)
+    // SAFETY: The caller gives one number for each cell.
+    unsafe {
+        for i in 0..count {
+            levels[i] = f64.From(*(highest + i))
+            times[i] = f64.From(*(arrival + i))
+        }
+    }
+    var file = science.NewNetCdf("Tsunami computed with strata.tsunami")
+    file.Note("source", "strata.tsunami 0.6.0")
+    const north = file.Axis("latitude", "degrees_north", "latitude", norths)
+    const east = file.Axis("longitude", "degrees_east", "longitude", easts)
+    file.Variable("highest", "m", "highest level over the sea at rest", [north, east], levels)
+    file.Variable("arrival", "min", "time after the earthquake when the level first passes 1 cm up or down", [north, east], times)
+    const bytes = file.Bytes()
+    // SAFETY: The block has room for every byte.
+    unsafe {
+        *size = science.Real(len(bytes))
+        const block = pointerCast<*u8>(take(len(bytes) + 1))
+        for i in 0..len(bytes) { *(block + i) = bytes[i] }
+        return block
+    }
+}

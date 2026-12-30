@@ -1,0 +1,356 @@
+package strata.orbit
+
+import strata.science
+import science.math as math
+
+// Steps are whole multiples of this part of a second, so that sums of times are exact.
+const grain f64 = 0.0009765625
+
+/// How exact a step has to be. The size of a step grows with its seventh root.
+const usual f64 = 0.000000001
+
+// The powers of time in the polynomial of an acceleration.
+const order usize = 7
+
+const one usize = 1
+
+const three usize = 3
+
+// A small whole number as a number for calculations.
+fn number(value usize) f64 {
+    const small = u32.From(value) else { return 0.0 }
+    f64.From(small)
+}
+
+/// Bodies that move under a force, one step after the other.
+///
+/// The method is the one of Everhart (1985) in the form of Rein and Spiegel (2015): inside a step the
+/// acceleration is a polynomial of time through eight places of Gauss and Radau, found by repetition, and
+/// the error of the place falls with the power 15 of the step. The size of a step follows from how fast
+/// the acceleration of each body turns, as in Pham, Rein and Spiegel (2024).
+struct Motion {
+    /// Seconds since the start.
+    Time f64
+    /// Seconds of the next step. It is negative when time runs back.
+    Size f64
+    /// Three numbers for each body.
+    Place science.Numbers
+    /// Three numbers for each body.
+    Speed science.Numbers
+    /// The last step, for places inside of it.
+    Last Arc
+    /// How many steps were made.
+    Steps i64
+    /// How many times the force was asked for.
+    Calls i64
+    exact f64
+    rule Rule
+    placeRest science.Numbers
+    speedRest science.Numbers
+    parts science.Numbers
+    guess science.Numbers
+    at science.Numbers
+    going science.Numbers
+    pull science.Numbers
+}
+
+// The numbers of the method.
+struct Rule {
+    nodes [7]f64
+    apart [49]f64
+    powers [49]f64
+    placeWeights [49]f64
+    speedWeights [49]f64
+}
+
+fn newRule() Rule {
+    Rule { nodes = nodes() apart = apart() powers = powers() placeWeights = placeWeights() speedWeights = speedWeights() }
+}
+
+/// One step: where the bodies were at its start and the polynomials of their accelerations.
+struct Arc {
+    /// Seconds since the start.
+    Time f64
+    /// Seconds.
+    Size f64
+    /// For each number of the place: place, speed, acceleration and seven powers.
+    Terms science.Numbers
+}
+
+/// Starts bodies at a place and a speed.
+fn NewMotion(places [f64], speeds [f64], size f64, exact f64) Motion {
+    const count = len(places)
+    var place = science.Zeros(0)
+    var speed = science.Zeros(0)
+    for value in places { place.Push(value) }
+    for value in speeds { speed.Push(value) }
+    Motion {
+        Time = 0.0
+        Size = size
+        Place = place
+        Speed = speed
+        Last = Arc { Time = 0.0 Size = 0.0 Terms = science.Zeros(count * 10) }
+        Steps = 0
+        Calls = 0
+        exact = exact
+        rule = newRule()
+        placeRest = science.Zeros(count)
+        speedRest = science.Zeros(count)
+        parts = science.Zeros(count * 7)
+        guess = science.Zeros(count * 7)
+        at = science.Zeros(count)
+        going = science.Zeros(count)
+        pull = science.Zeros(count)
+    }
+}
+
+fn whole(value f64) f64 {
+    const far = 6755399441055744.0
+    (value + far) - far
+}
+
+fn size(value f64) f64 { -value if value < 0.0 else value }
+
+methods Motion {
+    /// Makes one step that does not go past a time. The force writes an acceleration for each number.
+    fn Step(&self, until f64, force fn(f64, [f64], [f64], &[f64]) void) void {
+        const count = len(self.Place)
+        const left = until - self.Time
+        if left == 0.0 return
+        var step = left if size(self.Size) > size(left) else self.Size
+        if self.Steps > 0 { self.foresee(step / self.Last.Size, count) }
+        var pull = replace self.pull with science.Zeros(0)
+        force(self.Time, self.Place, self.Speed, &pull)
+        self.pull = pull
+        self.Calls += 1
+        for i in 0..count {
+            self.Last.Terms[i * 10] = self.Place[i]
+            self.Last.Terms[i * 10 + 1] = self.Speed[i]
+            self.Last.Terms[i * 10 + 2] = self.pull[i]
+        }
+        while true {
+            self.settle(step, force)
+            const next = step * self.stretch()
+            // A step that was much too long is made again.
+            if size(next) >= size(step) * 0.25 || size(step) <= grain * 4.0 {
+                self.finish(step, next)
+                return
+            }
+            self.rescale(next / step, count)
+            step = whole(next / grain) * grain
+        }
+    }
+
+    // Finds the polynomial of the acceleration in a step.
+    fn settle(&self, step f64, force fn(f64, [f64], [f64], &[f64]) void) void {
+        const count = len(self.Place)
+        var slopes [7]f64 = [0.0; 7]
+        var before = 2.0
+        var pull = replace self.pull with science.Zeros(0)
+        for turn in 0..12 {
+            var moved = 0.0
+            var most = 0.0
+            for n in 0..order {
+                const h = self.rule.nodes[n]
+                for i in 0..count {
+                    const t = i * 10
+                    var far = 0.0
+                    var fast = 0.0
+                    for back in 0..order {
+                        const k = order - 1 - back
+                        const b = self.Last.Terms[t + 3 + k]
+                        far += self.rule.placeWeights[n * 7 + k] * b
+                        fast += self.rule.speedWeights[n * 7 + k] * b
+                    }
+                    const a = self.Last.Terms[t + 2]
+                    const v = self.Last.Terms[t + 1]
+                    self.at[i] = self.Last.Terms[t] + (h * step * v + step * step * (h * h * 0.5 * a + far) - self.placeRest[i])
+                    self.going[i] = v + (step * (h * a + fast) - self.speedRest[i])
+                }
+                force(self.Time + h * step, self.at, self.going, &pull)
+                self.Calls += 1
+                for i in 0..count {
+                    const t = i * 10
+                    // The differences of lower order do not change here, since their nodes are settled.
+                    var slope = (pull[i] - self.Last.Terms[t + 2]) * self.rule.apart[n * 7]
+                    for k in 0..n { slope = (slope - self.parts[i * 7 + k]) * self.rule.apart[n * 7 + k + 1] }
+                    const change = slope - self.parts[i * 7 + n]
+                    self.parts[i * 7 + n] = slope
+                    for k in 0..n + 1 { self.Last.Terms[t + 3 + k] = self.Last.Terms[t + 3 + k] + change * self.rule.powers[n * 7 + k] }
+                    if n == order - 1 {
+                        if size(change) > moved { moved = size(change) }
+                        if size(pull[i]) > most { most = size(pull[i]) }
+                    }
+                }
+            }
+            const error = moved / most if most > 0.0 else 0.0
+            if error < 0.0000000000000001 || (turn > 1 && error >= before) { break }
+            before = error
+        }
+        self.pull = pull
+    }
+
+    // How much longer the next step can be than the one just settled.
+    fn stretch(self) f64 {
+        const bodies = len(self.Place) / 3
+        var least = 1.0e300
+        for body in 0..bodies {
+            var pull = 0.0
+            var turn = 0.0
+            var bend = 0.0
+            for axis in 0..three {
+                const t = (body * 3 + axis) * 10
+                var a = self.Last.Terms[t + 2]
+                var b = 0.0
+                var c = 0.0
+                for k in one..order + 1 {
+                    const term = self.Last.Terms[t + 2 + k]
+                    const n = number(k)
+                    a += term
+                    b += n * term
+                    c += n * (n - 1.0) * term
+                }
+                pull += a * a
+                turn += b * b
+                bend += c * c
+            }
+            const under = turn + math.Sqrt(bend * pull)
+            if under > 0.0 && 2.0 * pull / under < least { least = 2.0 * pull / under }
+        }
+        const most = math.Sqrt(least) * seventhRoot(self.exact * 5040.0)
+        4.0 if most > 4.0 else most
+    }
+
+    // Moves the bodies to the end of a settled step and guesses the polynomial of the next one.
+    fn finish(&self, step f64, next f64) void {
+        const count = len(self.Place)
+        self.Last.Time = self.Time
+        self.Last.Size = step
+        for i in 0..count {
+            const t = i * 10
+            var far = 0.0
+            var fast = 0.0
+            for back in 0..order {
+                const k = order - 1 - back
+                const n = number(k)
+                const b = self.Last.Terms[t + 3 + k]
+                far += b / ((n + 2.0) * (n + 3.0))
+                fast += b / (n + 2.0)
+            }
+            const a = self.Last.Terms[t + 2]
+            const v = self.Last.Terms[t + 1]
+            // The part of each sum that does not fit is kept for the next one.
+            const way = step * v + step * step * (0.5 * a + far) - self.placeRest[i]
+            const place = self.Place[i] + way
+            self.placeRest[i] = (place - self.Place[i]) - way
+            self.Place[i] = place
+            const gain = step * (a + fast) - self.speedRest[i]
+            const speed = self.Speed[i] + gain
+            self.speedRest[i] = (speed - self.Speed[i]) - gain
+            self.Speed[i] = speed
+        }
+        self.Time = self.Time + step
+        self.Steps += 1
+        const rounded = whole(next / grain) * grain
+        self.Size = rounded if rounded != 0.0 else (grain if step > 0.0 else -grain)
+    }
+
+    // Moves the polynomials to a step that starts at the same time and has another length.
+    fn rescale(&self, ratio f64, count usize) void {
+        for i in 0..count {
+            var power = ratio
+            for k in 0..order {
+                const place = i * 10 + 3 + k
+                self.Last.Terms[place] = self.Last.Terms[place] * power
+                self.guess[i * 7 + k] = self.Last.Terms[place]
+                power = power * ratio
+            }
+            self.divide(i)
+        }
+    }
+
+    // Carries the polynomials of the last step on into the next one, and corrects them by as much as the
+    // same guess was wrong the last time.
+    fn foresee(&self, ratio f64, count usize) void {
+        for i in 0..count {
+            var wrong [7]f64 = [0.0; 7]
+            for k in 0..order {
+                if self.Steps > 1 { wrong[k] = self.Last.Terms[i * 10 + 3 + k] - self.guess[i * 7 + k] }
+            }
+            var power = ratio
+            for k in 0..order {
+                // The same polynomial, counted from the end of the last step.
+                var sum = 0.0
+                var ways = 1.0
+                for j in k..order {
+                    sum += ways * self.Last.Terms[i * 10 + 3 + j]
+                    ways = ways * number(j + 2) / number(j + 1 - k)
+                }
+                self.guess[i * 7 + k] = sum * power
+                self.Last.Terms[i * 10 + 3 + k] = sum * power + wrong[k]
+                power = power * ratio
+            }
+            self.divide(i)
+        }
+    }
+
+    // Finds the differences that belong to the seven powers of a number.
+    fn divide(&self, i usize) void {
+        for back in 0..order {
+            const n = order - 1 - back
+            var part = self.Last.Terms[i * 10 + 3 + n]
+            for m in n + 1..order { part -= self.parts[i * 7 + m] * self.rule.powers[m * 7 + n] }
+            self.parts[i * 7 + n] = part
+        }
+    }
+}
+
+// The seventh root of a number from 0 to 1, by the rule of Newton. Only products and quotients are used, so
+// it is the same on every machine.
+fn seventhRoot(value f64) f64 {
+    var root = 1.0
+    for turn in 0..40 {
+        const square = root * root
+        root += (value / (square * square * square) - root) / 7.0
+    }
+    root
+}
+
+methods Arc {
+    /// One number of a place at a time inside the step.
+    fn PlaceAt(self, i usize, time f64) f64 {
+        const h = (time - self.Time) / self.Size
+        const t = i * 10
+        var far = 0.0
+        for back in 0..order {
+            const k = order - 1 - back
+            const n = number(k)
+            far = far * h + self.Terms[t + 3 + k] / ((n + 2.0) * (n + 3.0))
+        }
+        const way = h * self.Size
+        self.Terms[t] + way * (self.Terms[t + 1] + way * (0.5 * self.Terms[t + 2] + h * far))
+    }
+
+    /// One number of a speed at a time inside the step.
+    fn SpeedAt(self, i usize, time f64) f64 {
+        const h = (time - self.Time) / self.Size
+        const t = i * 10
+        var fast = 0.0
+        for back in 0..order {
+            const k = order - 1 - back
+            fast = fast * h + self.Terms[t + 3 + k] / (number(k) + 2.0)
+        }
+        self.Terms[t + 1] + h * self.Size * (self.Terms[t + 2] + h * fast)
+    }
+
+    /// One number of an acceleration at a time inside the step.
+    fn PullAt(self, i usize, time f64) f64 {
+        const h = (time - self.Time) / self.Size
+        var pull = 0.0
+        for back in 0..order {
+            const k = order - 1 - back
+            pull = (pull + self.Terms[i * 10 + 3 + k]) * h
+        }
+        self.Terms[i * 10 + 2] + pull
+    }
+}

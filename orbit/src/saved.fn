@@ -1,0 +1,187 @@
+package strata.orbit
+
+import strata.science
+
+/// A list of numbers that is read from the front. Reading past its end gives 0 and leaves Good false.
+struct Reader {
+    Good bool = true
+    numbers science.Numbers
+    at usize
+}
+
+fn NewReader($numbers science.Numbers) Reader { Reader { numbers = $numbers at = 0 } }
+
+methods Reader {
+    /// The next number.
+    fn Next(&self) f64 {
+        if self.at == len(self.numbers) {
+            self.Good = false
+            return 0.0
+        }
+        self.at += 1
+        self.numbers[self.at - 1]
+    }
+
+    /// The next number as a count. It cannot be larger than what the list still has.
+    fn Count(&self) usize {
+        const wanted = self.Next()
+        if !(wanted >= 0.0) || wanted > science.Real(len(self.numbers) - self.at) || wanted != science.Floor(wanted) {
+            self.Good = false
+            return 0
+        }
+        // The list is shorter than 2 to the power of 31.
+        var count usize = 0
+        var bit usize = 1073741824
+        while bit > 0 {
+            if science.Real(count + bit) <= wanted { count += bit }
+            bit = bit / 2
+        }
+        count
+    }
+
+    /// Whether every number was read and none was missing.
+    fn Ended(self) bool { self.Good && self.at == len(self.numbers) }
+}
+
+/// Numbers as a file with one of them in each line.
+fn SavedText($numbers science.Numbers) String {
+    var table = science.NewTable("saved_numbers", 0)
+    table.Notes = "Steps of paths in km and seconds since 1 January 2021 (TDB), axes of the ICRF, for ReadCourse of strata.orbit\nData: NASA/JPL Horizons, 1 January 2021, DE441"
+    table.Rows = len(numbers)
+    table.Numbers = $numbers
+    table.Text()
+}
+
+fn rounded(value f64, part f64) f64 { science.Floor(value * part + 0.5) / part }
+
+methods Course {
+    /// Writes the steps that cover a span of time for the first bodies of the course. A course that is read from these numbers gives
+    /// the same places there, digit for digit. Before that span it gets `before` steps of `size` seconds from places in whole
+    /// km, which are good enough for a line in a picture.
+    fn Save(self, from f64, until f64, bodies usize, before usize, size f64, &out science.Numbers) void {
+        var first usize = 0
+        while first + 1 < self.Steps && self.starts[first + 1] <= from { first += 1 }
+        var last = first
+        while last + 1 < self.Steps && self.starts[last + 1] <= until { last += 1 }
+        out.Push(science.Real(bodies))
+        out.Push(science.Real(before))
+        out.Push(size)
+        for i in 0..before {
+            const time = self.starts[first] - size * science.Real(before - i)
+            for body in theSun..bodies {
+                const place = self.PlaceAt(body, time)
+                const speed = self.SpeedAt(body, time)
+                for value in [place.X, place.Y, place.Z] { out.Push(rounded(value, 1.0)) }
+                for value in [speed.X, speed.Y, speed.Z] { out.Push(rounded(value, 10000.0)) }
+            }
+        }
+        out.Push(science.Real(last + 1 - first))
+        for step in first..last + 1 {
+            out.Push(self.starts[step])
+            out.Push(self.sizes[step])
+            for k in 0..rows {
+                for i in 0..bodies * three { out.Push(self.terms[(step * rows + k) * self.across + i]) }
+            }
+        }
+    }
+}
+
+/// Reads a course that Save wrote. It is empty when the numbers are something else.
+fn ReadCourse(&from Reader) Option<Course> {
+    const bodies = from.Count()
+    const before = from.Count()
+    const size = from.Next()
+    var nodes = science.Zeros(0)
+    for i in 0..before * bodies * 6 { nodes.Push(from.Next()) }
+    const steps = from.Count()
+    if !from.Good || bodies == 0 || steps == 0 return .None
+    var exact = NewCourse(bodies, false)
+    for step in 0..steps {
+        exact.starts.Push(from.Next())
+        exact.sizes.Push(from.Next())
+        for i in 0..rows * exact.across { exact.terms.Push(from.Next()) }
+    }
+    if !from.Good return .None
+    exact.Steps = steps
+    if before == 0 return .Some(exact)
+    // The last of the rough steps ends where the first exact one begins.
+    for body in theSun..bodies {
+        const place = exact.PlaceAt(body, exact.starts[0])
+        const speed = exact.SpeedAt(body, exact.starts[0])
+        for value in [place.X, place.Y, place.Z, speed.X, speed.Y, speed.Z] { nodes.Push(value) }
+    }
+    var course = NewCourse(bodies, false)
+    for i in 0..before {
+        course.starts.Push(exact.starts[0] - size * science.Real(before - i))
+        course.sizes.Push(size)
+        for k in 0..rows {
+            for body in theSun..bodies {
+                for axis in 0..three {
+                    const at = (i * bodies + body) * 6 + axis
+                    course.terms.Push(bend(nodes[at], nodes[at + three], nodes[at + bodies * 6], nodes[at + bodies * 6 + three], size, k))
+                }
+            }
+        }
+    }
+    for value in exact.starts { course.starts.Push(value) }
+    for value in exact.sizes { course.sizes.Push(value) }
+    for value in exact.terms { course.terms.Push(value) }
+    course.Steps = before + steps
+    .Some(course)
+}
+
+// One term of the cubic curve through two places with the speeds there.
+fn bend(from f64, fast f64, to f64, faster f64, size f64, k usize) f64 {
+    const way = (to - from) / size
+    if k == 0 return from
+    if k == 1 return fast
+    if k == 2 return 2.0 * (3.0 * way - 2.0 * fast - faster) / size
+    if k == 3 return (fast + faster - 2.0 * way) / size
+    0.0
+}
+
+methods Heavens {
+    /// Writes what is needed to see the first bodies in a span of time.
+    fn Save(self, from f64, until f64, bodies usize, before usize, size f64, &out science.Numbers) void { self.Paths.Save(from, until, bodies, before, size, &out) }
+}
+
+/// Reads paths that Save wrote. They can be looked at, and there is nothing to extend.
+fn ReadHeavens(&from Reader) Option<Heavens> {
+    const paths = ReadCourse(&from) else { return .None }
+    var heavens = Begin(Usual(), Laws {}, 1.0, false)
+    heavens.Until = paths.starts[paths.Steps - 1] + paths.sizes[paths.Steps - 1]
+    heavens.Paths = paths
+    .Some(heavens)
+}
+
+methods Flight {
+    /// Writes the flight between two times, with rough paths of 696 days before, as long as Mars needs for one turn.
+    fn Save(self, from f64, until f64) science.Numbers {
+        var out = science.Zeros(0)
+        const eightDays = 691200.0
+        self.Sky.Save(from, until, 6, 87, eightDays, &out)
+        self.Way.Save(from, until, 1, 41, eightDays, &out)
+        for value in [self.Body.Time, self.Best.Time, self.Best.Distance, self.Best.Speed] { out.Push(value) }
+        for value in self.Body.State() { out.Push(value) }
+        out
+    }
+}
+
+/// Reads a flight that Save wrote. Its record is only right in the flight that was calculated.
+fn ReadFlight($numbers science.Numbers) Option<Flight> {
+    var from = NewReader($numbers)
+    const sky = ReadHeavens(&from) else { return .None }
+    const way = ReadCourse(&from) else { return .None }
+    var flight = NewFlight(1.0)
+    const until = from.Next()
+    flight.Best.Time = from.Next()
+    flight.Best.Distance = from.Next()
+    flight.Best.Speed = from.Next()
+    var state [6]f64 = [0.0; 6]
+    for i in 0..len(state) { state[i] = from.Next() }
+    if !from.Ended() return .None
+    flight.Sky = sky
+    flight.Way = way
+    flight.Body = NewBody(until, state, 1.0, 1.0)
+    .Some(flight)
+}

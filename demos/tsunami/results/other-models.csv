@@ -1,0 +1,35 @@
+# Errors of other programs in the two comparisons of this folder.
+# island: runup around the conical island, table 1-10 of "Proceedings and Results of the 2011 NTHMP Model Benchmarking Workshop", NOAA, 2012.
+#   rms: root mean square of the difference, over the range or the maximum of the measured values. max: difference of the highest runup, over the measured one.
+# buoy: root mean square of the difference over that of the record in two hours, from table 2 of MacInnes, Gusman, LeVeque and Tanioka, 2013,
+#   "Comparison of earthquake source models for the 2011 Tohoku event using tsunami simulations and near-field observations".
+#   Program GeoClaw, simulation 2: finite fault of the USGS of 2011 (Hayes). rms: as computed. shifted: after the best shift in time.
+comparison,program,case,rms,max,shifted
+island,ALASKA,a,0.17,0.25,
+island,ALASKA,b,0.25,0.02,
+island,ALASKA,c,0.08,0.03,
+island,ATFM,a,0.13,0.02,
+island,ATFM,b,0.22,0.08,
+island,ATFM,c,0.15,0.03,
+island,BOSZ,a,0.17,0.0,
+island,BOSZ,b,0.13,0.07,
+island,BOSZ,c,0.05,0.06,
+island,FUNWAVE,a,0.17,0.02,
+island,FUNWAVE,b,0.16,0.1,
+island,FUNWAVE,c,0.1,0.03,
+island,GEOCLAW,a,0.24,0.09,
+island,GEOCLAW,b,0.24,0.02,
+island,GEOCLAW,c,0.17,0.03,
+island,MOST,a,0.14,0.01,
+island,MOST,b,0.13,0.02,
+island,MOST,c,0.11,0.11,
+island,NEOWAVE,a,0.24,0.11,
+island,NEOWAVE,b,0.18,0.04,
+island,NEOWAVE,c,0.11,0.09,
+island,SELFE,a,0.14,0.04,
+island,SELFE,b,0.11,0.04,
+island,SELFE,c,0.1,0.02,
+buoy,GeoClaw,21401,0.87,,0.63
+buoy,GeoClaw,21413,0.75,,0.49
+buoy,GeoClaw,21418,0.89,,0.61
+buoy,GeoClaw,21419,0.81,,0.63

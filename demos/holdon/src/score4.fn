@@ -1,0 +1,515 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The music and every sound of the fourth episode. The lullaby loses one player with every lantern, until there is only the voice of the old one.
+
+fn fourth_() void {
+    const o = Opens(4)
+    lairSounds(o)
+    fleetSounds(o + 96.0)
+    lanternSounds(o + 142.0)
+    attackSounds(o + 189.4)
+    lamentSounds(o + 271.4)
+    meetingSounds(o + 367.4)
+    homeSounds(o + 475.4)
+    endSounds(o + 487.4)
+}
+
+/// What lives in the wall: three low notes that lie too near to each other.
+fn dreadChord(when f64, long f64, loud f64) void {
+    slow(2, when, 31.0, 0.12 * loud, long, 0.0, 1.4)
+    slow(2, when + 0.3, 32.0, 0.075 * loud, long, -0.3, 1.8)
+    slow(7, when + 0.4, 49.0, 0.060 * loud, long, 0.3, 2.0)
+    slow(7, when + 0.8, 55.0, 0.045 * loud, long, -0.3, 2.0)
+}
+
+fn lairSounds(o f64) void {
+    storm(o, o + 95.0, 0.20)
+    var n i32 = 0
+    while n < 26 {
+        hit(86, o + 1.6 + 3.6 * f64.From(n) + 1.5 * web.Hash(n, 1201), 0.040, web.Hash(n, 1202) * 1.6 - 0.8, 0.7 + 0.5 * web.Hash(n, 1203), 0.92)
+        n += 1
+    }
+    // The eyes look down, shut, and open wider.
+    dreadChord(o + 0.6, 7.5, 0.9)
+    hit(32, o + 2.75, 0.45, 0.0, 0.8, 0.6)
+    heartbeat(o + 1.2, 6, 0.95, 0.12, 0.02)
+    slow(8, o + 4.6, 68.0, 0.05, 1.6, 0.3, 0.2)
+    // It comes out of the wall.
+    mark(57, o + 6.8, 0.75, 0.2, 0.70, 7.0, 0.55, 1.4)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { hit(66, o + 7.0 + 1.05 * k, 0.12 + 0.03 * k, 0.2, 1.5 + 0.1 * k, 0.55) }
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+        slow(2, o + 6.6 + 1.0 * k, 36.0 + k, 0.050 + 0.010 * k, 1.6, -0.2, 0.5)
+        hit(31, o + 7.1 + 1.0 * k, 0.12 + 0.04 * k, -0.2, 0.75, 0.4)
+    }
+    hit(58, o + 11.8, 0.70, 0.1, 0.62, 0.45)
+    slow(5, o + 12.0, 38.0, 0.16, 2.8, 0.2, 0.3)
+    slow(5, o + 12.0, 44.0, 0.12, 2.8, -0.2, 0.3)
+    hit(49, o + 9.4, 0.16, -0.3, 1.1, 0.25)
+    // The petal floats to it, and the little tune of the petal goes out of tune.
+    const petal = [76.0, 72.0, 69.0, 71.0, 68.0, 64.0, 65.0, 60.0, 59.0]
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] { note(1, o + 16.8 + 0.72 * k + 0.05 * k * k, petal[web.Place(k)], 0.075 - 0.004 * k, 0.0, 0.3 - 0.06 * k) }
+    dreadChord(o + 15.0, 11.0, 0.55)
+    hit(47, o + 17.4, 0.12, -0.3, 1.0, 0.3)
+    // It turns grey, and then it is dust.
+    hit(61, o + 22.2, 0.12, 0.0, 0.7, 0.4)
+    mark(64, o + 25.4, 0.13, 0.0, 0.8, 2.0, 0.35, 0.2)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] { note(3, o + 25.6 + 0.13 * k, 88.0 - 3.0 * k, 0.05 - 0.004 * k, 0.0, 0.1 * k - 0.3) }
+    // The shadow leaps too late.
+    hit(59, o + 27.5, 0.45, -0.2, 1.3, 0.2)
+    hit(33, o + 28.3, 0.55, 0.0, 0.8, 0.2)
+    slow(6, o + 29.3, 57.0, 0.10, 1.6, 0.0, 0.3)
+    slow(6, o + 30.8, 56.0, 0.09, 1.6, 0.0, 0.2)
+    slow(6, o + 32.3, 52.0, 0.085, 2.6, 0.0, 0.2)
+    slow(13, o + 30.4, 50.0, 0.22, 2.0, -0.2, 0.3)
+    // It is threatened from above.
+    dreadChord(o + 33.8, 6.8, 1.1)
+    hit(58, o + 36.4, 0.95, 0.0, 0.52, 0.35)
+    hit(32, o + 36.5, 0.75, 0.0, 0.75, 0.4)
+    slow(5, o + 36.5, 37.0, 0.17, 3.0, 0.0, 0.2)
+    mark(59, o + 38.2, 0.20, -0.3, 0.8, 0.0, 0.2, 0.2)
+    // She trembles. Then she has had enough.
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] { note(8, o + 41.0 + 0.16 * k, 69.0, 0.040 + 0.004 * k, 0.12, 0.2) }
+    hit(54, o + 41.2, 0.15, 0.1, 1.2, 0.25)
+    stomp(o + 43.0, 0.36, 0, 5, 0.16, 0.9, 0.25)
+    hit(60, o + 43.2, 0.25, 0.1, 1.4, 0.2)
+    hit(49, o + 44.8, 0.36, 0.1, 1.25, 0.18)
+    for k in [1.1, 2.2, 3.3] {
+        hit(55, o + 46.8 + k, 0.62, 0.1, 0.8, 0.2)
+        hit(35, o + 46.8 + k, 0.16, 0.1, 1.5, 0.5)
+        hit(39, o + 46.5 + k, 0.32, 0.1, 1.15, 0.15)
+    }
+    // It comes down to her.
+    hit(32, o + 51.0, 0.65, 0.0, 0.7, 0.5)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        slow(2, o + 52.4 + 0.75 * k, 33.0 + k, 0.09 + 0.012 * k, 1.4, 0.0, 0.3)
+        hit(30, o + 52.6 + 0.75 * k, 0.16 + 0.05 * k, 0.0, 0.85, 0.4)
+    }
+    hit(58, o + 55.8, 1.15, 0.0, 0.45, 0.30)
+    hit(66, o + 55.9, 0.50, 0.0, 1.2, 0.4)
+    slow(5, o + 55.9, 31.0, 0.20, 3.2, 0.0, 0.1)
+    slow(5, o + 55.9, 43.0, 0.14, 3.0, 0.3, 0.1)
+    slow(7, o + 55.9, 54.0, 0.09, 3.0, -0.3, 0.1)
+    hit(48, o + 56.4, 0.36, 0.1, 1.2, 0.2)
+    sobs(o + 58.2, o + 65.8, 1.1, 0.10, 0.1, 1.15)
+    // The shadow takes one step, and stops.
+    heartbeat(o + 60.6, 5, 0.95, 0.24, 0.0)
+    slow(13, o + 62.6, 47.0, 0.20, 1.8, -0.3, 0.2)
+    slow(2, o + 60.6, 38.0, 0.050, 5.6, 0.0, 1.2)
+    slow(2, o + 62.4, 41.0, 0.040, 3.8, 0.2, 0.8)
+    // Three notes are the order. Then it goes back into its wall.
+    for k in [0.0, 1.0, 2.0] {
+        slow(5, o + 67.0 + 0.8 * k, [43.0, 38.0, 32.0][web.Place(k)], 0.16, 0.9 + 0.8 * k, 0.0, 0.06)
+        hit(30, o + 67.0 + 0.8 * k, 0.40, 0.0, 0.8, 0.4)
+    }
+    mark(57, o + 70.4, 0.55, 0.2, 0.60, 6.4, 0.70, 0.8)
+    dreadChord(o + 69.4, 8.0, 0.55)
+    hit(32, o + 76.6, 0.40, 0.0, 0.7, 0.75)
+    // She wakes up, and still thinks of the other one first.
+    lull(6, o + 80.0, 0.74, 0, 2, true, 0.0, 0.070, 0.1)
+    slow(2, o + 79.4, 43.0, 0.036, 5.6, 0.0, 1.8)
+    hit(53, o + 79.0, 0.15, 0.1, 1.1, 0.25)
+    hit(41, o + 81.6, 0.15, 0.1, 1.0, 0.2)
+    hit(44, o + 83.4, 0.17, 0.1, 1.05, 0.2)
+    hit(74, o + 83.8, 0.06, 0.2, 1.0, 0.4)
+    // It snaps at her.
+    hit(58, o + 86.35, 0.62, 0.1, 1.35, 0.20)
+    note(8, o + 86.35, 46.0, 0.30, 0.5, 0.0)
+    note(8, o + 86.35, 52.0, 0.24, 0.5, 0.2)
+    hit(33, o + 86.4, 0.60, 0.0, 0.9, 0.2)
+    hit(47, o + 86.6, 0.26, 0.1, 1.3, 0.15)
+    // It goes to the other side, where it does not have to look at her.
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { note(8, o + 89.2 + 0.52 * k, [45.0, 44.0, 43.0, 41.0, 40.0, 38.0][web.Place(k)], 0.12 - 0.010 * k, 0.4, -0.1 * k) }
+    slow(6, o + 90.6, 62.0, 0.060, 1.5, 0.1, 0.4)
+    slow(6, o + 92.2, 58.0, 0.060, 3.4, 0.1, 0.3)
+    slow(2, o + 90.4, 43.0, 0.040, 5.0, 0.0, 1.4)
+    hit(54, o + 92.6, 0.12, 0.1, 1.05, 0.3)
+}
+
+fn fleetSounds(o f64) void {
+    seaBed(o - 0.6, o + 47.0, 0.70)
+    // Wide and warm: the whole fleet knows the tune, and here it is not sad.
+    const beat = 0.80
+    lullPads(o + 1.0, beat, 0, 8, false, 0.017, 0.6, true)
+    lullHarp(o + 1.0, beat, 0, 8, false, 0.025, 0.0)
+    lull(5, o + 1.0, beat, 0, 4, false, -12.0, 0.024, 0.2)
+    lull(11, o + 1.0, beat, 4, 8, false, 0.0, 0.017, -0.3)
+    // They sing on the boats, each in another place.
+    lull(14, o + 13.2 + 0.4, beat, 5, 8, false, -12.0, 0.102, -0.15)
+    lull(9, o + 13.2 + 6.4, beat, 7, 8, false, 0.0, 0.034, 0.2)
+    const two = o + 21.6
+    lullPads(two, beat, 0, 8, false, 0.019, 0.8, true)
+    lullHarp(two, beat, 0, 8, false, 0.024, 0.0)
+    lull(14, two, beat, 0, 4, false, -12.0, 0.068, -0.4)
+    lull(9, two + 0.02, beat, 0, 4, false, 0.0, 0.025, 0.3)
+    lull(10, two + 0.03, beat, 0, 4, false, 0.0, 0.020, 0.6)
+    lull(7, two, beat, 0, 4, false, -12.0, 0.019, 0.0)
+    // He looks at the one light.
+    lull(4, two, beat, 4, 8, false, 0.0, 0.025, 0.2)
+    lull(2, two, beat, 4, 8, false, 0.0, 0.015, 0.0)
+    hit(43, o + 22.8, 0.14, 0.2, 0.9, 0.3)
+    hit(92, o + 9.0 + 13.0, 0.16, -0.1, 1.0, 0.16)
+    slow(5, two + beat * 21.0, 43.0, 0.07, 3.4, 0.2, 0.5)
+}
+
+fn lanternSounds(o f64) void {
+    seaBed(o - 0.8, o + 48.0, 0.60)
+    // Every time a lantern dies, somebody is missing in the tune: first the harp, then the accordion, the horns, the strings, the choir.
+    const beat = 0.82
+    lull(7, o + 0.2, beat, 0, 3, false, -12.0, 0.050, 0.0)
+    lullPads(o + 0.2, beat, 0, 4, false, 0.045, 0.2, false)
+    lullHarp(o + 0.2, beat, 0, 2, false, 0.070, 0.0)
+    lull(11, o + 0.2, beat, 0, 3, false, 0.0, 0.045, -0.3)
+    lull(9, o + 0.2, beat, 0, 5, false, 0.0, 0.060, 0.3)
+    for t in [4.5, 7.3, 14.2, 14.7] {
+        hit(59, o + t, 0.15, -0.3, 1.5, 0.35)
+        note(12, o + t, 79.0, 0.030, 0.0, -0.4)
+    }
+    lull(6, o + 0.2 + beat * 12.0, beat, 4, 5, true, 0.0, 0.055, 0.1)
+    hit(94, o + 11.0, 0.20, 0.1, 0.92, 0.2)
+    hit(47, o + 14.4, 0.18, 0.1, 0.8, 0.2)
+    // Something very large goes by below. One hears it with the stomach.
+    const under = o + 17.0
+    slow(2, under, 31.0, 0.13, 9.0, 0.0, 3.0)
+    slow(2, under + 1.0, 30.0, 0.09, 9.0, 0.2, 3.0)
+    mark(57, under + 2.2, 0.60, -0.4, 0.45, 9.0, 0.60, 2.5)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] { hit(59, under + 2.0 + 0.95 * k, 0.12, 0.7 - 0.2 * k, 1.35 - 0.04 * k, 0.5) }
+    slow(7, under + 5.0, 54.0, 0.045, 6.0, 0.0, 2.5)
+    lull(1, under + 1.0, 1.1, 0, 2, true, 0.0, 0.030, 0.4)
+    // Be quiet.
+    const quiet = o + 29.0
+    slow(6, quiet + 0.4, 74.0, 0.030, 5.0, 0.2, 1.4)
+    hit(81, quiet + 1.0, 0.13, 0.3, 0.60, 0.25)
+    hit(81, quiet + 2.6, 0.13, -0.4, 0.55, 0.30)
+    elder(quiet + 3.5, 3, 0.14, -0.1)
+    hit(59, quiet + 6.6, 0.24, 0.0, 1.35, 0.25)
+    hit(47, quiet + 7.0, 0.20, 0.0, 1.05, 0.15)
+    heartbeat(quiet + 7.2, 4, 0.72, 0.16, 0.03)
+    // Two eyes open below the boat.
+    const deep = o + 39.0
+    slow(2, deep, 29.0, 0.15, 8.3, 0.0, 2.6)
+    slow(7, deep + 1.6, 49.0, 0.080, 6.6, -0.2, 1.6)
+    slow(7, deep + 1.9, 50.0, 0.070, 6.3, 0.2, 1.6)
+    slow(7, deep + 2.2, 56.0, 0.060, 6.0, 0.0, 1.6)
+    mark(57, deep + 2.0, 0.95, 0.0, 0.42, 6.4, 0.45, 1.2)
+    hit(32, deep + 5.65, 0.60, 0.0, 0.7, 0.4)
+    mark(62, deep + 5.8, 0.40, 0.0, 1.6, 2.5, 0.2, 2.0)
+}
+
+fn attackSounds(o f64) void {
+    seaBed(o, o + 82.0, 1.0)
+    storm(o + 0.4, o + 56.0, 0.75)
+    var n i32 = 0
+    while n < 13 {
+        hit(66, o + 1.0 + 4.1 * f64.From(n) + 1.4 * web.Hash(n, 1211), 0.30 + 0.25 * web.Hash(n, 1212), web.Hash(n, 1213) * 1.2 - 0.6, 0.8 + 0.4 * web.Hash(n, 1214), 0.40)
+        mark(80, o + 1.4 + 4.0 * f64.From(n), 0.60, web.Hash(n, 1215) * 1.4 - 0.7, 1.15 + 0.4 * web.Hash(n, 1216), 4.0, 0.12, 0.3)
+        hit(81, o + 2.0 + 3.9 * f64.From(n), 0.18, web.Hash(n, 1217) - 0.5, 0.7 + 0.4 * web.Hash(n, 1218), 0.18)
+        n += 1
+    }
+    // The water opens seven times.
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] { hit(73, o + 1.3 + 0.55 * k, 0.55, 0.25 * k - 0.75, 0.55 + 0.03 * k, 0.3) }
+    hit(58, o + 3.4, 0.80, 0.0, 0.5, 0.45)
+    // Drums and low strings in seven beats, so that nobody can find a safe place in them.
+    const step = 0.30
+    var b i32 = 0
+    while b < 15 {
+        const t = o + 5.0 + 7.0 * step * f64.From(b)
+        const root = [38.0, 38.0, 39.0, 36.0][web.Place(f64.From(b % 4))]
+        const now = 0.75 + 0.02 * f64.From(b)
+        // While the little flame is large, the storm holds its breath.
+        const calm_ = 0.35 if b > 6 && b < 11 else 1.0
+        for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            const strong = k == 0.0 || k == 3.0 || k == 5.0
+            note(8, t + step * k, root + (12.0 if k == 2.0 || k == 6.0 else 0.0), (0.20 if strong else 0.11) * now * calm_, step * 0.8, -0.2)
+            if strong { hit(30, t + step * k, 0.38 * now * calm_, 0.0, 0.95, 0.25) }
+            if !strong { hit(31, t + step * k, 0.13 * now * calm_, 0.3, 1.2, 0.25) }
+        }
+        slow(5, t, root + 12.0, 0.11 * now * calm_, step * 3.0, 0.3, 0.05)
+        slow(5, t + step * 3.0, root + 13.0, 0.12 * now * calm_, step * 4.0, -0.3, 0.05)
+        b += 1
+    }
+    for t in [11.6, 13.2, 15.5, 16.9, 41.4] {
+        hit(72, o + t, 0.90, 0.0, 0.55, 0.25)
+        hit(60, o + t + 0.1, 0.55, 0.2, 0.7, 0.3)
+        hit(58, o + t - 0.5, 0.60, -0.3, 0.6, 0.4)
+        // Wood that breaks, and what falls into the water after it.
+        hit(48, o + t + 0.04, 0.34, 0.1, 0.55, 0.3)
+        hit(73, o + t + 1.3, 0.40, 0.2, 0.75, 0.3)
+    }
+    for t in [12.0, 13.6, 16.0] { hit(48, o + t, 0.17, web.Hash(math.Whole(t), 1219) * 1.4 - 0.7, 0.85 + 0.2 * web.Hash(math.Whole(t), 1220), 0.4) }
+    // The little one makes itself large.
+    const large = o + 18.4
+    hit(39, large + 1.7, 0.26, 0.1, 1.2, 0.12)
+    mark(65, large + 2.0, 0.42, 0.0, 0.9, 7.5, 0.20, 2.5)
+    mark(65, large + 8.0, 0.48, 0.0, 0.75, 7.0, 0.20, 1.0)
+    slow(7, large + 3.4, 62.0, 0.085, 6.0, 0.0, 2.6)
+    slow(7, large + 4.4, 67.0, 0.085, 5.0, 0.2, 2.0)
+    slow(5, large + 5.4, 59.0, 0.13, 4.2, -0.2, 1.4)
+    slow(2, large + 4.0, 71.0, 0.075, 6.6, 0.0, 2.2)
+    slow(5, large + 7.6, 67.0, 0.15, 3.6, 0.2, 0.8)
+    hit(35, large + 7.9, 0.30, 0.0, 0.9, 0.5)
+    // It is too much for it.
+    const tired = o + 29.4
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        slow(6, tired + 2.6 + 1.05 * k, 71.0 - 2.0 * k, 0.085, 1.2, 0.1, 0.1)
+        hit(59, tired + 3.0 + 0.95 * k, 0.16 + 0.02 * k, 0.0, 1.2 + 0.06 * k, 0.15)
+    }
+    hit(40, tired + 4.0, 0.17, 0.1, 0.85, 0.12)
+    hit(40, tired + 6.4, 0.12, 0.1, 0.72, 0.12)
+    hit(50, tired + 5.0, 0.24, -0.1, 0.85, 0.2)
+    // All arms come down, and the old friend stands up between.
+    const saved = o + 39.0
+    hit(58, saved + 1.0, 0.95, 0.0, 0.55, 0.4)
+    hit(73, saved + 3.0, 0.95, 0.0, 0.40, 0.25)
+    for k in [0.0, 1.0, 2.0] { hit(72, saved + 4.1 + 0.22 * k, 0.70, 0.4 - 0.4 * k, 0.50, 0.3) }
+    mark(82, saved + 3.0, 0.62, 0.0, 0.85, 0.0, 0.50, 0.3)
+    hit(32, saved + 4.4, 1.05, 0.0, 0.7, 0.3)
+    hit(35, saved + 4.4, 0.42, 0.0, 0.8, 0.5)
+    for key in [43.0, 50.0, 55.0, 59.0] { slow(5, saved + 4.4, key, 0.13, 4.4, 0.0, 0.12) }
+    for key in [55.0, 62.0, 67.0, 71.0] { slow(7, saved + 4.4, key, 0.08, 5.0, 0.0, 0.3) }
+    lull(2, saved + 5.0, 0.62, 0, 3, false, 0.0, 0.085, 0.0)
+    // Behind its side the sea is flat.
+    const lee = o + 48.6
+    slow(2, lee + 1.0, 48.0, 0.055, 8.6, 0.0, 2.0)
+    slow(7, lee + 1.4, 60.0, 0.045, 8.4, 0.2, 2.0)
+    lull(4, lee + 1.0, 0.86, 4, 7, false, 0.0, 0.060, 0.2)
+    mark(82, lee + 4.6, 0.26, 0.2, 0.72, 0.0, 0.7, 0.5)
+    elder(lee + 5.6, 3, 0.20, -0.1)
+    mark(80, lee + 7.6, 0.50, 0.3, 0.8, 5.0, 0.25, 0.8)
+    // And then it is quiet.
+    const still_ = o + 71.6
+    // The whale takes the others home, and their song goes with them.
+    const leave = o + 59.6
+    mark(82, leave + 1.2, 0.34, 0.2, 0.80, 0.0, 0.6, 0.4)
+    slow(2, leave + 0.8, 43.0, 0.045, 9.6, 0.0, 2.0)
+    slow(7, leave + 1.6, 59.0, 0.040, 8.6, -0.2, 2.0)
+    lull(9, leave + 3.0, 0.86, 0, 4, false, 0.0, 0.050, 0.3)
+    lull(14, leave + 3.0, 0.86, 0, 2, false, -12.0, 0.090, -0.2)
+    elder(leave + 8.2, 3, 0.16, -0.1)
+    slow(2, still_ + 0.6, 38.0, 0.030, 8.8, 0.0, 3.0)
+    hit(40, still_ + 2.8, 0.08, 0.0, 0.70, 0.12)
+    hit(54, still_ + 4.8, 0.20, 0.1, 0.85, 0.2)
+    note(3, still_ + 6.4, 70.0, 0.05, 0.0, 0.0)
+    note(3, still_ + 7.4, 69.0, 0.04, 0.0, 0.0)
+    elder(still_ + 7.8, 4, 0.20, -0.1)
+}
+
+/// Nothing plays with him. There is some water, and a voice that is no longer young.
+fn lamentSounds(o f64) void {
+    // Small water on the hull, all the time that they are in the boat.
+    seaBed(o - 2.0, o + 56.0, 0.30)
+    seaBed(o + 69.6, o + 96.0, 0.30)
+    mark(80, o, 0.12, -0.4, 0.7, 8.0, 0.2, 2.0)
+    for t in [2.0, 6.2, 9.8] { hit(81, o + t, 0.055, 0.3, 0.62, 0.25) }
+    for t in [18.0, 33.0, 41.0] { mark(80, o + t, 0.055, 0.4, 0.62, 8.0, 0.35, 2.5) }
+    hit(74, o + 3.2, 0.045, 0.1, 0.8, 0.4)
+    elder(o + 6.6, 4, 0.22, -0.1)
+    // The first half is what happened. In the middle his voice breaks.
+    const song = o + 11.0
+    lull(14, song + 2.5, 0.72, 0, 4, true, -12.0, 0.62, -0.05)
+    hit(92, song + 11.5, 0.22, -0.05, 1.08, 0.12)
+    hit(52, song + 12.6, 0.22, -0.05, 0.62, 0.12)
+    // The second half is as he sang it then.
+    lull(14, song + 13.2, 0.68, 4, 8, false, -12.0, 0.66, -0.05)
+    // Again, softer. The other one listens.
+    const again = o + 35.0
+    lull(14, again + 0.6, 0.75, 0, 4, false, -12.0, 0.46, -0.25)
+    hit(54, again + 4.0, 0.10, 0.2, 0.85, 0.2)
+    hit(40, again + 4.4, 0.06, 0.2, 0.95, 0.15)
+    // The voice goes up along the rock, and what hears it hums very softly with it.
+    const way = o + 45.0
+    lull(14, way + 0.4, 0.88, 4, 8, false, -12.0, 0.38, 0.0)
+    lull(7, way + 0.4, 0.88, 4, 8, false, 0.0, 0.030, 0.0)
+    slow(2, way + 0.4, 43.0, 0.030, 9.0, 0.0, 4.0)
+    slow(2, way + 5.6, 50.0, 0.030, 6.0, 0.2, 3.0)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0] { hit(74, way + 1.0 + 1.3 * k, 0.022, 0.6 - 0.16 * k, 0.8 + 0.05 * k, 0.6) }
+    // In the den it is hardly more than wind.
+    const high = o + 57.0
+    storm(high, high + 24.0, 0.10)
+    lull(14, high + 0.8, 0.92, 0, 4, false, -12.0, 0.17, 0.5)
+    hit(41, high + 1.6, 0.09, 0.2, 0.9, 0.25)
+    slow(13, high + 5.6, 50.0, 0.13, 1.6, -0.3, 0.3)
+    hit(47, high + 7.3, 0.12, 0.2, 1.0, 0.2)
+    // The other one knows how it ends.
+    const knows = o + 70.0
+    lull(13, knows + 0.8, 0.92, 5, 8, false, -12.0, 0.46, -0.3)
+    lull(1, knows + 0.8, 0.92, 5, 8, false, 0.0, 0.022, -0.2)
+    hit(47, knows + 3.3, 0.13, 0.2, 1.05, 0.2)
+    hit(51, knows + 7.0, 0.17, 0.2, 1.05, 0.2)
+    // He hears it down there. Now the strings may come.
+    const hears = o + 82.0
+    lull(13, hears + 1.9, 0.90, 6, 8, false, -12.0, 0.26, 0.4)
+    hit(92, hears + 2.6, 0.24, -0.1, 1.15, 0.12)
+    const warm = hears + 6.6
+    for key in [43.0, 55.0, 62.0, 67.0, 71.0] { slow(2, warm, key, 0.055, 7.0, 0.0, 2.6) }
+    for key in [55.0, 59.0, 67.0] { slow(7, warm + 1.6, key, 0.050, 5.4, 0.0, 2.0) }
+    slow(6, warm + 2.0, 74.0, 0.085, 2.6, 0.1, 0.4)
+    slow(6, warm + 4.6, 71.0, 0.085, 2.4, 0.1, 0.2)
+    elder(hears + 9.6, 0, 0.26, -0.1)
+}
+
+fn meetingSounds(o f64) void {
+    // The eyes in the wall have heard it too.
+    storm(o, o + 9.0, 0.22)
+    dreadChord(o + 0.5, 8.0, 1.0)
+    mark(57, o + 0.8, 0.80, 0.0, 0.55, 6.0, 0.55, 0.8)
+    hit(47, o + 1.6, 0.18, 0.2, 1.1, 0.2)
+    slow(5, o + 3.0, 38.0, 0.15, 1.2, 0.0, 0.1)
+    slow(5, o + 4.4, 32.0, 0.17, 2.0, 0.0, 0.1)
+    slow(13, o + 5.0, 47.0, 0.22, 1.4, -0.3, 0.2)
+    hit(48, o + 6.2, 0.36, 0.1, 1.15, 0.25)
+    hit(61, o + 6.4, 0.30, -0.2, 0.7, 0.4)
+    // It runs down the rock and stands up out of the water.
+    const falls = o + 9.0
+    seaBed(falls, falls + 98.0, 0.42)
+    mark(63, falls, 0.70, 0.0, 1.3, 4.5, 0.3, 0.6)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] { slow(2, falls + 0.3 + 0.55 * k, 55.0 - 3.0 * k, 0.060, 0.9, 0.2 - 0.06 * k, 0.1) }
+    hit(73, falls + 3.6, 0.80, 0.0, 0.42, 0.3)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        hit(30, falls + 4.4 + 1.1 * k, 0.26 + 0.07 * k, 0.0, 0.8, 0.35)
+        slow(5, falls + 4.4 + 1.1 * k, 36.0 + k, 0.10 + 0.012 * k, 1.2, 0.0, 0.2)
+    }
+    hit(58, falls + 8.6, 1.0, 0.0, 0.60, 0.35)
+    hit(47, falls + 5.0, 0.16, 0.0, 1.0, 0.2)
+    // From up there they are very small. One of them stands up.
+    const small = o + 20.0
+    slow(2, small, 32.0, 0.13, 7.8, 0.0, 1.0)
+    heartbeat(small + 0.6, 8, 0.80, 0.18, 0.01)
+    hit(81, small + 4.4, 0.24, 0.0, 0.65, 0.2)
+    elder(small + 5.4, 0, 0.26, 0.0)
+    // It bends down and growls. Then it sees who that is.
+    const sees = o + 28.0
+    mark(57, sees + 0.2, 1.0, 0.0, 0.80, 3.4, 0.30, 0.6)
+    hit(58, sees + 1.4, 0.80, 0.0, 0.70, 0.3)
+    slow(5, sees + 0.4, 37.0, 0.16, 3.0, 0.0, 0.8)
+    note(3, sees + 4.2, 71.0, 0.10, 0.0, 0.0)
+    note(3, sees + 5.6, 74.0, 0.09, 0.0, 0.1)
+    slow(13, sees + 6.6, 50.0, 0.18, 2.2, 0.0, 0.5)
+    // A music box plays the song once more, for the one it was made for.
+    const child = o + 38.0
+    const beat = 0.86
+    lull(1, child + 1.2, beat, 0, 7, false, 0.0, 0.075, 0.1)
+    lullHarp(child + 1.2, beat, 2, 7, false, 0.030, 0.0)
+    lull(6, child + 1.2 + beat * 6.0, beat, 2, 7, false, 0.0, 0.055, 0.2)
+    lullPads(child + 1.2 + beat * 6.0, beat, 2, 7, false, 0.030, 0.4, false)
+    hit(74, child + 0.6, 0.09, 0.1, 0.9, 0.4)
+    hit(41, child + 5.2, 0.16, 0.2, 1.15, 0.25)
+    elder(child + 4.8, 4, 0.24, -0.2)
+    elder(child + 8.0, 1, 0.26, -0.2)
+    hit(74, child + 8.8, 0.07, 0.0, 1.0, 0.4)
+    // The cap still fits.
+    const home = o + 58.0
+    note(3, home + 3.0, 67.0, 0.10, 0.0, 0.0)
+    note(1, home + 3.05, 79.0, 0.07, 0.0, 0.1)
+    slow(2, home + 2.8, 48.0, 0.040, 7.4, 0.0, 1.6)
+    slow(2, home + 3.0, 55.0, 0.036, 7.2, 0.2, 1.6)
+    hit(53, home + 4.6, 0.17, 0.0, 1.2, 0.2)
+    lull(10, home + 6.6, 0.90, 0, 1, false, 0.0, 0.17, 0.0)
+    // The night opens its eyes.
+    const night_ = o + 69.0
+    dreadChord(night_ + 1.0, 9.0, 1.25)
+    mark(57, night_ + 1.6, 1.05, 0.0, 0.40, 8.0, 0.45, 1.4)
+    slow(5, night_ + 3.6, 32.0, 0.17, 3.0, 0.0, 0.4)
+    slow(5, night_ + 3.6, 38.0, 0.13, 3.0, 0.2, 0.4)
+    hit(32, night_ + 6.45, 0.90, 0.0, 0.62, 0.4)
+    hit(54, night_ + 5.2, 0.20, 0.1, 1.2, 0.2)
+    note(1, night_ + 7.4, 70.0, 0.06, 0.0, 0.0)
+    // A violet light, and somebody else looks up.
+    const lost = o + 80.0
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { slow(7, lost + 0.4 + 0.8 * k, 54.0 + k, 0.035 + 0.006 * k, 5.4 - 0.8 * k, 0.3 - 0.1 * k, 0.8) }
+    slow(2, lost, 31.0, 0.13, 8.6, 0.0, 1.5)
+    heartbeat(lost + 0.8, 6, 0.78, 0.20, 0.04)
+    hit(51, lost + 3.2, 0.18, 0.0, 1.2, 0.2)
+    hit(60, lost + 5.6, 0.75, 0.0, 0.55, 0.35)
+    hit(32, lost + 5.6, 1.0, 0.0, 0.8, 0.4)
+    slow(2, lost + 5.7, 68.0, 0.075, 3.0, 0.2, 0.05)
+    slow(2, lost + 5.7, 69.0, 0.075, 3.0, -0.2, 0.05)
+    // The lullaby again, but now it belongs to the other one.
+    const rises = o + 89.0
+    storm(rises, rises + 18.6, 0.80)
+    const dark = 0.50
+    lull(5, rises + 0.6, dark, 0, 7, true, -12.0, 0.17, 0.0)
+    lull(7, rises + 0.6, dark, 0, 7, true, 0.0, 0.085, 0.0)
+    lullPads(rises + 0.6, dark, 0, 7, true, 0.085, 0.2, true)
+    var n i32 = 0
+    while n < 30 {
+        const now = 0.35 + 0.018 * f64.From(n)
+        hit(30, rises + 0.6 + dark * f64.From(n), (0.70 if n % 3 == 0 else 0.32) * now, 0.0, 0.85, 0.25)
+        hit(31, rises + 0.85 + dark * f64.From(n), 0.24 * now, 0.3, 1.0, 0.25)
+        note(8, rises + 0.6 + dark * f64.From(n), 31.0 + (7.0 if n % 3 == 2 else 0.0), 0.24 * now + 0.05, 0.4, -0.2)
+        if n % 6 == 0 { mark(80, rises + 0.8 + dark * f64.From(n), 0.70, 0.4, 1.0 + 0.02 * f64.From(n), 4.0, 0.15, 0.4) }
+        n += 1
+    }
+    mark(58, rises + 1.0, 0.80, 0.0, 0.42, 0.0, 0.35, 0.3)
+    mark(58, rises + 6.6, 1.10, 0.0, 0.34, 0.0, 0.30, 0.3)
+    hit(48, rises + 5.0, 0.26, 0.2, 0.90, 0.25)
+    elder(rises + 7.4, 0, 0.42, -0.1)
+    for t in [2.2, 5.4, 8.2, 11.0] { hit(66, rises + t, 0.55, 0.3 * math.Sine(t), 0.9, 0.35) }
+    // It strikes.
+    const strike = rises + 12.0
+    hit(59, strike + 2.9, 0.80, 0.0, 0.7, 0.2)
+    hit(72, strike + 4.0, 1.20, 0.0, 0.45, 0.2)
+    hit(32, strike + 4.0, 1.30, 0.0, 0.7, 0.25)
+    hit(66, strike + 4.0, 1.00, 0.0, 1.0, 0.25)
+    hit(34, strike + 4.0, 0.60, 0.0, 0.8, 0.4)
+    for k in [0.0, 1.0, 2.0, 3.0, 4.0] { hit(60, strike + 4.05 + 0.13 * k, 0.75 - 0.08 * k, 0.3 - 0.15 * k, 0.55 + 0.12 * k, 0.2) }
+    hit(48, strike + 4.4, 0.34, 0.2, 1.0, 0.2)
+    hit(73, strike + 5.9, 0.95, 0.1, 0.38, 0.25)
+    // Under water there is no storm.
+    mark(62, strike + 6.2, 0.55, 0.0, 0.35, 4.0, 0.5, 0.4)
+}
+
+fn homeSounds(o f64) void {
+    // What was large runs away like water, up the rock and in at the window.
+    seaBed(o, o + 8.6, 0.55)
+    hit(58, o + 1.0, 0.45, 0.0, 0.42, 0.4)
+    mark(62, o + 1.4, 0.50, 0.0, 0.55, 6.0, 0.30, 1.0)
+    slow(2, o + 1.6, 38.0, 0.045, 6.0, 0.0, 1.6)
+    note(3, o + 4.4, 69.0, 0.05, 0.0, -0.2)
+    note(3, o + 5.6, 67.0, 0.045, 0.0, 0.2)
+    // In the den it takes its own shape again.
+    mark(62, o + 8.2, 0.40, 0.3, 0.70, 3.2, 0.25, 0.8)
+    hit(44, o + 11.6, 0.15, 0.3, 0.80, 0.2)
+}
+
+fn endSounds(o f64) void {
+    storm(o - 4.4, o + 12.6, 0.18)
+    hit(86, o + 2.2, 0.05, 0.5, 0.8, 0.9)
+    hit(86, o + 9.6, 0.05, -0.5, 0.7, 0.9)
+    // She sings the beginning to it, and waits. Nothing comes back.
+    lull(10, o + 3.5, 0.92, 0, 1, false, 0.0, 0.16, -0.2)
+    note(10, o + 3.5 + 0.92 * 3.0, 69.0, 0.13, 0.9, -0.2)
+    hit(44, o + 8.4, 0.13, -0.2, 0.95, 0.2)
+    slow(13, o + 7.6, 44.0, 0.12, 1.2, 0.3, 0.3)
+    slow(2, o + 8.0, 43.0, 0.040, 4.6, 0.0, 1.6)
+    slow(6, o + 10.0, 58.0, 0.055, 2.6, 0.0, 0.8)
+    // The other shore. The wind has nothing here that it could move.
+    const fallen = o + 13.0
+    mark(62, fallen, 0.55, -0.4, 1.35, 1.5, 0.12, 0.10)
+    slow(5, fallen + 0.2, 62.0, 0.09, 1.3, -0.3, 1.1)
+    hit(58, fallen + 1.5, 0.95, -0.2, 0.50, 0.3)
+    hit(72, fallen + 1.5, 0.80, -0.2, 0.62, 0.2)
+    hit(35, fallen + 1.55, 0.22, -0.2, 0.6, 0.4)
+    hit(72, fallen + 2.5, 0.45, 0.0, 0.85, 0.2)
+    hit(58, fallen + 2.5, 0.40, 0.0, 0.75, 0.3)
+    mark(62, fallen + 2.6, 0.30, 0.1, 0.85, 2.0, 0.10, 1.4)
+    for k in [0.0, 1.0, 2.0] { hit(59, fallen + 2.2 + 0.62 * k, 0.12 - 0.03 * k, 0.2, 1.3 - 0.1 * k, 0.15) }
+    const shore = fallen + 7.4
+    mark(62, shore, 0.36, -0.5, 0.60, 9.0, 0.30, 2.0)
+    mark(62, shore + 7.0, 0.36, 0.5, 0.55, 9.0, 0.30, 2.0)
+    mark(64, shore + 1.0, 0.030, 0.2, 0.7, 8.0, 0.2, 1.0)
+    note(0, shore + 1.8, 55.0, 0.10, 3.0, -0.1)
+    note(0, shore + 4.6, 58.0, 0.09, 3.0, 0.1)
+    hit(53, shore + 5.4, 0.18, 0.0, 0.85, 0.2)
+    note(0, shore + 7.8, 57.0, 0.09, 3.0, 0.0)
+    hit(44, shore + 8.6, 0.17, 0.0, 0.85, 0.3)
+    hit(44, shore + 10.2, 0.12, 0.0, 0.78, 0.45)
+    slow(2, shore + 9.0, 43.0, 0.045, 8.0, 0.0, 3.0)
+    hit(54, shore + 12.3, 0.24, 0.0, 0.85, 0.25)
+    // Three notes of the song, and the next one is missing.
+    note(1, shore + 13.0, 71.0, 0.075, 0.0, 0.0)
+    note(1, shore + 14.4, 74.0, 0.070, 0.0, 0.1)
+    note(1, shore + 15.4, 69.0, 0.065, 0.0, 0.0)
+}

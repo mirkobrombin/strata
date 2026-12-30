@@ -1,0 +1,28 @@
+package strata.science
+
+extern c fn endText(block *void) void as free
+
+test "a text goes to C and comes back" {
+    const words = "1,2\nTōhoku 5 µm, 日本 𝛿"
+    const block = GiveText(words)
+    // SAFETY: GiveText made the block, and nobody reads it after free.
+    unsafe {
+        expect(CopyText(block) == words)
+        // A lost byte does not lose the rest.
+        *(block + 5) = 255
+        expect(CopyText(block) != words)
+        endText(pointerCast<*void>(block))
+    }
+}
+
+test "numbers and bytes come from C" {
+    var numbers = [1.5, -2.25, 1.0e300]
+    var bytes [3]u8 = [7, 0, 255]
+    // SAFETY: Both arrays live until the end and have three places.
+    unsafe {
+        const copy = CopyNumbers(addressOf(numbers[0]), 3)
+        const small = CopyBytes(addressOf(bytes[0]), 3)
+        expect(copy[1] == -2.25 && copy[2] == 1.0e300 && len(copy) == 3)
+        expect(small[0] == 7 && small[2] == 255 && len(small) == 3)
+    }
+}

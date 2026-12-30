@@ -1,0 +1,228 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// What lives behind the mountain. It has nothing of the small ones: no long ears and no soft edge, only weight, claws and spikes.
+
+/// The great dark, in one moment.
+struct Wraith {
+    /// The place under it.
+    At math.Vec3
+    /// How much of it has come out of the dark, from the eyes alone to all of it.
+    Out f64
+    Size f64 = 1.45
+    Yaw f64
+    /// How far it bends over what lies before it, and where the head turns to.
+    Lean f64 = 0.0
+    Nod f64 = 0.0
+    Turn f64 = 0.0
+    Tilt f64 = 0.0
+    /// How wide the eyes are open, how narrow the slits are, and how far their light has turned from blue to violet.
+    Open f64 = 1.0
+    Slit f64 = 1.0
+    Violet f64 = 0.0
+    /// How far the jaw is open.
+    Jaw f64 = 0.0
+    /// Each arm: zero hangs, one reaches ahead. Lift takes it up to the side.
+    ReachL f64 = 0.0
+    ReachR f64 = 0.0
+    LiftL f64 = 0.0
+    LiftR f64 = 0.0
+}
+
+/// The light in its eyes.
+fn dreadLight(violet f64) math.Vec3 { math.Between(at(0.75, 1.25, 1.9), at(1.25, 0.30, 2.30), violet) }
+
+fn sculptWraith(&c web.Clay) i32 {
+    const ink = made(0.020, 0.015, 0.040, 3)
+    c.Fray = 0.0
+    // A mountain of a back: narrow at the ground, and widest at the shoulders.
+    const wide = [1.20, 1.08, 1.12, 1.26, 1.34]
+    var i i32 = 0
+    while i < 4 {
+        const n = web.Place(f64.From(i))
+        const y = 0.05 + 0.62 * f64.From(i)
+        web.Limb(&c, i, ink, at(0.0, y, -0.10 * f64.From(i)), at(0.0, y + 0.62, -0.10 * f64.From(i + 1)), wide[n], wide[n + 1], 0.12)
+        i += 1
+    }
+    web.Brick(&c, 0, ink, at(0.0, -0.95, 0.0), at(2.6, 0.80, 2.6), 0.0, 0.0, 0.2)
+    web.Carve(&c)
+    // The head is a wedge that hangs low before the shoulders: broad at the horns, narrow at the jaw. There is no nose, only a crest that
+    // splits the brow. The jaw below is a piece of its own.
+    web.Egg(&c, 4, ink, at(0.0, 2.92, 0.62), at(1.02, 0.56, 0.80), 0.26)
+    web.Egg(&c, 4, ink, at(0.0, 2.62, 0.86), at(0.66, 0.26, 0.62), 0.16)
+    for k in [-1.0, 1.0] {
+        // The brow comes down hard to the middle, and the eye lies in a pit below it.
+        web.Limb(&c, 4, ink, at(k * 0.98, 3.42, 0.86), at(k * 0.10, 2.86, 1.44), 0.12, 0.085, 0.07)
+        web.Egg(&c, 4, ink, at(k * 0.46, 2.82, 1.52), at(0.32, 0.13, 0.20), 0.08)
+        web.Carve(&c)
+        // Bone below the eye.
+        web.Limb(&c, 4, ink, at(k * 0.88, 2.78, 0.98), at(k * 0.30, 2.60, 1.40), 0.10, 0.05, 0.08)
+        // The horns go out, ahead and up again, like a pair of hooks.
+        web.Limb(&c, 4, ink, at(k * 0.74, 3.16, 0.46), at(k * 1.42, 3.52, 0.40), 0.24, 0.17, 0.12)
+        web.Limb(&c, 4, ink, at(k * 1.42, 3.52, 0.40), at(k * 1.78, 4.02, 0.72), 0.17, 0.10, 0.08)
+        web.Limb(&c, 4, ink, at(k * 1.78, 4.02, 0.72), at(k * 1.62, 4.62, 1.20), 0.10, 0.008, 0.05)
+    }
+    web.Limb(&c, 4, ink, at(0.0, 3.40, 0.90), at(0.0, 2.82, 1.42), 0.11, 0.05, 0.10)
+    web.Egg(&c, 5, ink, at(0.0, 2.32, 0.84), at(0.62, 0.20, 0.64), 0.10)
+    web.Limb(&c, 5, ink, at(0.0, 2.28, 1.36), at(0.0, 2.04, 1.58), 0.12, 0.01, 0.10)
+    // Teeth, long and short, from above and from below.
+    i = 0
+    while i < 9 {
+        const a = (f64.From(i) - 4.0) * 0.26
+        const long = 0.17 + 0.13 * web.Hash(i, 311)
+        const x = 0.62 * math.Sine(a)
+        const z = 0.80 + 0.62 * math.Cosine(a)
+        web.Limb(&c, 4, ink, at(x, 2.60, z), at(x * 0.98, 2.60 - long, z + 0.05), 0.060, 0.008, 0.03)
+        web.Limb(&c, 5, ink, at(x * 0.92 + 0.07, 2.42, z - 0.06), at(x * 0.92 + 0.07, 2.42 + 0.8 * long, z), 0.050, 0.008, 0.03)
+        i += 1
+    }
+    // Spikes run from the brow over the head down the back. No two are alike.
+    i = 0
+    while i < 13 {
+        const side = f64.From(i % 3) - 1.0
+        const row = f64.From(i / 3)
+        const from = at(side * (0.52 + 0.10 * row), 3.26 - 0.10 * row * row + 0.10 * row, 0.62 - 0.50 * row)
+        const tall = (0.95 - 0.11 * row) * (0.70 + 0.6 * web.Hash(i, 312)) * (1.15 if side == 0.0 else 1.0)
+        const mid = math.Add(from, at(side * 0.20 * tall, 0.62 * tall, -0.18 * tall))
+        const bone = 4 if row < 2.0 else 3
+        web.Limb(&c, bone, ink, math.Subtract(from, at(0.0, 0.16, 0.0)), mid, 0.17, 0.10, 0.10)
+        web.Limb(&c, bone, ink, mid, math.Add(from, at(side * 0.52 * tall, 1.05 * tall, -0.62 * tall)), 0.10, 0.008, 0.05)
+        i += 1
+    }
+    for k in [-1.0, 1.0] {
+        const b = 6 if k > 0.0 else 9
+        web.Limb(&c, b, ink, at(k * 1.05, 2.45, -0.20), at(k * 1.95, 1.75, 0.10), 0.52, 0.25, 0.22)
+        // A spike on each shoulder and each elbow.
+        web.Limb(&c, b, ink, at(k * 1.30, 2.70, -0.30), at(k * 1.85, 3.55, -0.75), 0.22, 0.01, 0.12)
+        web.Limb(&c, b + 1, ink, at(k * 1.95, 1.75, 0.10), at(k * 2.10, 0.85, 0.62), 0.25, 0.19, 0.12)
+        web.Limb(&c, b + 1, ink, at(k * 2.00, 1.72, 0.02), at(k * 2.45, 2.05, -0.62), 0.15, 0.01, 0.08)
+        web.Egg(&c, b + 2, ink, at(k * 2.10, 0.74, 0.72), at(0.27, 0.22, 0.30), 0.12)
+        i = 0
+        while i < 4 {
+            const f = f64.From(i) - 1.5
+            const root = at(k * 2.10 + 0.15 * f, 0.70, 0.90)
+            const knee = at(k * 2.10 + 0.27 * f, 0.72 - 0.05 * math.Magnitude(f), 1.28)
+            web.Limb(&c, b + 2, ink, root, knee, 0.095, 0.075, 0.05)
+            web.Limb(&c, b + 2, ink, knee, at(k * 2.10 + 0.31 * f, 0.36, 1.62), 0.075, 0.008, 0.04)
+            i += 1
+        }
+    }
+    web.Sculpt(&c, at(-3.0, -0.40, -2.70), at(3.0, 4.85, 2.05), 0.038)
+    web.Bake(&c)
+}
+
+/// A ball with a smooth edge, for eyes that fill the picture.
+fn sculptGlobe(&c web.Clay) i32 {
+    web.Ball(&c, 0, made(0.90, 0.90, 0.95, 2), none(), 1.0, 0.0)
+    web.Sculpt(&c, at(-1.15, -1.15, -1.15), at(1.15, 1.15, 1.15), 0.055)
+    web.Bake(&c)
+}
+
+/// The spine and the head of it. The head is an egg around (0, 2.86, 0.72).
+fn dreadSpine(w Wraith, now f64, till i32) web.Rigid {
+    // It comes out of the wall behind it, and swells on the way.
+    const deep = -3.6 * (1.0 - w.Out)
+    const swell = 1.0 + 0.10 * bump(0.3, 1.0, w.Out) + 0.018 * math.Sine(now * 0.9)
+    var bone = web.Join(web.Moved(math.Add(w.At, web.Aim(web.TurnY(hallYaw()), at(0.0, 0.0, deep)))), web.Join(web.TurnY(w.Yaw), spread(w.Size * swell, w.Size, w.Size * swell)))
+    var i i32 = 0
+    while i <= till && i < 4 {
+        const n = f64.From(i)
+        bone = web.Join(bone, web.Hinge(at(0.0, 0.05 + 0.62 * n, -0.10 * n), w.Lean * 0.22 + 0.012 * math.Sine(now * 0.8 - n), w.Turn * 0.12, 0.022 * math.Sine(now * 0.7 - n * 0.8)))
+        i += 1
+    }
+    if till < 4 return bone
+    web.Join(bone, web.Hinge(at(0.0, 2.72, 0.10), w.Nod + 0.02 * math.Sine(now * 1.1), w.Turn, w.Tilt))
+}
+
+/// Bends it and lights its eyes. Returns where its face is.
+fn dread(&s web.Scene, m Model, w Wraith, now f64) math.Vec3 {
+    const face = dreadSpine(w, now, 4)
+    const middle = web.Apply(face, at(0.0, 2.80, 1.30))
+    s.Group = 15
+    if w.Out > 0.02 {
+        var a = s.Actors[5]
+        for n in [0, 1, 2, 3, 4] { web.Bend(&a, web.Place(f64.From(n)), dreadSpine(w, now, n)) }
+        web.Bend(&a, 5, web.Join(face, web.Hinge(at(0.0, 2.52, 0.20), 0.62 * w.Jaw, 0.0, 0.0)))
+        const back = dreadSpine(w, now, 3)
+        for k in [-1.0, 1.0] {
+            const first usize = 6 if k > 0.0 else 9
+            const reach_ = w.ReachL if k > 0.0 else w.ReachR
+            const lift = w.LiftL if k > 0.0 else w.LiftR
+            const slow = 0.05 * math.Sine(now * 0.9 + k * 1.3)
+            const upper = web.Join(back, web.Hinge(at(k * 1.05, 2.45, -0.20), -1.00 * reach_ + slow, -0.45 * k * reach_, k * (0.95 * lift + slow)))
+            const lower = web.Join(upper, web.Hinge(at(k * 1.95, 1.75, 0.10), -0.55 * reach_ - 0.35 * lift, 0.0, 0.0))
+            web.Bend(&a, first, upper)
+            web.Bend(&a, first + 1, lower)
+            web.Bend(&a, first + 2, web.Join(lower, web.Hinge(at(k * 2.10, 0.85, 0.62), 0.55 * reach_ + 0.5 * lift + 0.08 * math.Sine(now * 1.7 + k), 0.0, 0.0)))
+        }
+        a.Mesh = m.Wraith
+        a.At = math.Add(w.At, at(0.0, 2.2 * w.Size, 0.0))
+        a.Radius = 5.5 * w.Size
+        a.Held = 0.0
+        a.Glow = none()
+        a.Group = 15
+        if !m.Warm { a.Before = a.Bones }
+        s.Actors[5] = a
+        // A cold edge from behind, so that one reads its outline in the dark.
+        const out = math.Unit(at(w.At.X - s.Eye.X, 0.0, w.At.Z - s.Eye.Z))
+        const side = at(out.Z, 0.0, -out.X)
+        for k in [-1.0, 1.0] {
+            const lamp = math.Add(w.At, math.Add(math.Scale(out, 0.9 * w.Size), math.Add(math.Scale(side, k * 2.5 * w.Size), at(0.0, 3.7 * w.Size * w.Out, 0.0))))
+            web.Shine(&s, lamp, math.Scale(math.Between(at(0.36, 0.55, 1.20), at(0.75, 0.30, 1.35), w.Violet), 2.6 * w.Out * w.Out), 4.2)
+        }
+    }
+    if w.Open > 0.01 {
+        const glow = dreadLight(w.Violet)
+        for k in [-1.0, 1.0] {
+            // Without a body they are two great eyes in the wall. The body takes them with it.
+            const there = web.Join(web.Moved(inHall(0.85 + 1.15 * k, 3.30, -3.40)), web.Join(web.TurnY(hallYaw()), spread(0.66, 0.39 * w.Open, 0.07)))
+            const here = web.Join(face, web.Join(web.Moved(at(k * 0.47, 2.80, 1.325)), web.Join(web.Turned(-0.06, k * 0.36, k * 0.50), spread(0.29, 0.105 * w.Open, 0.12))))
+            const eye = halfway(there, here, math.Smooth(0.0, 0.62, w.Out))
+            web.Stand(&s, web.Solid { Mesh = m.Globe Material = -1 Now = eye Before = eye Tint = none() Glow = math.Scale(glow, 2.8 * w.Open) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 1.0 Quiet = 1 })
+            // The slit is part of the ball: the same middle, and only a little further out than its skin.
+            const slit = web.Join(eye, spread(0.17 * w.Slit, 0.84, 1.16))
+            web.Stand(&s, web.Solid { Mesh = m.Globe Material = -1 Now = slit Before = slit Tint = at(0.004, 0.004, 0.008) Glow = none() Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 1.0 Quiet = 1 })
+            web.Blow(&s, web.Apply(eye, none()), math.Scale(glow, 0.16), 0.30 * w.Open, 0.62 * w.Size, 1, 0.0)
+        }
+        web.Shine(&s, web.Apply(face, at(0.0, 2.70, 2.30)), math.Scale(glow, 1.7 * w.Open), 5.0)
+    }
+    if w.Jaw > 0.02 {
+        // Something burns deep in its throat.
+        const deep = web.Apply(face, at(0.0, 2.45, 0.95))
+        web.Blow(&s, deep, math.Scale(dreadLight(w.Violet), 0.35), 0.8 * w.Jaw, 0.75 * w.Size, 1, 0.0)
+        web.Shine(&s, web.Apply(face, at(0.0, 2.45, 1.5)), math.Scale(dreadLight(w.Violet), 3.0 * w.Jaw), 3.5)
+    }
+    gloomOf(&s, w, now)
+    middle
+}
+
+/// Between two places, with the turn and the size as well.
+fn halfway(a web.Rigid, b web.Rigid, k f64) web.Rigid { web.Rigid { A = math.Between(a.A, b.A, k) B = math.Between(a.B, b.B, k) C = math.Between(a.C, b.C, k) T = math.Between(a.T, b.T, k) } }
+
+/// The dark around it: heavy smoke that falls from its back and creeps over the floor, and wisps from every spike.
+fn gloomOf(&s web.Scene, w Wraith, now f64) void {
+    if w.Out < 0.02 return
+    s.Group = 15
+    const ink = at(0.008, 0.006, 0.018)
+    var i i32 = 0
+    while i < 190 {
+        const c = now / (2.4 + 1.6 * web.Hash(i, 321)) + web.Hash(i, 322)
+        const u = c - math.Floor(c)
+        const turn = web.Hash(i, 323) * 6.2832 + 0.14 * now * (1.0 if i % 2 == 0 else -1.0)
+        const r = w.Size * (0.95 + 1.35 * u + 0.3 * web.Hash(i, 324))
+        web.Blow(&s, math.Add(w.At, at(math.Sine(turn) * r, w.Size * (0.06 + 0.40 * web.Hash(i, 325) * (1.0 - u)), math.Cosine(turn) * r)), ink, 0.62 * math.Sine(u * 3.14159) * w.Out, w.Size * (0.40 + 0.45 * u), 0, turn)
+        i += 1
+    }
+    const back = dreadSpine(w, now, 3)
+    i = 0
+    while i < 130 {
+        const c = now / (1.7 + 1.2 * web.Hash(i, 326)) + web.Hash(i, 327)
+        const u = c - math.Floor(c)
+        const x = 3.0 * (web.Hash(i, 328) - 0.5)
+        const from = web.Apply(back, at(x, 2.9 - 0.30 * math.Magnitude(x) + 0.7 * web.Hash(i, 329), -0.7 - 0.6 * web.Hash(i, 330)))
+        web.Blow(&s, math.Add(from, at(0.22 * math.Sine(u * 4.0 + x * 3.0), 0.85 * u, 0.22 * math.Cosine(u * 3.0 + x))), ink, 0.50 * math.Sine(u * 3.14159) * w.Out, w.Size * (0.14 + 0.34 * u), 0, u * 3.0 + x)
+        i += 1
+    }
+}

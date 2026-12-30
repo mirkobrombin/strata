@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Globe</title>
+<style>body { margin: 0; background: #0b0b0f } canvas { display: block; width: 100vw; height: 100dvh; touch-action: none; cursor: grab }</style>
+<canvas tabindex="0" aria-label="The Earth. Drag to turn it, use the wheel to go closer."></canvas>
+<script type="module">
+import shaders from './shaders.js'
+import { browser } from './strata.js'
+
+const canvas = document.querySelector('canvas'), gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false })
+let room, north = 30, east = 170, size = 1, held
+const [code, coast] = await Promise.all([fetch('game.wasm').then(a => a.arrayBuffer()), fetch('coast.png').then(a => a.blob()).then(a => createImageBitmap(a, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))])
+const env = { ...browser(gl, shaders, () => room.memory, [], ['400 FONT system-ui, sans-serif'], coast) }
+for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
+room = (await WebAssembly.instantiate(code, { env })).instance.exports
+room.start()
+/* A picture is drawn only after something has changed. */
+let asked = false
+const draw = () => {
+  if (asked) return
+  asked = true
+  requestAnimationFrame(() => {
+    asked = false
+    canvas.width = Math.round(canvas.clientWidth * devicePixelRatio); canvas.height = Math.round(canvas.clientHeight * devicePixelRatio)
+    room.frame(canvas.width, canvas.height, devicePixelRatio, north, east, size)
+  })
+}
+canvas.onpointerdown = event => { canvas.setPointerCapture(event.pointerId); held = [event.clientX, event.clientY] }
+canvas.onpointerup = () => { held = undefined }
+canvas.onpointermove = event => {
+  if (!held) return
+  east -= (event.clientX - held[0]) * 0.25 / size; north = Math.max(-89, Math.min(89, north + (event.clientY - held[1]) * 0.25 / size)); held = [event.clientX, event.clientY]; draw()
+}
+canvas.addEventListener('wheel', event => { event.preventDefault(); size = Math.max(0.5, Math.min(40, size * Math.exp(-event.deltaY * 0.0015))); draw() }, { passive: false })
+new ResizeObserver(draw).observe(canvas)
+</script>
+</html>

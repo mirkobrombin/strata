@@ -1,0 +1,387 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The bridge of lights does not hold for ever.
+
+/// How long ago the light at a place of the bridge let go. It starts at the far end and runs after him.
+fn letGo(u f64, seed f64, now f64) f64 { now - 0.7 * seed - 8.8 * u }
+
+/// The bridge as he walks on it: gold lights, and petals of light between them. `broken` counts the seconds since it started to break.
+fn footway(&s web.Scene, m Model, now f64, broken f64, flicker f64) void {
+    s.Group = 16
+    var i i32 = 0
+    while i < 1500 {
+        const k = i
+        i += 1
+        const u = web.Hash(k, 681)
+        const seed = web.Hash(k, 683) * 40.0
+        var place = math.Add(bridgeAt(u, (web.Hash(k, 682) - 0.5) * 2.0), at(0.0, 0.03 * math.Sine(now * 2.3 + seed), 0.0))
+        var bright = 0.90 + 0.10 * math.Sine(now * 2.0 + seed)
+        bright *= 1.0 - flicker * (0.5 + 0.5 * math.Sine(now * (9.0 + 9.0 * web.Hash(k, 684)) + seed))
+        const age = letGo(u, web.Hash(k, 685), broken)
+        if age > 0.0 {
+            // A petal turns in the air first. Then it falls as gold rain.
+            const down = 2.4 * age * age * (0.5 + web.Hash(k, 686)) / (1.0 + 0.28 * age)
+            const sway = 0.35 * math.Smooth(0.0, 0.8, age)
+            place = math.Add(place, at(0.22 * age * math.Sine(seed) + sway * math.Sine(age * 2.6 + seed), -down, 0.22 * age * math.Cosine(seed) + sway * math.Cosine(age * 2.2 + seed)))
+            bright *= math.Exponential(-0.34 * age)
+        }
+        const gap = math.Subtract(place, s.Eye)
+        const away = math.Length(gap)
+        if bright < 0.03 || math.Dot(gap, s.Frame.Ahead) < 0.3 { continue }
+        const size = 0.030 + 0.030 * web.Hash(k, 687)
+        const seen = math.Most(size, away * 0.0013) * math.Smooth(0.6, 3.6, away)
+        if k % 4 == 0 {
+            const leaf = web.Join(web.Moved(place), web.Join(web.Turned(0.4 * math.Sine(now + seed) + 3.0 * math.Most(age, 0.0), seed, 0.3 * math.Cosine(now * 0.8 + seed) + 2.0 * math.Most(age, 0.0)), web.Grown(1.5 * math.Smooth(0.6, 3.4, away))))
+            web.Stand(&s, web.Solid { Mesh = m.Petal Material = -1 Now = leaf Before = leaf Tint = at(0.8, 0.45, 0.16) Glow = math.Scale(gold(), 1.3 * bright) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.3 Quiet = 1 })
+        } else {
+            const dot_ = web.Join(web.Moved(place), web.Grown(seen))
+            web.Stand(&s, web.Solid { Mesh = m.Dot Material = -1 Now = dot_ Before = dot_ Tint = none() Glow = math.Scale(gold(), 3.0 * bright) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.2 Quiet = 1 })
+        }
+    }
+}
+
+/// One cloud: a dark belly, and a top that the moon lights.
+fn heap(&s web.Scene, place math.Vec3, size f64, turn f64, alpha f64) void {
+    web.Blow(&s, place, at(0.70, 0.66, 0.70), alpha, size, 0, turn)
+    web.Blow(&s, math.Add(place, at(-0.22 * size, 0.36 * size, 0.12 * size)), at(2.9, 2.6, 2.3), 0.75 * alpha, 0.66 * size, 0, turn + 1.7)
+}
+
+/// A sea of clouds under the bridge.
+fn under(&s web.Scene, middle math.Vec3, t f64) void {
+    s.Group = 13
+    var i i32 = 0
+    while i < 170 {
+        const a = web.Hash(i, 691) * 6.28
+        const r = 3.0 + 46.0 * math.Root(web.Hash(i, 692))
+        const place = math.Add(middle, at(math.Sine(a) * r + 0.7 * math.Sine(t * 0.1 + a), -12.0 - 5.0 * web.Hash(i, 693), math.Cosine(a) * r))
+        heap(&s, place, 4.6 + 6.5 * web.Hash(i, 694), a + t * 0.02, 0.46)
+        i += 1
+    }
+}
+
+/// A cloud right before the lens, while the camera goes through it.
+fn whiteout(&s web.Scene, l Lens, much f64, t f64) void {
+    if much <= 0.01 return
+    s.Group = 0
+    const way = math.Unit(math.Subtract(l.To, l.Eye))
+    var i i32 = 0
+    while i < 9 {
+        const n = f64.From(i)
+        const place = math.Add(l.Eye, math.Add(math.Scale(way, 1.3 + 0.35 * n), at(0.5 * math.Sine(n * 2.4), 0.3 * math.Cosine(n * 1.9), 0.4 * math.Sine(n * 3.1))))
+        web.Blow(&s, place, at(1.9, 1.75, 1.65), 0.62 * much, 3.2, 0, n + t * 0.3)
+        i += 1
+    }
+}
+
+/// Petals of the broken bridge that fall with them, a little slower.
+fn shower(&s web.Scene, m Model, middle math.Vec3, t f64, speed f64, share f64) void {
+    s.Group = 16
+    var i i32 = 0
+    while i < 120 {
+        const k = i
+        i += 1
+        const a = web.Hash(k, 721) * 6.28 + 0.25 * math.Sine(t * 0.7 + f64.From(k))
+        const r = 0.9 + 5.0 * web.Hash(k, 722)
+        const c = t * speed * (0.6 + 0.8 * web.Hash(k, 723)) / 16.0 + web.Hash(k, 724)
+        const v = c - math.Floor(c)
+        const place = math.Add(middle, at(math.Sine(a) * r, 16.0 * v - 9.0, math.Cosine(a) * r))
+        const away = math.Length(math.Subtract(place, s.Eye))
+        const size = 1.9 * math.Sine(v * 3.14159) * share * math.Smooth(0.5, 1.6, away)
+        if size < 0.02 { continue }
+        const leaf = web.Join(web.Moved(place), web.Join(web.Turned(t * (1.0 + web.Hash(k, 725)) + a, a * 3.0 + t, t * 0.7 + a), web.Grown(size)))
+        web.Stand(&s, web.Solid { Mesh = m.Petal Material = -1 Now = leaf Before = leaf Tint = at(0.8, 0.45, 0.16) Glow = math.Scale(gold(), 1.1) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.3 Quiet = 1 })
+    }
+}
+
+/// Air that rushes by while somebody falls: clouds that come from below, and streaks.
+fn rushing(&s web.Scene, middle math.Vec3, t f64, speed f64, share f64) void {
+    if share <= 0.01 return
+    s.Group = 13
+    var i i32 = 0
+    while i < 150 {
+        const a = web.Hash(i, 701) * 6.28
+        const c = t * speed * (0.7 + 0.5 * web.Hash(i, 703)) / 46.0 + web.Hash(i, 704)
+        const v = c - math.Floor(c)
+        const edge = math.Sine(v * 3.14159)
+        if i % 3 == 0 {
+            const r = 4.5 + 13.0 * web.Hash(i, 702)
+            heap(&s, math.Add(middle, at(math.Sine(a) * r, 46.0 * v - 36.0, math.Cosine(a) * r)), 2.2 + 3.4 * web.Hash(i, 705), a, 0.42 * edge * share)
+        } else {
+            const r = 1.2 + 5.0 * web.Hash(i, 702)
+            web.Streak(&s, math.Add(middle, at(math.Sine(a) * r, 46.0 * v - 34.0, math.Cosine(a) * r)), at(0.0, 0.022 * speed, 0.0), at(0.45, 0.56, 0.90), 0.32 * edge * share, 0.010, 1)
+        }
+        i += 1
+    }
+}
+
+/// The flower of light that carries them. Its petals fly in from all sides in a spiral, `come` seconds after the first one,
+/// and the wind takes them away again `leave` seconds after the first one lets go.
+fn parasol(&s web.Scene, m Model, middle math.Vec3, come f64, leave f64, t f64) void {
+    if come <= 0.0 return
+    s.Group = 15
+    const whole = math.Smooth(0.2, 2.4, come) * (1.0 - math.Smooth(0.0, 1.0, leave))
+    var ring i32 = 0
+    while ring < 3 {
+        const many = 8 + 5 * ring
+        const n = f64.From(ring)
+        var i i32 = 0
+        while i < many {
+            const seed = 40 * ring + i
+            const late = 0.35 * n + 0.8 * web.Hash(seed, 715)
+            const k = math.Smooth(late, late + 1.2, come)
+            const open = spring(late + 0.9, late + 1.7, come)
+            const a = f64.From(i) * 6.2832 / f64.From(many) + t * (0.35 - 0.12 * n) + n + 3.6 * (1.0 - k)
+            const r = web.Mix(4.0 + 3.0 * web.Hash(seed, 716), 0.34 + 0.40 * n, k)
+            const y = web.Mix(-3.0 + 5.0 * web.Hash(seed, 717), 1.86 - 0.13 * n * n + 0.03 * math.Sine(t * 2.0 + f64.From(i)), k)
+            const gone_ = math.Most(0.0, leave - 0.5 * web.Hash(seed, 718))
+            const away = at(gone_ * (1.0 + 1.6 * web.Hash(seed, 719)), 0.5 * gone_ + 0.25 * math.Sine(gone_ * 5.0 + a), -0.6 * gone_ - 0.8 * gone_ * web.Hash(seed, 720))
+            const place = math.Add(middle, math.Add(at(math.Sine(a) * r, y, math.Cosine(a) * r), away))
+            const tumble = 3.0 * (1.0 - k) + 2.6 * gone_
+            const size = math.Smooth(late - 0.3, late + 0.2, come) * web.Mix(1.8, 5.2, open) * web.Mix(1.0, 0.25, math.Smooth(0.0, 0.8, gone_)) * (1.0 - math.Smooth(0.9, 1.9, gone_))
+            i += 1
+            if size < 0.02 { continue }
+            const leaf = web.Join(web.Moved(place), web.Join(web.TurnY(a), web.Join(web.TurnX(0.30 + 0.34 * n + tumble), web.Join(spread(1.0 + 0.2 * n, 0.6, 1.35 + 0.2 * n), web.Grown(size)))))
+            web.Stand(&s, web.Solid { Mesh = m.Petal Material = -1 Now = leaf Before = leaf Tint = at(0.9, 0.42, 0.14) Glow = math.Scale(at(1.0, 0.42, 0.11), web.Mix(1.1, 0.34 + 0.13 * n, open) * (1.0 + 0.15 * math.Sine(t * 3.0 + f64.From(seed)))) Rough = 1.0 Coat = 0.0 Metal = -1.0 Marked = 0 Reach = 0.4 Quiet = 1 })
+        }
+        ring += 1
+    }
+    web.Blow(&s, math.Add(middle, at(0.0, 1.5, 0.0)), math.Scale(gold(), 0.35 * whole), 0.22, 1.9, 1, 0.0)
+    web.Shine(&s, math.Add(middle, at(0.0, 1.35, 0.35)), math.Scale(at(1.0, 0.55, 0.20), 2.6 * whole), 6.0)
+    // Dust that falls from it.
+    var i i32 = 0
+    while i < 60 {
+        const c = t * 0.35 + web.Hash(i, 711)
+        const u = c - math.Floor(c)
+        const a = web.Hash(i, 712) * 6.28 + t * 0.5
+        const r = 0.3 + 1.1 * web.Hash(i, 713)
+        web.Blow(&s, math.Add(middle, at(math.Sine(a) * r, 1.5 + 1.8 * u, math.Cosine(a) * r)), math.Scale(gold(), 1.6), whole * math.Sine(u * 3.14159), 0.014, 1, 0.0)
+        i += 1
+    }
+}
+
+/// The way over the gap, the break, the fall, and the first look at the boat.
+fn falling(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    var he = resting(none(), 0.0)
+    var it = Spark { At = none() Yaw = 0.0 Power = 0.8 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.2 Roll = 0.0 Cold = 0.8 }
+    var shake f64 = 0.02
+    if shot < 3 {
+        // High over the clouds, on nothing but light.
+        s.SeaAt = -60.0
+        s.Waves = 0.0
+        s.Exposure = -4.5
+        s.Sun = math.Unit(at(-0.60, 0.52, 0.45))
+        s.Mist = at(0.012, 0.019, 0.040)
+        const c = (u + 0.4) / 0.62 if shot == 0 else 13.0 + math.Least((u + 0.2) / 0.62, 2.0)
+        const h = hopping(c, 0.30, 0.48)
+        const v = 0.20 + h.Along * 1.05 / 46.0
+        const spot = bridgeAt(v, 0.0)
+        const yaw = math.Angle(high().X - spot.X, high().Z - spot.Z)
+        he = resting(math.Add(spot, at(0.0, h.High, 0.0)), yaw)
+        he.Tall = h.Tall
+        he.Lean.X = h.Tilt
+        he.Flap = h.Flap
+        he.Face = happy()
+        const base = web.Join(web.Moved(spot), web.TurnY(yaw))
+        if shot == 0 {
+            it = lampOn(wear(headOf(he), he, t), yaw, 0.9, t)
+            // It cannot sit still. It flies ahead, and comes back.
+            const dance = math.Smooth(2.0, 3.0, u) * (1.0 - math.Smooth(6.6, 7.4, u))
+            it.At = math.Add(math.Between(it.At, web.Apply(base, at(0.7 * math.Sine(u * 2.2), 1.05 + 0.18 * math.Sine(u * 3.7), 0.85)), dance), none())
+            if u > 3.4 { feel(&he, laughing(), 3.4, u) }
+            const k = math.Smooth(0.0, 8.0, u)
+            lens.Eye = web.Apply(base, math.Between(at(3.9, 1.9, -4.3), at(2.2, 0.9, -2.5), k))
+            lens.To = math.Add(web.Apply(base, at(-0.3, 1.0 + 0.7 * k, 2.4)), none())
+            lens.Zoom = web.Mix(1.55, 1.85, k)
+            footway(&s, m, t, -30.0, 0.0)
+        }
+        if shot == 1 {
+            // Far behind him the lights let go, one after the other, and what falls comes nearer.
+            const stop = math.Smooth(0.7, 1.0, u)
+            he.Face = blendFace(happy(), curious(), stop)
+            he.Head.Y += 0.18 * bump(0.8, 1.9, u)
+            // He looks over his shoulder. Then he wishes he had not.
+            he.Yaw = yaw - 2.3 * (math.Smooth(1.7, 2.2, u) - math.Smooth(3.0, 3.4, u))
+            he.Tall += 0.10 * bump(1.7, 2.2, u) - 0.10 * bump(3.0, 3.4, u)
+            feel(&he, afraid(), 2.4, u)
+            glance(&he, 0.0, -0.8, 3.9, u)
+            he.At.Y -= 0.10 * math.Smooth(4.3, 4.7, u)
+            shiver(&he, t, math.Smooth(2.6, 3.4, u))
+            it.At = web.Apply(base, at(-0.62 + 0.14 * math.Smooth(2.4, 2.8, u), 0.92 + 0.02 * math.Sine(t * 3.0), 0.42 - 0.2 * math.Smooth(1.5, 1.9, u)))
+            it.Yaw = yaw + 0.5 - 2.4 * (math.Smooth(1.5, 1.9, u) - math.Smooth(2.8, 3.2, u))
+            it.Mouth = 4 if u > 2.2 else 0
+            it.Sad = math.Smooth(2.2, 2.6, u)
+            const k = math.Smooth(0.0, 4.6, u)
+            lens.Eye = web.Apply(base, math.Between(at(3.1, 2.1, 3.7), at(1.35, 1.20, 2.55), k))
+            lens.To = web.Apply(base, math.Between(at(-0.20, 0.10, -1.7), at(0.05, 0.50, -0.2), k))
+            lens.Zoom = web.Mix(1.55, 2.15, k)
+            shake = 0.02 + 0.09 * math.Smooth(2.4, 4.8, u)
+            footway(&s, m, t, u, 0.7 * math.Smooth(2.4, 4.6, u))
+        }
+        if shot == 2 {
+            // For a moment he hangs there with moving paws, among petals. Then the depth takes him, and the camera goes after him.
+            const drop = math.Most(0.0, u - 1.0)
+            const chase_ = math.Most(0.0, u - 1.24)
+            const top = web.Join(web.Moved(bridgeAt(0.20 + 15.0 * 1.05 / 46.0, 0.0)), web.TurnY(yaw))
+            he.At = web.Apply(top, at(0.0, -5.2 * drop * drop - 0.10, 0.0))
+            he.Face = afraid()
+            he.Face.LookY = 0.3
+            const over = math.Smooth(1.0, 1.9, u)
+            const mine = frameOf(he)
+            const row = 0.16 * math.Sine(u * 27.0) * (1.0 - over)
+            paws(&he, mine, math.Between(at(0.60, 0.62 + row, 0.10), at(0.34, 1.10, 0.62), over), math.Between(at(-0.60, 0.62 - row, 0.10), at(-0.40, 0.98, 0.66), over), 1.0)
+            he.Lean.X -= 1.05 * over
+            he.Flap = -0.8 * over
+            he.Tall += 0.14 * bump(0.0, 0.5, u) + 0.12 * math.Smooth(1.0, 1.4, u)
+            // The little light looks down for the blink of an eye, and dives after him.
+            const dive = math.Most(0.0, u - 1.7)
+            it.At = web.Apply(top, at(-0.48 + 0.25 * dive, 0.95 + 0.14 * bump(1.1, 1.7, u) - 7.6 * dive * dive, 0.42))
+            it.Yaw = yaw
+            it.Mouth = 4
+            it.Sad = 1.0
+            it.LookY = -0.8
+            it.Tall = 1.0 + 0.5 * math.Smooth(1.7, 2.1, u)
+            it.Power = 1.2
+            const low = 5.2 * chase_ * chase_
+            const k = math.Smooth(0.6, 2.0, u)
+            lens.Eye = web.Apply(top, math.Between(at(0.70, 1.25, 2.75), at(0.55, 2.7 - low, 1.9), k))
+            lens.To = math.Between(web.Apply(top, at(-0.10, 0.50, 0.0)), math.Add(he.At, at(0.0, 0.35, 0.0)), k)
+            lens.Zoom = web.Mix(2.15, 2.0, k)
+            lens.Roll = 0.22 * math.Smooth(1.2, 3.4, u)
+            shake = 0.03 + 0.05 * over
+            footway(&s, m, t, u + 5.0, 0.7)
+            shower(&s, m, math.Add(he.At, at(0.0, 1.0, 0.0)), t, 5.0, over)
+            whiteout(&s, lens, math.Smooth(2.9, 3.55, u), t)
+        }
+        summit(&s, m, t, 0.0)
+        under(&s, bridgeAt(0.45, 0.0), t)
+        stars(&s, m, t)
+    } else {
+        // Between the sky and the sea.
+        s.Waves = 0.42
+        s.Thick = 0.0014
+        const b = afloat(0.0, 0.0, 0.5, t, s.Waves)
+        if shot == 3 {
+            // On his back, through the clouds. The little light comes down to him, and he holds it.
+            const place = at(0.0, 58.0 - 2.0 * u, 12.0)
+            he = resting(place, 0.25 + 0.35 * math.Sine(u * 0.9))
+            const near = math.Smooth(2.6, 3.5, u)
+            const row = 0.10 * math.Sine(u * 21.0) * (1.0 - near)
+            he.Lean.X = -1.05 + 0.12 * math.Sine(u * 1.7)
+            he.Lean.Z = 0.30 * math.Sine(u * 1.3)
+            he.Face = afraid()
+            he.Face.LookY = 0.2
+            he.Face.Lid = math.Smooth(4.5, 4.9, u)
+            he.Flap = -0.8 + 0.10 * math.Sine(u * 30.0)
+            he.Tall += 0.06
+            const mine = frameOf(he)
+            paws(&he, mine, math.Between(at(0.50, 1.00 + row, 0.55), at(0.24, 0.60, 0.78), near), math.Between(at(-0.50, 1.00 - row, 0.55), at(-0.24, 0.60, 0.78), near), 1.0)
+            const held = web.Apply(mine, at(0.0, 0.58, 0.88))
+            it.At = math.Add(math.Between(math.Add(place, at(1.9, 6.5, 2.4)), held, math.Smooth(0.3, 3.3, u)), at(0.10 * math.Sine(u * 11.0) * (1.0 - near), 0.0, 0.0))
+            it.Yaw = he.Yaw + 3.0 * near
+            it.Tall = 1.45 - 0.45 * near
+            it.Mouth = 4 if u < 3.9 else 5
+            it.Sad = 1.0 if u < 3.9 else -0.9
+            it.Lid = 0.9 * math.Smooth(4.0, 4.5, u)
+            it.Power = 0.9 - 0.3 * bump(3.6, 4.6, u) + 3.2 * math.Smooth(4.6, 5.8, u)
+            it.Size = 1.0 - 0.14 * bump(3.8, 4.8, u) + 0.25 * math.Smooth(4.8, 5.6, u)
+            const k = math.Smooth(0.0, 5.2, u)
+            lens.Eye = math.Add(place, math.Between(at(1.5, 3.7, 2.6), at(0.55, 2.55, 1.75), k))
+            lens.To = math.Add(place, at(0.0, 0.45, -0.25))
+            lens.Zoom = web.Mix(1.8, 2.5, k)
+            lens.Roll = 0.22 - 0.55 * math.Smooth(0.0, 5.8, u)
+            shake = 0.06 * (1.0 - 0.7 * math.Smooth(4.0, 4.8, u))
+            rushing(&s, place, t, web.Mix(34.0, 24.0, near), 1.0)
+            shower(&s, m, place, t, 6.0, 1.0)
+            const flash = math.Smooth(4.9, 5.8, u)
+            web.Blow(&s, math.Between(it.At, lens.Eye, 0.7 * flash), math.Scale(at(1.0, 0.66, 0.30), 1.6 * flash), flash, 0.4 + 6.0 * flash * flash, 1, 0.0)
+            web.Shine(&s, it.At, math.Scale(at(1.0, 0.55, 0.20), 6.0 * flash), 9.0)
+            whiteout(&s, lens, 1.0 - math.Smooth(0.1, 0.9, u), t)
+        }
+        if shot == 4 {
+            // Light runs out of it, and all the petals come back. The wind stops, and the fall is a dance.
+            const place = at(0.0, 21.0 - 0.8 * u - 2.4 * (1.0 - math.Exponential(-1.6 * u)), 25.0)
+            const soft = math.Smooth(0.2, 2.0, u)
+            he = resting(place, web.Mix(-0.5, 0.35, soft) + 0.10 * math.Sine(t * 0.8) + 2.5 * math.Smooth(4.6, 5.8, u))
+            he.Lean.X = -0.8 * (1.0 - soft)
+            he.Lean.Z = 0.13 * math.Sine(t * 1.1)
+            he.Face = afraid()
+            he.Face.Lid = 1.0 - math.Smooth(2.0, 2.4, u)
+            feel(&he, amazed(), 2.5, u)
+            glance(&he, 0.0, 0.9, 2.8, u)
+            glance(&he, 0.3, -0.9, 4.4, u)
+            const mine = frameOf(he)
+            const sway = 0.06 * math.Sine(t * 2.0)
+            paws(&he, mine, at(0.60, 0.72 + sway, 0.15), at(-0.60, 0.72 - sway, 0.15), 1.0)
+            he.Flap = -0.8 * (1.0 - soft) - 0.10
+            it.At = math.Add(place, at(0.04 * math.Sine(t * 1.4), 1.30, 0.22))
+            it.Yaw = he.Yaw
+            it.Power = 1.0 + 2.4 * (1.0 - math.Smooth(0.0, 1.2, u))
+            it.Mouth = 5 if u < 2.6 else 1
+            it.Sad = -0.8 * (1.0 - math.Smooth(2.4, 2.8, u))
+            it.Lid = 0.9 * (1.0 - math.Smooth(2.2, 2.8, u))
+            parasol(&s, m, place, u + 0.2, 0.0, t)
+            // From below against the moon, and then over his head down to the sea, where one lamp is.
+            const k = math.Smooth(3.0, 7.2, u)
+            lens.Eye = math.Add(place, math.Between(at(1.5 - 0.10 * u, -0.75, 3.5), at(1.9, 2.75, 5.6), k))
+            lens.To = math.Add(place, math.Between(at(0.0, 1.05, 0.0), at(-0.5, -0.5, -3.0), k))
+            lens.Zoom = web.Mix(1.9, 1.85, k)
+            rushing(&s, place, t, 26.0 * (1.0 - soft) + 1.6, 1.0 - 0.75 * soft)
+            shower(&s, m, place, t, 4.0 * (1.0 - soft) + 0.7, 1.0 - 0.5 * soft)
+            const flash = 1.0 - math.Smooth(0.0, 0.8, u)
+            web.Blow(&s, math.Between(it.At, lens.Eye, 0.7), math.Scale(at(1.0, 0.66, 0.30), 1.6 * flash), flash, 6.4, 1, 0.0)
+            boat(&s, m, b, Load { Lamp = 1.0 }, t)
+            web.Blow(&s, at(0.0, 1.6, 0.0), math.Scale(gold(), 1.6), 0.9, 1.9, 1, 0.0)
+        }
+        if shot == 5 {
+            // Somebody fishes. Gold light falls on his beard, then a petal, and he looks up.
+            const k = math.Smooth(0.0, 7.6, u)
+            const down = 8.6 * (1.0 - k) + 0.62 * (1.0 - math.Smooth(6.9, 7.5, u))
+            const home = web.Apply(b.Frame, heSits())
+            const spot = math.Add(home, at(1.2 * (1.0 - k), down, -1.0 * (1.0 - k)))
+            he = resting(spot, b.Yaw - 0.8 * (1.0 - k))
+            he.Lean.Z = 0.14 * math.Sine(t * 1.1) * (1.0 - math.Smooth(6.6, 7.4, u))
+            he.Face = curious()
+            he.Face.LookY = -0.8
+            const mine = frameOf(he)
+            paws(&he, mine, at(0.60, 0.70, 0.15), at(-0.60, 0.70, 0.15), 1.0 - math.Smooth(7.3, 7.7, u))
+            he.Tall -= 0.20 * bump(7.4, 7.9, u)
+            it.At = math.Add(spot, at(0.0, 1.30, 0.2))
+            it.Yaw = he.Yaw
+            it.Power = 1.0 - 0.4 * math.Smooth(7.2, 7.8, u)
+            parasol(&s, m, spot, 10.0, math.Most(0.0, u - 6.9), t)
+            shower(&s, m, web.Apply(b.Frame, at(0.0, 3.4, -0.4)), t, -0.9, 0.55 * math.Smooth(0.2, 1.6, u) * (1.0 - math.Smooth(6.6, 7.8, u)))
+            const other = oldSits()
+            var old = aboard(b, other.X, other.Y, other.Z, 2.95 - 1.5 * (1.0 - spring(3.4, 4.0, u)))
+            old.Size = 1.14
+            old.Wide = 1.05
+            old.Apart = 1.0
+            old.Droop = 0.22
+            breathe(&old, t, 0.4)
+            old.Face = calm()
+            old.Face.Lid = 0.35
+            old.Head.X -= 0.30 * math.Smooth(2.6, 3.4, u) * (1.0 - math.Smooth(5.4, 7.2, u))
+            glance(&old, 0.0, 0.9, 2.4, u)
+            feel(&old, amazed(), 2.6, u)
+            boat(&s, m, b, Load { Lamp = 1.0 }, t)
+            discard oldOne(&s, m, old, 3)
+            // The camera looks where he looks, and comes back down with them.
+            web.Shine(&s, web.Apply(b.Frame, at(1.2, 3.4, -0.6)), math.Scale(at(1.0, 0.55, 0.20), 2.2 * math.Smooth(0.4, 2.4, u) * (1.0 - math.Smooth(4.0, 6.0, u))), 6.0)
+            const face = web.Apply(b.Frame, at(other.X, other.Y + 0.75, other.Z))
+            const up = math.Between(face, math.Add(spot, at(0.0, 1.2, 0.0)), 0.92 * math.Smooth(2.5, 4.0, u))
+            const wide = math.Smooth(1.6, 6.4, u)
+            lens.Eye = web.Apply(b.Frame, math.Between(at(2.9, 1.05, -2.7), at(4.6, 1.45, -3.4), wide))
+            lens.To = math.Between(up, web.Apply(b.Frame, at(0.0, 1.0, -0.6)), math.Smooth(5.2, 7.6, u))
+            lens.Zoom = web.Mix(2.2, 1.95, wide)
+        }
+        stars(&s, m, t)
+    }
+    blink(&he.Face, t, 0.1)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    shining(&s, m, it, t)
+    aimAt(&s, lens, t, shake)
+}

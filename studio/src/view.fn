@@ -39,6 +39,25 @@ fn aim(&st Studio, &s web.Scene) void {
     s.Eye = st.Eye
     s.Frame = math.LookAlong(aheadOf(st.Yaw, st.Pitch))
     s.Lens = 2.1445
+    if st.Mode == 0 && st.Flat == 1 {
+        // From very far away, through a lens as much longer, lines that run beside each other stay so.
+        s.Eye = math.Subtract(st.Eye, math.Scale(s.Frame.Ahead, st.Far * (flatness() - 1.0)))
+        s.Lens = s.Lens * flatness()
+    }
+}
+
+/// How many times further away the eye stands in a view without depth.
+fn flatness() f64 { 24.0 }
+
+/// Turns the free view around the place in its middle: 1 isometric, 2 from above, 3 from the front and 4 from the side. Zero brings depth back.
+fn turned(&st Studio, way i32) void {
+    st.Through = 0
+    st.Flat = 1 if way > 0 else 0
+    if way == 0 return
+    const middle = math.Add(st.Eye, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far))
+    st.Yaw = 0.7853982 if way == 1 else 1.5707963 if way == 4 else 0.0
+    st.Pitch = -0.6154797 if way == 1 else -1.55 if way == 2 else 0.0
+    st.Eye = math.Subtract(middle, math.Scale(aheadOf(st.Yaw, st.Pitch), st.Far))
 }
 
 /// The way from the eye through a place of the window.
@@ -103,6 +122,14 @@ fn present(&st Studio, &s web.Scene) void {
         i += 1
     }
     lights(&st, &s)
+    s.Bare = st.Look if edits else 0
+    s.BareOld = s.Bare
+    if edits && st.Flat == 1 && st.Through == 0 {
+        // The air between the far eye and the scene counts for nothing.
+        s.Thick = s.Thick / flatness()
+        s.Halo = 0.0
+        s.Blur = 0.0
+    }
 }
 
 fn stand(&st Studio, &s web.Scene, i usize) void {

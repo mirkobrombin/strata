@@ -138,8 +138,8 @@ fn swarm(&s web.Scene, m Model, now f64, w Swarm) void {
         const gap = math.Subtract(place, s.Eye)
         const away = math.Length(gap)
         if math.Dot(gap, s.Frame.Ahead) < 0.3 || away > 75.0 { continue }
-        // A point far away stays at least as large as a dot on the screen.
-        const seen = math.Most(size, away * 0.0014) * math.Smooth(0.5, 1.4, away)
+        // None comes between the camera and a face. A point far away stays at least as large as a dot on the screen.
+        const seen = math.Most(size, away * 0.0014) * math.Smooth(2.6, 3.6, away)
         const tone = gold() if k % 7 > 1 else at(0.35, 0.85, 0.95)
         web.Stand(&s, web.Solid {
             Mesh = m.Dot Material = -1 Now = web.Join(web.Moved(place), web.Grown(seen)) Before = web.Join(web.Moved(place), web.Grown(seen)) Tint = at(0.0, 0.0, 0.0) Glow = math.Scale(tone, 3.0 * lit * math.Most(bright, 0.12))

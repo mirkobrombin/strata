@@ -1,0 +1,276 @@
+package strata.science
+
+import science.math
+import std.text
+
+// One direction of a chart.
+struct Axis {
+    low f64
+    high f64
+    // Whether equal steps are equal factors.
+    logarithmic bool
+    // Pixels at the low and at the high end.
+    from f64
+    to f64
+
+    fn at(self, value f64) f64 {
+        if self.logarithmic {
+            return self.from + (self.to - self.from) * math.Log10(value / self.low) / math.Log10(self.high / self.low)
+        }
+        self.from + (self.to - self.from) * (value - self.low) / (self.high - self.low)
+    }
+
+    // The distance between two numbers on the axis: 1, 2 or 5 times a power of ten.
+    fn step(self, wanted f64) f64 {
+        const rough = (self.high - self.low) / wanted
+        const ten = math.Pow(10.0, Floor(math.Log10(rough)))
+        const share = rough / ten
+        if share <= 1.0 return ten
+        if share <= 2.0 return ten * 2.0
+        if share <= 5.0 return ten * 5.0
+        ten * 10.0
+    }
+}
+
+/// A chart that becomes an SVG file: two axes with units, lines, dots, bands and a legend with their names. The colours are
+/// those of M. Okabe and K. Ito, which people who confuse some colours can tell apart, without their green ones.
+struct Chart {
+    title String
+    width f64
+    height f64
+    dark bool
+    across Axis
+    upright Axis
+    acrossName String
+    uprightName String
+    // What the chart shows, as SVG.
+    shapes String
+    // The legend, and where its next name goes.
+    legend String
+    legendAt f64
+    legendRow f64
+    series i32
+
+    /// Names the horizontal axis and says what it covers. The unit cannot be empty: a number without one has the unit 1.
+    fn HorizontalAxis(&self, name String, unit String, low f64, high f64) void {
+        self.acrossName = named(name, unit)
+        self.across.low = low
+        self.across.high = high
+    }
+
+    /// The same for the vertical axis.
+    fn VerticalAxis(&self, name String, unit String, low f64, high f64) void {
+        self.uprightName = named(name, unit)
+        self.upright.low = low
+        self.upright.high = high
+    }
+
+    /// Gives the horizontal axis equal distances for equal factors. Call it before adding something to the chart.
+    fn LogarithmicHorizontal(&self) void {
+        self.across.logarithmic = true
+    }
+
+    /// The same for the vertical axis.
+    fn LogarithmicVertical(&self) void {
+        self.upright.logarithmic = true
+    }
+
+    /// Adds a line through points. A NaN interrupts it.
+    fn Line(&self, name String, across [f64], upright [f64]) void {
+        const colour = self.next(name, 0)
+        var out = text.NewBuilder()
+        discard out.Write(f"<path fill=\"none\" stroke=\"${colour}\" stroke-width=\"1.6\" stroke-linejoin=\"round\" d=\"")
+        var open = false
+        for i in 0..len(across) {
+            const x = self.across.at(across[i])
+            const y = self.upright.at(upright[i])
+            if x != x || y != y || y - y != 0.0 {
+                open = false
+                continue
+            }
+            discard out.Write(f"${"L" if open else "M"}${FixedText(x, 1)} ${FixedText(y, 1)}")
+            open = true
+        }
+        discard out.Write("\"/>\n")
+        self.close($out)
+    }
+
+    /// Adds dots, for example those of a measure.
+    fn Points(&self, name String, across [f64], upright [f64]) void {
+        const colour = self.next(name, 1)
+        var out = text.NewBuilder()
+        for i in 0..len(across) {
+            const x = self.across.at(across[i])
+            const y = self.upright.at(upright[i])
+            if x == x && y == y && y - y == 0.0 {
+                discard out.Write(f"<circle cx=\"${FixedText(x, 1)}\" cy=\"${FixedText(y, 1)}\" r=\"3.5\" fill=\"${colour}\"/>\n")
+            }
+        }
+        self.close($out)
+    }
+
+    /// Adds the space between two lines, for example the lowest and the highest of many runs.
+    fn Band(&self, name String, across [f64], low [f64], high [f64]) void {
+        const colour = self.next(name, 2)
+        var out = text.NewBuilder()
+        discard out.Write(f"<path fill=\"${colour}\" fill-opacity=\"0.25\" d=\"")
+        for i in 0..len(across) {
+            discard out.Write(f"${"L" if i > 0 else "M"}${FixedText(self.across.at(across[i]), 1)} ${FixedText(self.upright.at(high[i]), 1)}")
+        }
+        var i = len(across)
+        while i > 0 {
+            i -= 1
+            discard out.Write(f"L${FixedText(self.across.at(across[i]), 1)} ${FixedText(self.upright.at(low[i]), 1)}")
+        }
+        discard out.Write("Z\"/>\n")
+        self.close($out)
+    }
+
+    /// Adds a vertical line with a name at its top.
+    fn Annotation(&self, name String, across f64) void {
+        const x = FixedText(self.across.at(across), 1)
+        const ink = self.ink()
+        self.shapes = self.shapes + f"<path stroke=\"${ink}\" stroke-width=\"1\" stroke-dasharray=\"3 3\" d=\"M${x} ${FixedText(self.upright.to, 1)}V${FixedText(self.upright.from, 1)}\"/>\n<text x=\"${x}\" y=\"${FixedText(self.upright.to + 12.0, 1)}\" dx=\"5\" fill=\"${ink}\">${escaped(name)}</text>\n"
+    }
+
+    /// The chart as an SVG file.
+    fn Svg(self) String {
+        const paper = "#17171b" if self.dark else "#ffffff"
+        const ink = self.ink()
+        const lower = self.legendRow - 46.0
+        const full = FixedText(self.height + lower, 0)
+        var out = text.NewBuilder()
+        discard out.Write(f"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${FixedText(self.width, 0)} ${full}\" width=\"${FixedText(self.width, 0)}\" height=\"${full}\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12\" role=\"img\"><title>${escaped(self.title)}</title>\n")
+        discard out.Write(f"<rect width=\"100%\" height=\"100%\" fill=\"${paper}\"/>\n")
+        discard out.Write(f"<text x=\"16\" y=\"24\" font-size=\"15\" font-weight=\"600\" fill=\"${self.strong()}\">${escaped(self.title)}</text>\n${self.legend}<g transform=\"translate(0 ${FixedText(lower, 0)})\">\n")
+        self.ticks(&out, self.across, true)
+        self.ticks(&out, self.upright, false)
+        const left = FixedText(self.across.from, 1)
+        const right = FixedText(self.across.to, 1)
+        const top = FixedText(self.upright.to, 1)
+        const bottom = FixedText(self.upright.from, 1)
+        const middle = FixedText((self.across.from + self.across.to) * 0.5, 1)
+        const centre = FixedText((self.upright.from + self.upright.to) * 0.5, 1)
+        // What goes over the edges of the axes is cut.
+        discard out.Write(f"<svg x=\"${left}\" y=\"${top}\" width=\"${FixedText(self.across.to - self.across.from, 1)}\" height=\"${FixedText(self.upright.from - self.upright.to, 1)}\" viewBox=\"${left} ${top} ${FixedText(self.across.to - self.across.from, 1)} ${FixedText(self.upright.from - self.upright.to, 1)}\">\n${self.shapes}</svg>\n")
+        discard out.Write(f"<path fill=\"none\" stroke=\"${ink}\" d=\"M${left} ${top}V${bottom}H${right}\"/>\n")
+        discard out.Write(f"<text x=\"${middle}\" y=\"${FixedText(self.height - 10.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${escaped(self.acrossName)}</text>\n")
+        discard out.Write(f"<text transform=\"translate(16 ${centre}) rotate(-90)\" text-anchor=\"middle\" fill=\"${ink}\">${escaped(self.uprightName)}</text>\n</g>\n</svg>\n")
+        const words = out.Finish() else { return "" }
+        words
+    }
+
+    fn ticks(self, &out text.Builder, axis Axis, flat bool) void {
+        const long = self.across.to - self.across.from if flat else self.upright.from - self.upright.to
+        if axis.logarithmic {
+            var value = math.Pow(10.0, -Floor(-math.Log10(axis.low) + 0.000000001))
+            while value <= axis.high * 1.000000001 {
+                self.tick(&out, axis, flat, value, ShortestText(value))
+                value *= 10.0
+            }
+            return
+        }
+        const step = axis.step(long / 90.0 if flat else long / 45.0)
+        var digits = 0
+        var size = step
+        while size < 0.999999 && digits < 12 {
+            size *= 10.0
+            digits += 1
+        }
+        var n = -Floor(-axis.low / step + 0.000000001)
+        while n * step <= axis.high + step * 0.000000001 {
+            self.tick(&out, axis, flat, n * step, FixedText(n * step, digits))
+            n += 1.0
+        }
+    }
+
+    fn tick(self, &out text.Builder, axis Axis, flat bool, value f64, words String) void {
+        const at = FixedText(axis.at(value), 1)
+        const grid = "#2e2e36" if self.dark else "#e6e6ea"
+        const ink = self.ink()
+        if flat {
+            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${at} ${FixedText(self.upright.to, 1)}V${FixedText(self.upright.from, 1)}\"/><text x=\"${at}\" y=\"${FixedText(self.upright.from + 17.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${words}</text>\n")
+        } else {
+            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${FixedText(self.across.from, 1)} ${at}H${FixedText(self.across.to, 1)}\"/><text x=\"${FixedText(self.across.from - 8.0, 1)}\" y=\"${at}\" dy=\"4\" text-anchor=\"end\" fill=\"${ink}\">${words}</text>\n")
+        }
+    }
+
+    fn ink(self) String {
+        const colour = "#b9b9c3" if self.dark else "#55555f"
+        text.Copy(colour)
+    }
+
+    fn strong(self) String {
+        const colour = "#f2f2f5" if self.dark else "#17171b"
+        text.Copy(colour)
+    }
+
+    // Puts a name in the legend and gives its colour.
+    fn next(&self, name String, kind i32) String {
+        const light = ["#0072b2", "#d55e00", "#cc79a7", "#e69f00", "#55555f"]
+        const night = ["#56b4e9", "#f0803c", "#dd98be", "#f0b83c", "#b9b9c3"]
+        var which usize = 0
+        for turn in 0..self.series % 5 { which += 1 }
+        const colour = if self.dark { text.Copy(night[which]) } else { text.Copy(light[which]) }
+        self.series += 1
+        // The width of the letters is a guess, on the safe side.
+        const long = 34.0 + Real(lengthOf(name)) * 6.6
+        if self.legendAt > 16.0 && self.legendAt + long > self.width {
+            self.legendAt = 16.0
+            self.legendRow += 18.0
+        }
+        const x = FixedText(self.legendAt, 1)
+        const y = FixedText(self.legendRow, 1)
+        const key = match kind {
+            0: f"<path stroke=\"${colour}\" stroke-width=\"2.4\" d=\"M${x} ${FixedText(self.legendRow - 4.0, 1)}h16\"/>"
+            1: f"<circle cx=\"${FixedText(self.legendAt + 8.0, 1)}\" cy=\"${FixedText(self.legendRow - 4.0, 1)}\" r=\"3.5\" fill=\"${colour}\"/>"
+            _: f"<rect x=\"${x}\" y=\"${FixedText(self.legendRow - 9.0, 1)}\" width=\"16\" height=\"9\" fill=\"${colour}\" fill-opacity=\"0.25\"/>"
+        }
+        self.legend = self.legend + f"${key}<text x=\"${x}\" y=\"${y}\" dx=\"22\" fill=\"${self.strong()}\">${escaped(name)}</text>\n"
+        self.legendAt += long
+        colour
+    }
+
+    fn close(&self, $out own text.Builder) void {
+        var done = $out
+        const words = done.Finish() else { return }
+        self.shapes = self.shapes + words
+    }
+}
+
+/// Makes an empty chart of this size in pixels. A legend that needs more than one row makes it higher.
+fn NewChart(title String, width f64, height f64, dark bool) Chart {
+    Chart {
+        title = text.Copy(title)
+        width = width
+        height = height
+        dark = dark
+        across = Axis { low = 0.0 high = 1.0 logarithmic = false from = 68.0 to = width - 20.0 }
+        upright = Axis { low = 0.0 high = 1.0 logarithmic = false from = height - 48.0 to = 62.0 }
+        acrossName = ""
+        uprightName = ""
+        shapes = ""
+        legend = ""
+        legendAt = 16.0
+        legendRow = 46.0
+        series = 0
+    }
+}
+
+fn named(name String, unit String) String {
+    if unit == "" { panic("an axis needs a unit, or 1 when the numbers have none") }
+    f"${name} (${unit})"
+}
+
+fn escaped(words String) String {
+    text.Replace(text.Replace(text.Replace(words, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+}
+
+// Code points, which are close to letters.
+fn lengthOf(words String) usize {
+    var count usize = 0
+    for at in 0..text.ByteLen(words) {
+        if (byteOf(words, at) & 192) != 128 { count += 1 }
+    }
+    count
+}

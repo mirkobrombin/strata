@@ -1,0 +1,345 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The shadow and the petal. She learns that it is a child as well.
+
+/// A place in the hollow, seen from the window: X to the right of who looks in, Z toward them.
+fn inHall(x f64, y f64, z f64) math.Vec3 { math.Add(den(), web.Aim(web.TurnY(math.Angle(window().X, window().Z)), at(x, y, z))) }
+
+fn hallYaw() f64 { math.Angle(window().X, window().Z) }
+
+/// The petal, with the little light that it keeps.
+fn petalIn(&s web.Scene, m Model, place math.Vec3, spin f64, size f64, glow f64) void {
+    s.Group = 4
+    cast(&s, m, m.Petal, web.Join(web.Moved(place), web.Join(web.Turned(0.5 + 0.3 * math.Sine(spin * 0.9), spin * 0.6, 0.3), web.Grown(size))), at(1.0, 0.32, 0.42), math.Scale(at(0.075, 0.012, 0.020), glow))
+    if glow > 0.0 { web.Shine(&s, math.Add(place, at(0.0, 0.22, 0.0)), math.Scale(at(1.0, 0.35, 0.45), 0.60 * glow), 2.4) }
+}
+
+/// Where the petal comes to lie, just outside of the bars.
+fn landing() math.Vec3 { inHall(0.34, 0.045, 1.34) }
+
+/// The petal on the shadow: it lies on the head and moves with it. `crown` goes from the nose, zero, to the top of the head, one.
+fn petalOn(&s web.Scene, m Model, g Gloom, t f64, crown f64, twist f64, size f64, glow f64) void {
+    const a = 1.62 * (1.0 - crown) - 0.05
+    // A little outside of the skin, and flat on it.
+    const lift = 0.20 * crown
+    const place = at(0.0, 2.74 + (0.575 + lift) * math.Cosine(a) + 0.03 * crown * math.Sine(t * 1.9), 0.03 + (0.655 + lift) * math.Sine(a))
+    const now = web.Join(web.Join(skull(g, t), web.Moved(place)), web.Join(web.Turned(a, 0.0, 0.0), web.Join(web.TurnY(twist), web.Grown(size / g.Size))))
+    s.Group = 4
+    cast(&s, m, m.Petal, now, at(1.0, 0.32, 0.42), math.Scale(at(0.075, 0.012, 0.020), glow))
+    if glow > 0.0 { web.Shine(&s, web.Apply(now, at(0.0, 0.12, 0.0)), math.Scale(at(1.0, 0.35, 0.45), 0.60 * glow), 2.4) }
+}
+
+/// The scenes with the shadow and the petal.
+fn petalScene(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    night(&s, 0, t, u)
+    s.Exposure = -4.9 * math.Smooth(0.0, 2.2, t - 2000.0)
+    const yaw = hallYaw()
+    var g = Gloom { At = inHall(1.75, 0.0, 0.70) Out = 0.90 Size = 0.60 Yaw = yaw - 0.10 Lean = 0.62 Tilt = 0.0 EyeL = 0.55 EyeR = 0.55 Squint = -0.75 Speed = 0.0 Rim = 0.9 }
+    // She looks at the shadow, which is on her left side, and never into the camera.
+    var she = resting(inHall(0.0, 0.0, 0.0), yaw + 1.18)
+    she.Droop = 0.55
+    she.Tall = 0.94
+    she.Face = sorry()
+    breathe(&she, t, 0.3)
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 1.0 }
+    var petal = at(0.0, -60.0, 0.0)
+    var spin = t
+    var hold f64 = 0.0
+    var size f64 = 1.9
+    var focus f64 = 0.0
+    var puff f64 = 9.0
+    // Whether the petal lies on the shadow, and how far from its nose to the top of its head.
+    var rests = false
+    var crown f64 = 0.0
+    if shot == 0 {
+        // It turns the petal before its eyes, to one side and to the other.
+        const k = math.Smooth(0.0, 9.0, u)
+        const nearer = math.Smooth(5.6, 7.4, u)
+        g.Tilt = 0.75 * spring(1.6, 2.4, u) - 1.45 * spring(3.8, 4.6, u) + 0.70 * spring(6.0, 6.6, u)
+        g.Lean = 0.62 + 0.20 * nearer
+        g.Squint = -0.75 + 0.55 * bump(3.0, 3.7, u)
+        g.EyeL = 0.55 * (1.0 - 0.95 * bump(2.7, 3.0, u)) + 0.20 * nearer
+        g.EyeR = g.EyeL
+        petal = web.Apply(skull(g, t), at(0.08 * math.Sine(u * 1.1), web.Mix(2.46, 2.60, nearer) + 0.05 * math.Sine(t * 1.8), web.Mix(1.62, 1.32, nearer)))
+        hold = 1.0
+        lens.Eye = inHall(web.Mix(0.55, 0.80, k), web.Mix(0.92, 1.02, k), web.Mix(4.45, 3.95, k))
+        lens.To = inHall(1.72, 1.08, 0.9)
+        lens.Zoom = 2.6
+    }
+    if shot == 1 {
+        // On the nose with it. The eyes look at it from both sides, and then something starts to itch.
+        const itch = math.Smooth(3.4, 6.4, u)
+        g.Lean = 0.66 - 0.60 * itch
+        g.Out = 0.90 + 0.10 * itch
+        g.Tilt = 0.14 * math.Sine(u * 1.6) * (1.0 - itch)
+        g.Squint = web.Mix(-0.75, 0.75, itch)
+        const twitch = math.Sine(u * 31.0) * itch
+        g.EyeL = 0.75 - 0.38 * itch + 0.10 * twitch
+        g.EyeR = 0.75 - 0.52 * itch - 0.10 * twitch
+        g.Yaw += 0.03 * twitch
+        hold = 1.0 - math.Smooth(1.2, 2.6, u)
+        lens.Eye = inHall(1.25, 1.12, 3.95)
+        lens.To = inHall(1.80, 1.20 + 0.14 * itch, 0.9)
+        lens.Zoom = 3.2 + 0.05 * u
+    }
+    if shot == 2 {
+        // The sneeze throws it on its back, and it is afraid of its own noise.
+        const hit = math.Smooth(0.45, 0.58, u)
+        const fall = math.Smooth(0.60, 1.10, u)
+        const up = math.Smooth(4.2, 5.6, u)
+        g.Lean = -0.10 - 0.12 * math.Smooth(0.0, 0.42, u) + 1.25 * hit * (1.0 - fall) - 1.05 * fall * (1.0 - math.Smooth(1.5, 2.3, u))
+        g.Out = 1.0 - 0.34 * fall + 0.02 * up
+        g.At = math.Between(g.At, inHall(2.35, 0.0, -0.05), fall)
+        g.Squint = 1.0 - 1.9 * fall + 0.3 * up
+        const wide = 0.10 + 1.15 * math.Smooth(1.1, 1.3, u) - 0.35 * up
+        const shut = 1.0 - 0.95 * bump(2.5, 2.75, u) - 0.95 * bump(2.85, 3.1, u)
+        g.EyeL = wide * shut
+        g.EyeR = wide * shut
+        // Who was that? It looks to one side, and to the other.
+        g.Yaw = yaw - 0.10 + 0.95 * spring(3.1, 3.45, u) - 1.75 * spring(3.9, 4.3, u) + 0.50 * spring(5.0, 5.5, u)
+        puff = u - 0.50
+        const fly = math.Clamp((u - 0.52) / 3.6, 0.0, 1.0)
+        const from = web.Apply(skull(g, t), at(0.0, 2.75, 1.25))
+        petal = math.Add(math.Between(from, landing(), 1.0 - (1.0 - fly) * (1.0 - fly)), at(0.16 * math.Sine(fly * 11.0) * (1.0 - fly), 1.0 * math.Sine(fly * 3.14159) * (1.0 - fly), 0.0))
+        spin = t * (1.0 + 5.0 * (1.0 - fly))
+        rests = u < 0.52
+        lens.Eye = inHall(1.00, 1.05, 4.70)
+        lens.To = inHall(1.10, 0.78, 0.4)
+        lens.Zoom = 2.35
+        lens.Roll = 0.03 * bump(0.5, 1.0, u)
+        const bang = bump(0.45, 0.9, u)
+        she.Tall += 0.20 * bang
+        she.At.Y += 0.16 * bump(0.55, 0.95, u)
+        she.Flap = -0.6 * bang
+        she.Face = blendFace(sorry(), Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.2 LookX = 0.5 LookY = 0.1 Mouth = 4 Wet = 0.6 Blush = 0.4 Pupil = 0.0 }, math.Smooth(0.5, 0.6, u))
+    }
+    if shot == 3 {
+        // From behind the bars. The thing that took her has just been frightened by a petal.
+        she.Yaw = yaw + 0.72
+        she.Face = Face { Lid = 0.0 Joy = 0.0 Brow = 1.0 Sad = 0.2 LookX = 0.0 LookY = 0.0 Mouth = 4 Wet = 0.7 Blush = 0.45 Pupil = 0.0 }
+        glance(&she, 0.75, 0.2, 0.2, u)
+        feel(&she, curious(), 1.2, u)
+        feel(&she, sorry(), 3.0, u)
+        she.Head.Z += 0.24 * spring(1.3, 2.0, u)
+        she.Droop = 0.25 + 0.45 * math.Smooth(2.8, 4.2, u)
+        she.Head.X += 0.08 * math.Smooth(3.0, 4.0, u)
+        g.At.Y -= 60.0
+        lens.Eye = inHall(0.75 - 0.02 * u, 0.72, 2.75)
+        lens.To = inHall(0.0, 0.56, 0.0)
+        lens.Zoom = 3.3
+        petal = landing()
+    }
+    if shot == 4 || shot == 5 {
+        // It looks at her, as sad as she is. Then it remembers to be offended.
+        g.At = inHall(2.10, 0.0, 0.10)
+        g.Out = 0.66
+        g.Lean = 0.52
+        g.Squint = -0.90
+        g.EyeL = 0.62 * (1.0 - 0.95 * bump(1.6, 1.9, u))
+        const toHer = yaw - 1.50
+        const off = yaw + 1.35
+        petal = landing()
+        if shot == 4 {
+            const pout = spring(3.0, 3.5, u)
+            g.Yaw = web.Mix(yaw - 0.75, off - 0.65, pout)
+            g.Tilt = 0.45 * spring(0.5, 1.2, u) * (1.0 - pout) - 0.25 * pout
+            g.Squint = web.Mix(-0.90, 0.55, math.Smooth(3.0, 3.2, u))
+            g.Out += 0.12 * bump(2.6, 3.5, u) + 0.06 * bump(4.2, 4.9, u)
+            g.EyeR = g.EyeL
+            // One eye comes back to see whether she still looks.
+            g.Yaw -= 0.55 * bump(4.9, 6.3, u)
+            lens.Eye = inHall(2.35, 0.86, 3.30)
+            lens.To = inHall(2.10, 0.94, 0.3)
+            lens.Zoom = 2.75
+        } else {
+            // She calls. It turns around, and away again, and further than before.
+            const call1 = bump(0.6, 1.5, u)
+            const call2 = bump(5.0, 6.0, u)
+            const looks = spring(1.7, 2.2, u) * (1.0 - spring(3.5, 3.9, u))
+            const peek = spring(6.4, 7.0, u)
+            g.Yaw = web.Mix(web.Mix(off, toHer + 0.4, looks), toHer + 0.75, peek)
+            g.Squint = web.Mix(web.Mix(0.45, -0.75, looks), -0.55, peek)
+            g.Tilt = -0.25 + 0.35 * looks + 0.55 * peek
+            g.Out += 0.16 * bump(3.3, 4.1, u)
+            g.EyeR = g.EyeL
+            she.Yaw = yaw + 1.22
+            she.At = inHall(0.22, 0.0, 0.12)
+            she.Face = tender()
+            she.Droop = 0.25
+            she.Tall += 0.08 * call1 + 0.08 * call2
+            if call1 > 0.2 || call2 > 0.2 { she.Face.Mouth = 4 }
+            const mine = frameOf(she)
+            she.GoalL = web.Apply(mine, at(0.20, 0.60 + 0.10 * math.Sine(u * 9.0), 0.62))
+            she.ReachL = math.Clamp(call1 + call2, 0.0, 1.0)
+            feel(&she, sorry(), 3.8, u)
+            if u > 4.8 { she.Face = tender() }
+            if call2 > 0.2 { she.Face.Mouth = 4 }
+            lens.Eye = inHall(0.75, 0.98, 4.55)
+            lens.To = inHall(1.05, 0.72, 0.2)
+            lens.Zoom = 2.75
+        }
+    }
+    if shot == 6 {
+        // The petal lies before the bars. She reaches through them, and holds it out.
+        const down = math.Smooth(1.0, 1.9, u) * (1.0 - math.Smooth(2.9, 3.6, u))
+        const has = math.Smooth(2.1, 2.3, u)
+        she.At = inHall(0.16, 0.0, 0.42)
+        she.Yaw = yaw + 0.55 + 0.63 * math.Smooth(3.0, 3.8, u)
+        she.Face = curious()
+        she.Face.LookY = -0.7 * (1.0 - math.Smooth(2.9, 3.4, u))
+        she.Droop = 0.20
+        she.Lean.X += 0.30 * down + 0.08
+        she.Head.X += 0.12 * down
+        const out = inHall(0.86, 0.52 + 0.02 * math.Sine(t * 1.7), 1.18)
+        petal = math.Between(landing(), out, math.Smooth(2.3, 3.8, u))
+        she.GoalL = shyOf(she.At, petal, 0.22)
+        she.ReachL = math.Smooth(1.1, 2.0, u)
+        feel(&she, tender(), 3.4, u)
+        if u > 4.3 && u < 5.2 { she.Face.Mouth = 4 }
+        discard has
+        // It comes. Slowly, with stops, as one who wants to be able to say that it was only passing by.
+        const come = 0.34 * math.Smooth(4.6, 5.6, u) + 0.30 * math.Smooth(6.4, 7.2, u) + 0.36 * math.Smooth(7.8, 9.0, u)
+        g.At = math.Between(inHall(2.35, 0.0, 0.10), inHall(1.98, 0.0, 1.05), come)
+        g.Yaw = yaw - 1.15 + 0.60 * (1.0 - math.Smooth(4.2, 5.0, u)) + 0.35 * bump(5.7, 6.4, u)
+        g.Out = 0.62 + 0.02 * math.Sine(t * 2.0)
+        g.Lean = 0.50 + 0.10 * come
+        g.Tilt = 0.40 * math.Smooth(4.4, 5.4, u) - 0.55 * math.Smooth(7.0, 8.0, u)
+        g.Squint = -0.80
+        g.EyeL = 0.62 * (1.0 - 0.95 * bump(5.7, 6.0, u))
+        g.EyeR = g.EyeL
+        lens.Eye = inHall(0.85, 0.84, 4.40)
+        lens.To = inHall(0.92, 0.62, 0.6)
+        lens.Zoom = 3.0
+    }
+    if shot == 7 {
+        // It bows as low as she is. She puts the petal on its head, and for the first time its eyes smile.
+        g.At = inHall(1.98, 0.0, 1.05)
+        g.Yaw = yaw - 1.15
+        const bow = math.Smooth(0.4, 1.6, u)
+        g.Out = web.Mix(0.62, 0.53, bow) + 0.10 * math.Smooth(6.8, 7.8, u)
+        g.Lean = 0.50 + 0.10 * bow - 0.10 * math.Smooth(6.8, 7.8, u)
+        g.Tilt = 0.10
+        g.Squint = -0.85
+        const smile = math.Smooth(4.9, 5.5, u)
+        g.EyeL = web.Mix(0.62, 0.34, smile) * (1.0 - 0.95 * bump(2.7, 3.7, u))
+        g.EyeR = g.EyeL
+        g.At.Y += 0.05 * math.Magnitude(math.Sine((u - 5.4) * 6.0)) * math.Smooth(5.4, 5.8, u) * (1.0 - math.Smooth(7.4, 7.9, u))
+        she.At = inHall(0.16, 0.0, 0.42)
+        she.Yaw = yaw + 1.18
+        she.Droop = 0.15
+        she.Face = tender()
+        feel(&she, happy(), 5.2, u)
+        she.Face.Wet = 0.6
+        she.Head.Z += 0.14 * spring(5.3, 6.0, u)
+        she.ReachL = 1.0 - math.Smooth(4.1, 4.8, u)
+        lens.Eye = inHall(0.30 + 0.02 * u, 0.80, 4.25)
+        lens.To = inHall(1.02, 0.66, 0.7)
+        lens.Zoom = 3.2
+    }
+    if g.At.Y > den().Y - 20.0 {
+        discard loom(&s, m, g, t)
+        veil(&s, g, t)
+        if shot == 1 {
+            // The petal lands between the eyes and stays there.
+            const on = math.Smooth(0.5, 1.6, u)
+            petal = web.Apply(skull(g, t), at(0.0, web.Mix(2.60, 2.74, on), web.Mix(1.32, 0.72, on)))
+            spin = 0.6 + 0.35 * math.Sine(t * 1.4) * (1.0 - on)
+            rests = u >= 1.6
+        }
+        if shot == 7 {
+            const put = math.Smooth(2.2, 3.9, u)
+            const top = web.Apply(skull(g, t), at(0.0, 3.52, 0.10))
+            const out = inHall(0.86, 0.52 + 0.02 * math.Sine(t * 1.7), 1.18)
+            petal = math.Add(math.Between(out, top, put), at(0.0, 0.34 * math.Sine(put * 3.14159), 0.0))
+            she.GoalL = math.Between(shyOf(she.At, petal, 0.24), web.Apply(frameOf(she), at(0.20, 0.40, 0.55)), math.Smooth(3.9, 4.3, u))
+            size = web.Mix(1.9, 3.2, put)
+            rests = put >= 1.0
+            crown = 1.0
+        }
+        if hold > 0.0 {
+            // A thread of the dark reaches out for it, and stops before it: the petal floats.
+            const from = math.Add(g.At, web.Aim(web.TurnY(g.Yaw), at(0.42, 0.62, 0.30)))
+            // When it is no longer needed it goes back into the body.
+            thread_(&s, m, from, math.Between(math.Subtract(from, web.Aim(web.TurnY(g.Yaw), at(0.10, 0.05, 0.28))), shyOf(from, math.Subtract(petal, at(0.0, 0.10, 0.0)), 0.24), hold), 0.060 * math.Smooth(0.0, 0.35, hold), 0.18 * hold, t, 1.0)
+            charm(&s, petal, 0.15, darkLight(), t, hold)
+        }
+    }
+    blink(&she.Face, t, 0.55)
+    if shot > 1 {
+        discard act(&s, m, true, she)
+    }
+    const glow = 1.0 + 0.9 * (math.Smooth(5.0, 6.0, u) if shot == 7 else 0.0)
+    if rests {
+        const itch = math.Smooth(3.4, 6.4, u) if shot == 1 else 0.0
+        petalOn(&s, m, g, t, crown, 0.10 * math.Sine(u * 31.0) * itch, size, glow)
+    } else { petalIn(&s, m, petal, spin, size, glow) }
+    if shot == 6 { magic(&s, she, petal, 0.15, herLight(), t, math.Smooth(1.6, 2.4, u)) }
+    if shot == 7 { magic(&s, she, petal, 0.15 + 0.05 * math.Smooth(2.2, 3.9, u), herLight(), t, 1.0 - math.Smooth(3.9, 4.6, u)) }
+    if puff > 0.0 && puff < 3.0 { sneeze(&s, inHall(2.05, 1.18, 1.10), web.Aim(web.TurnY(yaw + 0.30), at(0.0, 0.0, 1.0)), puff) }
+    hall_(&s, m)
+    if shot > 1 { cage(&s, m, t) }
+    motes(&s, t)
+    aimAt(&s, lens, t, 0.03)
+    if focus > 0.0 { s.Focus = focus }
+}
+
+/// What makes it a shadow and not a thing: it melts into smoke where it meets the ground, threads of it come loose on its back, and embers of
+/// the dark rise from it.
+fn veil(&s web.Scene, g Gloom, now f64) void {
+    s.Group = 3
+    const ink = at(0.010, 0.007, 0.022)
+    var i i32 = 0
+    // A thick low mist in a ring, so that no edge is seen on the floor.
+    while i < 110 {
+        const age = now / 2.6 + web.Hash(i, 971)
+        const u = age - math.Floor(age)
+        const turn = web.Hash(i, 972) * 6.2832 + now * (0.22 if i % 2 == 0 else -0.16)
+        const r = g.Size * (0.62 + 0.95 * u + 0.25 * web.Hash(i, 973))
+        web.Blow(&s, math.Add(g.At, at(math.Sine(turn) * r, g.Size * (0.05 + 0.16 * web.Hash(i, 974) + 0.10 * u), math.Cosine(turn) * r)), ink, 0.62 * math.Sine(u * 3.14159) * math.Clamp(g.Out * 1.5, 0.0, 1.0), g.Size * (0.24 + 0.34 * u), 0, turn)
+        i += 1
+    }
+    // Wisps leave the shoulders, the back of the head and the horns, and curl as they rise.
+    const top = skull(g, now)
+    i = 0
+    while i < 90 {
+        const age = now / (1.3 + 0.9 * web.Hash(i, 975)) + web.Hash(i, 976)
+        const u = age - math.Floor(age)
+        const turn = 1.7 + 2.9 * web.Hash(i, 977)
+        const from = web.Apply(top, at(0.66 * math.Sine(turn), 1.5 + 1.9 * web.Hash(i, 978), 0.62 * math.Cosine(turn)) if i % 3 > 0 else at((0.36 + 0.20 * web.Hash(i, 978)) * (1.0 if i % 2 == 0 else -1.0), 3.2 + 0.75 * web.Hash(i, 979), -0.16))
+        const curl = 0.16 * u * g.Size
+        const place = math.Add(from, at(curl * math.Sine(u * 5.0 + turn * 3.0), 0.75 * u * g.Size, curl * math.Cosine(u * 4.0 + turn * 2.0)))
+        web.Blow(&s, place, ink, 0.50 * math.Sine(u * 3.14159), g.Size * (0.07 + 0.20 * u), 0, u * 4.0 + turn)
+        i += 1
+    }
+    i = 0
+    while i < 34 {
+        const age = now / 3.1 + web.Hash(i, 981)
+        const u = age - math.Floor(age)
+        const turn = web.Hash(i, 982) * 6.2832 + u * 1.6
+        const r = g.Size * (0.75 + 0.55 * web.Hash(i, 983))
+        const place = math.Add(g.At, at(math.Sine(turn) * r, g.Size * (0.2 + 3.0 * u), math.Cosine(turn) * r))
+        web.Blow(&s, place, at(0.55, 0.42, 1.50), 0.75 * math.Sine(u * 3.14159), 0.007 + 0.006 * web.Hash(i, 984), 1, 0.0)
+        i += 1
+    }
+}
+
+/// What comes out of a shadow that sneezes: a cloud of ink, and a little of the gold that it has swallowed.
+fn sneeze(&s web.Scene, from math.Vec3, way math.Vec3, age f64) void {
+    s.Group = 14
+    var i i32 = 0
+    while i < 150 {
+        const go = (1.0 - math.Exponential(-age * (2.6 + 2.0 * web.Hash(i, 661)))) * (0.5 + 2.3 * web.Hash(i, 662))
+        const off = at(web.Hash(i, 663) - 0.5, web.Hash(i, 664) - 0.42, web.Hash(i, 665) - 0.5)
+        const place = math.Add(from, math.Scale(math.Add(way, math.Scale(off, 1.25)), go))
+        const fade = math.Clamp(1.0 - age / (0.8 + 1.8 * web.Hash(i, 666)), 0.0, 1.0)
+        if i % 5 == 0 {
+            web.Blow(&s, math.Subtract(place, at(0.0, 0.22 * age * age * 0.4, 0.0)), math.Scale(gold(), 2.6), fade, 0.016, 1, 0.0)
+        } else {
+            web.Blow(&s, place, at(0.030, 0.022, 0.060), 0.55 * fade, 0.10 + 0.24 * go * 0.5, 0, f64.From(i) + age)
+        }
+        i += 1
+    }
+}

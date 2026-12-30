@@ -1,0 +1,13 @@
+package strata.science
+
+test "a wave in the open sea crosses an ocean" {
+    const depth = Metres(4000.0)
+    const gravity = Of<Per<Per<Metre, Second>, Second>>(9.81)
+    const speed = SquareRoot(AsSpeedSquare(Multiply(gravity, depth)))
+    const crossing = DivideByRate(Kilometres(6000.0), speed)
+    expect(crossing.Greater(Hours(8.0)) && Hours(9.0).Greater(crossing))
+    expect(MultiplyRate(speed, Seconds(10.0)).Ratio(Metres(1.0)) == speed.Value * 10.0)
+    expect(Metres(1.0).Plus(Kilometres(1.0)).Value == 1001.0)
+    expect(SquareRoot(Square(Metres(7.0))).Value == 7.0)
+    expect(ToKilometres(Metres(1500.0)) == 1.5 && ToDays(Hours(36.0)) == 1.5 && ToDegrees(Degrees(90.0)) == 90.0)
+}

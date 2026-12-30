@@ -1,0 +1,141 @@
+package strata.science
+
+import std.text
+
+const wordMask u64 = 0xFFFFFFFF
+// Bytes of a number, words of the state, words of a block and rounds of a block.
+const eight usize = 8
+const sixteen usize = 16
+const sixtyFour usize = 64
+
+/// The SHA-256 of what was added. Two results with the same fingerprint have the same bits.
+struct Fingerprint {
+    state [8]u64
+    block [64]u8
+    filled usize
+    length u64
+
+    /// Adds one byte.
+    fn AddByte(&self, value u8) void {
+        self.block[self.filled] = value
+        self.filled += 1
+        self.length += 1
+        if self.filled == 64 { self.mix() }
+    }
+
+    /// Adds every byte of a list.
+    fn AddBytes(&self, values [u8]) void {
+        for value in values { self.AddByte(value) }
+    }
+
+    /// Adds the bytes of a text.
+    fn AddText(&self, words String) void {
+        for at in 0..text.ByteLen(words) { self.AddByte(lowByte(byteOf(words, at))) }
+    }
+
+    /// Adds the bits of a number, the lowest byte first. Every NaN counts as the same one.
+    fn AddNumber(&self, value f64) void {
+        var bits u64 = if value != value { 0x7FF8000000000000 } else { Bits(value) }
+        for i in 0..eight {
+            self.AddByte(lowByte(bits))
+            bits = bits >> 8
+        }
+    }
+
+    /// Adds every number of a list.
+    fn AddNumbers(&self, values [f64]) void {
+        for value in values { self.AddNumber(value) }
+    }
+
+    /// The fingerprint as 64 hexadecimal digits.
+    fn Text(self) String {
+        var last = Fingerprint { state = self.state block = self.block filled = self.filled length = self.length }
+        const bits = self.length * 8
+        last.AddByte(128)
+        while last.filled != 56 { last.AddByte(0) }
+        for i in 0..eight { last.AddByte(lowByte(bits >> (56 - u64.From(i) * 8))) }
+        var out = ""
+        for word in last.state {
+            for i in 0..eight { out = out + digit((word >> (28 - u64.From(i) * 4)) & 15) }
+        }
+        out
+    }
+
+    fn mix(&self) void {
+        // The first 32 bits after the point of the cube roots of the first 64 primes.
+        const rounds [64]u64 = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ]
+        var words [64]u64 = [0; 64]
+        for i in 0..sixteen {
+            const at = i * 4
+            words[i] = (u64.From(self.block[at]) << 24) | (u64.From(self.block[at + 1]) << 16) |
+                (u64.From(self.block[at + 2]) << 8) | u64.From(self.block[at + 3])
+        }
+        for i in sixteen..sixtyFour {
+            const a = words[i - 15]
+            const b = words[i - 2]
+            const x = turned(a, 7) ^ turned(a, 18) ^ (a >> 3)
+            const y = turned(b, 17) ^ turned(b, 19) ^ (b >> 10)
+            words[i] = (words[i - 16] + x + words[i - 7] + y) & wordMask
+        }
+        var a = self.state[0]
+        var b = self.state[1]
+        var c = self.state[2]
+        var d = self.state[3]
+        var e = self.state[4]
+        var f = self.state[5]
+        var g = self.state[6]
+        var h = self.state[7]
+        for i in 0..sixtyFour {
+            const x = turned(e, 6) ^ turned(e, 11) ^ turned(e, 25)
+            const first = h + x + ((e & f) ^ ((e ^ wordMask) & g)) + rounds[i] + words[i]
+            const y = turned(a, 2) ^ turned(a, 13) ^ turned(a, 22)
+            const second = y + ((a & b) ^ (a & c) ^ (b & c))
+            h = g
+            g = f
+            f = e
+            e = (d + first) & wordMask
+            d = c
+            c = b
+            b = a
+            a = (first + second) & wordMask
+        }
+        const after [8]u64 = [a, b, c, d, e, f, g, h]
+        for i in 0..eight { self.state[i] = (self.state[i] + after[i]) & wordMask }
+        self.filled = 0
+    }
+}
+
+/// A fingerprint of nothing yet.
+fn NewFingerprint() Fingerprint {
+    Fingerprint {
+        state = [
+            0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+        ]
+        block = [0; 64]
+        filled = 0
+        length = 0
+    }
+}
+
+fn turned(value u64, by u64) u64 {
+    ((value >> by) | (value << (32 - by))) & wordMask
+}
+
+fn lowByte(value u64) u8 {
+    const result = u8.From(value & 255) else { panic("number out of range") }
+    result
+}
+
+fn digit(value u64) String {
+    const digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+    text.Copy(digits[place(value)])
+}

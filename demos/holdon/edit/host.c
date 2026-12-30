@@ -1,18 +1,30 @@
-/* The editor with the first episode in it. The film uses the tables of the editor to make its shapes. */
+/* The editor with an episode in it. The film uses the tables of the editor to make its shapes. */
 #define REEL
+#define POINTS 420000
+#define SOLIDS 6000
+#define ORDER 2400000
 #include "../../../studio/host.c"
 #include "holdon.h"
 
 static holdon_Model model;
 static holdon_Thing things[2400];
+static int shown = 1;
 
-void studio_reel_play(studio_Scene *s, double time) { holdon_play((holdon_Scene *)s, (holdon_Stage *)&stage, &model, time); }
-double studio_reel_shot(int32_t which) { return holdon_shot(which); }
+void studio_reel_play(studio_Scene *s, double time) { holdon_play((holdon_Scene *)s, (holdon_Stage *)&stage, &model, holdon_opens(shown) + time); }
+double studio_reel_shot(int32_t which) { return holdon_shot(shown, which); }
 /* How far a click finds the two friends, the shadow and the flower. The other parts have no body. */
 double studio_reel_reach(int32_t which) { return which == 2 ? 1.6 : which == 3 ? 0.2 : which < 2 ? 0.5 : 0; }
 int32_t studio_reel_letter(int32_t kind, int32_t which, int32_t at) {
-    if (kind == 3) return at < 18 ? "Hold On, episode 1"[at] : 0;
-    const char *name = (const char *)holdon_name(kind, which);
+    if (kind == 3) return at < 17 ? "Hold On, episode "[at] : at == 17 ? '0' + shown : 0;
+    const char *name = (const char *)holdon_name(shown, kind, which);
+    if (kind == 0 && *name) {
+        /* The number of the shot stands before its name. */
+        char digits[12]; int count = 0;
+        for (int number = which + 1; number > 0; number /= 10) digits[count++] = '0' + number % 10;
+        if (at < count) return digits[count - 1 - at];
+        if (at == count) return ' ';
+        at -= count + 1;
+    }
     for (int32_t i = 0; i < at; i++) if (!name[i]) return 0;
     return name[at];
 }
@@ -29,6 +41,7 @@ EXPORT("make") int make(int episode) {
     scene.Solids = solids;
     scene.SolidRoom = sizeof solids / sizeof *solids;
     model.Things = things;
+    shown = episode;
     studio.Reel = 1;
     return holdon_make((holdon_Scene *)&scene, (holdon_Stage *)&stage, (holdon_Clay *)&clay, &model, episode);
 }

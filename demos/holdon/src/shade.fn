@@ -22,6 +22,8 @@ struct Gloom {
     Speed f64
     /// How strong the moon draws its edge.
     Rim f64 = 1.0
+    /// How far something else looks out of its eyes.
+    Violet f64 = 0.0
 }
 
 /// A tall thing that was soft and round once. It still has two long ears.
@@ -58,23 +60,46 @@ fn sculptGloom(&c web.Clay) i32 {
     web.Bake(&c)
 }
 
-/// Bends the shadow, and returns where its face is.
-fn loom(&s web.Scene, m Model, g Gloom, now f64) math.Vec3 {
-    s.Group = 3
-    if g.Out <= 0.01 return g.At
-    var a = s.Actors[2]
+/// When it makes itself small it shrinks as a whole and keeps its hem on the ground. It does not sink into the floor.
+fn crouched(&g Gloom) void {
+    if g.Out >= 0.85 || g.Out < 0.02 return
+    g.Size *= 0.35 + 0.65 * g.Out / 0.85
+    g.Out = 0.85
+}
+
+/// Where the lowest ring of the shadow stands.
+fn rooted(g Gloom, now f64) web.Rigid {
     const rise = web.Mix(-4.2, 0.35, g.Out)
     const lift = 0.07 * math.Sine(now * 1.7)
     // It swells while it comes out, and grows thin when it flies.
     const tall = 1.0 + 0.16 * bump(0.25, 0.98, g.Out) - 0.10 * g.Speed
     const thin = 1.0 / math.Root(tall)
-    var spine = web.Join(web.Moved(math.Add(g.At, at(0.0, (rise + lift) * g.Size, 0.0))), web.Join(web.Turned(g.Lean * 0.30 + g.Speed * 0.42, g.Yaw, 0.0), spread(g.Size * thin, g.Size * tall, g.Size * thin)))
+    web.Join(web.Moved(math.Add(g.At, at(0.0, (rise + lift) * g.Size, 0.0))), web.Join(web.Turned(g.Lean * 0.30 + g.Speed * 0.42, g.Yaw, 0.0), spread(g.Size * thin, g.Size * tall, g.Size * thin)))
+}
+
+/// Ring number n, which stands on the one below it.
+fn ringed(below web.Rigid, g Gloom, now f64, n f64) web.Rigid {
+    const wave = (0.045 + 0.05 * g.Speed) * math.Sine(now * 2.3 - n * 0.9)
+    const lean = g.Lean * (0.06 + 0.055 * n) + 0.03 * math.Sine(now * 1.3 - n * 0.7)
+    web.Join(below, web.Hinge(at(0.0, 0.25 + n * 0.42, 0.0), lean, 0.0, wave + (g.Tilt if n > 3.5 else 0.0) * 0.5))
+}
+
+/// The frame of its head. In it the head is an egg around (0, 2.74, 0.03), 0.66 wide, 0.54 high and 0.60 deep.
+fn skull(g Gloom, now f64) web.Rigid {
+    var spine = rooted(g, now)
+    for n in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0] { spine = ringed(spine, g, now, n) }
+    spine
+}
+
+/// Bends the shadow, and returns where its face is.
+fn loom(&s web.Scene, m Model, g Gloom, now f64) math.Vec3 {
+    s.Group = 3
+    if g.Out <= 0.01 return g.At
+    var a = s.Actors[2]
+    var spine = rooted(g, now)
     var i usize = 0
     while i < 6 {
-        const n = web.Count(i)
-        const wave = (0.045 + 0.05 * g.Speed) * math.Sine(now * 2.3 - n * 0.9)
-        const lean = g.Lean * (0.06 + 0.055 * n) + 0.03 * math.Sine(now * 1.3 - n * 0.7)
-        spine = web.Join(spine, web.Hinge(at(0.0, 0.25 + n * 0.42, 0.0), lean, 0.0, wave + (g.Tilt if i > 3 else 0.0) * 0.5))
+        spine = ringed(spine, g, now, web.Count(i))
         web.Bend(&a, i, spine)
         if i == 0 {
             var t usize = 0
@@ -115,8 +140,8 @@ fn loom(&s web.Scene, m Model, g Gloom, now f64) math.Vec3 {
         if open > 0.02 {
             const high = 1.45 * open * (1.0 - 0.55 * g.Squint)
             const eye = web.Join(spine, web.Join(web.Moved(at(k * 0.235, 2.72, 0.600)), web.Join(web.Turned(-0.08, k * 0.38, k * (0.10 + 0.42 * g.Squint)), spread(1.35, high, 0.45))))
-            cast(&s, m, m.Shapes[6], eye, at(1.0, 0.95, 0.80), math.Scale(at(3.4, 2.9, 1.9), math.Clamp(open, 0.0, 1.0)))
-            web.Blow(&s, web.Apply(spine, at(k * 0.235, 2.74, 0.615)), at(0.50, 0.42, 0.26), 0.16 * math.Clamp(open, 0.0, 1.0), 0.34 * g.Size, 1, 0.0)
+            cast(&s, m, m.Shapes[6], eye, math.Between(at(1.0, 0.95, 0.80), at(0.85, 0.45, 1.0), g.Violet), math.Scale(math.Between(at(3.4, 2.9, 1.9), at(2.2, 0.35, 3.8), g.Violet), math.Clamp(open, 0.0, 1.0)))
+            web.Blow(&s, web.Apply(spine, at(k * 0.235, 2.74, 0.615)), math.Between(at(0.50, 0.42, 0.26), at(0.40, 0.10, 0.65), g.Violet), 0.16 * math.Clamp(open, 0.0, 1.0), 0.34 * g.Size, 1, 0.0)
         }
         i += 1
     }
@@ -161,6 +186,8 @@ struct Ribbon {
     Tight f64
     Thick f64
     Seed f64
+    /// How high it rises on its way, as a share of the way.
+    Arch f64 = 0.62
 }
 
 /// A place on a ribbon, from zero at its root to one at its tip.
@@ -172,7 +199,7 @@ fn alongRibbon(r Ribbon, t f64, now f64) math.Vec3 {
         const u = t / 0.42
         const end = math.Add(r.Around, at(math.Sine(turn) * loose, -0.10, math.Cosine(turn) * loose))
         const gap = math.Length(math.Subtract(end, r.From))
-        const one = math.Add(math.Between(r.From, end, 0.10), at(0.0, 0.62 * gap, 0.0))
+        const one = math.Add(math.Between(r.From, end, 0.10), at(0.0, r.Arch * gap, 0.0))
         const two = math.Add(end, at(math.Sine(turn) * 0.50 * gap - math.Cosine(turn) * 0.30, -0.34 * gap, math.Cosine(turn) * 0.50 * gap + math.Sine(turn) * 0.30))
         const v = 1.0 - u
         var place = math.Add(math.Add(math.Scale(r.From, v * v * v), math.Scale(one, 3.0 * v * v * u)), math.Add(math.Scale(two, 3.0 * v * u * u), math.Scale(end, u * u * u)))

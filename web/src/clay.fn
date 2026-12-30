@@ -753,6 +753,7 @@ fn Tube(&c Clay, way Way, sides i32, gnarl f64, seed i32, paint u32, open f64) v
 }
 
 /// A small sphere for lights and baubles. The phase makes every light blink by itself.
+/// On any other material it is how far the wind takes the bead along: zero for one that is fixed to something.
 fn Bead(&c Clay, at math.Vec3, r f64, paint u32, phase f64) void {
     const first = c.Count
     var row i32 = 0

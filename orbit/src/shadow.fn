@@ -1,0 +1,288 @@
+package strata.orbit
+
+import science.math as math
+
+/// The Sun and the Moon as somebody at one place sees them.
+struct Sight {
+    /// The angle between the two centres, in radians.
+    Apart f64
+    /// Half the width of the Sun, in radians.
+    Sun f64
+    /// Half the width of the Moon, in radians.
+    Moon f64
+    /// How high the Sun stands, in degrees. The air is left out.
+    Height f64
+    /// How far the centre of the Moon is to the right of the centre of the Sun and above it, in radians, for somebody who stands upright.
+    Right f64
+    Up f64
+}
+
+/// How an eclipse goes at one place. Times are seconds since 1 January 2021 (TDB).
+struct Local {
+    /// The Moon covers the first bit of the Sun and leaves the last one. Both are 0 when it misses the Sun.
+    First f64
+    Last f64
+    /// The Sun is covered whole from Second to Third. Both are 0 where it is not.
+    Second f64
+    Third f64
+    /// The middle, when the centres are closest.
+    Middle f64
+    /// How high the Sun stands then, in degrees.
+    Height f64
+    /// The part of the width of the Sun that is covered then.
+    Part f64
+}
+
+/// A place on the ground in degrees. North and east are positive.
+struct Spot {
+    North f64
+    East f64
+}
+
+/// Half the width of the Moon in km, 0.272281 of the Earth: the bottom of the valleys at its edge, as in those tables.
+const moonDeep f64 = 1736.645
+
+/// The same with the mountains, 0.272488 of the Earth, for the beginning and the end of the partial eclipse.
+const moonHigh f64 = 1737.966
+
+const degree f64 = 0.017453292519943295
+
+const flat f64 = 0.0033528106647474805
+
+const wideEarth f64 = 6378.137
+
+/// The shadow of the Moon on the Earth. `Late` is by how many seconds the turning of the Earth is behind the time (delta T).
+struct Shadow {
+    Sky Heavens
+    Late f64
+    /// Half the width of the Sun in seconds of arc, at one astronomical unit.
+    Sun f64 = 959.63
+}
+
+methods Shadow {
+    // Where a body was when the light left it that arrives at a place now. All seen from that place.
+    fn light(self, body usize, from Triple, time f64) Triple {
+        var way = minus(self.Sky.PlaceAt(body, time), from)
+        for turn in 0..3 { way = minus(self.Sky.PlaceAt(body, time - Length(way) / lightSpeed), from) }
+        way
+    }
+
+    /// What somebody sees at a time.
+    fn See(self, spot Spot, height f64, time f64) Sight {
+        const standing = Stand(time, self.Late)
+        const at = Ground(standing, spot.North, spot.East, height)
+        const from = plus(self.Sky.PlaceAt(theEarth, time), at)
+        const star = self.light(theSun, from, time)
+        const moon = self.light(theMoon, from, time)
+        const up = minus(Ground(standing, spot.North, spot.East, height + 1.0), at)
+        const ahead = times(star, 1.0 / Length(star))
+        const across = Cross(ahead, up)
+        const right = times(across, 1.0 / Length(across))
+        const there = times(moon, 1.0 / Length(moon))
+        Sight {
+            Apart = math.Atan2(Length(Cross(star, moon)), Dot(star, moon))
+            Sun = math.Asin(math.Sin(self.Sun * arcSecond) * unitLength / Length(star))
+            Moon = math.Asin(moonDeep / Length(moon))
+            Height = math.Asin(Dot(up, star) / Length(up) / Length(star)) / degree
+            Right = Dot(there, right)
+            Up = Dot(there, Cross(right, ahead))
+        }
+    }
+
+    /// Where the Sun and the Moon seem to be from the centre of the Earth, in km and in the axes of the stars.
+    fn Lights(self, time f64) [2]Triple {
+        const home = self.Sky.PlaceAt(theEarth, time)
+        [self.light(theSun, home, time), self.light(theMoon, home, time)]
+    }
+
+    /// The part of the width of the Sun that is covered at a time, from 0 on, and more than 1 when the Moon is larger.
+    fn Part(self, spot Spot, height f64, time f64) f64 {
+        const sight = self.See(spot, height, time)
+        const part = (sight.Sun + sight.Moon - sight.Apart) / (2.0 * sight.Sun)
+        if part > 0.0 && sight.Height > 0.0 return part
+        0.0
+    }
+
+    // How far the edge of the Sun still looks out behind the Moon. It is below zero while the Sun is covered whole.
+    fn left(self, spot Spot, height f64, time f64) f64 {
+        const sight = self.See(spot, height, time)
+        sight.Apart - (sight.Moon - sight.Sun)
+    }
+
+    // The gap between the two edges before they touch.
+    fn gap(self, spot Spot, height f64, time f64) f64 {
+        const sight = self.See(spot, height, time)
+        sight.Apart - (sight.Moon * (moonHigh / moonDeep) + sight.Sun)
+    }
+
+    // When the centres are closest, between two times.
+    fn middle(self, spot Spot, height f64, from f64, until f64) f64 {
+        var low = from
+        var high = until
+        while high - low > 0.0005 {
+            const third = (high - low) / 3.0
+            if self.See(spot, height, low + third).Apart < self.See(spot, height, high - third).Apart { high = high - third } else { low = low + third }
+        }
+        (low + high) * 0.5
+    }
+
+    /// The times of an eclipse at a place, looked for within two hours of a time.
+    fn At(self, spot Spot, height f64, near f64) Local {
+        const middle = self.middle(spot, height, near - 7200.0, near + 7200.0)
+        const sight = self.See(spot, height, middle)
+        const part = (sight.Sun + sight.Moon - sight.Apart) / (2.0 * sight.Sun)
+        var local = Local { First = 0.0 Last = 0.0 Second = 0.0 Third = 0.0 Middle = middle Height = sight.Height Part = part }
+        if self.gap(spot, height, middle) < 0.0 {
+            local.First = self.edge(spot, height, middle, middle - 9000.0, false)
+            local.Last = self.edge(spot, height, middle, middle + 9000.0, false)
+        }
+        if self.left(spot, height, middle) < 0.0 {
+            local.Second = self.edge(spot, height, middle, middle - 900.0, true)
+            local.Third = self.edge(spot, height, middle, middle + 900.0, true)
+        }
+        local
+    }
+
+    // The moment between a time inside and one outside when the edges touch.
+    fn edge(self, spot Spot, height f64, inside f64, outside f64, whole bool) f64 {
+        var within = inside
+        var out = outside
+        for turn in 0..40 {
+            const time = (within + out) * 0.5
+            const value = self.left(spot, height, time) if whole else self.gap(spot, height, time)
+            if value < 0.0 { within = time } else { out = time }
+        }
+        within
+    }
+
+    // The line through the centres of the Sun and the Moon, for light that arrives at a place: the Moon seen from the centre
+    // of the Earth, and the direction in which the shadow falls.
+    fn axis(self, at Triple, time f64) [2]Triple {
+        const home = self.Sky.PlaceAt(theEarth, time)
+        const from = plus(home, at)
+        const moon = plus(self.light(theMoon, from, time), at)
+        const star = plus(self.light(theSun, from, time), at)
+        const way = minus(moon, star)
+        [moon, times(way, 1.0 / Length(way))]
+    }
+
+    /// How far the middle of the shadow passes from the centre of the Earth, in km.
+    fn Miss(self, time f64) f64 {
+        const line = self.axis(Triple { X = 0.0 Y = 0.0 Z = 0.0 }, time)
+        const one usize = 1
+        Length(Cross(line[0], line[one]))
+    }
+
+    /// When it passes closest, looked for within four hours of a time. NASA calls this the greatest eclipse.
+    fn Greatest(self, near f64) f64 {
+        var low = near - 14400.0
+        var high = near + 14400.0
+        while high - low > 0.0005 {
+            const third = (high - low) / 3.0
+            if self.Miss(low + third) < self.Miss(high - third) { high = high - third } else { low = low + third }
+        }
+        (low + high) * 0.5
+    }
+
+    /// Where the middle of the shadow falls on the ground at sea level. It is empty while the shadow misses the Earth.
+    fn Centre(self, time f64) Option<Spot> {
+        const standing = Stand(time, self.Late)
+        const one usize = 1
+        const narrow = wideEarth * (1.0 - flat)
+        var at = Triple { X = 0.0 Y = 0.0 Z = 0.0 }
+        for turn in 0..4 {
+            const line = self.axis(at, time)
+            // With the third axis stretched the Earth is a ball.
+            const k = wideEarth / narrow
+            const p = Triple { X = Dot(line[0], standing.Ahead) Y = Dot(line[0], standing.Side) Z = Dot(line[0], standing.Pole) * k }
+            const d = Triple { X = Dot(line[one], standing.Ahead) Y = Dot(line[one], standing.Side) Z = Dot(line[one], standing.Pole) * k }
+            const a = Dot(d, d)
+            const b = Dot(p, d)
+            const root = b * b - a * (Dot(p, p) - wideEarth * wideEarth)
+            if root < 0.0 return .None
+            at = plus(line[0], times(line[one], (-b - math.Sqrt(root)) / a))
+        }
+        .Some(spotOf(standing, at))
+    }
+
+    /// The two edges of the band where the Sun is covered whole, to the left and to the right of the middle of the shadow.
+    fn Edges(self, time f64) Option< [2]Spot> {
+        const here = self.Centre(time) else { return .None }
+        // At the end of the path the shadow has no next place, so the way is taken from the one before.
+        const next = self.Centre(time + 1.0)
+        const before = self.Centre(time - 1.0)
+        var way = [0.0, 0.0]
+        const c = math.Cos(here.North * degree)
+        match next {
+            Some(spot): { way = [spot.North - here.North, (spot.East - here.East) * c] }
+            None: {
+                match before {
+                    Some(spot): { way = [here.North - spot.North, (here.East - spot.East) * c] }
+                    None: { return .None }
+                }
+            }
+        }
+        const one usize = 1
+        const size = math.Sqrt(way[0] * way[0] + way[one] * way[one])
+        // Degrees to the left of the way, for each degree across.
+        const up = way[one] / size
+        const side = -way[0] / size / c
+        var edges = [here, here]
+        for i in theSun..len(edges) {
+            const sign = 1.0 if i == 0 else -1.0
+            var within = 0.0
+            var out = 5.0
+            for turn in 0..36 {
+                const now = (within + out) * 0.5
+                const spot = Spot { North = here.North + up * now * sign East = here.East + side * now * sign }
+                const middle = self.middle(spot, 0.0, time - 1200.0, time + 1200.0)
+                if self.left(spot, 0.0, middle) < 0.0 { within = now } else { out = now }
+            }
+            edges[i] = Spot { North = here.North + up * within * sign East = here.East + side * within * sign }
+        }
+        .Some(edges)
+    }
+
+    /// How wide the band is where the Sun is covered whole, across the way of the shadow, in km.
+    fn Width(self, time f64) f64 {
+        const here = self.Centre(time) else { return 0.0 }
+        const edges = self.Edges(time) else { return 0.0 }
+        const standing = Stand(time, self.Late)
+        const middle = Ground(standing, here.North, here.East, 0.0)
+        var sum = 0.0
+        for edge in edges { sum += Length(minus(Ground(standing, edge.North, edge.East, 0.0), middle)) }
+        sum
+    }
+}
+
+/// The place on the ground below a point near it. Both are seen from the centre of the Earth.
+fn spotOf(standing Standing, at Triple) Spot {
+    const x = Dot(at, standing.Ahead)
+    const y = Dot(at, standing.Side)
+    const z = Dot(at, standing.Pole)
+    const out = math.Sqrt(x * x + y * y)
+    const square = flat * (2.0 - flat)
+    var north = math.Atan2(z, out * (1.0 - square))
+    for turn in 0..6 {
+        const s = math.Sin(north)
+        const wide = wideEarth / math.Sqrt(1.0 - square * s * s)
+        north = math.Atan2(z + square * wide * s, out)
+    }
+    Spot { North = north / degree East = math.Atan2(y, x) / degree }
+}
+
+/// How high a place is above the ellipsoid WGS 84, in km, and the place on the ground below it. `at` is seen from the centre of the Earth.
+struct Above {
+    Ground Spot
+    Height f64
+}
+
+fn Below(standing Standing, at Triple) Above {
+    const ground = spotOf(standing, at)
+    const north = math.SinCos(ground.North * degree)
+    const x = Dot(at, standing.Ahead)
+    const y = Dot(at, standing.Side)
+    const square = flat * (2.0 - flat)
+    const sea = wideEarth * math.Sqrt(1.0 - square * north.Sine * north.Sine)
+    Above { Ground = ground Height = math.Sqrt(x * x + y * y) * north.Cosine + Dot(at, standing.Pole) * north.Sine - sea }
+}

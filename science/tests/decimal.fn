@@ -1,0 +1,59 @@
+package strata.science
+
+import std.text
+
+fn reads(words String, bits u64) bool {
+    const value = Parse(words) else { return false }
+    Bits(value) == bits
+}
+
+test "numbers in a text become the closest f64" {
+    expect(reads("0.1", 0x3FB999999999999A))
+    expect(reads("-12.5e-3", 0xBF8999999999999A))
+    expect(reads("1e23", 0x44B52D02C7E14AF6))
+    expect(reads("9007199254740993", 0x4340000000000000))
+    expect(reads("9007199254740993.0000000000000000000000000001", 0x4340000000000001))
+    expect(reads("2.2250738585072011e-308", 0x000FFFFFFFFFFFFF))
+    expect(reads("2.2250738585072014e-308", 0x0010000000000000))
+    expect(reads("4.9e-324", 1))
+    expect(reads("2.4703282292062327e-324", 0))
+    expect(reads("2.4703282292062328e-324", 1))
+    expect(reads("1.7976931348623157e308", 0x7FEFFFFFFFFFFFFF))
+    expect(reads("1.7976931348623159e308", 0x7FF0000000000000))
+    expect(reads("179769313486231580793728971405301e276", 0x7FEFFFFFFFFFFFFF))
+    expect(reads("000.00", 0))
+}
+
+test "a text that is not a number is refused" {
+    for words in ["", "-", ".", "1e", "1.2.3", "12a", "e5", "1 "] {
+        expect(Parse(words).IsNone())
+    }
+}
+
+test "a number is written with the digits it needs" {
+    expect(ShortestText(0.1) == "0.1")
+    expect(ShortestText(-1.0 / 3.0) == "-0.3333333333333333")
+    expect(ShortestText(5.0e-324) == "5e-324")
+    expect(ShortestText(1.0e22) == "1e22")
+    expect(ShortestText(123456.0) == "123456")
+    expect(ShortestText(0.00012) == "0.00012")
+    expect(ShortestText(9.999999999999999e22) == "1e23")
+    expect(ShortestText(1.7976931348623157e308) == "1.7976931348623157e308")
+    expect(ShortestText(2.2250738585072014e-308) == "2.2250738585072014e-308")
+}
+
+test "random numbers survive the way to a text and back" {
+    var seed u64 = 88172645463325252
+    for turn in 0..3000 {
+        seed = seed ^ ((seed & 0x7FFFFFFFFFFFF) << 13)
+        seed = seed ^ (seed >> 7)
+        seed = seed ^ ((seed & 0x7FFFFFFFFFFF) << 17)
+        if ((seed >> 52) & 2047) != 2047 {
+            const value = FromBits(seed)
+            match Parse(ShortestText(value)) {
+                Some(back): { expect(Bits(back) == seed) }
+                None: { expect(false) }
+            }
+        }
+    }
+}

@@ -1,0 +1,107 @@
+package strata.orbit
+
+import strata.science
+
+/// The flight of Apophis from a known day on, one step at a time, with what comes out of it.
+struct Flight {
+    /// The Sun, the planets, the Moon and the large asteroids.
+    Sky Heavens
+    /// Apophis at the end of what is calculated so far.
+    Body Motion
+    /// The way of Apophis so far.
+    Way Course
+    /// The closest approach to the Earth so far.
+    Best Passing
+    first Start
+    exact f64
+}
+
+const sunAt usize = 0
+
+const earthAt usize = 3
+
+/// Apophis and the sky on 1 January 2021. `exact` is how large the part of a step may be that is not calculated.
+fn NewFlight(exact f64) Flight {
+    const nowhere = Triple { X = 0.0 Y = 0.0 Z = 0.0 }
+    Flight {
+        Sky = Begin(Usual(), Laws {}, exact, false)
+        Body = NewBody(0.0, Apophis(), 3600.0, exact)
+        Way = NewCourse(1, false)
+        Best = Passing { Time = 0.0 Distance = 1.0e300 Speed = 0.0 Place = nowhere Going = nowhere }
+        first = Usual()
+        exact = exact
+    }
+}
+
+methods Flight {
+    /// Calculates one step of the sky or of Apophis, and tells whether there are more until this time.
+    fn Step(&self, until f64) bool {
+        if self.Body.Time == until return false
+        // Apophis only makes steps through a sky that is known, and so they are the same as in one go.
+        if self.Sky.Until < until && self.Sky.Until < self.Body.Time + self.Body.Size {
+            self.Sky.Extend(until)
+            return true
+        }
+        var body = replace self.Body with NewBody(0.0, Apophis(), 1.0, self.exact)
+        self.Sky.Fly(&body, AsMeasured(), until)
+        const found = self.Sky.Closest(body, earthAt)
+        self.Way.Add(body.Last)
+        self.Body = body
+        match found {
+            Some(passing): { if passing.Distance < self.Best.Distance { self.Best = passing } }
+            None: {}
+        }
+        self.Body.Time != until
+    }
+
+    /// Where Apophis is, seen from the centre of the Earth.
+    fn FromEarth(self, time f64) Triple { minus(self.Way.PlaceAt(sunAt, time), self.Sky.PlaceAt(earthAt, time)) }
+
+    /// How fast it moves, seen from the Earth.
+    fn PastEarth(self, time f64) Triple { minus(self.Way.SpeedAt(sunAt, time), self.Sky.SpeedAt(earthAt, time)) }
+
+    /// Places and speeds seen from the Earth, one row for each `step` seconds.
+    fn Rows(self, from f64, step f64, rows usize) science.Table {
+        var table = science.NewTable("tdb_seconds_since_2021,x_km,y_km,z_km,vx_km_s,vy_km_s,vz_km_s,distance_km", rows)
+        table.Notes = "Apophis from the centre of the Earth, axes of the ICRF\nData: NASA/JPL Horizons, 1 January 2021, DE441, orbit solution 220\nProgram: strata.orbit"
+        for row in 0..rows {
+            const time = from + step * science.Real(row)
+            const at = self.FromEarth(time)
+            const going = self.PastEarth(time)
+            const values [8]f64 = [time, at.X, at.Y, at.Z, going.X, going.Y, going.Z, Length(at)]
+            for column in 0..len(values) { table.Set(column, row, values[column]) }
+        }
+        table
+    }
+
+    /// What the calculation used and what it gave. Two machines that did the same work write the same text.
+    fn Record(self) science.Record {
+        var record = science.NewRecord("strata.apophis", "0.6.0")
+        record.Note("data", "NASA/JPL Horizons, states of 1 January 2021, masses (DE441), A1 and A2 of Apophis (orbit solution 220)")
+        record.Note("forces", "gravity of 27 bodies, relativity (EIH), shapes of the Earth, the Sun and the Moon, tides, sunlight on Apophis")
+        record.Parameter("part of a step that may be left out", self.exact)
+        record.Parameter("start (seconds since 2021 January 1 TDB)", self.first.Time)
+        record.Parameter("end (seconds)", self.Body.Time)
+        record.Fingerprint("states of the sky at the start", self.first.Bodies)
+        record.Fingerprint("state of Apophis at the start", Apophis())
+        record.Result("steps of the sky", science.Real(self.Sky.Paths.Steps))
+        record.Result("steps of Apophis", science.Real(self.Way.Steps))
+        record.Result("closest approach (km)", self.Best.Distance)
+        record.Result("time of the closest approach (seconds)", self.Best.Time)
+        record.Result("speed past the Earth (km/s)", self.Best.Speed)
+        const end = self.Body.State()
+        const names [6]String = ["x (km)", "y (km)", "z (km)", "vx (km/s)", "vy (km/s)", "vz (km/s)"]
+        for i in 0..len(names) { record.Result("end " + names[i], end[i]) }
+        var print = science.NewFingerprint()
+        var time = self.first.Time
+        while time <= self.Body.Time {
+            const at = self.Way.PlaceAt(sunAt, time)
+            const earth = self.Sky.PlaceAt(earthAt, time)
+            const moon = self.Sky.PlaceAt(4, time)
+            for value in [at.X, at.Y, at.Z, earth.X, earth.Y, earth.Z, moon.X, moon.Y, moon.Z] { print.AddNumber(value) }
+            time += 86400.0
+        }
+        record.ResultFingerprint("places of Apophis, the Earth and the Moon on each day", print)
+        record
+    }
+}

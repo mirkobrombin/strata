@@ -9,10 +9,16 @@
 | Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
 | Blocks | `tools/web demos/blocks build/blocks` | Blocks that build figures and a car chase, the scene of the [Strata page](https://lang.foundation/strata/) |
 | One | `tools/web demos/one build/one` | An adventure through eight lands made of cubes, on a computer or a phone, made with `strata.actors` and `strata.web` |
+| Tsunami | See [tsunami](tsunami) | The tsunami of 11 March 2011 over the Pacific, computed on the desktop or in a browser and compared with the buoys of NOAA, made with `strata.science` and `strata.web` |
 | Hold On | `tools/web demos/holdon build/holdon` | A film without words, drawn while you watch, made with `strata.web` |
+| Apophis | `tools/web demos/apophis build/apophis` | The flight of the asteroid from 2021 to its pass of 13 April 2029, calculated in the browser with `strata.orbit` |
+| Eclipse | `tools/web demos/eclipse build/eclipse` | The total solar eclipse of 2 August 2027: the band, the shadow and the times for any place, with `strata.orbit` |
+| Globe | `tools/web demos/globe build/globe` | A globe with sharp coasts, example heights and example numbers in colours, made with `strata.web` |
 | Strata Studio with a film | `tools/web demos/holdon/edit build/holdon-edit`, or `demos/blocks/edit` | The editor with Hold On or the car chase opened in it |
 | Strata GT film | `tools/launch` | A 34 second film rendered offline. Needs FFmpeg and Inter |
 | Valley road, Relay, Vault, Pulse | `tools/probe --play`, `--relay`, `--vault` | Four games on a compute shader renderer with a C layer for Vulkan and SDL |
+
+Apophis and Eclipse open a saved result. After a change of the calculation make it again with `tools/calculate build/eclipse demos/eclipse/page`.
 
 Night Run, Island, Player and Valley need the asset archive, see the [README](../README.md#demos). The other scripts need
 `TMPDIR` set to a private folder. `tools/package-linux all` builds the four games as archives.
@@ -28,6 +34,7 @@ W A S D or the arrows drive or walk, and Escape quits, except in Player. A contr
 | Island | Space handbrake, H automatic driver, R restart |
 | Valley | Space brake, H automatic driver, R restart |
 | Room | A drag looks around |
+| Apophis, Eclipse | A drag or the arrows turn, the wheel, two fingers or + and - zoom, 0 resets the view |
 | One | The mouse looks, a click strikes, Space jumps, E talks, R opens the vortex, 1 to 4 change the form |
 | Valley road | Space follows the road, T time trial, E endurance, C last gate, L load, R free drive |
 | Relay | W, Up or Space jump, R restart |

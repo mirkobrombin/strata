@@ -1,0 +1,47 @@
+package strata.science
+
+import science.math
+
+/// Random numbers that are the same on every machine: the generator MRG32k3a of P. L'Ecuyer (1999), which only uses whole numbers below 2^53.
+struct Draws {
+    first [3]f64
+    second [3]f64
+    // The second number of a pair of normal ones.
+    kept Option<f64>
+
+    /// A number between 0 and 1, never 0 or 1 itself.
+    fn Uniform(&self) f64 {
+        const a = after(1403580.0 * self.first[1] - 810728.0 * self.first[0], 4294967087.0)
+        self.first = [self.first[1], self.first[2], a]
+        const b = after(527612.0 * self.second[2] - 1370589.0 * self.second[0], 4294944443.0)
+        self.second = [self.second[1], self.second[2], b]
+        const both = a - b if a > b else a - b + 4294967087.0
+        both * 2.328306549295727688e-10
+    }
+
+    /// A number from the normal distribution with the mean 0 and the deviation 1, by the method of G. Box and M. Muller (1958).
+    fn Normal(&self) f64 {
+        const kept = self.kept
+        match kept {
+            Some(value): {
+                self.kept = .None
+                return value
+            }
+            None: {}
+        }
+        const far = math.Sqrt(-2.0 * math.Log(self.Uniform()))
+        const way = math.SinCos(6.283185307179586 * self.Uniform())
+        self.kept = .Some(far * way.Sine)
+        far * way.Cosine
+    }
+}
+
+fn after(value f64, limit f64) f64 {
+    const left = value - Floor(value / limit) * limit
+    if left < 0.0 return left + limit
+    if left >= limit return left - limit
+    left
+}
+
+/// Random numbers from a seed, a whole number from 1 to 4294944442.
+fn NewDraws(seed f64) Draws { Draws { first = [seed, seed, seed] second = [seed, seed, seed] kept = .None } }

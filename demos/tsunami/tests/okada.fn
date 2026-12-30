@@ -1,0 +1,19 @@
+package strata.tsunami
+
+import science.math
+
+fn near(a f64, b f64, by f64) bool { a - b < by && b - a < by }
+
+// The example of table 2 in the paper of Okada, which gives four digits.
+test "a fault moves the ground as in the paper" {
+    const angle = 70.0 * pi / 180.0
+    const along = Fault { Length = 3.0 Width = 2.0 Bottom = 4.0 DipSine = math.Sin(angle) DipCosine = math.Cos(angle) Along = 1.0 Up = 0.0 }
+    const a = Move(along, 2.0, 3.0)
+    expect(near(a.X, -0.008689, 0.000001))
+    expect(near(a.Y, -0.004298, 0.000001))
+    expect(near(a.Z, -0.002747, 0.000001))
+    const up = Move(along with { Along = 0.0 Up = 1.0 }, 2.0, 3.0)
+    expect(near(up.X, -0.004682, 0.000001))
+    expect(near(up.Y, -0.03527, 0.00001))
+    expect(near(up.Z, -0.03564, 0.00001))
+}

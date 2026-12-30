@@ -1,0 +1,105 @@
+package strata.science
+
+import science.math
+
+@target(hosted)
+extern c fn allocate(size usize) *void as malloc
+
+@target(hosted)
+extern c fn release(block *void) void as free
+
+@target(freestanding)
+extern c fn allocate(size usize) * void as malloc
+
+@target(freestanding)
+extern c fn release(block * void) void as free
+
+/// A list of f64 in one block of memory that grows as needed. It works like an array: index it, take its
+/// length, lend it to a `[f64]` parameter. The block goes back when the list ends.
+@sequence(Items, Count)
+struct Numbers {
+    Items *f64
+    Count usize
+    room usize
+
+    /// Adds a number at the end.
+    fn Push(&self, value f64) void {
+        if self.Count == self.room {
+            // SAFETY: Every number moves into the new block before the old one goes back.
+            unsafe {
+                const room = self.room * 2 + 8
+                const block = allocate(room * 8)
+                if isNull(block) { panic("no memory for a list of numbers") }
+                const items = pointerCast<*f64>(block)
+                for i in 0..self.Count { *(items + i) = *(self.Items + i) }
+                release(pointerCast<*void>(self.Items))
+                self.Items = items
+                self.room = room
+            }
+        }
+        // SAFETY: The block has room past the last number.
+        unsafe { *(self.Items + self.Count) = value }
+        self.Count += 1
+    }
+
+    fn drop(&self) void {
+        // SAFETY: The block came from allocate and nobody else owns it.
+        unsafe { release(pointerCast<*void>(self.Items)) }
+    }
+}
+
+/// Makes a list of zeros.
+fn Zeros(count usize) Numbers {
+    // SAFETY: The block has room for every number, and each one is set before anyone reads it.
+    unsafe {
+        const block = allocate((count + 1) * 8)
+        if isNull(block) { panic("no memory for a list of numbers") }
+        const items = pointerCast<*f64>(block)
+        var i usize = 0
+        while i < count {
+            *(items + i) = 0.0
+            i += 1
+        }
+        return Numbers { Items = items Count = count room = count + 1 }
+    }
+}
+
+/// The closest f32, for pictures and for files that need less room. A number too small for an f32 becomes 0, and one too large a NaN.
+fn Single(value f64) f32 {
+    const nothing f32 = 0.0 / 0.0
+    if !(math.Hypot(value, 0.0) < 3.4e38) return nothing
+    // This leaves the 24 bits that an f32 has.
+    const wide = value * 536870913.0
+    const result = f32.From(wide - (wide - value)) else { return 0.0 }
+    result
+}
+
+/// The 64 bits of a number as IEEE 754 stores them.
+fn Bits(value f64) u64 {
+    var held = value
+    // SAFETY: Both types have eight bytes, and any bits are valid for them.
+    unsafe { return *pointerCast<*u64>(addressOf(held)) }
+}
+
+/// The number with these 64 bits.
+fn FromBits(value u64) f64 {
+    var held = value
+    // SAFETY: Both types have eight bytes, and any bits are valid for them.
+    unsafe { return *pointerCast<*f64>(addressOf(held)) }
+}
+
+/// A count as a number. Counts above 2 to the power of 53 panic, because not all of them have one.
+fn Real(count usize) f64 {
+    const result = f64.From(count) else { panic("a count is too large for a number") }
+    result
+}
+
+/// The largest whole number that is not above the value.
+fn Floor(value f64) f64 {
+    const size = -value if value < 0.0 else value
+    // From here on every number is whole, and a NaN stays one.
+    if !(size < 4503599627370496.0) return value
+    const near = (size + 4503599627370496.0) - 4503599627370496.0
+    const whole = -near if value < 0.0 else near
+    whole - 1.0 if whole > value else whole
+}

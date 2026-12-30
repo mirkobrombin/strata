@@ -1,0 +1,25 @@
+package strata.science
+
+test "random numbers are those of the published generator" {
+    var draws = NewDraws(12345.0)
+    // The first numbers of MRG32k3a with the seed 12345, calculated with whole numbers of any size.
+    const known [5]f64 = [0.12701112204657714, 0.3185275653967945, 0.3091860155832701, 0.8258468629271136, 0.2216299157820229]
+    for value in known { expect(draws.Uniform() == value) }
+}
+
+test "normal random numbers have the mean 0 and the deviation 1" {
+    var draws = NewDraws(2027.0)
+    var sum = 0.0
+    var square = 0.0
+    var beyond = 0.0
+    for turn in 0..100000 {
+        const value = draws.Normal()
+        sum += value
+        square += value * value
+        if value > 1.959963984540054 || value < -1.959963984540054 { beyond += 1.0 }
+    }
+    expect(sum / 100000.0 < 0.01 && sum / 100000.0 > -0.01)
+    expect(square / 100000.0 < 1.014 && square / 100000.0 > 0.986)
+    // One in twenty lies further out than 1.96.
+    expect(beyond / 100000.0 < 0.0521 && beyond / 100000.0 > 0.0479)
+}

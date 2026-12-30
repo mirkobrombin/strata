@@ -1,0 +1,10 @@
+format foundation.lock/v1
+root strata.eclipse.proof 0.6.0
+target linux
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+package strata.orbit 0.6.0 sha256:209a22e31002dbb0a84c24af753b41c4f9e03027566d4873c526863ab33d8ba9 path ../../../orbit
+package strata.science 0.6.0 sha256:8a56fb7b5aeafc53f8d28dd91e5bdd2756ea548f8649d16afc7613912e867d1a path ../../../science
+edge strata.eclipse.proof strata.orbit
+edge strata.orbit science.math
+edge strata.orbit strata.science
+edge strata.science science.math

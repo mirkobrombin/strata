@@ -1,0 +1,244 @@
+package strata.holdon
+
+import strata.math
+import strata.web
+
+// The morning: the boat comes into the harbor, and the village comes to the boat.
+
+/// Somebody of the village: which body, where, and in which clothes. The clothes: 1 scarf, 2 cap, 4 apron.
+struct Folk {
+    Role usize
+    Slot usize
+    Wears i32 = 0
+    Cloth math.Vec3 = math.Vec3 { X = 0.20 Y = 0.45 Z = 0.48 }
+}
+
+/// Shows one of the village with its clothes, and returns where its head is.
+fn villager(&s web.Scene, m Model, f Folk, p Pose) web.Rigid {
+    const g = guise(m, f.Role, f.Slot)
+    const head = act(&s, g, g.Roles[f.Role].Long, p)
+    const body = frameOf(p)
+    if f.Wears % 2 == 1 { cast(&s, m, m.Props[29], web.Join(body, web.Moved(at(0.0, 0.030, 0.0))), f.Cloth, none()) }
+    if f.Wears / 2 % 2 == 1 { cast(&s, m, m.Props[1], web.Join(head, web.Hinge(at(0.0, 0.72, 0.0), -0.08, 0.0, -0.06)), f.Cloth, none()) }
+    if f.Wears / 4 % 2 == 1 { cast(&s, m, m.Props[30], body, at(1.0, 1.0, 1.0), none()) }
+    head
+}
+
+/// The size of each role, as in roleOf.
+fn sizeOfRole(role usize) f64 { [1.14, 1.30, 1.04, 0.66, 0.60, 1.08, 1.0, 1.16, 0.62][role] }
+
+/// Hops on the spot out of joy.
+fn cheer(&p Pose, t f64, pace f64, seed f64, much f64) void {
+    const c = t * pace + seed
+    const h = hopping(c - math.Floor(c), 0.20 * much, 0.45)
+    p.At.Y += h.High * p.Size
+    p.Tall += (h.Tall - 1.0) * much
+    p.Flap += h.Flap * much
+}
+
+/// Waves with one paw.
+fn waving(&p Pose, body web.Rigid, t f64, side f64, share f64) void {
+    if share <= 0.0 return
+    const goal = web.Apply(body, at((0.62 + 0.10 * math.Sine(t * 9.0)) * side, 0.80, 0.12))
+    if side > 0.0 {
+        p.GoalL = goal
+        p.ReachL = share
+    } else {
+        p.GoalR = goal
+        p.ReachR = share
+    }
+}
+
+/// Somebody who stands on the ground of the village.
+fn stood(role usize, x f64, z f64, yaw f64) Pose {
+    var p = resting(at(x, 0.635 if math.Magnitude(x) < 1.2 && z < 6.0 else portLand(x, z), z), yaw)
+    p.Size = sizeOfRole(role)
+    p.Face = happy()
+    if z > 6.0 { footed(&p) }
+    p
+}
+
+/// Leans somebody so that it sits flat on the ground of the village, however steep that is.
+fn footed(&p Pose) void {
+    const g = 0.25
+    const over = (portLand(p.At.X + g, p.At.Z) - portLand(p.At.X - g, p.At.Z)) / (2.0 * g)
+    const along = (portLand(p.At.X, p.At.Z + g) - portLand(p.At.X, p.At.Z - g)) / (2.0 * g)
+    const sin_ = math.Sine(p.Yaw)
+    const cos_ = math.Cosine(p.Yaw)
+    p.Lean.X = -math.Angle(over * sin_ + along * cos_, 1.0)
+    p.Lean.Z = math.Angle(over * cos_ - along * sin_, 1.0)
+    p.Head.X = -0.75 * p.Lean.X
+    p.Head.Z = -0.75 * p.Lean.Z
+}
+
+/// Where the boat lies at the pier.
+fn berth() math.Vec3 { at(2.22, 0.0, -2.2) }
+
+/// Those who came to the pier to see who is there.
+fn welcome(&s web.Scene, m Model, t f64, joy f64) void {
+    const x = [0.50, -0.36, 0.35, -0.50, -0.35, 0.50, -0.50]
+    const z = [2.6, 1.7, 0.4, 3.5, 0.3, 4.6, 5.3]
+    const role = [2, 7, 3, 5, 4, 6, 1]
+    const wears = [1, 2, 0, 4, 1, 3, 4]
+    const cloth = [at(0.75, 0.30, 0.36), at(0.22, 0.30, 0.42), at(1.0, 1.0, 1.0), at(1.0, 1.0, 1.0), at(0.20, 0.52, 0.50), at(0.80, 0.56, 0.18), at(1.0, 1.0, 1.0)]
+    var i usize = 0
+    while i < 7 {
+        const n = web.Count(i)
+        const who = web.Place(f64.From(role[i]))
+        const b = berth()
+        var p = stood(who, x[i], z[i], math.Angle(b.X - x[i], b.Z + 0.6 - z[i]))
+        breathe(&p, t, n * 0.17)
+        cheer(&p, t, 1.35 + 0.12 * n, n * 0.37, joy * (1.0 if who == 3 || who == 4 else 0.55))
+        const body = frameOf(p)
+        waving(&p, body, t + n, 1.0 if i % 2 == 0 else -1.0, joy)
+        if joy > 0.4 { p.Face = laughing() if i % 2 == 0 else happy() } else { p.Face = curious() }
+        blink(&p.Face, t, 0.13 * n)
+        discard villager(&s, m, Folk { Role = who Slot = 4 + i Wears = wears[i] Cloth = cloth[i] }, p)
+        i += 1
+    }
+}
+
+/// The end of the night, and the harbor in the first sun.
+fn arrival(&s web.Scene, m Model, shot i32, t f64, u f64) void {
+    var day f64 = 0.0
+    if shot == 0 { day = 0.0 + 0.10 * math.Smooth(0.0, 9.0, u) }
+    if shot == 1 { day = 0.16 + 0.34 * math.Smooth(0.0, 9.0, u) }
+    if shot == 2 { day = 0.55 + 0.05 * u / 7.0 }
+    if shot == 3 { day = 0.72 }
+    daybreak(&s, t, day)
+    const rough = s.Waves
+    // How far the boat still is from its place at the pier.
+    var gone f64 = 60.0
+    if shot == 1 { gone = 34.0 - 1.7 * u }
+    if shot == 2 { gone = 17.0 - 1.3 * u }
+    if shot == 3 { gone = 5.0 * (1.0 - math.Smooth(0.0, 4.2, u)) }
+    const place = berth()
+    const b = afloat(place.X + 0.06 * gone * (0.0 if shot == 3 else 1.0), place.Z - gone, 0.0, t, rough)
+    const seat = heSits()
+    const other = oldSits()
+    var he = aboard(b, seat.X, seat.Y, seat.Z, 0.0)
+    var old = aboard(b, other.X, other.Y, other.Z, 0.0)
+    old.Size = 1.14
+    old.Wide = 1.05
+    old.Apart = 1.0
+    breathe(&he, t, 0.1)
+    breathe(&old, t, 0.4)
+    old.Face = happy()
+    var it = Spark { At = none() Yaw = 0.0 Power = 0.30 Size = 0.92 }
+    var lens = Lens { Eye = none() To = none() Zoom = 2.4 Roll = 0.0 Cold = 0.0 }
+    if shot == 0 {
+        // The last hour of the night. He sleeps against the old one, who sings without words and keeps the course.
+        old.At = web.Apply(b.Frame, at(0.0, 0.0, -1.14))
+        he.At = web.Apply(b.Frame, at(-0.06, 0.0, 0.08))
+        he.Yaw = b.Yaw + 0.10
+        he.Lean.X = -0.12
+        he.Lean.Z = 0.10
+        he.Head.Z = 0.14
+        he.Head.X = 0.12
+        he.Droop = 0.85
+        he.Face = calm()
+        he.Face.Lid = 1.0
+        he.Face.Joy = 0.0
+        he.Tall += 0.022 * math.Sine(t * 1.7)
+        old.Yaw = b.Yaw + 0.10
+        old.Face = tender()
+        old.Face.Lid = 0.45
+        old.Face.Mouth = 4 if math.Sine(t * 2.4) > -0.2 else 0
+        old.Head.Z = 0.10 * math.Sine(t * 1.2)
+        old.Lean.Z += 0.05 * math.Sine(t * 1.2)
+        glance(&old, 0.0, -0.7, 4.2, u)
+        glance(&old, 0.0, 0.2, 7.0, u)
+        // The little light sleeps on his head, and glows with each breath.
+        it.At = web.Apply(headOf(he), at(0.07, 0.86, 0.0))
+        it.Yaw = he.Yaw
+        it.Roll = 0.5
+        it.Lid = 1.0
+        it.Power = 0.20 + 0.09 * math.Sine(t * 1.7)
+        lens.Eye = web.Apply(b.Frame, at(0.60 - 0.03 * u, 0.98, 2.30 + 0.02 * u))
+        lens.To = web.Apply(b.Frame, at(-0.04, 0.60, -0.45))
+        lens.Zoom = 2.5
+        lens.Cold = 0.45
+    }
+    if shot == 1 {
+        // Out of the mist come roofs, and lamps that nobody has put out yet.
+        old.At = web.Apply(b.Frame, at(0.0, 0.0, -1.14))
+        he.At = web.Apply(b.Frame, at(-0.06, 0.0, 0.08))
+        const up = math.Smooth(3.4, 3.9, u)
+        he.Lean.Z = 0.24 * (1.0 - up)
+        he.Tall += 0.16 * bump(3.4, 4.2, u)
+        he.Flap = -0.5 * bump(3.5, 4.2, u)
+        it = lampOn(wear(headOf(he), he, t), 0.0, 0.4, t)
+        lens.Eye = web.Apply(b.Frame, at(1.9 - 0.08 * u, 1.55 + 0.10 * u, -6.0 - 0.10 * u))
+        lens.To = math.Add(web.Apply(b.Frame, at(-0.9, 2.1, 6.0)), none())
+        lens.Zoom = 1.75
+    }
+    if shot == 2 {
+        // He sits in the bow. So many who look like him.
+        he.At = web.Apply(b.Frame, at(0.0, 0.37, 1.42))
+        he.Face = amazed()
+        glance(&he, 0.7, 0.3, 0.8, u)
+        glance(&he, -0.6, 0.4, 2.0, u)
+        glance(&he, 0.1, 0.1, 3.3, u)
+        feel(&he, laughing(), 3.8, u)
+        he.Tall += 0.10 * bump(3.7, 4.3, u)
+        const mine = frameOf(he)
+        paws(&he, mine, at(0.24, 0.24, 0.56), at(-0.24, 0.24, 0.56), 1.0)
+        const pop = spring(1.2, 1.8, u)
+        it.At = web.Apply(headOf(he), at(-0.40, 0.42 + 0.42 * pop + 0.02 * math.Sine(t * 3.0), 0.02))
+        it.Mouth = 1 if u > 1.6 else 4
+        it.Power = 0.42
+        it.LookX = 0.5 * math.Sine(u * 1.7)
+        old.At = web.Apply(b.Frame, at(-0.45, 0.0, -0.25))
+        old.Face = happy()
+        old.Head.Z = 0.08
+        lens.Eye = web.Apply(b.Frame, at(1.35 - 0.06 * u, 1.30, 4.30))
+        lens.To = web.Apply(b.Frame, at(-0.10, 0.86, 1.3))
+        lens.Zoom = 2.9
+    }
+    if shot == 3 {
+        // They all came. The smallest came first.
+        he.At = web.Apply(b.Frame, at(0.0, 0.37, 1.42))
+        he.Yaw = b.Yaw - 0.7
+        he.Face = curious()
+        he.Lean.X -= 0.06
+        glance(&he, 0.5, 0.2, 2.0, u)
+        glance(&he, -0.3, 0.2, 4.6, u)
+        feel(&he, happy(), 5.4, u)
+        old.Yaw = b.Yaw - 0.9
+        old.Face = laughing()
+        const mine = frameOf(old)
+        waving(&old, mine, t, 1.0, math.Smooth(1.0, 1.6, u))
+        lens.Eye = at(-4.4 + 0.06 * u, 1.75, -4.3)
+        it = hiding(he, lens.Eye, 0.5 + 0.7 * math.Smooth(4.0, 5.0, u), t, 0.3)
+        it.Power = 0.35
+        lens.To = at(1.05, 1.0, 0.1)
+        lens.Zoom = 2.35
+        welcome(&s, m, t, math.Smooth(0.0, 0.5, u))
+    }
+    blink(&he.Face, t, 0.1)
+    blink(&old.Face, t, 0.42)
+    // The view decides what is near, so it comes before the village.
+    aimAt(&s, lens, t, 0.015)
+    boat(&s, m, b, Load { Lamp = 1.0 - 0.6 * day Sail = shot != 3 Front = shot != 0 && shot != 2 }, t)
+    const his = act(&s, m, false, he)
+    token(&s, torn(m), wear(his, he, t))
+    discard oldOne(&s, m, old, 3)
+    shining(&s, m, it, t)
+    if shot > 0 {
+        village(&s, m, t, 2.4 * (1.0 - 0.75 * day))
+        gulls(&s, m, at(0.0, 0.0, -8.0), t)
+    } else { stars(&s, m, t) }
+    if shot == 1 || shot == 2 { bank(&s, t, day) }
+}
+
+/// Mist that lies on the water in the morning.
+fn bank(&s web.Scene, t f64, day f64) void {
+    s.Group = 13
+    var i i32 = 0
+    const tone = math.Between(at(0.30, 0.26, 0.40), at(0.95, 0.68, 0.52), day)
+    while i < 46 {
+        const place = at((web.Hash(i, 771) - 0.5) * 60.0 + 0.5 * math.Sine(t * 0.2 + f64.From(i)), 0.4 + 1.0 * web.Hash(i, 772), -26.0 + 30.0 * web.Hash(i, 773))
+        web.Blow(&s, place, tone, 0.085, 3.0 + 3.0 * web.Hash(i, 774), 0, web.Hash(i, 775) * 6.28 + t * 0.02)
+        i += 1
+    }
+}

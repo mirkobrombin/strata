@@ -1,0 +1,34 @@
+package strata.tsunami
+
+import strata.science
+
+test "a level fits into one byte and land has its own" {
+    expect(Short(0.0) == 0)
+    expect(Short(4.0) == 127)
+    expect(Short(9.0) == 127)
+    expect(Short(-1.0) == 192)
+    expect(Short(0.0 / 0.0) == Land)
+}
+
+test "a wide cell has the mean of its sea and the earliest arrival" {
+    const ocean = Region { West = 0.0 South = 0.0 Size = 1.0 Columns = 4 Rows = 2 }
+    var field = science.Zeros(8)
+    for i in 0..len(field) { field[i] = 1.0 }
+    // The first wide cell has land in one of four cells and the second in three.
+    field[0] = 0.0 / 0.0
+    field[1] = 4.0
+    field[2] = 0.0 / 0.0
+    field[3] = 0.0 / 0.0
+    field[6] = 0.0 / 0.0
+    var pictures = NewPictures(ocean, 2)
+    pictures.Add(field)
+    expect(len(pictures.Bytes) == 2)
+    expect(pictures.Bytes[0] == Short(2.0))
+    expect(pictures.Bytes[1] == Land)
+    field[1] = 300.0
+    field[4] = 258.0
+    field[5] = 260.0
+    pictures.AddMinutes(field)
+    expect(pictures.Bytes[2] == 2)
+    expect(pictures.Bytes[3] == 1)
+}

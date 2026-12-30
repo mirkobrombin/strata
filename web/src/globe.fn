@@ -1,0 +1,204 @@
+package strata.web
+
+import strata.math
+
+extern c fn jsNet(which i32, at *const void, w i32, h i32) void as js_net
+
+/// The Earth as a ball on the page. Its axes: X goes to the equator south of Greenwich, Y to 90 degrees east, Z to the north pole.
+struct Ball {
+    /// The place of the centre on the page.
+    X f64
+    Y f64
+    /// Half the width of the equator, in units of the page.
+    Radius f64
+    /// The directions right, up and toward the viewer, in the axes of the Earth. They stand at right angles.
+    Right math.Vec3
+    Up math.Vec3
+    Back math.Vec3
+}
+
+/// A place of the globe on the page. Deep is more than zero on the side of the viewer.
+struct Pin {
+    X f64
+    Y f64
+    Deep f64
+}
+
+const flatEarth f64 = 0.0033528106647474805
+
+/// A globe that shows a place in its middle, with north up. The angles are in degrees.
+fn Facing(x f64, y f64, radius f64, north f64, east f64) Ball {
+    const n = north * 0.017453292519943295
+    const e = east * 0.017453292519943295
+    const a = math.Sine(n)
+    const b = math.Cosine(n)
+    const c = math.Sine(e)
+    const d = math.Cosine(e)
+    Ball {
+        X = x
+        Y = y
+        Radius = radius
+        Right = math.Vector(-c, d, 0.0)
+        Up = math.Vector(-a * d, -a * c, b)
+        Back = math.Vector(b * d, b * c, a)
+    }
+}
+
+/// Draws the globe with sharp coasts, thin lines of latitude and longitude, and the night. `sun` points to the Sun in the axes of the
+/// Earth. It is dark where the Sun stands 6 degrees below the horizon. `lines` is how strong the thin lines are, from 0 to 1. The page
+/// gives the picture coast.png to browser() in strata.js.
+fn Globe(&p Paper, ball Ball, sun math.Vec3, land Tone, water Tone, lines f64) void {
+    const k = p.Scale
+    const r = ball.Radius * k
+    const q = turnOf(ball)
+    const s = math.Unit(sun)
+    item(&p, [ball.X * k - r, ball.Y * k - r, r * 2.0, r * 2.0], land, Tone { R = water.R G = water.G B = water.B A = lines }, [11.0, s.X, s.Y, s.Z], q)
+}
+
+/// Lets the shadow of the Moon fall on every globe from now on. Places are in km from the centre of the Earth, in the axes of the Earth, and
+/// the radii of the Sun and the Moon are in km too. A Moon without a radius takes the shadow away.
+fn Eclipse(&p Paper, sun math.Vec3, sunRadius f64, moon math.Vec3, moonRadius f64) void {
+    p.SunAt = [sun.X / 6378.137, sun.Y / 6378.137, sun.Z / 6378.137, sunRadius / 6378.137]
+    p.MoonAt = [moon.X / 6378.137, moon.Y / 6378.137, moon.Z / 6378.137, moonRadius / 6378.137]
+}
+
+/// Where a place on the ground is on the page. The ground is the ellipsoid WGS 84, `height` is in km.
+fn Pinned(ball Ball, north f64, east f64, height f64) Pin {
+    const n = north * 0.017453292519943295
+    const e = east * 0.017453292519943295
+    const s = math.Sine(n)
+    const square = flatEarth * (2.0 - flatEarth)
+    const wide = 1.0 / math.Root(1.0 - square * s * s)
+    const out = (wide + height / 6378.137) * math.Cosine(n)
+    const at = math.Vector(out * math.Cosine(e), out * math.Sine(e), (wide * (1.0 - square) + height / 6378.137) * s)
+    const up = math.Vector(math.Cosine(n) * math.Cosine(e), math.Cosine(n) * math.Sine(e), s)
+    Pin { X = ball.X + math.Dot(at, ball.Right) * ball.Radius Y = ball.Y - math.Dot(at, ball.Up) * ball.Radius Deep = math.Dot(up, ball.Back) }
+}
+
+/// The place on the ground that the globe shows at a place of the page, in degrees north and east. None beside the globe.
+fn Under(ball Ball, x f64, y f64) Option< [2]f64> {
+    const across = (x - ball.X) / ball.Radius
+    const along = (ball.Y - y) / ball.Radius
+    // The ellipsoid is a ball when its Z axis is stretched.
+    const stretch = 1.0 / (1.0 - flatEarth)
+    const o = tall(math.Add(math.Scale(ball.Right, across), math.Scale(ball.Up, along)), stretch)
+    const d = tall(ball.Back, stretch)
+    const a = math.Dot(d, d)
+    const b = math.Dot(o, d)
+    const root = b * b - a * (math.Dot(o, o) - 1.0)
+    if root < 0.0 return .None
+    const at = math.Add(o, math.Scale(d, (math.Root(root) - b) / a))
+    const up = math.Unit(tall(at, stretch))
+    .Some([math.Angle(up.Z, math.Root(up.X * up.X + up.Y * up.Y)) * 57.29577951308232, math.Angle(up.Y, up.X) * 57.29577951308232])
+}
+
+fn tall(v math.Vec3, stretch f64) math.Vec3 { math.Vector(v.X, v.Y, v.Z * stretch) }
+
+/// Draws the shortest way over the ground between two places, as far as it lies on the side of the viewer.
+fn Way(&p Paper, ball Ball, north f64, east f64, toNorth f64, toEast f64, thick f64, color Tone) void {
+    const a = outward(north, east)
+    const b = outward(toNorth, toEast)
+    const wide = math.Angle(math.Length(math.Cross(a, b)), math.Dot(a, b))
+    const parts = math.Whole(math.Floor(wide * 57.0)) + 1
+    var before = Pinned(ball, north, east, 0.0)
+    for part in 1..parts + 1 {
+        const t = f64.From(part) / f64.From(parts)
+        const s = math.Sine(wide)
+        const mix = b if s < 0.000001 else math.Add(math.Scale(a, math.Sine(wide * (1.0 - t)) / s), math.Scale(b, math.Sine(wide * t) / s))
+        const now = Pinned(ball, math.Angle(mix.Z, math.Root(mix.X * mix.X + mix.Y * mix.Y)) * 57.29577951308232, math.Angle(mix.Y, mix.X) * 57.29577951308232, 0.0)
+        if before.Deep > 0.0 && now.Deep > 0.0 { Line(&p, before.X, before.Y, now.X, now.Y, thick, color) }
+        before = now
+    }
+}
+
+fn outward(north f64, east f64) math.Vec3 {
+    const n = north * 0.017453292519943295
+    const e = east * 0.017453292519943295
+    math.Vector(math.Cosine(n) * math.Cosine(e), math.Cosine(n) * math.Sine(e), math.Sine(n))
+}
+
+/// Where a net of numbers lies on the Earth: its western and southern edge and its size, in degrees. The first row is the southernmost, and
+/// each row goes from west to east. A number stands for the middle of its cell.
+struct Net {
+    West f64
+    South f64
+    Wide f64
+    High f64
+    Columns i32
+    Rows i32
+}
+
+/// A cell with this value or a lower one stays transparent.
+const NoValue f64 = -1.0e31
+
+/// How Field turns numbers into colors: blue below zero and orange above, or from zero up from purple to yellow. Numbers near zero are transparent, except
+/// with Times, which has the colors of Upward.
+enum Colors {
+    BothWays
+    Upward
+    Times
+}
+
+fn colorsOf(colors Colors) f64 {
+    match colors {
+        BothWays: 1.0
+        Upward: 2.0
+        Times: 3.0
+    }
+}
+
+fn radians(net Net) [4]f64 { [net.West * 0.017453292519943295, net.South * 0.017453292519943295, net.Wide * 0.017453292519943295, net.High * 0.017453292519943295] }
+
+/// Shows numbers on every globe from now on. `limit` is the number that has the last color. `light` is for a page with a light ground.
+/// Call it again when the numbers have changed.
+fn Field(&p Paper, values *const f32, net Net, limit f64, colors Colors, light bool) void {
+    p.FieldAt = radians(net)
+    p.FieldHow = [colorsOf(colors), limit, 1.0 if light else 0.0, 0.0]
+    // SAFETY: The caller gives as many numbers as the net has cells, and the host copies them.
+    unsafe { jsNet(0, pointerCast<*const void>(values), net.Columns, net.Rows) }
+}
+
+/// Leaves the land without numbers, up to its coast. Call it after Field.
+fn AtSea(&p Paper) void { p.HeightHow[2] = 1.0 }
+
+/// Draws a line over the numbers at each multiple of `every`, or none when that is 0.
+fn Contours(&p Paper, every f64) void { p.HeightHow[1] = every }
+
+/// Shows no numbers any more.
+fn NoField(&p Paper) void { p.FieldHow = [0.0, 1.0, 0.0, 0.0] }
+
+/// Gives every globe mountains and a sea floor from heights in meters. `strength` goes from 0 to 1.
+fn Relief(&p Paper, heights *const i16, net Net, strength f64) void {
+    p.HeightAt = radians(net)
+    p.HeightHow[0] = strength
+    // SAFETY: The caller gives as many heights as the net has cells, and the host copies them.
+    unsafe { jsNet(1, pointerCast<*const void>(heights), net.Columns, net.Rows) }
+}
+
+/// A bar with the colors of a field, from the lowest to the highest number. `ground` is the color of the sea.
+fn ColorBar(&p Paper, x f64, y f64, wide f64, high f64, colors Colors, light bool, ground Tone) void {
+    const box = sharp(&p, x, y, wide, high)
+    item(&p, box, ground, ground, [12.0, 0.0, 0.0, 0.0], [colorsOf(colors), 1.0 if light else 0.0, 0.0, 0.0])
+}
+
+/// The turn from the axes of the page to those of the Earth, as four numbers.
+fn turnOf(b Ball) [4]f64 {
+    const across = b.Right.X
+    const along = b.Up.Y
+    const deep = b.Back.Z
+    const all = across + along + deep
+    if all > 0.0 {
+        const s = math.Root(all + 1.0) * 2.0
+        return [(b.Up.Z - b.Back.Y) / s, (b.Back.X - b.Right.Z) / s, (b.Right.Y - b.Up.X) / s, s * 0.25]
+    }
+    if across > along && across > deep {
+        const s = math.Root(1.0 + across - along - deep) * 2.0
+        return [s * 0.25, (b.Up.X + b.Right.Y) / s, (b.Back.X + b.Right.Z) / s, (b.Up.Z - b.Back.Y) / s]
+    }
+    if along > deep {
+        const s = math.Root(1.0 + along - across - deep) * 2.0
+        return [(b.Up.X + b.Right.Y) / s, s * 0.25, (b.Back.Y + b.Up.Z) / s, (b.Back.X - b.Right.Z) / s]
+    }
+    const s = math.Root(1.0 + deep - across - along) * 2.0
+    [(b.Back.X + b.Right.Z) / s, (b.Back.Y + b.Up.Z) / s, s * 0.25, (b.Right.Y - b.Up.X) / s]
+}

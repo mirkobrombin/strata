@@ -1,0 +1,50 @@
+package strata.science
+
+import std.text
+
+test "a table is written and read again" {
+    var table = NewTable("time_s,level_m", 3)
+    table.Notes = "Made for a test\nTwo columns\n"
+    for row in 0..table.Rows {
+        table.Set(0, row, Real(row) * 60.0)
+        table.Set(1, row, 0.1 * Real(row))
+    }
+    table.Set(1, 1, FromBits(0x7FF8000000000000))
+    const words = table.Text()
+    expect(words == "# Made for a test\n# Two columns\ntime_s,level_m\n0,0\n60,\n120,0.2\n")
+    const again = ReadTable(text.Replace(words, "\n", "\r\n")) else { return }
+    expect(again.Text() == words)
+    const levels = again.Column("level_m")
+    expect(levels[2] == 0.2)
+    expect(ReadTable("a,b\n1,2\n3\n").IsNone())
+    expect(ReadTable("a,b\n1,x\n").IsNone())
+}
+
+test "fixed digits" {
+    expect(FixedText(1.005, 1) == "1.0" && FixedText(-2.345, 2) == "-2.35" && FixedText(0.04, 1) == "0.0" && FixedText(-0.04, 1) == "0.0")
+    expect(FixedText(1234.5, 0) == "1235" && Floor(-1.5) == -2.0 && Floor(2.0) == 2.0 && Floor(0.0 - 0.2) == -1.0)
+}
+
+test "a chart has its axes, units and names" {
+    var chart = NewChart("Level at a buoy", 640.0, 360.0, false)
+    chart.HorizontalAxis("Time", "h", 0.0, 24.0)
+    chart.VerticalAxis("Level", "m", -1.0, 1.0)
+    chart.Line("measured", [0.0, 12.0, 24.0], [0.0, 0.5, -0.5])
+    chart.Points("simulated", [6.0, 12.0], [0.1, 0.4])
+    const svg = chart.Svg()
+    expect(text.Contains(svg, ">Time (h)</text>") && text.Contains(svg, ">Level (m)</text>"))
+    expect(text.Contains(svg, ">measured</text>") && text.Contains(svg, ">simulated</text>"))
+    expect(text.Contains(svg, "M68.0 187.0L344.0 124.5L620.0 249.5"))
+}
+
+test "logarithmic axes put equal factors at equal distances" {
+    var chart = NewChart("Error", 640.0, 360.0, true)
+    chart.LogarithmicHorizontal()
+    chart.LogarithmicVertical()
+    chart.HorizontalAxis("Cells", "1", 10.0, 1000.0)
+    chart.VerticalAxis("Error", "m", 0.0001, 1.0)
+    chart.Line("found", [10.0, 100.0, 1000.0], [1.0, 0.01, 0.0001])
+    const svg = chart.Svg()
+    expect(text.Contains(svg, "M68.0 62.0L344.0 187.0L620.0 312.0"))
+    expect(text.Contains(svg, ">0.001</text>") && text.Contains(svg, ">1000</text>") && text.Contains(svg, ">Cells (1)</text>"))
+}

@@ -1,0 +1,6 @@
+format foundation.lock/v1
+root strata.science 0.6.0
+target linux
+native c strata_science - sha256:83a3da610167e132fa83d63a834b66b31cfc12067b2f7f44a2b753d4a250c2e8
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+edge strata.science science.math
