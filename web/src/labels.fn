@@ -1,0 +1,98 @@
+package strata.web
+
+import std.text
+import strata.math
+
+/// Keeps a box free of labels until the next Blank.
+fn Reserve(&p Paper, x f64, y f64, wide f64, high f64) void { take(&p, x, y, wide, high, 0.0) }
+
+/// Keeps labels away from a line. A label that finds no other room near its place may cross it.
+fn Avoid(&p Paper, x f64, y f64, toX f64, toY f64) void {
+    const long = math.Root((toX - x) * (toX - x) + (toY - y) * (toY - y))
+    var done = 0.0
+    while done < long {
+        take(&p, x + (toX - x) * done / long - 4.0, y + (toY - y) * done / long - 4.0, 8.0, 8.0, 1.0)
+        done += 8.0
+    }
+}
+
+fn take(&p Paper, x f64, y f64, wide f64, high f64, soft f64) void {
+    if p.Takes == 1600 return
+    p.Taken[p.Takes] = [x, y, x + wide, y + high, soft]
+    p.Takes += 1
+}
+
+/// Whether a box lies on the page and covers nothing that was reserved. With `crosses` it may lie on lines.
+fn Free(&p Paper, x f64, y f64, wide f64, high f64, crosses bool) bool {
+    const one usize = 1
+    const two usize = 2
+    if x < 6.0 || y < 6.0 || x + wide > f64.From(p.W) / p.Scale - 6.0 || y + high > f64.From(p.H) / p.Scale - 6.0 return false
+    var i usize = 0
+    while i < p.Takes {
+        const box = p.Taken[i]
+        i += 1
+        if crosses && box[4] > 0.0 { continue }
+        if x < box[two] && x + wide > box[0] && y < box[3] && y + high > box[one] return false
+    }
+    true
+}
+
+/// Writes a label next to a place, `gap` away from it, on the first side that is free: right, left, below, above and the corners, then
+/// further away. When every side near the place is taken by a line, it lies over the line on a spot of the color `behind`.
+/// Returns false and writes nothing when there is no room.
+fn Label(&p Paper, x f64, y f64, gap f64, font i32, size f64, words String, color Tone, behind Tone) bool {
+    const wide = Measure(&p, font, size, words) + 6.0
+    const high = size * 1.2 + 2.0
+    const sides [8] [2]f64 = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]
+    for turn in 0..6 {
+        const crosses = turn > 2
+        const far = gap - 3.0 + f64.From(turn % 3) * 7.0
+        for side in sides {
+            const left = x + side[0] * far - wide * (0.5 - sign(side[0]) * 0.5)
+            const top = y + side[1] * far - high * (0.5 - sign(side[1]) * 0.5)
+            if Free(&p, left, top, wide, high, crosses) {
+                if crosses { Fill(&p, left + 1.0, top, wide - 2.0, high, 3.0, behind) }
+                discard Write(&p, left + 3.0, top + 1.0 + size * 0.95, font, size, words, color)
+                Reserve(&p, left, top, wide, high)
+                return true
+            }
+        }
+    }
+    false
+}
+
+fn sign(value f64) f64 {
+    if value > 0.0 return 1.0
+    if value < 0.0 return -1.0
+    0.0
+}
+
+/// A bar that shows a length: 1, 2 or 5 with zeros, as long as fits in `most`. `each` is how long one unit of the page is.
+fn Ruler(&p Paper, x f64, y f64, most f64, each f64, unit String, color Tone) void {
+    var size = 1.0
+    while size * 10.0 <= most * each { size *= 10.0 }
+    while size > most * each { size /= 10.0 }
+    if size * 5.0 <= most * each { size *= 5.0 } else { if size * 2.0 <= most * each { size *= 2.0 } }
+    const wide = size / each
+    Line(&p, x, y, x + wide, y, 1.5, color)
+    Line(&p, x, y - 5.0, x, y + 0.7, 1.5, color)
+    Line(&p, x + wide, y - 5.0, x + wide, y + 0.7, 1.5, color)
+    discard Write(&p, x, y - 9.0, 0, 12.5, grouped(size) + " " + unit, color)
+}
+
+/// A whole number with commas between its thousands.
+fn grouped(value f64) String {
+    var left = math.Whole(value)
+    if left == 0 return "0"
+    var words = ""
+    var count = 0
+    while left > 0 {
+        if count > 0 && count % 3 == 0 { words = "," + words }
+        const at = u64.From(left % 10) else { return words }
+        const digit = text.Slice("0123456789", at, at + 1) else { return words }
+        words = digit + words
+        left = left / 10
+        count += 1
+    }
+    words
+}

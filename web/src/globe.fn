@@ -1,0 +1,89 @@
+package strata.web
+
+import strata.math
+
+/// The Earth as a ball on the page. Its axes: X goes to the equator south of Greenwich, Y to 90 degrees east, Z to the north pole.
+struct Ball {
+    /// The place of the centre on the page.
+    X f64
+    Y f64
+    /// Half the width of the equator, in units of the page.
+    Radius f64
+    /// The directions right, up and toward the viewer, in the axes of the Earth. They stand at right angles.
+    Right math.Vec3
+    Up math.Vec3
+    Back math.Vec3
+}
+
+/// A place of the globe on the page. Deep is more than zero on the side of the viewer.
+struct Pin {
+    X f64
+    Y f64
+    Deep f64
+}
+
+const flatEarth f64 = 0.0033528106647474805
+
+/// A globe that shows a place in its middle, with north up. The angles are in degrees.
+fn Facing(x f64, y f64, radius f64, north f64, east f64) Ball {
+    const n = north * 0.017453292519943295
+    const e = east * 0.017453292519943295
+    const a = math.Sine(n)
+    const b = math.Cosine(n)
+    const c = math.Sine(e)
+    const d = math.Cosine(e)
+    Ball {
+        X = x
+        Y = y
+        Radius = radius
+        Right = math.Vector(-c, d, 0.0)
+        Up = math.Vector(-a * d, -a * c, b)
+        Back = math.Vector(b * d, b * c, a)
+    }
+}
+
+/// Draws the globe with sharp coasts, thin lines of latitude and longitude, and the night. `sun` points to the Sun in the axes of the
+/// Earth. It is dark where the Sun stands 6 degrees below the horizon. `lines` is how strong the thin lines are, from 0 to 1. The page
+/// gives the picture coast.png to browser() in strata.js.
+fn Globe(&p Paper, ball Ball, sun math.Vec3, land Tone, water Tone, lines f64) void {
+    const k = p.Scale
+    const r = ball.Radius * k
+    const q = turnOf(ball)
+    const s = math.Unit(sun)
+    item(&p, [ball.X * k - r, ball.Y * k - r, r * 2.0, r * 2.0], land, Tone { R = water.R G = water.G B = water.B A = lines }, [11.0, s.X, s.Y, s.Z], q)
+}
+
+/// Where a place on the ground is on the page. The ground is the ellipsoid WGS 84, `height` is in km.
+fn Pinned(ball Ball, north f64, east f64, height f64) Pin {
+    const n = north * 0.017453292519943295
+    const e = east * 0.017453292519943295
+    const s = math.Sine(n)
+    const square = flatEarth * (2.0 - flatEarth)
+    const wide = 1.0 / math.Root(1.0 - square * s * s)
+    const out = (wide + height / 6378.137) * math.Cosine(n)
+    const at = math.Vector(out * math.Cosine(e), out * math.Sine(e), (wide * (1.0 - square) + height / 6378.137) * s)
+    const up = math.Vector(math.Cosine(n) * math.Cosine(e), math.Cosine(n) * math.Sine(e), s)
+    Pin { X = ball.X + math.Dot(at, ball.Right) * ball.Radius Y = ball.Y - math.Dot(at, ball.Up) * ball.Radius Deep = math.Dot(up, ball.Back) }
+}
+
+/// The turn from the axes of the page to those of the Earth, as four numbers.
+fn turnOf(b Ball) [4]f64 {
+    const across = b.Right.X
+    const along = b.Up.Y
+    const deep = b.Back.Z
+    const all = across + along + deep
+    if all > 0.0 {
+        const s = math.Root(all + 1.0) * 2.0
+        return [(b.Up.Z - b.Back.Y) / s, (b.Back.X - b.Right.Z) / s, (b.Right.Y - b.Up.X) / s, s * 0.25]
+    }
+    if across > along && across > deep {
+        const s = math.Root(1.0 + across - along - deep) * 2.0
+        return [s * 0.25, (b.Up.X + b.Right.Y) / s, (b.Back.X + b.Right.Z) / s, (b.Up.Z - b.Back.Y) / s]
+    }
+    if along > deep {
+        const s = math.Root(1.0 + along - across - deep) * 2.0
+        return [(b.Up.X + b.Right.Y) / s, s * 0.25, (b.Back.Y + b.Up.Z) / s, (b.Back.X - b.Right.Z) / s]
+    }
+    const s = math.Root(1.0 + deep - across - along) * 2.0
+    [(b.Back.X + b.Right.Z) / s, (b.Back.Y + b.Up.Z) / s, s * 0.25, (b.Right.Y - b.Up.X) / s]
+}
