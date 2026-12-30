@@ -102,7 +102,7 @@ async function start() {
     const screen = ['transmit', 'sky', 'probe', 'noise', 'occlusion', 'light', 'resolve', 'bloom', 'exposure', 'tone', 'empty'].map(name => ['screen', name])
     const made = await prepare(gl, shaders, [...screen, ['scene+SOLIDS', 'scene+SOLIDS'], ['shade+SOLIDS', 'shade'], ['shade+SOLIDS', 'flat']], visible)
     let cards
-    const env = { ...browser(gl, shaders, () => cards.memory, [], [], { made, later: true }) }
+    const env = { ...browser(gl, shaders, () => cards.memory, [], [], undefined, { made, later: true }) }
     for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
     cards = (await WebAssembly.instantiate(code, { env })).instance.exports
     cards.start()

@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  FOUNDATION_VERSION: "1.7.10"
+  FOUNDATION_VERSION: "1.8.0"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -34,14 +34,14 @@ jobs:
             demos/nightrun demos/island demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit \
             demos/holdon demos/holdon/edit demos/one demos/globe demos/apophis demos/apophis/proof demos/eclipse demos/eclipse/proof \
             demos/tsunami demos/tsunami/browser demos/tsunami/known demos/tsunami/run science/examples/first \
-            ui ui/screen ui/web demos/menu demos/panel; do
+            ui ui/screen ui/web ui/space demos/menu demos/panel demos/carousel/faces demos/carousel; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
           done
       - name: Test
         run: |
-          for package in math gpu runtime graph screen render game play actors ui; do
+          for package in math gpu runtime graph screen render game play actors ui ui/space demos/carousel/faces; do
             (cd "$package" && foundationc test . --backend c --native-link m)
           done
           (cd web && foundationc test . --backend c --native-link m --native tests/still.c)
@@ -69,6 +69,7 @@ jobs:
           tools/web demos/holdon build/holdon
           tools/web demos/one build/one
           tools/web demos/menu build/menu
+          tools/web demos/carousel build/carousel
           tools/web studio build/studio
           tools/web demos/blocks/edit build/blocks-edit
           tools/web demos/holdon/edit build/holdon-edit
