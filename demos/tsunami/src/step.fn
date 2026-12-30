@@ -7,6 +7,25 @@ import strata.science
 // Duinmeijer, "A staggered conservative scheme for every Froude number in rapidly varied shallow water flows",
 // International Journal for Numerical Methods in Fluids 43, 1329 to 1354, 2003, with levels and speeds half a step apart.
 
+// Far ahead of a wave the speeds fall without end, down to numbers that processors handle very slowly. The square of a speed
+// below this, 1e-30 metres per second, counts as zero.
+const still f64 = 1.0e-60
+
+// Speeds are made in strips of this many cells, in a table that nothing else can point to. So the compiler can make several
+// of them at once.
+const strip usize = 128
+
+// The length of (u, v), at most 0.1 % too large. It only sets the drag of the ground, whose roughness is known far worse,
+// and the compiler can compute several at once.
+fn size(u f64, v f64) f64 {
+    const a f64 = u if u > 0.0 else -u
+    const b f64 = v if v > 0.0 else -v
+    const more f64 = a if a > b else b
+    const less f64 = b if a > b else a
+    const near = 0.96 * more + 0.4 * less + 1.0e-30
+    0.5 * (near + (u * u + v * v) / near)
+}
+
 // One row of every list that a row of speeds reads.
 struct Line {
     level *const f64
@@ -17,6 +36,23 @@ struct Line {
     flowNorth *const f64
     sill *const f64
     drag *const f64
+}
+
+// The same row from `by` cells further on.
+fn after(at Line, by usize) Line {
+    // SAFETY: The caller stays inside the row.
+    unsafe {
+        return Line {
+            level = at.level + by
+            ground = at.ground + by
+            east = at.east + by
+            north = at.north + by
+            flowEast = at.flowEast + by
+            flowNorth = at.flowNorth + by
+            sill = at.sill + by
+            drag = at.drag + by
+        }
+    }
 }
 
 // The numbers that a whole row shares.
@@ -69,28 +105,61 @@ fn levels(count usize, wide usize, level *f64, flowEast *const f64, flowNorth *c
     }
 }
 
+// Sets the drag where the water is shallow, from the depth of the moment. `next` leads to the cell on the other side of a face.
+fn roughen(count usize, next usize, share f64, level *const f64, sill *const f64, drag *f64) void {
+    // SAFETY: As in flows.
+    unsafe {
+        var i usize = 1
+        while i <= count {
+            const ground = *(sill + i)
+            if ground > -100.0 && ground < Wall {
+                const here = *(level + i)
+                const there = *(level + i + next)
+                const depth = (here if here > there else there) - ground
+                if depth > dry { *(drag + i) = share / (depth * math.Cbrt(depth)) }
+            }
+            i += 1
+        }
+    }
+}
+
 fn eastSpeeds(row Row, at Line, next *f64) void {
     const wide = row.wide
     // SAFETY: As in flows. The rows before and after exist, and so do the columns at both sides.
     unsafe {
-        var i usize = 1
-        while i <= row.count {
-            const u = *(at.east + i)
-            const left = *(at.level + i)
-            const right = *(at.level + i + 1)
-            const depth = 0.5 * ((left - *(at.ground + i)) + (right - *(at.ground + i + 1)))
-            const west = 0.5 * (*(at.flowEast + i - 1) + *(at.flowEast + i))
-            const east = 0.5 * (*(at.flowEast + i) + *(at.flowEast + i + 1))
-            const south = 0.5 * (*(at.flowNorth + i - wide) + *(at.flowNorth + i + 1 - wide))
-            const north = 0.5 * (*(at.flowNorth + i) + *(at.flowNorth + i + 1))
-            const along = (west if west > 0.0 else 0.0) * (u - *(at.east + i - 1)) + (east if east < 0.0 else 0.0) * (*(at.east + i + 1) - u)
-            const across = row.bySouth * (south if south > 0.0 else 0.0) * (u - *(at.east + i - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(at.east + i + wide) - u)
-            const v = 0.25 * ((*(at.north + i) + *(at.north + i + 1)) + (*(at.north + i - wide) + *(at.north + i + 1 - wide)))
-            const speed = math.Sqrt(u * u + v * v)
-            const free = (u - row.pull * (right - left) - row.step * ((row.byWidth * along + across) / depth - (row.turn + row.bend * u) * v)) / (1.0 + *(at.drag + i) * speed)
-            const top f64 = left if left > right else right
-            *(next + i) = free if top - *(at.sill + i) > dry else 0.0
-            i += 1
+        var first usize = 1
+        while first <= row.count {
+            const rest = row.count + 1 - first
+            const many = rest if rest < strip else strip
+            var made [128]f64 = [0.0; 128]
+            const out = addressOf(made[0])
+            const here = after(at, first)
+            var k usize = 0
+            while k < many {
+                const u = *(here.east + k)
+                const left = *(here.level + k)
+                const right = *(here.level + k + 1)
+                const depth = 0.5 * ((left - *(here.ground + k)) + (right - *(here.ground + k + 1)))
+                const west = 0.5 * (*(here.flowEast + k - 1) + *(here.flowEast + k))
+                const east = 0.5 * (*(here.flowEast + k) + *(here.flowEast + k + 1))
+                const south = 0.5 * (*(here.flowNorth + k - wide) + *(here.flowNorth + k + 1 - wide))
+                const north = 0.5 * (*(here.flowNorth + k) + *(here.flowNorth + k + 1))
+                const along = (west if west > 0.0 else 0.0) * (u - *(here.east + k - 1)) + (east if east < 0.0 else 0.0) * (*(here.east + k + 1) - u)
+                const across = row.bySouth * (south if south > 0.0 else 0.0) * (u - *(here.east + k - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(here.east + k + wide) - u)
+                const v = 0.25 * ((*(here.north + k) + *(here.north + k + 1)) + (*(here.north + k - wide) + *(here.north + k + 1 - wide)))
+                const speed = size(u, v)
+                const free = (u - row.pull * (right - left) - row.step * ((row.byWidth * along + across) / depth - (row.turn + row.bend * u) * v)) / (1.0 + *(here.drag + k) * speed)
+                const top f64 = left if left > right else right
+                const kept f64 = free if free * free > still else 0.0
+                *(out + k) = kept if top - *(here.sill + k) > dry else 0.0
+                k += 1
+            }
+            k = 0
+            while k < many {
+                *(next + first + k) = *(out + k)
+                k += 1
+            }
+            first += many
         }
     }
 }
@@ -99,24 +168,39 @@ fn northSpeeds(row Row, at Line, next *f64) void {
     const wide = row.wide
     // SAFETY: As in eastSpeeds.
     unsafe {
-        var i usize = 1
-        while i <= row.count {
-            const v = *(at.north + i)
-            const low = *(at.level + i)
-            const high = *(at.level + i + wide)
-            const depth = 0.5 * ((low - *(at.ground + i)) + (high - *(at.ground + i + wide)))
-            const south = 0.5 * (*(at.flowNorth + i - wide) + *(at.flowNorth + i))
-            const north = 0.5 * (*(at.flowNorth + i) + *(at.flowNorth + i + wide))
-            const west = 0.5 * (*(at.flowEast + i - 1) + *(at.flowEast + i - 1 + wide))
-            const east = 0.5 * (*(at.flowEast + i) + *(at.flowEast + i + wide))
-            const along = row.bySouth * (south if south > 0.0 else 0.0) * (v - *(at.north + i - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(at.north + i + wide) - v)
-            const across = (west if west > 0.0 else 0.0) * (v - *(at.north + i - 1)) + (east if east < 0.0 else 0.0) * (*(at.north + i + 1) - v)
-            const u = 0.25 * ((*(at.east + i) + *(at.east + i - 1)) + (*(at.east + i + wide) + *(at.east + i - 1 + wide)))
-            const speed = math.Sqrt(u * u + v * v)
-            const free = (v - row.pull * (high - low) - row.step * ((along + row.byWidth * across) / depth + (row.turn + row.bend * u) * u)) / (1.0 + *(at.drag + i) * speed)
-            const top f64 = low if low > high else high
-            *(next + i) = free if top - *(at.sill + i) > dry else 0.0
-            i += 1
+        var first usize = 1
+        while first <= row.count {
+            const rest = row.count + 1 - first
+            const many = rest if rest < strip else strip
+            var made [128]f64 = [0.0; 128]
+            const out = addressOf(made[0])
+            const here = after(at, first)
+            var k usize = 0
+            while k < many {
+                const v = *(here.north + k)
+                const low = *(here.level + k)
+                const high = *(here.level + k + wide)
+                const depth = 0.5 * ((low - *(here.ground + k)) + (high - *(here.ground + k + wide)))
+                const south = 0.5 * (*(here.flowNorth + k - wide) + *(here.flowNorth + k))
+                const north = 0.5 * (*(here.flowNorth + k) + *(here.flowNorth + k + wide))
+                const west = 0.5 * (*(here.flowEast + k - 1) + *(here.flowEast + k - 1 + wide))
+                const east = 0.5 * (*(here.flowEast + k) + *(here.flowEast + k + wide))
+                const along = row.bySouth * (south if south > 0.0 else 0.0) * (v - *(here.north + k - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(here.north + k + wide) - v)
+                const across = (west if west > 0.0 else 0.0) * (v - *(here.north + k - 1)) + (east if east < 0.0 else 0.0) * (*(here.north + k + 1) - v)
+                const u = 0.25 * ((*(here.east + k) + *(here.east + k - 1)) + (*(here.east + k + wide) + *(here.east + k - 1 + wide)))
+                const speed = size(u, v)
+                const free = (v - row.pull * (high - low) - row.step * ((along + row.byWidth * across) / depth + (row.turn + row.bend * u) * u)) / (1.0 + *(here.drag + k) * speed)
+                const top f64 = low if low > high else high
+                const kept f64 = free if free * free > still else 0.0
+                *(out + k) = kept if top - *(here.sill + k) > dry else 0.0
+                k += 1
+            }
+            k = 0
+            while k < many {
+                *(next + first + k) = *(out + k)
+                k += 1
+            }
+            first += many
         }
     }
 }
@@ -125,85 +209,41 @@ methods Sea {
     /// Does one step on the lines from `first` up to `last`. The lines next to these two must hold the state before the step.
     /// After it one line less on each side is right, except on the sides of the grid.
     fn Advance(&self, first usize, last usize) void {
+        self.Fill(first, last)
+        self.Push(first, last)
+    }
+
+    /// The first half of a step: the water moves, and the levels change.
+    fn Fill(&self, first usize, last usize) void {
         const wide = self.Wide
         const count = self.Columns
         // SAFETY: Every list has a number for each of the lines, and first and last stay inside.
         unsafe {
-            for line in first..last {
+            for line in first..last - 1 {
                 const at = line * wide
-                if line + 1 < last {
-                    flows(count + 1, wide, self.Level.Items + at, self.East.Items + at, self.North.Items + at, self.SillEast.Items + at, self.SillNorth.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at)
-                    if self.Round { self.FlowEast[at + count + 1] = self.FlowEast[at + 1] }
+                flows(count + 1, wide, self.Level.Items + at, self.East.Items + at, self.North.Items + at, self.SillEast.Items + at, self.SillNorth.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at)
+                if self.Round { self.FlowEast[at + count + 1] = self.FlowEast[at + 1] }
+                if self.Fed { self.feed(line) }
+                if line > first {
+                    const middle = self.Middle[line]
+                    levels(count, wide, self.Level.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at, self.FlowNorth.Items + (at - wide), self.Step * self.ByWidth[line], self.Step * self.ByHeight[line] * self.Side[line] / middle, self.Step * self.ByHeight[line] * self.Side[line - 1] / middle)
+                    self.closeSides(at)
                 }
-            }
-            for line in first + 1..last - 1 {
-                const at = line * wide
-                const middle = self.Middle[line]
-                levels(count, wide, self.Level.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at, self.FlowNorth.Items + (at - wide), self.Step * self.ByWidth[line], self.Step * self.ByHeight[line] * self.Side[line] / middle, self.Step * self.ByHeight[line] * self.Side[line - 1] / middle)
-                self.closeSides(at)
             }
             self.closeEnds()
-            for line in first + 1..last - 1 {
-                const at = line * wide
-                const middle = self.Middle[line]
-                const row = Row {
-                    wide = wide
-                    count = count
-                    step = self.Step
-                    pull = self.Step * self.PullMiddle[line] * self.ByWidth[line]
-                    byWidth = self.ByWidth[line]
-                    bySouth = self.ByHeight[line] * self.Side[line - 1] / middle
-                    byNorth = self.ByHeight[line] * self.Side[line] / middle
-                    turn = self.TurnMiddle[line]
-                    bend = self.BendMiddle[line]
-                }
-                eastSpeeds(row, Line {
-                    level = self.Level.Items + at
-                    ground = self.Floor.Items + at
-                    east = self.East.Items + at
-                    north = self.North.Items + at
-                    flowEast = self.FlowEast.Items + at
-                    flowNorth = self.FlowNorth.Items + at
-                    sill = self.SillEast.Items + at
-                    drag = self.DragEast.Items + at
-                }, self.NextEast.Items + at)
-                if self.Round {
-                    self.NextEast[at] = self.NextEast[at + count]
-                    self.NextEast[at + count + 1] = self.NextEast[at + 1]
-                }
-                if self.Open {
-                    self.NextEast[at] = -self.leaving(at + 1)
-                    self.NextEast[at + count] = self.leaving(at + count)
-                }
-            }
-            for line in first + 1..last - 2 {
-                const at = line * wide
-                const side = self.Side[line]
-                const row = Row {
-                    wide = wide
-                    count = count
-                    step = self.Step
-                    pull = self.Step * self.PullSide[line] * self.ByRise[line]
-                    byWidth = (self.ByWidth[line] + self.ByWidth[line + 1]) * 0.5
-                    bySouth = self.ByRise[line] * self.Middle[line] / side
-                    byNorth = self.ByRise[line] * self.Middle[line + 1] / side
-                    turn = self.TurnSide[line]
-                    bend = self.BendSide[line]
-                }
-                northSpeeds(row, Line {
-                    level = self.Level.Items + at
-                    ground = self.Floor.Items + at
-                    east = self.NextEast.Items + at
-                    north = self.North.Items + at
-                    flowEast = self.FlowEast.Items + at
-                    flowNorth = self.FlowNorth.Items + at
-                    sill = self.SillNorth.Items + at
-                    drag = self.DragNorth.Items + at
-                }, self.NextNorth.Items + at)
-                if self.Round {
-                    self.NextNorth[at] = self.NextNorth[at + count]
-                    self.NextNorth[at + count + 1] = self.NextNorth[at + 1]
-                }
+        }
+    }
+
+    /// The second half: the levels change the speeds.
+    fn Push(&self, first usize, last usize) void {
+        const wide = self.Wide
+        const count = self.Columns
+        // SAFETY: As in Fill.
+        unsafe {
+            for line in first + 1..last {
+                // The speeds to the north need those to the east of the next line, so they follow one line behind.
+                if line < last - 1 { self.pushEast(line) }
+                if line > first + 1 && line < last - 1 { self.pushNorth(line - 1) }
             }
         }
         const east = self.East.Items
@@ -212,8 +252,85 @@ methods Sea {
         const north = self.North.Items
         self.North.Items = self.NextNorth.Items
         self.NextNorth.Items = north
-        if self.Open { self.openEnds() }
+        if self.OpenEnds { self.openEnds() }
+        if self.Fed { self.settle() }
         self.Turn += 1
+    }
+
+    fn pushEast(&self, line usize) void {
+        const wide = self.Wide
+        const count = self.Columns
+        const at = line * wide
+        const middle = self.Middle[line]
+        // SAFETY: As in Fill.
+        unsafe {
+            if self.Shoals { roughen(count, 1, self.Step * self.PullMiddle[line] * self.Manning * self.Manning, self.Level.Items + at, self.SillEast.Items + at, self.DragEast.Items + at) }
+            const row = Row {
+                wide = wide
+                count = count
+                step = self.Step
+                pull = self.Step * self.PullMiddle[line] * self.ByWidth[line]
+                byWidth = self.ByWidth[line]
+                bySouth = self.ByHeight[line] * self.Side[line - 1] / middle
+                byNorth = self.ByHeight[line] * self.Side[line] / middle
+                turn = self.TurnMiddle[line]
+                bend = self.BendMiddle[line]
+            }
+            eastSpeeds(row, Line {
+                level = self.Level.Items + at
+                ground = self.Floor.Items + at
+                east = self.East.Items + at
+                north = self.North.Items + at
+                flowEast = self.FlowEast.Items + at
+                flowNorth = self.FlowNorth.Items + at
+                sill = self.SillEast.Items + at
+                drag = self.DragEast.Items + at
+            }, self.NextEast.Items + at)
+            if self.Round {
+                self.NextEast[at] = self.NextEast[at + count]
+                self.NextEast[at + count + 1] = self.NextEast[at + 1]
+            }
+            if self.OpenSides {
+                self.NextEast[at] = -self.leaving(at + 1)
+                self.NextEast[at + count] = self.leaving(at + count)
+            }
+        }
+    }
+
+    fn pushNorth(&self, line usize) void {
+        const wide = self.Wide
+        const count = self.Columns
+        const at = line * wide
+        // SAFETY: As in Fill.
+        unsafe {
+            if self.Shoals { roughen(count, wide, self.Step * self.PullSide[line] * self.Manning * self.Manning, self.Level.Items + at, self.SillNorth.Items + at, self.DragNorth.Items + at) }
+            const side = self.Side[line]
+            const row = Row {
+                wide = wide
+                count = count
+                step = self.Step
+                pull = self.Step * self.PullSide[line] * self.ByRise[line]
+                byWidth = (self.ByWidth[line] + self.ByWidth[line + 1]) * 0.5
+                bySouth = self.ByRise[line] * self.Middle[line] / side
+                byNorth = self.ByRise[line] * self.Middle[line + 1] / side
+                turn = self.TurnSide[line]
+                bend = self.BendSide[line]
+            }
+            northSpeeds(row, Line {
+                level = self.Level.Items + at
+                ground = self.Floor.Items + at
+                east = self.NextEast.Items + at
+                north = self.North.Items + at
+                flowEast = self.FlowEast.Items + at
+                flowNorth = self.FlowNorth.Items + at
+                sill = self.SillNorth.Items + at
+                drag = self.DragNorth.Items + at
+            }, self.NextNorth.Items + at)
+            if self.Round {
+                self.NextNorth[at] = self.NextNorth[at + count]
+                self.NextNorth[at + count + 1] = self.NextNorth[at + 1]
+            }
+        }
     }
 
     /// Does one step on all the rows of a sea that has no neighbours.
@@ -258,7 +375,7 @@ methods Sea {
         }
     }
 
-    /// Cubic metres of water above the sea at rest in the rows of this sea.
+    /// Cubic metres of water above the sea at rest and above the dry land in the rows of this sea.
     fn Volume(self) f64 {
         var sum = science.NewExactSum()
         for row in 0..self.Rows {
@@ -266,7 +383,8 @@ methods Sea {
             const area = 1.0 / self.ByWidth[line] / self.ByHeight[line]
             for column in 0..self.Columns {
                 const at = self.At(column, row)
-                sum.Add(self.Level[at] * area)
+                const rest f64 = self.Floor[at] if self.Floor[at] > 0.0 else 0.0
+                sum.Add((self.Level[at] - rest) * area)
             }
         }
         sum.Value()

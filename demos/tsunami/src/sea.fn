@@ -30,13 +30,26 @@ struct Sea {
     Step f64
     /// Whether the east side continues in the west side.
     Round bool
-    /// Whether water leaves over the four sides of the grid, or meets a wall there.
-    Open bool
+    /// Whether water leaves over the west and east sides of the grid, or meets a wall there.
+    OpenSides bool
+    /// The same for the south and north sides.
+    OpenEnds bool
     /// Whether the first and the last row lie on the sides of the grid, and not next to other rows.
     AtSouth bool
     AtNorth bool
+    /// Whether the water that crosses the four sides comes from `Feeds`, as in a finer grid inside another one.
+    Fed bool
+    /// The Manning number of the ground.
+    Manning f64
+    /// Whether water can climb the land.
+    Floods bool
+    /// Whether the drag follows the depth of the moment where the water is less than 100 metres deep. SetFaces turns it on together
+    /// with flooding.
+    Shoals bool
     /// Steps done.
     Turn i64
+    /// How the ground rises under this sea.
+    Rise Rising
     /// The height of the surface over the sea at rest, in metres.
     Level science.Numbers
     /// The height of the ground, in metres. It is below zero in the sea.
@@ -74,6 +87,11 @@ struct Sea {
     /// For every row: gravity in metres per second squared, in the middle and at the north face.
     PullMiddle science.Numbers
     PullSide science.Numbers
+    /// Square metres per second that come in over the west and east side for every line, and over the south and north side for every column.
+    FeedWest science.Numbers
+    FeedEast science.Numbers
+    FeedSouth science.Numbers
+    FeedNorth science.Numbers
 }
 
 /// Makes a sea with ground at height zero, square metres for cells and no rotation. The caller sets the rest.
@@ -88,10 +106,16 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         Wide = wide
         Step = step
         Round = false
-        Open = false
+        OpenSides = false
+        OpenEnds = false
         AtSouth = true
         AtNorth = true
+        Fed = false
+        Manning = 0.0
+        Floods = false
+        Shoals = false
         Turn = 0
+        Rise = Rising { FirstLine = 1 Lines = 0 FirstColumn = 1 Columns = 0 Slices = 0 Steps = 1 Shifts = science.Zeros(0) }
         Level = science.Zeros(size)
         Floor = science.Zeros(size)
         East = science.Zeros(size)
@@ -115,6 +139,10 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         ByRise = science.Zeros(lines)
         PullMiddle = science.Zeros(lines)
         PullSide = science.Zeros(lines)
+        FeedWest = science.Zeros(lines)
+        FeedEast = science.Zeros(lines)
+        FeedSouth = science.Zeros(wide)
+        FeedNorth = science.Zeros(wide)
     }
     for line in 0..lines {
         sea.ByWidth[line] = 1.0 / width
@@ -134,14 +162,14 @@ methods Sea {
         (row + self.Margin) * self.Wide + column + 1
     }
 
-    /// Puts the rows on the Earth. `south` is the latitude of the south side of row 0 and `size` the angle of a cell, both in
-    /// degrees. `flatness` is the square of the eccentricity: `Flatness`, or 0 for a sphere, which has the same gravity
+    /// Puts the rows on the Earth. `south` is the latitude of the south side of the grid and `size` the angle of a cell, both in
+    /// degrees. Row 0 of this sea is the row `first` of the grid. `flatness` is the square of the eccentricity: `Flatness`, or 0 for a sphere, which has the same gravity
     /// everywhere.
-    fn Bend(&self, south f64, size f64, flatness f64) void {
+    fn Bend(&self, south f64, first usize, size f64, flatness f64) void {
         const degree = pi / 180.0
         const angle = size * degree
         for line in 0..self.Rows + self.Margin * 2 {
-            const row = science.Real(line) - science.Real(self.Margin)
+            const row = science.Real(first + line) - science.Real(self.Margin)
             const middle = parallel((south + (row + 0.5) * size) * degree, flatness)
             const side = parallel((south + (row + 1.0) * size) * degree, flatness)
             self.ByWidth[line] = 1.0 / (Radius * middle.length * angle)
@@ -159,9 +187,12 @@ methods Sea {
     }
 
     /// Sets the faces from the ground. With `coast` the water stops where the ground is above sea level. Otherwise it can
-    /// climb, and a face is as high as the higher of its two cells. `manning` tells how rough the ground is.
+    /// climb, and a face is as high as the higher of its two cells. In open sea a face has the mean of the two. `manning` tells how rough the ground is.
     fn SetFaces(&self, coast bool, manning f64) void {
         const lines = self.Rows + self.Margin * 2
+        self.Manning = manning
+        self.Floods = !coast
+        self.Shoals = !coast && manning > 0.0
         for line in 0..lines {
             for column in 0..self.Wide {
                 const at = line * self.Wide + column
@@ -175,12 +206,12 @@ methods Sea {
                 self.DragEast[at] = self.Step * self.PullMiddle[line] * drag(east, manning)
                 self.DragNorth[at] = self.Step * self.PullSide[line] * drag(north, manning)
             }
-            if !self.Round && !self.Open {
+            if !self.Round && !self.OpenSides && !self.Fed {
                 self.SillEast[line * self.Wide] = Wall
                 self.SillEast[line * self.Wide + self.Columns] = Wall
             }
         }
-        if !self.Open {
+        if !self.OpenEnds && !self.Fed {
             for column in 0..self.Wide {
                 if self.AtSouth { self.SillNorth[(self.Margin - 1) * self.Wide + column] = Wall }
                 if self.AtNorth { self.SillNorth[(self.Margin + self.Rows - 1) * self.Wide + column] = Wall }
@@ -192,6 +223,8 @@ methods Sea {
 fn larger(a f64, b f64) f64 { a if a > b else b }
 
 fn sill(a f64, b f64, coast bool) f64 {
+    // No tsunami falls this low, so these cells never dry.
+    if a < -50.0 && b < -50.0 return (a + b) * 0.5
     if !coast return larger(a, b)
     if a >= 0.0 || b >= 0.0 return Wall
     (a + b) * 0.5

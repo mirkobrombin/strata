@@ -1,0 +1,130 @@
+package tsunami.run
+
+import std.array
+import std.fs
+import std.text
+import std.time
+import strata.science
+import strata.tsunami
+
+fn words(path String) String {
+    const out = fs.ReadTextSync(path, 4000000) else { panic(f"cannot read ${path}") }
+    out
+}
+
+fn read(lines String) science.Table {
+    const table = science.ReadTable(lines) else { panic("cannot understand a table") }
+    table
+}
+
+fn bytes(path String) science.Bytes {
+    const found = fs.ReadArraySync(path, 40000000) else { panic(f"cannot read ${path}") }
+    var out = science.NewBytes()
+    for byte in found { out.Push(byte) }
+    out
+}
+
+fn save(path String, words String) void {
+    match fs.WriteTextAtomic(path, words, 64000000) {
+        Ok: {}
+        Err(_): print(f"cannot write ${path}")
+    }
+}
+
+fn number(digits String) usize {
+    const value = science.Parse(digits) else { panic(f"${digits} is not a number") }
+    var n usize = 0
+    while science.Real(n) < value { n += 1 }
+    n
+}
+
+fn seconds(since time.MonotonicInstant) f64 {
+    const passed = time.MonotonicNow().Since(since) else { return 0.0 }
+    science.Real(whole(passed.Nanoseconds() / 1000000)) / 1000.0
+}
+
+// Computes the tsunami of 11 March 2011 over the Pacific and writes the level at each buoy, one row for each minute.
+// Arguments: the heights of the Earth, those near the source, the folder with the other data, arc-minutes of a cell, hours, the
+// additions (none, flood, near, or flood+near), the output, and the parts the ocean is cut into.
+fn main(args [String]) i32 {
+    if len(args) < 7 {
+        print("use: run HEIGHTS NEAR DATA MINUTES HOURS ADDITIONS OUTPUT [PARTS]")
+        return 2
+    }
+    const files = tsunami.Files {
+        Heights = bytes(args[0])
+        Near = bytes(args[1])
+        Fault = words(f"${args[2]}/fault.csv")
+        Stations = words(f"${args[2]}/stations.csv")
+    }
+    const stations = read(files.Stations)
+    const rupture = tsunami.NewRupture(read(files.Fault)) else { panic("the rupture has no such columns") }
+    const minutes = number(args[4]) * 60
+    const plan = tsunami.NewPlan(rupture, number(args[3]), files.Heights, files.Near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
+    const region = plan.Ocean
+    const step = plan.Step
+    print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step")
+    if plan.Nested { print(f"near the source ${plan.Close.Columns} by ${plan.Close.Rows} cells, ${plan.Turns} steps in one") }
+    var clock = time.MonotonicNow()
+    const one usize = 1
+    const shares = tsunami.Shares(plan, number(args[7]) if len(args) > 7 else one)
+    const parts = len(shares) - 1
+    var basins = array.New<tsunami.Basin>()
+    for i in 0..parts {
+        const first = number(science.FixedText(shares[i], 0))
+        const end = number(science.FixedText(shares[i + 1], 0))
+        const basin = tsunami.NewBasin(plan, rupture, files.Heights, files.Near, first, end - first)
+        basins.Push($basin)
+    }
+    print(f"${parts} parts, ${science.FixedText(seconds(clock), 1)} s for the ground")
+    var table = tsunami.LevelTable(stations, minutes)
+    clock = time.MonotonicNow()
+    var turns usize = 0
+    var passed = 0.0
+    while passed < 60.0 - step * 0.5 {
+        passed += step
+        turns += 1
+    }
+    const edge = science.Zeros(basins[0].Packed())
+    for minute in 0..minutes {
+        for turn in 0..turns {
+            for i in 1..parts {
+                basins[i - 1].Give(true, edge.Items)
+                basins[i].Take(false, edge.Items)
+                basins[i].Give(false, edge.Items)
+                basins[i - 1].Take(true, edge.Items)
+            }
+            for i in 0..parts { basins[i].Advance() }
+        }
+        for row in 0..stations.Rows {
+            const latitude = stations.At(1, row)
+            const longitude = stations.At(2, row)
+            for i in 0..parts {
+                if basins[i].Has(latitude, longitude) { table.Set(row + 1, minute + 1, basins[i].LevelAt(latitude, longitude)) }
+            }
+        }
+    }
+    const took = seconds(clock)
+    print(f"${science.FixedText(took, 1)} s for ${turns * minutes} steps, ${science.FixedText(science.Real(region.Columns * region.Rows * minutes * turns) / took / 1000000.0, 0)} million cells a second")
+    const record = tsunami.Report(files, plan, table)
+    print(record.Text())
+    save(f"${args[6]}.record", record.Text())
+    save(args[6], table.Text())
+    // The same levels as if the Earth yielded and the sea water were compressible. A finer grid only helps near the source, so the ocean counts.
+    const speeds = read(words(f"${args[2]}/speed4km.csv"))
+    const center = tsunami.CenterOf(rupture)
+    for row in 0..stations.Rows {
+        const way = tsunami.GreatCircle(center.North, center.East, stations.At(1, row), stations.At(2, row))
+        var level = science.Zeros(table.Rows)
+        for minute in 0..table.Rows { level[minute] = table.At(row + 1, minute) }
+        const moved = tsunami.Yielding(level, way, speeds, region.Size, step)
+        for minute in 0..table.Rows { table.Set(row + 1, minute, moved[minute]) }
+    }
+    save(f"${args[6]}.corrected", table.Text())
+    0
+}
+
+fn whole(value i64) usize {
+    const result = usize.From(value) else { return 0 }
+    result
+}

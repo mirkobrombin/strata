@@ -23,6 +23,9 @@ struct Table {
         self.Numbers[column * self.Rows + row] = value
     }
 
+    /// The name of a column.
+    fn Name(self, column usize) String { field(self.Names, column) }
+
     /// The position of a column.
     fn Find(self, name String) Option<usize> {
         for column in 0..self.Columns {

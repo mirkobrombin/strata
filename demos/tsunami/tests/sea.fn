@@ -136,7 +136,7 @@ fn steady(rows usize) f64 {
     const depth = 3000.0
     const steps = rows * 30
     var sea = NewSea(columns, rows, 2, 1.0, 1.0, 172800.0 / science.Real(steps))
-    sea.Bend(-60.0, size, 0.0)
+    sea.Bend(-60.0, 0, size, 0.0)
     sea.Round = true
     const wind = 2.0 * pi * Radius / 1036800.0
     const slope = (Radius * Turning * wind + wind * wind * 0.5) / Gravity
@@ -232,7 +232,7 @@ fn fill(&sea Sea, first f64, ground fn(f64, f64) f64, hill fn(f64, f64) f64) voi
 
 test "the rows have the sizes and the gravity of WGS 84" {
     var sea = NewSea(4, 90, 2, 1.0, 1.0, 1.0)
-    sea.Bend(0.0, 1.0, Flatness)
+    sea.Bend(0.0, 0, 1.0, Flatness)
     // The published lengths of a degree around 45 degrees, and gravity at the equator and at 45 degrees.
     expect(near(1.0 / sea.ByRise[46], 111131.75, 0.5))
     expect(near(Radius * sea.Side[46] * pi / 180.0, 78846.81, 0.05))

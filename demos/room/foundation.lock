@@ -3,7 +3,7 @@ root strata.room 0.6.0
 target linux
 native c room - sha256:93a8cfd68e8af6eac3270f371342f3c38a02ecb50390f0beb0d674149bd2f9fa
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
-package strata.web 0.6.0 sha256:0cbdc58d97830992483c34bad94339bf435a5ede33fb24b895d100192437ced1 path ../../web
+package strata.web 0.6.0 sha256:34dd9791b7a502d154685a132e68cba7ca38abbb6c37c1e48854b625e336e1ee path ../../web
 edge strata.room strata.math
 edge strata.room strata.web
 edge strata.web strata.math

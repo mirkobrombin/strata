@@ -1,0 +1,136 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// The first wave of a series with one level for each minute.
+struct Wave {
+    /// Minutes after the earthquake.
+    Arrival f64
+    Crest f64
+    /// Metres.
+    Height f64
+}
+
+/// How a computed series differs from a record. The rules are in METHOD.md, under Measures.
+struct Comparison {
+    Record Wave
+    Computed Wave
+    /// Root mean square of the difference during the first wave, in metres and over that of the record.
+    Error f64
+    Relative f64
+    /// The same over the three hours after the arrival.
+    ThreeHours f64
+    /// The shift of the computed series in minutes that makes the error of the first wave smallest, and the relative error after it.
+    Delay f64
+    Shape f64
+}
+
+// The levels of one minute each. A missing one is a NaN, and so is one outside of the series.
+fn levelAt(series [f64], minute i64) f64 {
+    if minute < 0 return nan
+    const at = usizeOf(minute)
+    series[at] if at < len(series) else nan
+}
+
+fn sinceStart(count usize) i64 {
+    const result = i64.From(count) else { panic("a series is too long") }
+    result
+}
+
+/// Finds the first wave after the minute `start`. It is empty when half of the minutes have no level.
+fn FirstWave(series [f64], start i64, last i64) Option<Wave> {
+    const end = start + 90 if start + 90 < last else last
+    var top = -1.0e300
+    var count = 0
+    var first = end
+    for minute in start..end {
+        const level = levelAt(series, minute)
+        if level != level continue
+        if count == 0 { first = minute }
+        if level > top { top = level }
+        count += 1
+    }
+    if count < 45 return .None
+    var crest = end
+    var height = nan
+    for minute in start..end {
+        const level = levelAt(series, minute)
+        if height == height || level != level || level < top * 0.5 continue
+        var highest = true
+        for later in minute + 1..minute + 13 {
+            if later < end && levelAt(series, later) > level { highest = false }
+        }
+        if highest {
+            crest = minute
+            height = level
+        }
+    }
+    var arrival = first
+    for minute in start..crest {
+        if levelAt(series, minute) < height * 0.25 { arrival = minute + 1 }
+    }
+    .Some(Wave { Arrival = realOf(arrival) Crest = realOf(crest) Height = height })
+}
+
+fn realOf(minute i64) f64 {
+    const result = f64.From(minute) else { panic("a series is too long") }
+    result
+}
+
+/// Compares a computed series with a record, both from the minute of the earthquake on. It is empty when the computed level stays below 1 cm or
+/// the record has no first wave.
+fn Compare(computed [f64], record [f64]) Option<Comparison> {
+    const last = sinceStart(len(computed)) - 1
+    var start = last
+    for minute in 0..last {
+        if start == last && levelAt(computed, minute) > Trace { start = minute }
+    }
+    if start == last return .None
+    const mine = FirstWave(computed, start, last) else { return .None }
+    const arrival = wholeOf(mine.Arrival)
+    const seen = FirstWave(record, arrival - 20 if arrival > 25 else 5, last) else { return .None }
+    var best = 1.0e300
+    var delay i64 = 0
+    for shift in -40..41 {
+        const error = differ(computed, record, arrival, 60, i64.From(shift), last)
+        if error.relative < best {
+            best = error.relative
+            delay = i64.From(shift)
+        }
+    }
+    const wave = differ(computed, record, arrival, 60, 0, last)
+    .Some(Comparison {
+        Record = seen
+        Computed = mine
+        Error = wave.metres
+        Relative = wave.relative
+        ThreeHours = differ(computed, record, arrival, 180, 0, last).relative
+        Delay = realOf(delay)
+        Shape = best
+    })
+}
+
+fn wholeOf(value f64) i64 { sinceStart(placeOf(value)) }
+
+struct Gap {
+    metres f64
+    relative f64
+}
+
+fn differ(computed [f64], record [f64], arrival i64, after i64, shift i64, last i64) Gap {
+    var sum = 0.0
+    var size = 0.0
+    var count = 0.0
+    const end = arrival + after if arrival + after < last else last
+    for minute in (arrival - 30 if arrival > 30 else 0)..end {
+        const seen = levelAt(record, minute)
+        if seen != seen || minute - shift > last continue
+        const level = levelAt(computed, minute - shift)
+        const gap = seen - (level if level == level else 0.0)
+        sum += gap * gap
+        size += seen * seen
+        count += 1.0
+    }
+    Gap { metres = math.Sqrt(sum / count) relative = math.Sqrt(sum / size) }
+}

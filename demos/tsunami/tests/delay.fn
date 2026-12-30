@@ -1,0 +1,49 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+test "a delay moves a series and changes nothing else" {
+    var series = science.Zeros(400)
+    for i in 0..len(series) {
+        const x = (science.Real(i) - 100.0) / 9.0
+        series[i] = math.Exp(-x * x)
+    }
+    var delay = science.Zeros(513)
+    for i in 0..len(delay) { delay[i] = 37.0 * 60.0 }
+    const moved = Delayed(series, 60.0, delay, 50)
+    var worst = 0.0
+    const start usize = 37
+    for k in 0..len(series) - 137 {
+        const i = start + k
+        const error = math.Hypot(moved[i] - series[k], 0.0)
+        if error > worst { worst = error }
+    }
+    print(f"largest error ${worst}")
+    expect(worst < 1.0e-13)
+}
+
+test "a great circle has the known length and bearing" {
+    // From 0, 0 to 0, 90: a quarter of the Earth to the east.
+    const way = GreatCircle(0.0, 0.0, 0.0, 90.0)
+    expect(math.Hypot(way.Length - 6371008.8 * 1.5707963267948966, 0.0) < 0.001)
+    expect(math.Hypot(way.Spots[101] - 1.5707963267948966, 0.0) < 1.0e-9)
+    const north = GreatCircle(10.0, 20.0, 50.0, 20.0)
+    expect(math.Hypot(north.Spots[1], 0.0) < 1.0e-9)
+}
+
+test "long waves in the grid have the speed of the equations, and short ones are slower" {
+    const way = GreatCircle(0.0, 140.0, 0.0, 200.0)
+    const slow = GridSlowness(way, 0.0001, 4000.0, 1.0 / 6.0, 15.0)
+    const plain = 1.0 / math.Sqrt(9.7803253359 * 4000.0)
+    expect(math.Hypot(slow / plain - 1.0, 0.0) < 1.0e-4)
+    // A wave of 600 seconds, against the first terms of the inverse sine for the cells and for the steps.
+    const w = 2.0 * 3.141592653589793 / 600.0
+    const phase = w * plain * 18553.3
+    const guess = 1.0 + phase * phase / 24.0 + phase * phase * phase * phase * 3.0 / 640.0 - w * 15.0 * w * 15.0 / 24.0
+    const found = GridSlowness(way, w, 4000.0, 1.0 / 6.0, 15.0) / plain
+    print(f"slower by ${found}, first terms ${guess}")
+    expect(math.Hypot(found - guess, 0.0) < 0.002)
+    const none = GridSlowness(way, 0.04, 4000.0, 1.0 / 6.0, 15.0)
+    expect(none != none)
+}
