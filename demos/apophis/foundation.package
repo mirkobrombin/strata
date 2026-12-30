@@ -6,6 +6,7 @@ native_library c
 native_name apophis
 source src
 dependency science.math ^0.1.0 registry foundation
+dependency strata.math 0.6.0 path ../../math
 dependency strata.orbit 0.6.0 path ../../orbit
 dependency strata.science 0.6.0 path ../../science
 dependency strata.web 0.6.0 path ../../web

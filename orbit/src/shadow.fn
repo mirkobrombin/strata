@@ -226,3 +226,19 @@ fn spotOf(standing Standing, at Triple) Spot {
     }
     Spot { North = north / degree East = math.Atan2(y, x) / degree }
 }
+
+/// How high a place is above the ellipsoid WGS 84, in km, and the place on the ground below it. `at` is seen from the centre of the Earth.
+struct Above {
+    Ground Spot
+    Height f64
+}
+
+fn Below(standing Standing, at Triple) Above {
+    const ground = spotOf(standing, at)
+    const north = math.SinCos(ground.North * degree)
+    const x = Dot(at, standing.Ahead)
+    const y = Dot(at, standing.Side)
+    const square = flat * (2.0 - flat)
+    const sea = wideEarth * math.Sqrt(1.0 - square * north.Sine * north.Sine)
+    Above { Ground = ground Height = math.Sqrt(x * x + y * y) * north.Cosine + Dot(at, standing.Pole) * north.Sine - sea }
+}

@@ -6,106 +6,144 @@
 <style>
   :root { color-scheme: dark }
   * { box-sizing: border-box }
-  html, body { margin: 0; height: 100%; background: #0b0b0f; color: #c9c9d2; font: 15px/1.5 system-ui, sans-serif; overflow: hidden }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
-  main { position: fixed; left: 20px; top: 16px; width: min(400px, calc(100vw - 40px)); pointer-events: none }
+  body { margin: 0; background: #0b0b0f; color: #c9c9d2; font: 15px/1.5 system-ui, sans-serif }
+  #view { display: grid; grid-template: "panel" auto "stage" minmax(320px, 1fr) "tools" auto / 100%; min-height: 100dvh }
+  header { grid-area: panel; padding: 14px 16px 10px }
+  #stage { grid-area: stage; position: relative; overflow: hidden; border-block: 1px solid #24242c }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab }
+  footer { grid-area: tools; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px }
   h1 { margin: 0 0 4px; font-size: 19px; line-height: 1.3; color: #f2f2f5 }
-  p { margin: 0 0 12px }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; font-variant-numeric: tabular-nums }
+  h2 { margin: 36px 0 8px; font-size: 18px; color: #f2f2f5 }
+  p { margin: 0 0 10px }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; margin: 0; font-variant-numeric: tabular-nums }
   dt { color: #9a9aa6 } dd { margin: 0; color: #f2f2f5 }
-  footer { position: fixed; left: 20px; right: 20px; bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center }
-  button { font: inherit; color: #f2f2f5; background: #22222a; border: 1px solid #3a3a45; border-radius: 6px; padding: 7px 13px; cursor: pointer }
-  button:hover { background: #2e2e38 } :focus-visible { outline: 2px solid #f47a20; outline-offset: 2px }
-  input { flex: 1 1 240px; min-width: 0; accent-color: #f47a20; height: 28px }
-  .key { margin: 12px 0 6px } .key i { display: inline-block; width: 11px; height: 11px; border: 1.5px solid #f2f2f5; border-radius: 50%; margin-right: 4px; vertical-align: -1px }
-  .files button { pointer-events: auto; font-size: 13px; padding: 4px 9px } button:disabled { opacity: .45; cursor: default }
-  details { pointer-events: auto; max-height: 40vh; overflow: auto } summary { cursor: pointer; color: #f2f2f5 } details p { margin: 6px 0 }
-  @media (max-width: 640px) { body { font-size: 13px } h1 { font-size: 17px } main p { margin-bottom: 6px } }
+  .key { margin: 8px 0 0 } .key i { display: inline-block; width: 11px; height: 11px; border: 1.5px solid #f2f2f5; border-radius: 50%; margin-right: 4px; vertical-align: -1px }
+  button { font: inherit; color: #f2f2f5; background: #22222a; border: 1px solid #3a3a45; border-radius: 6px; padding: 6px 12px; cursor: pointer }
+  button:hover { background: #2e2e38 } button:disabled { opacity: .45; cursor: default } :focus-visible { outline: 2px solid #f47a20; outline-offset: 2px }
+  input { flex: 1 1 200px; min-width: 0; accent-color: #f47a20; height: 28px }
+  main { max-width: 1080px; margin: 0 auto; padding: 0 16px 60px }
+  #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px } #charts svg { display: block; max-width: 100% }
+  .wide { overflow-x: auto } table { border-collapse: collapse; font-variant-numeric: tabular-nums } th, td { text-align: left; padding: 5px 18px 5px 0; border-bottom: 1px solid #2c2c35; white-space: nowrap } th { color: #9a9aa6; font-weight: 400 }
+  @media (max-width: 480px) { body { font-size: 14px } header { padding-top: 10px } button { padding: 5px 9px } }
+  @media (min-width: 900px), (orientation: landscape) {
+    #view { grid-template: "panel stage" minmax(0, 1fr) "tools tools" auto / clamp(330px, 32vw, 400px) 1fr; height: 100dvh; min-height: 330px }
+    header { overflow-y: auto } #stage { border-block: 0; border-bottom: 1px solid #24242c; border-left: 1px solid #24242c }
+  }
+  @media (orientation: landscape) and (max-height: 480px) { body { font-size: 13px } header { padding-top: 8px } h1 { font-size: 16px } footer { padding-block: 6px } }
 </style>
-<canvas id="picture" tabindex="0" aria-label="The way of Apophis past the Earth"></canvas>
+<section id="view">
+  <header>
+    <h1>Apophis passes the Earth on 13 April 2029</h1>
+    <p>NASA excludes an impact for at least 100 years. The flight starts on 1 January 2021 and is calculated in your browser.</p>
+    <dl>
+      <dt>Time</dt><dd id="time">&nbsp;</dd>
+      <dt>Distance from centre</dt><dd id="distance">&nbsp;</dd>
+      <dt>Height above ground</dt><dd id="height"></dd>
+      <dt>Place below</dt><dd id="below"></dd>
+      <dt>Speed past Earth</dt><dd id="speed"></dd>
+      <dt>Horizons difference</dt><dd id="gap"></dd>
+      <dt>Closest approach</dt><dd id="best"></dd>
+    </dl>
+    <p class="key"><i></i> Position every hour (JPL Horizons)</p>
+  </header>
+  <div id="stage"><canvas id="picture" tabindex="0" aria-label="Apophis and the Earth. Arrow keys turn, plus and minus zoom, 0 resets the view."></canvas></div>
+  <footer>
+    <button id="play">Pause</button><button id="where">Solar system</button><button id="closer" aria-label="Closer">+</button><button id="further" aria-label="Further">&minus;</button><button id="reset">Reset view</button>
+    <input id="slide" type="range" min="261187200" max="261446400" step="60" aria-label="Time">
+  </footer>
+</section>
 <main>
-  <h1>Apophis passes the Earth on 13 April 2029</h1>
-  <p>NASA excludes an impact for at least 100 years. The flight starts on 1 January 2021 and is calculated in your browser.</p>
-  <dl>
-    <dt>Time</dt><dd id="time">&nbsp;</dd>
-    <dt>Distance from the centre</dt><dd id="distance"></dd>
-    <dt>Above the ground</dt><dd id="height"></dd>
-    <dt>Speed past the Earth</dt><dd id="speed"></dd>
-    <dt>Difference from JPL Horizons</dt><dd id="gap"></dd>
-    <dt>Closest approach</dt><dd id="best"></dd>
-  </dl>
-  <p class="key"><i></i> Position every hour (JPL Horizons)</p>
-  <p class="files"><button id="record" disabled>Save the record</button> <button id="table" disabled>Save the table (CSV)</button></p>
-  <details>
-    <summary>Data and accuracy</summary>
-    <p>Starting positions, speeds and masses: NASA/JPL Horizons, 1 January 2021 (DE441, orbit solution 220).</p>
-    <p>Forces: gravity of the Sun, the planets, the Moon, Pluto and 16 asteroids, general relativity, the shapes of the Earth, the Sun and the Moon, tides, sunlight on Apophis.</p>
-    <p>Closest distance: 1 to 153 m from the value of Horizons, depending on the starting date.</p>
-  </details>
+  <h2>Charts</h2>
+  <div id="charts"><p id="wait">The charts need the whole flight. It is still being calculated.</p></div>
+  <h2>Files</h2>
+  <p><button id="record" disabled>Save the record</button> <button id="table" disabled>Save the table (CSV)</button></p>
+  <h2>Data and accuracy</h2>
+  <p>Starting positions, speeds and masses: NASA/JPL Horizons, 1 January 2021 (DE441, orbit solution 220).</p>
+  <p>Forces: gravity of the Sun, the planets, the Moon, Pluto and 16 asteroids, general relativity, the shapes of the Earth, the Sun and the Moon, tides, sunlight on Apophis.</p>
+  <p>Closest distance: 1 to 153 m from the value of Horizons, depending on the starting date. JPL list of close approaches: 38,008.18 to 38,014.74 km (3 sigma).</p>
+  <p>Turning of the Earth: delta T of 69.75 s, predicted by the USNO. Coasts: Natural Earth 1:50m.</p>
+  <h2>Two passes in 2017</h2>
+  <div class="wide"><table>
+    <tr><th>Closest distance</th><th>Calculated from 1 January 2013</th><th>Horizons</th><th>Difference</th><th>JPL list, 3 sigma</th></tr>
+    <tr><td>2012 TC4, 12 October</td><td>50,151.261 km</td><td>50,151.220 km</td><td>+41 m</td><td>50,151.010 to 50,151.210 km</td></tr>
+    <tr><td>Florence, 1 September</td><td>7,066,521.156 km</td><td>7,066,521.185 km</td><td>&minus;30 m</td><td>7,066,520.449 to 7,066,521.908 km</td></tr>
+  </table></div>
+  <p>The orbit solutions of JPL include observations of 2017.</p>
 </main>
-<footer>
-  <button id="play">Pause</button><button id="where">Solar system</button>
-  <input id="slide" type="range" min="261187200" max="261446400" step="60" aria-label="Time">
-</footer>
 <script type="module">
 import shaders from './shaders.js'
 import { browser } from './strata.js'
 
 const $ = id => document.getElementById(id), picture = $('picture'), FIRST = 261187200, LAST = 261446400
-let room, spent = 0, last = 0, time = 0, playing = true, earthly = false, done = false, turn = 0, lift = 0, closer = 1, began = performance.now()
+let room, spent = 0, last = 0, time = 0, playing = true, earthly = false, done = false, turn = 0, lift = 0, closer = 1, dirty = true
+const began = performance.now()
 const number = (value, digits) => value.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 /* The program counts in TDB, which is 69.184 seconds ahead of UTC. */
 const clock = seconds => new Date(Date.UTC(2021, 0, 1) + (seconds - 69.184) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+const degrees = (value, plus, minus) => `${number(Math.abs(value), 1)}° ${value < 0 ? minus : plus}`
 
 try {
   const gl = picture.getContext('webgl2', { antialias: false, alpha: false, depth: false })
   if (!gl) throw new Error('This page needs WebGL 2')
-  const env = { ...browser(gl, shaders, () => room.memory, [], ['400 FONT system-ui, sans-serif']) }
+  const [code, table, coast] = await Promise.all([fetch('game.wasm').then(a => a.arrayBuffer()), fetch('horizons.csv').then(a => a.text()),
+    fetch('coast.png').then(a => a.blob()).then(a => createImageBitmap(a, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))])
+  const env = { ...browser(gl, shaders, () => room.memory, [], ['400 FONT system-ui, sans-serif'], coast) }
   for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
-  const [code, table] = await Promise.all([fetch('game.wasm').then(a => a.arrayBuffer()), fetch('horizons.csv').then(a => a.text())])
   room = (await WebAssembly.instantiate(code, { env })).instance.exports
   const rows = table.trim().split('\n').slice(1).map(row => row.split(',').map(Number))
   new Float64Array(room.memory.buffer, room.known(), rows.length * 7).set(rows.flat())
   room.start(rows.length)
   window.apophis = room
+  new ResizeObserver(() => { dirty = true }).observe($('stage'))
   requestAnimationFrame(frame)
 } catch (error) { $('time').textContent = error.message }
 
 function frame(now) {
-  const seconds = Math.min(0.1, (now - last) / 1000); last = now
+  requestAnimationFrame(frame)
+  const waited = now - last, seconds = Math.min(0.1, waited / 1000); last = now
   if (!done) {
-    const from = performance.now(), until = from + Math.min(40, Math.max(14, seconds * 700))
+    const from = performance.now(), until = from + Math.min(200, Math.max(14, waited * 0.7))
     while (performance.now() < until && !done) { time = room.work(); done = time >= LAST }
-    spent += performance.now() - from
+    spent += performance.now() - from; dirty = true
     if (time > FIRST - 40 * 86400) earthly = true
-    if (done) { time = FIRST + 6 * 3600; room.time(time); $('time').dataset.took = `${((performance.now() - began) / 1000).toFixed(1)} of which ${(spent / 1000).toFixed(1)} calculating`; $('record').disabled = $('table').disabled = false }
+    if (done) {
+      time = FIRST + 6 * 3600; room.time(time); $('time').dataset.took = `${((performance.now() - began) / 1000).toFixed(1)} of which ${(spent / 1000).toFixed(1)} calculating`
+      $('record').disabled = $('table').disabled = false; charts()
+    }
   } else if (playing) {
-    /* Slower near the Earth: 3 hours each second far away and 20 minutes close to it. */
+    /* 3 hours each second far away, 20 minutes close to the Earth. */
     time = Math.min(LAST, time + seconds * Math.min(10800, Math.max(1200, room.tell(1) / 25)))
-    room.time(time)
+    if (time >= LAST) playing = false
+    room.time(time); dirty = true
   }
+  if (!dirty && !turn && !lift && closer === 1 && !room.tell(17)) return
+  dirty = false
   room.look(turn, lift, closer, earthly); turn = lift = 0; closer = 1
-  const scale = devicePixelRatio, wide = Math.round(innerWidth * scale), high = Math.round(innerHeight * scale)
+  const scale = devicePixelRatio, wide = Math.round(picture.clientWidth * scale), high = Math.round(picture.clientHeight * scale)
   if (picture.width !== wide || picture.height !== high) { picture.width = wide; picture.height = high }
   room.frame(seconds, wide, high, scale)
-  const far = room.tell(1), gap = room.tell(3)
+  const gap = room.tell(3)
   $('time').textContent = clock(time)
-  $('distance').textContent = number(far, far < 1e6 ? 1 : 0) + ' km'
-  $('height').textContent = number(far - 6371, 0) + ' km'
+  $('distance').textContent = number(room.tell(1), room.tell(1) < 1e6 ? 1 : 0) + ' km'
+  $('height').textContent = number(room.tell(16), 0) + ' km'
+  $('below').textContent = degrees(room.tell(14), 'N', 'S') + ', ' + degrees(room.tell(15), 'E', 'W')
   $('speed').textContent = number(room.tell(2), 3) + ' km/s'
-  $('gap').textContent = gap < 0 ? 'only from 12 to 15 April 2029' : number(gap * 1000, 0) + ' m'
-  $('best').textContent = done ? `${number(room.tell(4), 1)} km, ${clock(room.tell(5)).slice(11)}` : `calculating, ${Math.round(100 * time / LAST)}%`
-  if (document.activeElement !== $('slide') || playing) $('slide').value = time
+  $('gap').textContent = gap < 0 ? '12 to 15 April 2029' : number(gap * 1000, 0) + ' m'
+  $('best').textContent = done ? `${number(room.tell(4), 1)} km at ${clock(room.tell(5)).slice(11, 19)}` : `calculating, ${Math.round(100 * time / LAST)}%`
+  $('slide').value = time
   $('play').textContent = playing ? 'Pause' : 'Play'
   $('where').textContent = earthly ? 'Solar system' : 'Earth'
-  requestAnimationFrame(frame)
 }
 
-$('play').onclick = () => { playing = !playing; if (playing && time >= LAST) time = FIRST }
-$('where').onclick = () => { earthly = !earthly }
-$('slide').oninput = event => { if (!done) return; playing = false; time = Number(event.target.value); room.time(time) }
-function text(which) {
-  const from = room.save(which), bytes = new Uint8Array(room.memory.buffer, from), words = new TextDecoder().decode(bytes.slice(0, bytes.indexOf(0)))
+const act = (id, what) => { $(id).onclick = () => { what(); dirty = true } }
+act('play', () => { playing = !playing; if (playing && time >= LAST) time = FIRST })
+act('where', () => { earthly = !earthly })
+act('closer', () => { closer *= 1.4 })
+act('further', () => { closer /= 1.4 })
+act('reset', () => room.reset())
+$('slide').oninput = event => { if (!done) return; playing = false; time = Number(event.target.value); room.time(time); dirty = true }
+function text(which, wide = 640) {
+  const from = room.save(which, wide), bytes = new Uint8Array(room.memory.buffer, from), words = new TextDecoder().decode(bytes.slice(0, bytes.indexOf(0)))
   room.free(from)
   return words
 }
@@ -115,7 +153,16 @@ function save(name, words) {
 }
 $('record').onclick = () => save('apophis-2029.record.txt', text(0))
 $('table').onclick = () => save('apophis-2029.csv', text(1))
+let drawn = 0
+function charts() {
+  const all = $('charts').clientWidth, wide = Math.min(640, all >= 860 ? (all - 20) / 2 : all)
+  if (!done || Math.abs(wide - drawn) < 8) return
+  drawn = wide
+  $('charts').innerHTML = [2, 3].map(which => `<div>${text(which, wide)}</div>`).join('')
+}
+addEventListener('resize', charts)
 picture.saved = text
+
 const hands = new Map()
 picture.addEventListener('pointerdown', event => { picture.setPointerCapture(event.pointerId); hands.set(event.pointerId, [event.clientX, event.clientY]) })
 for (const end of ['pointerup', 'pointercancel']) picture.addEventListener(end, event => hands.delete(event.pointerId))
@@ -132,8 +179,9 @@ picture.addEventListener('wheel', event => { event.preventDefault(); closer *= M
 picture.addEventListener('keydown', event => {
   const way = { ArrowLeft: [0.08, 0], ArrowRight: [-0.08, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[event.key]
   if (way) { event.preventDefault(); turn += way[0]; lift += way[1] }
-  if (event.key === '+') closer *= 1.2
+  if (event.key === '+' || event.key === '=') closer *= 1.2
   if (event.key === '-') closer /= 1.2
+  if (event.key === '0' && room) { room.reset(); dirty = true }
 })
 </script>
 </html>

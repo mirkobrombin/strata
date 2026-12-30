@@ -15,6 +15,9 @@ const lastSecond f64 = 261446400.0
 
 const exact f64 = 0.000000001
 
+/// Delta T in April 2029 as the USNO expects it, in seconds.
+const late f64 = 69.75
+
 const sun usize = 0
 
 const earth usize = 3
@@ -31,8 +34,6 @@ struct Show {
     flight orbit.Flight
     // Places of JPL Horizons, seven numbers each.
     known science.Numbers
-    // Three numbers for each place on land.
-    lands science.Numbers
     time f64
     turn f64
     lift f64
@@ -42,6 +43,8 @@ struct Show {
     // 0 when the Sun is in the middle, 1 when it is the Earth.
     near f64
     close bool
+    // Whether the camera is still on its way.
+    moves bool
 }
 
 extern c fn take(size usize) *void as malloc
@@ -56,7 +59,6 @@ extern c fn Start(known *const f64, rows i32) *void as apophis_start {
     const show = Show {
         flight = orbit.NewFlight(exact)
         known = points
-        lands = land()
         time = 0.0
         turn = 0.6
         lift = 0.75
@@ -64,6 +66,7 @@ extern c fn Start(known *const f64, rows i32) *void as apophis_start {
         goal = 230000000.0
         near = 0.0
         close = false
+        moves = true
     }
     // SAFETY: The place is as large as the value, and the page keeps it until it closes.
     unsafe {
@@ -90,6 +93,17 @@ extern c fn Turn(at *void, time f64) void as apophis_time {
     unsafe { (*pointerCast<*Show>(at)).time = time }
 }
 
+/// Puts the camera where it was at the start.
+extern c fn Reset(at *void) void as apophis_reset {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).turn = 0.6
+        (*show).lift = 0.75
+        (*show).goal = 62000.0 if (*show).close else 230000000.0
+    }
+}
+
 /// Moves the camera: around, up, and closer when `by` is more than one. `earthly` puts the Earth in the middle.
 extern c fn Look(at *void, turn f64, lift f64, by f64, earthly bool) void as apophis_look {
     // SAFETY: The page gives back what Start returned.
@@ -113,7 +127,8 @@ fn limited(value f64, low f64, high f64) f64 {
 
 /// A number for the page: 0 time, 1 distance from the centre of the Earth, 2 speed past it, 3 distance from the place
 /// that JPL Horizons gives or -1 outside of its days, 4 and 5 the closest approach and its time, 6 and 7 how many steps
-/// the sky and Apophis took, 8 to 13 place and speed at the end.
+/// the sky and Apophis took, 8 to 13 place and speed at the end, 14 to 16 the place on the ground below Apophis and its height
+/// above it, 17 whether the camera still moves.
 extern c fn Tell(at *void, which i32) f64 as apophis_tell {
     // SAFETY: The page gives back what Start returned.
     unsafe {
@@ -134,9 +149,15 @@ fn tell(show Show, which i32) f64 {
         5: show.flight.Best.Time
         6: web.Count(show.flight.Sky.Paths.Steps)
         7: web.Count(show.flight.Way.Steps)
+        14: under(show, time).Ground.North
+        15: under(show, time).Ground.East
+        16: under(show, time).Height
+        17: 1.0 if show.moves else 0.0
         _: show.flight.Body.State()[web.Place(f64.From(which - 8))]
     }
 }
+
+fn under(show Show, time f64) orbit.Above { orbit.Below(orbit.Stand(time, late), show.flight.FromEarth(time)) }
 
 /// How far Apophis is from where JPL Horizons has it, in km. Between two rows of Horizons their places and speeds give
 /// a polynomial, which is right to less than a metre.
@@ -165,12 +186,13 @@ fn gap(show Show, time f64) f64 {
 }
 
 /// Writes a file for the page: 0 the record of the calculation, 1 a table with a row for each minute from 12 to 15
-/// April 2029. A zero ends the text, and the page gives the block back to the C library.
-extern c fn Save(at *void, which i32) *u8 as apophis_save {
+/// April 2029, 2 a chart of the distance, 3 a chart of the difference from JPL Horizons.
+/// `wide` is the width of a chart in pixels. A zero ends the text, and the page gives the block back to the C library.
+extern c fn Save(at *void, which i32, wide f64) *u8 as apophis_save {
     // SAFETY: The page gives back what Start returned. The block has room for every byte and the zero.
     unsafe {
         const show = pointerCast<*Show>(at)
-        const words = (*show).flight.Record().Text() if which == 0 else (*show).flight.Rows(firstSecond, 60.0, 4321).Text()
+        const words = file(*show, which, wide)
         var size usize = 0
         for i in 0..text.ByteLen(words) { size += one }
         const block = pointerCast<*u8>(take(size + one))
@@ -184,6 +206,62 @@ extern c fn Save(at *void, which i32) *u8 as apophis_save {
         *(block + size) = 0
         return block
     }
+}
+
+fn file(show Show, which i32, wide f64) String {
+    match which {
+        0: show.flight.Record().Text()
+        1: show.flight.Rows(firstSecond, 60.0, 4321).Text()
+        2: distances(show, wide)
+        _: differences(show, wide)
+    }
+}
+
+/// The days of April 2029 at each row of Horizons, `every` rows apart.
+fn days(show Show, first usize, every usize) science.Numbers {
+    var at = science.Zeros(0)
+    var row = first
+    while row * 7 < len(show.known) {
+        at.Push(12.0 + (show.known[row * 7] - firstSecond) / day)
+        row += every
+    }
+    at
+}
+
+fn distances(show Show, wide f64) String {
+    var mine = science.Zeros(0)
+    var hours = science.Zeros(0)
+    var row usize = 0
+    while row * 7 < len(show.known) {
+        const at = row * 7
+        mine.Push(orbit.Length(show.flight.FromEarth(show.known[at])) / 1000.0)
+        if row % 36 == 18 { hours.Push(orbit.Length(orbit.Triple { X = show.known[at + one] Y = show.known[at + 2] Z = show.known[at + 3] }) / 1000.0) }
+        row += one
+    }
+    var chart = science.NewChart("Distance from the centre of the Earth", wide, 200.0 + wide * 0.25, true)
+    chart.HorizontalAxis("April 2029, TDB", "day", 12.0, 15.0)
+    chart.VerticalAxis("distance", "1000 km", 20.0, 2000.0)
+    chart.LogarithmicVertical()
+    chart.Line("strata.orbit", days(show, 0, one), mine)
+    chart.Points("JPL Horizons, every 3 hours", days(show, 18, 36), hours)
+    chart.Svg()
+}
+
+fn differences(show Show, wide f64) String {
+    var gaps = science.Zeros(0)
+    var most = 0.0
+    var row usize = 0
+    while row * 7 < len(show.known) {
+        const now = gap(show, show.known[row * 7]) * 1000.0
+        if now > most { most = now }
+        gaps.Push(now)
+        row += one
+    }
+    var chart = science.NewChart("Difference from JPL Horizons", wide, 200.0 + wide * 0.25, true)
+    chart.HorizontalAxis("April 2029, TDB", "day", 12.0, 15.0)
+    chart.VerticalAxis("distance between the two positions", "m", 0.0, (floor(most / 20.0) + 1.0) * 20.0)
+    chart.Line("strata.orbit, start on 1 January 2021", days(show, 0, one), gaps)
+    chart.Svg()
 }
 
 extern c fn floor(value f64) f64 as floor

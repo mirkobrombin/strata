@@ -4,10 +4,11 @@ target linux
 native c apophis - sha256:295054cda33233c1b764038ad08810327013acb5ca116e2fe6167118b07d1b00
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
-package strata.orbit 0.6.0 sha256:f9901f82711b73e9f31d5a57bf7c579c8579b00fe4f1dc4b213eb42533ea41af path ../../orbit
+package strata.orbit 0.6.0 sha256:0b6a67f1b141616e2202e7faa6ed6cc706884b30909c92895e6d51ad7b645df8 path ../../orbit
 package strata.science 0.6.0 sha256:72bb203d0bf5de65b20f6d37781204ea1ddba5aefdb3f290a6b03fa7c37d2bab path ../../science
-package strata.web 0.6.0 sha256:0cbdc58d97830992483c34bad94339bf435a5ede33fb24b895d100192437ced1 path ../../web
+package strata.web 0.6.0 sha256:f1e5e141f62e38bfd777d387f5ff6b79767b3f7ea9a547242d5498a7fa122cac path ../../web
 edge strata.apophis science.math
+edge strata.apophis strata.math
 edge strata.apophis strata.orbit
 edge strata.apophis strata.science
 edge strata.apophis strata.web
