@@ -47,3 +47,8 @@ This part was written before any data of the cases was fetched.
 
 JPL found these orbits with observations of 2017 too. So this tests the calculation of the motion again, on cases that
 had no part in choosing the effects.
+
+### Results before the comparison
+
+`results/tc4-blind.csv` and `results/florence-blind.csv`, one row for each approach below 0.1 au. Place and time are those
+of the calculation alone. The orbit solution of 2012 TC4 has a push of its own, with the same law as that of Apophis.
