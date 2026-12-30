@@ -7,14 +7,14 @@ import std.text
 struct Record {
     lines String
 
-    /// A setting of the calculation, with all its digits.
-    fn Set(&self, name String, value f64) void {
-        self.add("setting", name, Short(value))
+    /// A parameter of the calculation, with all its digits.
+    fn Parameter(&self, name String, value f64) void {
+        self.add("parameter", name, ShortestText(value))
     }
 
-    /// A setting that is a text.
-    fn Tell(&self, name String, value String) void {
-        self.add("setting", name, value)
+    /// Something about the calculation that is a text.
+    fn Note(&self, name String, value String) void {
+        self.add("note", name, value)
     }
 
     /// A file that the calculation read: its fingerprint and where it comes from.
@@ -23,19 +23,19 @@ struct Record {
     }
 
     /// A number that came out.
-    fn Give(&self, name String, value f64) void {
-        self.add("result", name, Short(value))
+    fn Result(&self, name String, value f64) void {
+        self.add("result", name, ShortestText(value))
     }
 
     /// The fingerprint of a list of numbers that came out.
-    fn Prove(&self, name String, values [f64]) void {
+    fn Fingerprint(&self, name String, values [f64]) void {
         var print = NewFingerprint()
         print.AddNumbers(values)
-        self.Mark(name, print)
+        self.ResultFingerprint(name, print)
     }
 
     /// The fingerprint of something that came out in parts.
-    fn Mark(&self, name String, print Fingerprint) void {
+    fn ResultFingerprint(&self, name String, print Fingerprint) void {
         self.add("result", name, "sha256:" + print.Text())
     }
 
@@ -65,7 +65,7 @@ fn ReadRecord(words String) Option<Record> {
 }
 
 /// Tells how two records differ, one line each: `-` before what only the first has and `+` before what only the second has.
-/// An empty text means that settings, inputs and results are the same to the last bit.
+/// An empty text means that parameters, inputs and results are the same to the last bit.
 fn Differences(first Record, second Record) String {
     without(first.lines, second.lines, "- ") + without(second.lines, first.lines, "+ ")
 }

@@ -3,10 +3,11 @@ package strata.tsunami
 import science.math
 import strata.science
 
-/// Metres per second squared.
+/// Metres per second squared, for a flat sea.
 const Gravity f64 = 9.80665
-/// The radius of a sphere with the volume of the Earth, in metres.
-const Radius f64 = 6371000.785
+/// The radius of the Earth at the equator in metres and the square of its eccentricity, as in WGS 84.
+const Radius f64 = 6378137.0
+const Flatness f64 = 0.00669437999014
 /// How fast the Earth turns, in radians per second.
 const Turning f64 = 0.00007292115
 /// A face between two cells with a sill this high never opens.
@@ -58,7 +59,7 @@ struct Sea {
     DragNorth science.Numbers
     /// For every row: one over the width of its cells, in metres.
     ByWidth science.Numbers
-    /// For every row: the cosine of the latitude in the middle and at the north face.
+    /// For every row: how long its parallel is, over the equator, in the middle and at the north face.
     Middle science.Numbers
     Side science.Numbers
     /// For every row: twice the turning of the Earth times the sine of the latitude, in the middle and at the north face.
@@ -67,8 +68,12 @@ struct Sea {
     /// The tangent of the latitude over the radius, in the same two places.
     BendMiddle science.Numbers
     BendSide science.Numbers
-    /// One over the height of the cells, in metres.
-    ByHeight f64
+    /// For every row: one over the metres from its south face to its north face, and from its middle to that of the next.
+    ByHeight science.Numbers
+    ByRise science.Numbers
+    /// For every row: gravity in metres per second squared, in the middle and at the north face.
+    PullMiddle science.Numbers
+    PullSide science.Numbers
 }
 
 /// Makes a sea with ground at height zero, square metres for cells and no rotation. The caller sets the rest.
@@ -106,12 +111,19 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         TurnSide = science.Zeros(lines)
         BendMiddle = science.Zeros(lines)
         BendSide = science.Zeros(lines)
-        ByHeight = 1.0 / height
+        ByHeight = science.Zeros(lines)
+        ByRise = science.Zeros(lines)
+        PullMiddle = science.Zeros(lines)
+        PullSide = science.Zeros(lines)
     }
     for line in 0..lines {
         sea.ByWidth[line] = 1.0 / width
         sea.Middle[line] = 1.0
         sea.Side[line] = 1.0
+        sea.ByHeight[line] = 1.0 / height
+        sea.ByRise[line] = 1.0 / height
+        sea.PullMiddle[line] = Gravity
+        sea.PullSide[line] = Gravity
     }
     sea
 }
@@ -122,25 +134,27 @@ methods Sea {
         (row + self.Margin) * self.Wide + column + 1
     }
 
-    /// Puts the rows on a sphere. `south` is the latitude of the south side of row 0 and `size` the angle of a cell, both in
-    /// degrees.
-    fn Bend(&self, south f64, size f64) void {
+    /// Puts the rows on the Earth. `south` is the latitude of the south side of row 0 and `size` the angle of a cell, both in
+    /// degrees. `flatness` is the square of the eccentricity: `Flatness`, or 0 for a sphere, which has the same gravity
+    /// everywhere.
+    fn Bend(&self, south f64, size f64, flatness f64) void {
         const degree = pi / 180.0
         const angle = size * degree
-        self.ByHeight = 1.0 / (Radius * angle)
         for line in 0..self.Rows + self.Margin * 2 {
             const row = science.Real(line) - science.Real(self.Margin)
-            const middle = (south + (row + 0.5) * size) * degree
-            const side = (south + (row + 1.0) * size) * degree
-            const cosine = math.Cos(middle)
-            const edge = math.Cos(side)
-            self.ByWidth[line] = 1.0 / (Radius * cosine * angle)
-            self.Middle[line] = cosine
-            self.Side[line] = edge
-            self.TurnMiddle[line] = 2.0 * Turning * math.Sin(middle)
-            self.TurnSide[line] = 2.0 * Turning * math.Sin(side)
-            self.BendMiddle[line] = math.Sin(middle) / cosine / Radius
-            self.BendSide[line] = math.Sin(side) / edge / Radius
+            const middle = parallel((south + (row + 0.5) * size) * degree, flatness)
+            const side = parallel((south + (row + 1.0) * size) * degree, flatness)
+            self.ByWidth[line] = 1.0 / (Radius * middle.length * angle)
+            self.Middle[line] = middle.length
+            self.Side[line] = side.length
+            self.TurnMiddle[line] = 2.0 * Turning * middle.sine
+            self.TurnSide[line] = 2.0 * Turning * side.sine
+            self.BendMiddle[line] = middle.sine / middle.length / Radius
+            self.BendSide[line] = side.sine / side.length / Radius
+            self.ByHeight[line] = 1.0 / (middle.meridian * angle)
+            self.ByRise[line] = 1.0 / (side.meridian * angle)
+            self.PullMiddle[line] = middle.pull
+            self.PullSide[line] = side.pull
         }
     }
 
@@ -158,8 +172,8 @@ methods Sea {
                 if line + 1 < lines { north = sill(here, self.Floor[at + self.Wide], coast) }
                 self.SillEast[at] = east
                 self.SillNorth[at] = north
-                self.DragEast[at] = self.Step * drag(east, manning)
-                self.DragNorth[at] = self.Step * drag(north, manning)
+                self.DragEast[at] = self.Step * self.PullMiddle[line] * drag(east, manning)
+                self.DragNorth[at] = self.Step * self.PullSide[line] * drag(north, manning)
             }
             if !self.Round && !self.Open {
                 self.SillEast[line * self.Wide] = Wall
@@ -187,5 +201,24 @@ fn sill(a f64, b f64, coast bool) f64 {
 fn drag(sill f64, manning f64) f64 {
     if manning == 0.0 return 0.0
     const depth = larger(-sill, 10.0)
-    Gravity * manning * manning / (depth * math.Cbrt(depth))
+    manning * manning / (depth * math.Cbrt(depth))
+}
+
+// What a latitude fixes.
+struct Parallel {
+    sine f64
+    // The radius of the circle around the axis, over that of the equator.
+    length f64
+    // The radius of the meridian there, in metres.
+    meridian f64
+    pull f64
+}
+
+fn parallel(latitude f64, flatness f64) Parallel {
+    const s = math.Sin(latitude)
+    const share = 1.0 - flatness * s * s
+    const root = math.Sqrt(share)
+    // The formula of Somigliana with the constants of WGS 84.
+    const pull = if flatness == 0.0 { Gravity } else { 9.7803253359 * (1.0 + 0.00193185265241 * s * s) / root }
+    Parallel { sine = s length = math.Cos(latitude) / root meridian = Radius * (1.0 - flatness) / (share * root) pull = pull }
 }

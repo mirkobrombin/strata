@@ -20,9 +20,9 @@ test "the order of a sum does not matter" {
         // Exponents from -100 to 100, both signs.
         values[i] = FromBits((seed & 0x800FFFFFFFFFFFFF) | ((923 + (seed >> 52) % 200) << 52))
     }
-    var forward = Exact()
-    var backward = Exact()
-    var halves = Exact()
+    var forward = NewExactSum()
+    var backward = NewExactSum()
+    var halves = NewExactSum()
     var i = len(values)
     while i > 0 {
         i -= 1

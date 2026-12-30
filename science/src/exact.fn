@@ -5,7 +5,7 @@ const limbMask i64 = 0xFFFFFFFF
 
 /// A sum without rounding. It keeps every bit of what it adds, and rounds once when `Value` reads it. So the result has the
 /// same digits in any order, and with the work split in any way.
-struct Sum {
+struct ExactSum {
     // Limb n counts units of 2 ^ (32 n - 1074).
     limbs [68]i64
     // How many additions may leave carries behind.
@@ -49,9 +49,9 @@ struct Sum {
     }
 
     /// Adds another sum, for example the one of another thread.
-    fn Join(&self, other Sum) void {
+    fn Join(&self, other ExactSum) void {
         self.settle()
-        var more = Sum { limbs = other.limbs pending = other.pending broken = other.broken }
+        var more = ExactSum { limbs = other.limbs pending = other.pending broken = other.broken }
         more.settle()
         for i in 0..limbCount { self.limbs[i] = self.limbs[i] + more.limbs[i] }
         self.pending = 2
@@ -75,7 +75,7 @@ struct Sum {
     /// The f64 closest to the exact sum. A tie goes to the even one. It is a NaN after an infinity or a NaN came in.
     fn Value(self) f64 {
         if self.broken return FromBits(0x7FF8000000000000)
-        var settled = Sum { limbs = self.limbs pending = self.pending broken = self.broken }
+        var settled = ExactSum { limbs = self.limbs pending = self.pending broken = self.broken }
         settled.settle()
         const negative = settled.limbs[limbCount - 1] < 0
         if negative {
@@ -123,13 +123,13 @@ struct Sum {
 }
 
 /// An empty sum.
-fn Exact() Sum {
-    Sum { limbs = [0; 68] pending = 0 broken = false }
+fn NewExactSum() ExactSum {
+    ExactSum { limbs = [0; 68] pending = 0 broken = false }
 }
 
-/// The exact sum of a list, rounded once.
+/// The sum of a list, computed exactly and rounded once at the end. The order of the numbers does not change it.
 fn Total(values [f64]) f64 {
-    var sum = Exact()
+    var sum = NewExactSum()
     sum.AddAll(values)
     sum.Value()
 }

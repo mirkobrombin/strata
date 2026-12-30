@@ -54,7 +54,7 @@ struct Table {
             for column in 0..self.Columns {
                 if column > 0 { discard out.Write(",") }
                 const value = self.At(column, row)
-                if value == value { discard out.Write(Short(value)) }
+                if value == value { discard out.Write(ShortestText(value)) }
             }
             discard out.Write("\n")
         }

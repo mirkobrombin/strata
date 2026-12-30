@@ -51,24 +51,28 @@ struct Chart {
     legendRow f64
     series i32
 
-    /// Names the horizontal axis and says what it covers.
-    fn Across(&self, name String, unit String, low f64, high f64) void {
+    /// Names the horizontal axis and says what it covers. The unit cannot be empty: a number without one has the unit 1.
+    fn HorizontalAxis(&self, name String, unit String, low f64, high f64) void {
         self.acrossName = named(name, unit)
         self.across.low = low
         self.across.high = high
     }
 
     /// The same for the vertical axis.
-    fn Upright(&self, name String, unit String, low f64, high f64) void {
+    fn VerticalAxis(&self, name String, unit String, low f64, high f64) void {
         self.uprightName = named(name, unit)
         self.upright.low = low
         self.upright.high = high
     }
 
-    /// Gives an axis steps of ten times each. Call it before adding something to the chart.
-    fn Logarithmic(&self, across bool, upright bool) void {
-        self.across.logarithmic = across
-        self.upright.logarithmic = upright
+    /// Gives the horizontal axis equal distances for equal factors. Call it before adding something to the chart.
+    fn LogarithmicHorizontal(&self) void {
+        self.across.logarithmic = true
+    }
+
+    /// The same for the vertical axis.
+    fn LogarithmicVertical(&self) void {
+        self.upright.logarithmic = true
     }
 
     /// Adds a line through points. A NaN interrupts it.
@@ -84,7 +88,7 @@ struct Chart {
                 open = false
                 continue
             }
-            discard out.Write(f"${"L" if open else "M"}${Fixed(x, 1)} ${Fixed(y, 1)}")
+            discard out.Write(f"${"L" if open else "M"}${FixedText(x, 1)} ${FixedText(y, 1)}")
             open = true
         }
         discard out.Write("\"/>\n")
@@ -92,14 +96,14 @@ struct Chart {
     }
 
     /// Adds dots, for example those of a measure.
-    fn Dots(&self, name String, across [f64], upright [f64]) void {
+    fn Points(&self, name String, across [f64], upright [f64]) void {
         const colour = self.next(name, true)
         var out = text.NewBuilder()
         for i in 0..len(across) {
             const x = self.across.at(across[i])
             const y = self.upright.at(upright[i])
             if x == x && y == y && y - y == 0.0 {
-                discard out.Write(f"<circle cx=\"${Fixed(x, 1)}\" cy=\"${Fixed(y, 1)}\" r=\"3.5\" fill=\"${colour}\"/>\n")
+                discard out.Write(f"<circle cx=\"${FixedText(x, 1)}\" cy=\"${FixedText(y, 1)}\" r=\"3.5\" fill=\"${colour}\"/>\n")
             }
         }
         self.close($out)
@@ -111,22 +115,22 @@ struct Chart {
         var out = text.NewBuilder()
         discard out.Write(f"<path fill=\"${colour}\" fill-opacity=\"0.25\" d=\"")
         for i in 0..len(across) {
-            discard out.Write(f"${"L" if i > 0 else "M"}${Fixed(self.across.at(across[i]), 1)} ${Fixed(self.upright.at(high[i]), 1)}")
+            discard out.Write(f"${"L" if i > 0 else "M"}${FixedText(self.across.at(across[i]), 1)} ${FixedText(self.upright.at(high[i]), 1)}")
         }
         var i = len(across)
         while i > 0 {
             i -= 1
-            discard out.Write(f"L${Fixed(self.across.at(across[i]), 1)} ${Fixed(self.upright.at(low[i]), 1)}")
+            discard out.Write(f"L${FixedText(self.across.at(across[i]), 1)} ${FixedText(self.upright.at(low[i]), 1)}")
         }
         discard out.Write("Z\"/>\n")
         self.close($out)
     }
 
     /// Adds a vertical line with a name at its top.
-    fn Mark(&self, name String, across f64) void {
-        const x = Fixed(self.across.at(across), 1)
+    fn Annotation(&self, name String, across f64) void {
+        const x = FixedText(self.across.at(across), 1)
         const ink = self.ink()
-        self.shapes = self.shapes + f"<path stroke=\"${ink}\" stroke-width=\"1\" stroke-dasharray=\"3 3\" d=\"M${x} ${Fixed(self.upright.to, 1)}V${Fixed(self.upright.from, 1)}\"/>\n<text x=\"${x}\" y=\"${Fixed(self.upright.to + 12.0, 1)}\" dx=\"5\" fill=\"${ink}\">${escaped(name)}</text>\n"
+        self.shapes = self.shapes + f"<path stroke=\"${ink}\" stroke-width=\"1\" stroke-dasharray=\"3 3\" d=\"M${x} ${FixedText(self.upright.to, 1)}V${FixedText(self.upright.from, 1)}\"/>\n<text x=\"${x}\" y=\"${FixedText(self.upright.to + 12.0, 1)}\" dx=\"5\" fill=\"${ink}\">${escaped(name)}</text>\n"
     }
 
     /// The chart as an SVG file.
@@ -134,23 +138,23 @@ struct Chart {
         const paper = "#17171b" if self.dark else "#ffffff"
         const ink = self.ink()
         const lower = self.legendRow - 46.0
-        const full = Fixed(self.height + lower, 0)
+        const full = FixedText(self.height + lower, 0)
         var out = text.NewBuilder()
-        discard out.Write(f"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${Fixed(self.width, 0)} ${full}\" width=\"${Fixed(self.width, 0)}\" height=\"${full}\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12\" role=\"img\"><title>${escaped(self.title)}</title>\n")
+        discard out.Write(f"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${FixedText(self.width, 0)} ${full}\" width=\"${FixedText(self.width, 0)}\" height=\"${full}\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12\" role=\"img\"><title>${escaped(self.title)}</title>\n")
         discard out.Write(f"<rect width=\"100%\" height=\"100%\" fill=\"${paper}\"/>\n")
-        discard out.Write(f"<text x=\"16\" y=\"24\" font-size=\"15\" font-weight=\"600\" fill=\"${self.strong()}\">${escaped(self.title)}</text>\n${self.legend}<g transform=\"translate(0 ${Fixed(lower, 0)})\">\n")
+        discard out.Write(f"<text x=\"16\" y=\"24\" font-size=\"15\" font-weight=\"600\" fill=\"${self.strong()}\">${escaped(self.title)}</text>\n${self.legend}<g transform=\"translate(0 ${FixedText(lower, 0)})\">\n")
         self.ticks(&out, self.across, true)
         self.ticks(&out, self.upright, false)
-        const left = Fixed(self.across.from, 1)
-        const right = Fixed(self.across.to, 1)
-        const top = Fixed(self.upright.to, 1)
-        const bottom = Fixed(self.upright.from, 1)
-        const middle = Fixed((self.across.from + self.across.to) * 0.5, 1)
-        const centre = Fixed((self.upright.from + self.upright.to) * 0.5, 1)
+        const left = FixedText(self.across.from, 1)
+        const right = FixedText(self.across.to, 1)
+        const top = FixedText(self.upright.to, 1)
+        const bottom = FixedText(self.upright.from, 1)
+        const middle = FixedText((self.across.from + self.across.to) * 0.5, 1)
+        const centre = FixedText((self.upright.from + self.upright.to) * 0.5, 1)
         // What goes over the edges of the axes is cut.
-        discard out.Write(f"<svg x=\"${left}\" y=\"${top}\" width=\"${Fixed(self.across.to - self.across.from, 1)}\" height=\"${Fixed(self.upright.from - self.upright.to, 1)}\" viewBox=\"${left} ${top} ${Fixed(self.across.to - self.across.from, 1)} ${Fixed(self.upright.from - self.upright.to, 1)}\">\n${self.shapes}</svg>\n")
+        discard out.Write(f"<svg x=\"${left}\" y=\"${top}\" width=\"${FixedText(self.across.to - self.across.from, 1)}\" height=\"${FixedText(self.upright.from - self.upright.to, 1)}\" viewBox=\"${left} ${top} ${FixedText(self.across.to - self.across.from, 1)} ${FixedText(self.upright.from - self.upright.to, 1)}\">\n${self.shapes}</svg>\n")
         discard out.Write(f"<path fill=\"none\" stroke=\"${ink}\" d=\"M${left} ${top}V${bottom}H${right}\"/>\n")
-        discard out.Write(f"<text x=\"${middle}\" y=\"${Fixed(self.height - 10.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${escaped(self.acrossName)}</text>\n")
+        discard out.Write(f"<text x=\"${middle}\" y=\"${FixedText(self.height - 10.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${escaped(self.acrossName)}</text>\n")
         discard out.Write(f"<text transform=\"translate(16 ${centre}) rotate(-90)\" text-anchor=\"middle\" fill=\"${ink}\">${escaped(self.uprightName)}</text>\n</g>\n</svg>\n")
         const words = out.Finish() else { return "" }
         words
@@ -161,7 +165,7 @@ struct Chart {
         if axis.logarithmic {
             var value = math.Pow(10.0, -Floor(-math.Log10(axis.low) + 0.000000001))
             while value <= axis.high * 1.000000001 {
-                self.tick(&out, axis, flat, value, Short(value))
+                self.tick(&out, axis, flat, value, ShortestText(value))
                 value *= 10.0
             }
             return
@@ -175,19 +179,19 @@ struct Chart {
         }
         var n = -Floor(-axis.low / step + 0.000000001)
         while n * step <= axis.high + step * 0.000000001 {
-            self.tick(&out, axis, flat, n * step, Fixed(n * step, digits))
+            self.tick(&out, axis, flat, n * step, FixedText(n * step, digits))
             n += 1.0
         }
     }
 
     fn tick(self, &out text.Builder, axis Axis, flat bool, value f64, words String) void {
-        const at = Fixed(axis.at(value), 1)
+        const at = FixedText(axis.at(value), 1)
         const grid = "#2e2e36" if self.dark else "#e6e6ea"
         const ink = self.ink()
         if flat {
-            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${at} ${Fixed(self.upright.to, 1)}V${Fixed(self.upright.from, 1)}\"/><text x=\"${at}\" y=\"${Fixed(self.upright.from + 17.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${words}</text>\n")
+            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${at} ${FixedText(self.upright.to, 1)}V${FixedText(self.upright.from, 1)}\"/><text x=\"${at}\" y=\"${FixedText(self.upright.from + 17.0, 1)}\" text-anchor=\"middle\" fill=\"${ink}\">${words}</text>\n")
         } else {
-            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${Fixed(self.across.from, 1)} ${at}H${Fixed(self.across.to, 1)}\"/><text x=\"${Fixed(self.across.from - 8.0, 1)}\" y=\"${at}\" dy=\"4\" text-anchor=\"end\" fill=\"${ink}\">${words}</text>\n")
+            discard out.Write(f"<path stroke=\"${grid}\" d=\"M${FixedText(self.across.from, 1)} ${at}H${FixedText(self.across.to, 1)}\"/><text x=\"${FixedText(self.across.from - 8.0, 1)}\" y=\"${at}\" dy=\"4\" text-anchor=\"end\" fill=\"${ink}\">${words}</text>\n")
         }
     }
 
@@ -215,12 +219,12 @@ struct Chart {
             self.legendAt = 16.0
             self.legendRow += 18.0
         }
-        const x = Fixed(self.legendAt, 1)
-        const y = Fixed(self.legendRow, 1)
+        const x = FixedText(self.legendAt, 1)
+        const y = FixedText(self.legendRow, 1)
         const key = if full {
-            f"<rect x=\"${x}\" y=\"${Fixed(self.legendRow - 9.0, 1)}\" width=\"16\" height=\"9\" rx=\"2\" fill=\"${colour}\"/>"
+            f"<rect x=\"${x}\" y=\"${FixedText(self.legendRow - 9.0, 1)}\" width=\"16\" height=\"9\" rx=\"2\" fill=\"${colour}\"/>"
         } else {
-            f"<path stroke=\"${colour}\" stroke-width=\"2.4\" d=\"M${x} ${Fixed(self.legendRow - 4.0, 1)}h16\"/>"
+            f"<path stroke=\"${colour}\" stroke-width=\"2.4\" d=\"M${x} ${FixedText(self.legendRow - 4.0, 1)}h16\"/>"
         }
         self.legend = self.legend + f"${key}<text x=\"${x}\" y=\"${y}\" dx=\"22\" fill=\"${self.strong()}\">${escaped(name)}</text>\n"
         self.legendAt += long
@@ -254,7 +258,7 @@ fn NewChart(title String, width f64, height f64, dark bool) Chart {
 }
 
 fn named(name String, unit String) String {
-    if unit == "" return text.Copy(name)
+    if unit == "" { panic("an axis needs a unit, or 1 when the numbers have none") }
     f"${name} (${unit})"
 }
 

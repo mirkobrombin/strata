@@ -1,0 +1,119 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// One rectangle of a rupture.
+struct Patch {
+    /// The middle of the rectangle, in degrees, and its depth in metres.
+    Latitude f64
+    Longitude f64
+    Depth f64
+    /// Metres of slip, and its direction on the rectangle in degrees from the strike.
+    Slip f64
+    Rake f64
+    /// Degrees from north to the direction of the upper edge, with the rectangle going down to the right.
+    Strike f64
+    Dip f64
+    /// Seconds from the first break to the start of the slip here, and how long the slip grows faster and then slower.
+    Start f64
+    Rise f64
+    Fall f64
+    /// Metres along the strike and down the dip.
+    Length f64
+    Width f64
+}
+
+/// How far a point of the ground moved, in metres.
+struct Move3 {
+    East f64
+    North f64
+    Up f64
+}
+
+const degree f64 = 0.017453292519943295
+// The radius of a sphere with the volume of the Earth, for distances around the fault.
+const mean f64 = 6371000.8
+
+// A patch with the numbers that every point needs again.
+struct Ready {
+    fault Fault
+    latitudeSine f64
+    latitudeCosine f64
+    longitude f64
+    strikeSine f64
+    strikeCosine f64
+}
+
+fn ready(patch Patch) Ready {
+    const s = math.Sin(patch.Dip * degree)
+    Ready {
+        fault = Fault {
+            Length = patch.Length
+            Width = patch.Width
+            Bottom = patch.Depth + patch.Width * 0.5 * s
+            DipSine = s
+            DipCosine = math.Cos(patch.Dip * degree)
+            Along = patch.Slip * math.Cos(patch.Rake * degree)
+            Up = patch.Slip * math.Sin(patch.Rake * degree)
+        }
+        latitudeSine = math.Sin(patch.Latitude * degree)
+        latitudeCosine = math.Cos(patch.Latitude * degree)
+        longitude = patch.Longitude
+        strikeSine = math.Sin(patch.Strike * degree)
+        strikeCosine = math.Cos(patch.Strike * degree)
+    }
+}
+
+/// How far the ground moves at a point when a patch has slipped all its way. The distance and the direction from the patch
+/// are those on a sphere, and the ground around the patch is flat.
+fn moved(at Ready, latitudeSine f64, latitudeCosine f64, longitude f64) Move3 {
+    const turn = (longitude - at.longitude) * degree
+    const s = math.Sin(turn)
+    const c = math.Cos(turn)
+    const x = latitudeCosine * s
+    const y = at.latitudeCosine * latitudeSine - at.latitudeSine * latitudeCosine * c
+    const flat = math.Sqrt(x * x + y * y)
+    const far = math.Atan2(flat, at.latitudeSine * latitudeSine + at.latitudeCosine * latitudeCosine * c)
+    const stretch f64 = mean * far / flat if flat > 0.0 else mean
+    const east = x * stretch
+    const north = y * stretch
+    const along = east * at.strikeSine + north * at.strikeCosine
+    const left = north * at.strikeSine - east * at.strikeCosine
+    const shift = Move(at.fault, along + at.fault.Length * 0.5, left + at.fault.Width * 0.5 * at.fault.DipCosine)
+    Move3 {
+        East = shift.X * at.strikeSine - shift.Y * at.strikeCosine
+        North = shift.X * at.strikeCosine + shift.Y * at.strikeSine
+        Up = shift.Z
+    }
+}
+
+/// How far the ground moves at a point after the whole rupture.
+fn Ground(patches [Patch], latitude f64, longitude f64) Move3 {
+    var east = science.NewExactSum()
+    var north = science.NewExactSum()
+    var up = science.NewExactSum()
+    const s = math.Sin(latitude * degree)
+    const c = math.Cos(latitude * degree)
+    for patch in patches {
+        const part = moved(ready(patch), s, c, longitude)
+        east.Add(part.East)
+        north.Add(part.North)
+        up.Add(part.Up)
+    }
+    Move3 { East = east.Value() North = north.Value() Up = up.Value() }
+}
+
+/// The share of its slip that a patch has done `time` seconds after the first break. The speed grows as half a cosine
+/// during the rise and dies as another during the fall.
+fn Share(patch Patch, time f64) f64 {
+    const t = time - patch.Start
+    const whole = patch.Rise + patch.Fall
+    if t <= 0.0 return 0.0
+    if t >= whole return 1.0
+    if t < patch.Rise {
+        return (t - patch.Rise / pi * math.Sin(pi * t / patch.Rise)) / whole
+    }
+    const u = t - patch.Rise
+    (patch.Rise + u + patch.Fall / pi * math.Sin(pi * u / patch.Fall)) / whole
+}

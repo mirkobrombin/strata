@@ -202,7 +202,7 @@ fn byteOf(words String, at u64) u64 {
 }
 
 /// Writes a number with as few digits as `Parse` needs to read the same one.
-fn Short(value f64) String {
+fn ShortestText(value f64) String {
     if value != value return "NaN"
     if value == 0.0 return "0"
     const negative = value < 0.0
@@ -327,12 +327,12 @@ fn zeros(count i64) String {
 }
 
 /// Writes a number with this many digits after the point, up to 15.
-fn Fixed(value f64, digits i32) String {
+fn FixedText(value f64, digits i32) String {
     if value != value return "NaN"
     const size = -value if value < 0.0 else value
     const scale = power(i64.From(digits))
     const units = Floor(size * scale + 0.5)
-    if units >= 1.0e15 return Short(value)
+    if units >= 1.0e15 return ShortestText(value)
     var left = wholeOf(units)
     var out = ""
     for turn in 0..digits {

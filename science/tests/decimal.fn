@@ -31,14 +31,14 @@ test "a text that is not a number is refused" {
 }
 
 test "a number is written with the digits it needs" {
-    expect(Short(0.1) == "0.1")
-    expect(Short(-1.0 / 3.0) == "-0.3333333333333333")
-    expect(Short(5.0e-324) == "5e-324")
-    expect(Short(1.0e22) == "1e22")
-    expect(Short(123456.0) == "123456")
-    expect(Short(0.00012) == "0.00012")
-    expect(Short(9.999999999999999e22) == "1e23")
-    expect(Short(1.7976931348623157e308) == "1.7976931348623157e308")
+    expect(ShortestText(0.1) == "0.1")
+    expect(ShortestText(-1.0 / 3.0) == "-0.3333333333333333")
+    expect(ShortestText(5.0e-324) == "5e-324")
+    expect(ShortestText(1.0e22) == "1e22")
+    expect(ShortestText(123456.0) == "123456")
+    expect(ShortestText(0.00012) == "0.00012")
+    expect(ShortestText(9.999999999999999e22) == "1e23")
+    expect(ShortestText(1.7976931348623157e308) == "1.7976931348623157e308")
 }
 
 test "random numbers survive the way to a text and back" {
@@ -49,7 +49,7 @@ test "random numbers survive the way to a text and back" {
         seed = seed ^ ((seed & 0x7FFFFFFFFFFF) << 17)
         if ((seed >> 52) & 2047) != 2047 {
             const value = FromBits(seed)
-            const back = Parse(Short(value)) else { return }
+            const back = Parse(ShortestText(value)) else { return }
             expect(Bits(back) == seed)
         }
     }

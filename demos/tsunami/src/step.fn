@@ -139,7 +139,7 @@ methods Sea {
             for line in first + 1..last - 1 {
                 const at = line * wide
                 const middle = self.Middle[line]
-                levels(count, wide, self.Level.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at, self.FlowNorth.Items + (at - wide), self.Step * self.ByWidth[line], self.Step * self.ByHeight * self.Side[line] / middle, self.Step * self.ByHeight * self.Side[line - 1] / middle)
+                levels(count, wide, self.Level.Items + at, self.FlowEast.Items + at, self.FlowNorth.Items + at, self.FlowNorth.Items + (at - wide), self.Step * self.ByWidth[line], self.Step * self.ByHeight[line] * self.Side[line] / middle, self.Step * self.ByHeight[line] * self.Side[line - 1] / middle)
                 self.closeSides(at)
             }
             self.closeEnds()
@@ -150,10 +150,10 @@ methods Sea {
                     wide = wide
                     count = count
                     step = self.Step
-                    pull = self.Step * Gravity * self.ByWidth[line]
+                    pull = self.Step * self.PullMiddle[line] * self.ByWidth[line]
                     byWidth = self.ByWidth[line]
-                    bySouth = self.ByHeight * self.Side[line - 1] / middle
-                    byNorth = self.ByHeight * self.Side[line] / middle
+                    bySouth = self.ByHeight[line] * self.Side[line - 1] / middle
+                    byNorth = self.ByHeight[line] * self.Side[line] / middle
                     turn = self.TurnMiddle[line]
                     bend = self.BendMiddle[line]
                 }
@@ -183,10 +183,10 @@ methods Sea {
                     wide = wide
                     count = count
                     step = self.Step
-                    pull = self.Step * Gravity * self.ByHeight
+                    pull = self.Step * self.PullSide[line] * self.ByRise[line]
                     byWidth = (self.ByWidth[line] + self.ByWidth[line + 1]) * 0.5
-                    bySouth = self.ByHeight * self.Middle[line] / side
-                    byNorth = self.ByHeight * self.Middle[line + 1] / side
+                    bySouth = self.ByRise[line] * self.Middle[line] / side
+                    byNorth = self.ByRise[line] * self.Middle[line + 1] / side
                     turn = self.TurnSide[line]
                     bend = self.BendSide[line]
                 }
@@ -260,10 +260,10 @@ methods Sea {
 
     /// Cubic metres of water above the sea at rest in the rows of this sea.
     fn Volume(self) f64 {
-        var sum = science.Exact()
+        var sum = science.NewExactSum()
         for row in 0..self.Rows {
             const line = row + self.Margin
-            const area = 1.0 / self.ByWidth[line] / self.ByHeight
+            const area = 1.0 / self.ByWidth[line] / self.ByHeight[line]
             for column in 0..self.Columns {
                 const at = self.At(column, row)
                 sum.Add(self.Level[at] * area)

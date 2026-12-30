@@ -24,8 +24,8 @@ fn main() i32 {
     var speed = science.Of<science.Per<science.Metre, science.Second>>(0.0)
     for turn in 0..steps {
         const share = speed.Ratio(limit)
-        speed = speed.Plus(science.Along(gravity, step).Scaled(1.0 - share * share))
-        const time = step.Scaled(science.Real(turn + 1))
+        speed = speed.Plus(science.MultiplyRate(gravity, step).Scale(1.0 - share * share))
+        const time = step.Scale(science.Real(turn + 1))
         table.Set(0, turn + 1, time.Value)
         table.Set(1, turn + 1, speed.Value)
         table.Set(2, turn + 1, limit.Value * math.Tanh(gravity.Value * time.Value / limit.Value))
@@ -41,16 +41,16 @@ fn main() i32 {
     }
 
     var chart = science.NewChart("Speed of a stone that falls with drag", 720.0, 400.0, false)
-    chart.Across("Time", "s", 0.0, 20.0)
-    chart.Upright("Speed", "m/s", 0.0, 60.0)
+    chart.HorizontalAxis("Time", "s", 0.0, 20.0)
+    chart.VerticalAxis("Speed", "m/s", 0.0, 60.0)
     chart.Line("exact", time, exact)
     chart.Line("in steps of 0.05 s", time, found)
 
     var record = science.NewRecord("science.example", "0.6.0")
-    record.Set("step_s", step.Value)
-    record.Set("final_speed_m_s", limit.Value)
-    record.Prove("speed", found)
-    record.Give("largest_error_m_s", worst)
+    record.Parameter("step_s", step.Value)
+    record.Parameter("final_speed_m_s", limit.Value)
+    record.Fingerprint("speed", found)
+    record.Result("largest_error_m_s", worst)
 
     save("fall.csv", table.Text())
     save("fall.svg", chart.Svg())
