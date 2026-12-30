@@ -1,0 +1,137 @@
+package strata.orbit
+
+import science.math as math
+import strata.science
+
+/// One orbit of Apophis that agrees with the observations: a state for 1 January 2021 and the strength of sunlight on it.
+struct Likely {
+    /// Place in km and speed in km/s, from the barycentre.
+    State [6]f64
+    Outward f64
+    Along f64
+}
+
+/// Orbits as likely as the covariance of solution 220 of JPL has it. The first one is the solution itself.
+struct Cloud {
+    draws science.Draws
+    // The covariance as the product of a matrix with itself, turned over.
+    half [64]f64
+    drawn i64
+
+    /// The next orbit.
+    fn Next(&self) Likely {
+        const middle = elements()
+        self.drawn += 1
+        if self.drawn == 1 return Likely { State = apophisStart() Outward = middle[6] Along = middle[7] }
+        var free [8]f64 = [0.0; 8]
+        for i in theSun..len(free) { free[i] = self.draws.Normal() }
+        var now = middle
+        for i in theSun..len(now) {
+            for k in theSun..i + 1 { now[i] = now[i] + self.half[i * 8 + k] * free[k] }
+        }
+        // Only the difference comes from the elements, so the state of Horizons stays the middle of the cloud.
+        const from = placed(middle)
+        const to = placed(now)
+        var state = apophisStart()
+        for i in theSun..len(state) { state[i] = state[i] + (to[i] - from[i]) }
+        Likely { State = state Outward = now[6] Along = now[7] }
+    }
+}
+
+/// Starts a cloud. The same seed gives the same orbits.
+fn NewCloud(seed f64) Cloud { Cloud { draws = science.NewDraws(seed) half = halved(spread()) drawn = 0 } }
+
+// The method of Cholesky. The numbers are brought to the same size first, since they lie 13 powers of ten apart.
+fn halved(full [64]f64) [64]f64 {
+    var half [64]f64 = [0.0; 64]
+    const side usize = 8
+    for i in theSun..side {
+        for k in theSun..i + 1 {
+            const scale = math.Sqrt(full[i * side + i]) * math.Sqrt(full[k * side + k])
+            var sum = full[i * side + k] / scale
+            for j in theSun..k { sum -= half[i * side + j] * half[k * side + j] }
+            half[i * side + k] = math.Sqrt(sum) if i == k else sum / half[k * side + k]
+        }
+    }
+    for i in theSun..side {
+        const size = math.Sqrt(full[i * side + i])
+        for k in theSun..i + 1 { half[i * side + k] = half[i * side + k] * size }
+    }
+    half
+}
+
+// Place and speed around the Sun on 1 January 2021 from e, q, the time of the perihelion, node, argument and inclination.
+fn placed(of [8]f64) [6]f64 {
+    const degree = 0.017453292519943295
+    const mass = masses()[0]
+    const wide = of[1] / (1.0 - of[0]) * unitLength
+    const turn = math.Sqrt(mass / (wide * wide * wide))
+    const mean = turn * (2459215.5 - of[2]) * 86400.0
+    var angle = mean
+    for again in 0..20 {
+        const at = math.SinCos(angle)
+        angle -= (angle - of[0] * at.Sine - mean) / (1.0 - of[0] * at.Cosine)
+    }
+    const at = math.SinCos(angle)
+    const flat = math.Sqrt(1.0 - of[0] * of[0])
+    const x = wide * (at.Cosine - of[0])
+    const y = wide * flat * at.Sine
+    const fast = turn * wide / (1.0 - of[0] * at.Cosine)
+    const vx = -fast * at.Sine
+    const vy = fast * flat * at.Cosine
+    const node = math.SinCos(of[3] * degree)
+    const argument = math.SinCos(of[4] * degree)
+    const tilt = math.SinCos(of[5] * degree)
+    const ahead = Triple {
+        X = node.Cosine * argument.Cosine - node.Sine * argument.Sine * tilt.Cosine
+        Y = node.Sine * argument.Cosine + node.Cosine * argument.Sine * tilt.Cosine
+        Z = argument.Sine * tilt.Sine
+    }
+    const side = Triple {
+        X = -node.Cosine * argument.Sine - node.Sine * argument.Cosine * tilt.Cosine
+        Y = -node.Sine * argument.Sine + node.Cosine * argument.Cosine * tilt.Cosine
+        Z = argument.Cosine * tilt.Sine
+    }
+    const place = upright(plus(times(ahead, x), times(side, y)))
+    const speed = upright(plus(times(ahead, vx), times(side, vy)))
+    [place.X, place.Y, place.Z, speed.X, speed.Y, speed.Z]
+}
+
+// From the plane of the orbit of the Earth to its equator, both of the year 2000 (84381.448 arc seconds).
+fn upright(at Triple) Triple {
+    const tilt = math.SinCos(0.40909280422232897)
+    Triple { X = at.X Y = tilt.Cosine * at.Y - tilt.Sine * at.Z Z = tilt.Sine * at.Y + tilt.Cosine * at.Z }
+}
+
+/// Several orbits as bodies of one motion, which share their steps.
+fn Together(orbits [Likely], exact f64) Motion {
+    var places = science.Zeros(0)
+    var speeds = science.Zeros(0)
+    for i in theSun..len(orbits) {
+        for k in theSun..three {
+            places.Push(orbits[i].State[k])
+            speeds.Push(orbits[i].State[k + 3])
+        }
+    }
+    NewMotion(places, speeds, 3600.0, exact)
+}
+
+methods Heavens {
+    /// Makes one step of all orbits of a cloud.
+    fn FlyTogether(self, &bodies Motion, orbits [Likely], until f64) void {
+        bodies.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(self, orbits) {
+            const sky = self.sky(time)
+            var effects = AsMeasured()
+            for i in theSun..len(orbits) {
+                effects.Outward = orbits[i].Outward
+                effects.Along = orbits[i].Along
+                const place = Triple { X = places[i * 3] Y = places[i * 3 + 1] Z = places[i * 3 + 2] }
+                const speed = Triple { X = speeds[i * 3] Y = speeds[i * 3 + 1] Z = speeds[i * 3 + 2] }
+                const sum = small(sky, effects, time, place, speed)
+                pulls[i * 3] = sum.X
+                pulls[i * 3 + 1] = sum.Y
+                pulls[i * 3 + 2] = sum.Z
+            }
+        })
+    }
+}

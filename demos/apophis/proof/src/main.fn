@@ -5,6 +5,7 @@ import std.parse
 import std.split
 import std.text
 import strata.orbit
+import strata.science
 
 const day f64 = 86400.0
 
@@ -362,8 +363,54 @@ fn main(args [String]) i32 {
         const late = parse.F64(args[2]) else { return 1 }
         path(args[1], late)
     }
+    if what == "cloud" && len(args) > 2 {
+        const count = parse.F64(args[1]) else { return 1 }
+        const seed = parse.F64(args[2]) else { return 1 }
+        cloud(count, seed)
+    }
+    if what == "orbits" && len(args) > 2 {
+        const count = parse.F64(args[1]) else { return 1 }
+        const seed = parse.F64(args[2]) else { return 1 }
+        orbits(count, seed)
+    }
     if what == "from" && len(args) > 1 { return from(args[1]) }
     0
+}
+
+/// Flies orbits that agree with the observations until 2090, 25 at a time, and prints every closest place to the Earth.
+fn cloud(count f64, seed f64) void {
+    const until = day * 25202.0
+    const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, until, usual)
+    var orbits = orbit.NewCloud(seed)
+    print("orbit,date,km,km/s")
+    var done = 0.0
+    while done < count {
+        const group usize = 25
+        var some [25]orbit.Likely = [orbit.Likely { State = [0.0; 6] Outward = 0.0 Along = 0.0 }; 25]
+        for i in 0..group { some[i] = orbits.Next() }
+        var bodies = orbit.Together(some, usual)
+        while bodies.Time != until {
+            heavens.FlyTogether(&bodies, some, until)
+            for i in 0..group {
+                match heavens.ClosestOf(bodies, i, 3) {
+                    Some(found): { if found.Distance < 149597870.7 { print(f"${done + science.Real(i)},${date(found.Time)},${found.Distance},${found.Speed}") } }
+                    None: {}
+                }
+            }
+        }
+        done += 25.0
+    }
+}
+
+/// The starting places and speeds of a cloud, and the strength of sunlight.
+fn orbits(count f64, seed f64) void {
+    var orbits = orbit.NewCloud(seed)
+    var done = 0.0
+    while done < count {
+        const now = orbits.Next()
+        print(f"${now.State[0]} ${now.State[1]} ${now.State[2]} ${now.State[3]} ${now.State[4]} ${now.State[5]} ${now.Outward} ${now.Along}")
+        done += 1.0
+    }
 }
 
 /// Where Luxor is, seen from the centre of the Earth.
