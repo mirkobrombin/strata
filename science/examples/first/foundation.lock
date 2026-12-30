@@ -1,0 +1,8 @@
+format foundation.lock/v1
+root science.example 0.6.0
+target linux
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb path ../../../../science/math
+package strata.science 0.6.0 sha256:251d3be9749c94cb8762565a894976310aac56669c403b111245bada7a286a2e path ../..
+edge science.example science.math
+edge science.example strata.science
+edge strata.science science.math

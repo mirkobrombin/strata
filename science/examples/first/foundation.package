@@ -1,0 +1,7 @@
+format foundation.package/v1
+name science.example
+version 0.6.0
+language 1
+source src
+dependency strata.science 0.6.0 path ../..
+dependency science.math 0.1.0 path ../../../../science/math
