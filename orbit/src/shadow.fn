@@ -12,6 +12,9 @@ struct Sight {
     Moon f64
     /// How high the Sun stands, in degrees. The air is left out.
     Height f64
+    /// How far the centre of the Moon is to the right of the centre of the Sun and above it, in radians, for somebody who stands upright.
+    Right f64
+    Up f64
 }
 
 /// How an eclipse goes at one place. Times are seconds since 1 January 2021 (TDB).
@@ -72,12 +75,32 @@ methods Shadow {
         const star = self.light(theSun, from, time)
         const moon = self.light(theMoon, from, time)
         const up = minus(Ground(standing, spot.North, spot.East, height + 1.0), at)
+        const ahead = times(star, 1.0 / Length(star))
+        const across = Cross(ahead, up)
+        const right = times(across, 1.0 / Length(across))
+        const there = times(moon, 1.0 / Length(moon))
         Sight {
             Apart = math.Atan2(Length(Cross(star, moon)), Dot(star, moon))
             Sun = math.Asin(math.Sin(self.Sun * arcSecond) * unitLength / Length(star))
             Moon = math.Asin(moonDeep / Length(moon))
             Height = math.Asin(Dot(up, star) / Length(up) / Length(star)) / degree
+            Right = Dot(there, right)
+            Up = Dot(there, Cross(right, ahead))
         }
+    }
+
+    /// Where the Sun and the Moon seem to be from the centre of the Earth, in km and in the axes of the stars.
+    fn Lights(self, time f64) [2]Triple {
+        const home = self.Sky.PlaceAt(theEarth, time)
+        [self.light(theSun, home, time), self.light(theMoon, home, time)]
+    }
+
+    /// The part of the width of the Sun that is covered at a time, from 0 on, and more than 1 when the Moon is larger.
+    fn Part(self, spot Spot, height f64, time f64) f64 {
+        const sight = self.See(spot, height, time)
+        const part = (sight.Sun + sight.Moon - sight.Apart) / (2.0 * sight.Sun)
+        if part > 0.0 && sight.Height > 0.0 return part
+        0.0
     }
 
     // How far the edge of the Sun still looks out behind the Moon. It is below zero while the Sun is covered whole.
@@ -182,19 +205,31 @@ methods Shadow {
         .Some(spotOf(standing, at))
     }
 
-    /// How wide the band is where the Sun is covered whole, across the way of the shadow, in km.
-    fn Width(self, time f64) f64 {
-        const here = self.Centre(time) else { return 0.0 }
-        const next = self.Centre(time + 1.0) else { return 0.0 }
+    /// The two edges of the band where the Sun is covered whole, to the left and to the right of the middle of the shadow.
+    fn Edges(self, time f64) Option< [2]Spot> {
+        const here = self.Centre(time) else { return .None }
+        // At the end of the path the shadow has no next place, so the way is taken from the one before.
+        const next = self.Centre(time + 1.0)
+        const before = self.Centre(time - 1.0)
+        var way = [0.0, 0.0]
         const c = math.Cos(here.North * degree)
-        const north = next.North - here.North
-        const east = (next.East - here.East) * c
-        const size = math.Sqrt(north * north + east * east)
+        match next {
+            Some(spot): { way = [spot.North - here.North, (spot.East - here.East) * c] }
+            None: {
+                match before {
+                    Some(spot): { way = [here.North - spot.North, (here.East - spot.East) * c] }
+                    None: { return .None }
+                }
+            }
+        }
+        const one usize = 1
+        const size = math.Sqrt(way[0] * way[0] + way[one] * way[one])
         // Degrees to the left of the way, for each degree across.
-        const up = east / size
-        const side = -north / size / c
-        var sum = 0.0
-        for sign in [1.0, -1.0] {
+        const up = way[one] / size
+        const side = -way[0] / size / c
+        var edges = [here, here]
+        for i in theSun..len(edges) {
+            const sign = 1.0 if i == 0 else -1.0
             var within = 0.0
             var out = 5.0
             for turn in 0..36 {
@@ -203,10 +238,19 @@ methods Shadow {
                 const middle = self.middle(spot, 0.0, time - 1200.0, time + 1200.0)
                 if self.left(spot, 0.0, middle) < 0.0 { within = now } else { out = now }
             }
-            const standing = Stand(time, self.Late)
-            const edge = Ground(standing, here.North + up * within * sign, here.East + side * within * sign, 0.0)
-            sum += Length(minus(edge, Ground(standing, here.North, here.East, 0.0)))
+            edges[i] = Spot { North = here.North + up * within * sign East = here.East + side * within * sign }
         }
+        .Some(edges)
+    }
+
+    /// How wide the band is where the Sun is covered whole, across the way of the shadow, in km.
+    fn Width(self, time f64) f64 {
+        const here = self.Centre(time) else { return 0.0 }
+        const edges = self.Edges(time) else { return 0.0 }
+        const standing = Stand(time, self.Late)
+        const middle = Ground(standing, here.North, here.East, 0.0)
+        var sum = 0.0
+        for edge in edges { sum += Length(minus(Ground(standing, edge.North, edge.East, 0.0), middle)) }
         sum
     }
 }

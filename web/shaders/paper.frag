@@ -1,6 +1,6 @@
 #include "bind.glsl"
 uniform sampler2D paperMap, pictureMap, coastMap, fieldMap, heightMap;
-uniform vec4 fieldAt, fieldHow, heightAt, heightHow;
+uniform vec4 fieldAt, fieldHow, heightAt, heightHow, sunAt, moonAt;
 uniform sampler2DArray layerMaps;
 in vec2 at;
 flat in vec4 box_, ink_, under_, kind_, extra_, clip_;
@@ -60,6 +60,18 @@ vec2 value(vec2 at_, ivec2 size, bool round_) {
     return vec2(sum / max(all, 1e-6), all);
 }
 
+/* The part of the light of the Sun that reaches a place, when the Moon stands before it. Everything in radii of the equator. */
+float sunlight(vec3 place) {
+    vec3 star = sunAt.xyz - place, moon = moonAt.xyz - place;
+    float a = sunAt.w / length(star), m = moonAt.w / length(moon), s = length(normalize(star) - normalize(moon));
+    if (s >= a + m) return 1.0;
+    if (s <= m - a) return 0.0;
+    if (s <= a - m) return 1.0 - m * m / (a * a);
+    float x = (s * s + a * a - m * m) / (2.0 * s * a), y = (s * s + m * m - a * a) / (2.0 * s * m);
+    float both = a * a * acos(clamp(x, -1.0, 1.0)) + m * m * acos(clamp(y, -1.0, 1.0)) - 0.5 * sqrt(max((a + m - s) * (s + a - m) * (s - a + m) * (s + a + m), 0.0));
+    return clamp(1.0 - both / (3.14159265 * a * a), 0.0, 1.0);
+}
+
 /* The Earth from far away, on the ellipsoid WGS 84. The coast is where coastMap, a distance to the coast, is zero. */
 vec4 earth(vec2 p, float r) {
     const float STRETCH = 1.0033640898;
@@ -96,6 +108,8 @@ vec4 earth(vec2 p, float r) {
     c = mix(c, ink_.rgb * 1.25, coast * 0.8);
     c = mix(c, vec3(1), net * under_.a);
     if (dot(kind_.yzw, kind_.yzw) > 0.1) c *= mix(0.34, 0.82 + 0.18 * max(height, 0.0), day);
+    /* The eye sees half of the light as three quarters of it. */
+    if (moonAt.w > 0.0 && height > -0.02) c *= mix(0.12, 1.0, pow(sunlight(ball / vec3(1, 1, STRETCH)), 0.4));
     return vec4(c, clamp(root * r * 0.5 / a + 0.5, 0.0, 1.0));
 }
 

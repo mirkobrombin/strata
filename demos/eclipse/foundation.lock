@@ -1,0 +1,18 @@
+format foundation.lock/v1
+root strata.eclipse 0.6.0
+target linux
+native c eclipse - sha256:08a52803fefed92c7f53f11b8cea185987c7dbd3b4a4db70a38955e7a45eed1f
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
+package strata.orbit 0.6.0 sha256:dcaac1245a5ddcec567cc6fd4cf064efef8d8a5c676da5862aabf42078e67185 path ../../orbit
+package strata.science 0.6.0 sha256:a3d2b97987985f3dbebce136a9021a4aa7a92ea4354328ecb010bec3e10cc6b8 path ../../science
+package strata.web 0.6.0 sha256:34dd9791b7a502d154685a132e68cba7ca38abbb6c37c1e48854b625e336e1ee path ../../web
+edge strata.eclipse science.math
+edge strata.eclipse strata.math
+edge strata.eclipse strata.orbit
+edge strata.eclipse strata.science
+edge strata.eclipse strata.web
+edge strata.orbit science.math
+edge strata.orbit strata.science
+edge strata.science science.math
+edge strata.web strata.math

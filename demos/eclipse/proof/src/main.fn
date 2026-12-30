@@ -1,7 +1,12 @@
-package strata.apophis.proof
+package strata.eclipse.proof
 
+import std.parse
 import std.text
 import strata.orbit
+
+const day f64 = 86400.0
+
+const usual f64 = 0.000000001
 
 struct Town {
     name String
@@ -97,4 +102,23 @@ fn path(year String, late f64) void {
             }
         }
     }
+}
+
+/// eclipse YEAR [DELTAT [SUN]] prints the eclipse, path YEAR DELTAT the middle of its shadow. YEAR is 2024 or 2027.
+fn main(args [String]) i32 {
+    const what = text.Copy(args[0]) if len(args) > 0 else ""
+    if what == "eclipse" && len(args) > 1 {
+        // Measured by the IERS for 2024, predicted by the USNO for 2027.
+        const usualLate = 69.2006 if args[1] == "2024" else 69.26
+        if len(args) == 2 { return eclipse(args[1], usualLate, 959.63) }
+        const late = parse.F64(args[2]) else { return 1 }
+        const sun = parse.F64(text.Copy(args[3]) if len(args) > 3 else "959.63") else { return 1 }
+        return eclipse(args[1], late, sun)
+    }
+    if what == "path" && len(args) > 2 {
+        const late = parse.F64(args[2]) else { return 1 }
+        path(args[1], late)
+        return 0
+    }
+    1
 }

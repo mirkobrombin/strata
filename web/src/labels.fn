@@ -77,11 +77,11 @@ fn Ruler(&p Paper, x f64, y f64, most f64, each f64, unit String, color Tone) vo
     Line(&p, x, y, x + wide, y, 1.5, color)
     Line(&p, x, y - 5.0, x, y + 0.7, 1.5, color)
     Line(&p, x + wide, y - 5.0, x + wide, y + 0.7, 1.5, color)
-    discard Write(&p, x, y - 9.0, 0, 12.5, grouped(size) + " " + unit, color)
+    discard Write(&p, x, y - 9.0, 0, 12.5, Grouped(size) + " " + unit, color)
 }
 
-/// A whole number with commas between its thousands.
-fn grouped(value f64) String {
+/// Writes a whole number with commas between its thousands.
+fn Grouped(value f64) String {
     var left = math.Whole(value)
     if left == 0 return "0"
     var words = ""

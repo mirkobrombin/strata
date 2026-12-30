@@ -83,7 +83,9 @@ Moon is taken as the centre of its disc, the movement of the pole over the groun
 ### 8 April 2024
 
 Start on 1 January 2021. Program in commit 4da6cf0, result in commit 9b6de03, NASA values fetched after both. Result:
-`results/eclipse-2024.csv` (`proof eclipse 2024`), central line every two minutes: `results/path-2024.csv` (`proof path 2024 69.2006`).
+`results/eclipse-2024.csv` in `demos/eclipse` (`proof eclipse 2024`), central line every two minutes: `results/path-2024.csv`
+(`proof path 2024 69.2006`). The result has a Sun of 695,989.6 km, rounded from the angle. With the angle itself every totality is
+0.002 s longer.
 
 | Greatest eclipse | Calculated | NASA (Espenak) |
 | --- | --- | --- |
@@ -115,6 +117,7 @@ The same program, with delta T of 69.26 s (USNO prediction, error 0.41 s): `resu
 | Comparison | Difference |
 | --- | --- |
 | 96 places of the central line with the Sun above 20 degrees, NASA, delta T of 71.7 s | place 0.84 km on average, 1.77 km at most; totality -0.09 s on average, -0.18 s at most |
+| Edges of the band and central line, 101 places each, NASA (`tools/limits.py`) | distance from the line 0.34 km on average, 0.82 km at most |
 | All 102 places | place 1.02 km on average, 8.6 km at most |
 | Contacts in six towns, with the Sun and the Moon of Horizons and its delta T of 68.954 s | 0.01 to 0.32 s, at the edge of the band in Malaga 0.55 s |
 

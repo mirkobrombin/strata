@@ -55,6 +55,13 @@ fn Globe(&p Paper, ball Ball, sun math.Vec3, land Tone, water Tone, lines f64) v
     item(&p, [ball.X * k - r, ball.Y * k - r, r * 2.0, r * 2.0], land, Tone { R = water.R G = water.G B = water.B A = lines }, [11.0, s.X, s.Y, s.Z], q)
 }
 
+/// Lets the shadow of the Moon fall on every globe from now on. Places are in km from the centre of the Earth, in the axes of the Earth, and
+/// the radii of the Sun and the Moon are in km too. A Moon without a radius takes the shadow away.
+fn Eclipse(&p Paper, sun math.Vec3, sunRadius f64, moon math.Vec3, moonRadius f64) void {
+    p.SunAt = [sun.X / 6378.137, sun.Y / 6378.137, sun.Z / 6378.137, sunRadius / 6378.137]
+    p.MoonAt = [moon.X / 6378.137, moon.Y / 6378.137, moon.Z / 6378.137, moonRadius / 6378.137]
+}
+
 /// Where a place on the ground is on the page. The ground is the ellipsoid WGS 84, `height` is in km.
 fn Pinned(ball Ball, north f64, east f64, height f64) Pin {
     const n = north * 0.017453292519943295

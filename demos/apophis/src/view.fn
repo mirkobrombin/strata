@@ -2,7 +2,6 @@ package strata.apophis
 
 import strata.science
 import science.math as math
-import std.text
 import strata.orbit
 import strata.web
 
@@ -90,7 +89,10 @@ extern c fn Work(at *void) f64 as apophis_work {
 /// Shows another time, in seconds since 1 January 2021.
 extern c fn Turn(at *void, time f64) void as apophis_time {
     // SAFETY: The page gives back what Start returned.
-    unsafe { (*pointerCast<*Show>(at)).time = time }
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        (*show).time = time
+    }
 }
 
 /// Puts the camera where it was at the start.
@@ -187,24 +189,12 @@ fn gap(show Show, time f64) f64 {
 
 /// Writes a file for the page: 0 the record of the calculation, 1 a table with a row for each minute from 12 to 15
 /// April 2029, 2 a chart of the distance, 3 a chart of the difference from JPL Horizons.
-/// `wide` is the width of a chart in pixels. A zero ends the text, and the page gives the block back to the C library.
+/// `wide` is the width of a chart in pixels.
 extern c fn Save(at *void, which i32, wide f64) *u8 as apophis_save {
-    // SAFETY: The page gives back what Start returned. The block has room for every byte and the zero.
+    // SAFETY: The page gives back what Start returned and frees the text.
     unsafe {
         const show = pointerCast<*Show>(at)
-        const words = file(*show, which, wide)
-        var size usize = 0
-        for i in 0..text.ByteLen(words) { size += one }
-        const block = pointerCast<*u8>(take(size + one))
-        var from u64 = 0
-        for i in sun..size {
-            const byte = text.ByteAt(words, from) else { break }
-            const small = u8.From(byte) else { break }
-            *(block + i) = small
-            from += 1
-        }
-        *(block + size) = 0
-        return block
+        return web.Give(file(*show, which, wide))
     }
 }
 

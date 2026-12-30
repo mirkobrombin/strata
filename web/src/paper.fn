@@ -46,6 +46,9 @@ struct Paper {
     FieldHow [4]f64
     HeightAt [4]f64
     HeightHow [4]f64
+    /// What Eclipse puts before the Sun: the places and the radii of the Sun and the Moon, in radii of the equator.
+    SunAt [4]f64
+    MoonAt [4]f64
 }
 
 /// A color from the six digits that a page uses, such as 0xf47a20.
@@ -340,6 +343,8 @@ fn Print(&t Stage, &p Paper) void {
         list(&t, cString("fieldHow"), p.FieldHow[0], p.FieldHow[1], p.FieldHow[2], p.FieldHow[3])
         list(&t, cString("heightAt"), p.HeightAt[0], p.HeightAt[1], p.HeightAt[2], p.HeightAt[3])
         list(&t, cString("heightHow"), p.HeightHow[0], p.HeightHow[1], p.HeightHow[2], p.HeightHow[3])
+        list(&t, cString("sunAt"), p.SunAt[0], p.SunAt[1], p.SunAt[2], p.SunAt[3])
+        list(&t, cString("moonAt"), p.MoonAt[0], p.MoonAt[1], p.MoonAt[2], p.MoonAt[3])
         list(&t, cString("pushP"), 1.0 / f64.From(p.W), 1.0 / f64.From(p.H), 0.0, 0.0)
         jsPaper(p.Items, math.Whole(Count(p.Count)), p.W, p.H)
     }

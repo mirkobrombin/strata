@@ -1,0 +1,27 @@
+package strata.web
+
+import std.text
+
+extern c fn newBlock(size usize) *void as malloc
+
+/// Copies a text for the page, with a zero at its end. The page reads it and gives the block back to the C library.
+fn Give(words String) *u8 {
+    const one usize = 1
+    var size usize = 0
+    for i in 0..text.ByteLen(words) { size += one }
+    // SAFETY: The block has room for every byte and the zero.
+    unsafe {
+        const block = pointerCast<*u8>(newBlock(size + one))
+        var from u64 = 0
+        var i usize = 0
+        while i < size {
+            const byte = text.ByteAt(words, from) else { break }
+            const small = u8.From(byte) else { break }
+            *(block + i) = small
+            from += 1
+            i += one
+        }
+        *(block + size) = 0
+        return block
+    }
+}
