@@ -11,6 +11,9 @@ struct Triple {
 
 fn plus(a Triple, b Triple) Triple { Triple { X = a.X + b.X Y = a.Y + b.Y Z = a.Z + b.Z } }
 
+/// The way from the second place to the first.
+fn Less(a Triple, b Triple) Triple { minus(a, b) }
+
 fn minus(a Triple, b Triple) Triple { Triple { X = a.X - b.X Y = a.Y - b.Y Z = a.Z - b.Z } }
 
 fn times(a Triple, k f64) Triple { Triple { X = a.X * k Y = a.Y * k Z = a.Z * k } }

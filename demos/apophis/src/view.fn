@@ -1,0 +1,194 @@
+package strata.apophis
+
+import std.array as array
+import science.math as math
+import strata.orbit
+import strata.web
+
+const day f64 = 86400.0
+
+/// 12 and 15 April 2029, in seconds since 1 January 2021.
+const firstSecond f64 = 261187200.0
+
+const lastSecond f64 = 261446400.0
+
+const exact f64 = 0.000000001
+
+const sun usize = 0
+
+const earth usize = 3
+
+const moon usize = 4
+
+const one usize = 1
+
+/// The radius of the orbit where satellites turn as fast as the Earth.
+const stationary f64 = 42164.0
+
+/// The flight of Apophis: what is calculated so far and what the picture shows of it.
+struct Show {
+    heavens orbit.Heavens
+    body orbit.Motion
+    flight orbit.Course
+    best orbit.Passing
+    // Places of JPL Horizons, seven numbers each.
+    known array.Array<f64>
+    lands array.Array<orbit.Triple>
+    time f64
+    turn f64
+    lift f64
+    // Half the height of the picture in km, and what it is on the way to.
+    span f64
+    goal f64
+    // 0 when the Sun is in the middle, 1 when it is the Earth.
+    near f64
+    close bool
+}
+
+extern c fn take(size usize) *void as malloc
+
+/// Starts on 1 January 2021 with the places of JPL. `known` holds rows of seven numbers from Horizons.
+extern c fn Start(known *const f64, rows i32) *void as apophis_start {
+    var points = array.New<f64>()
+    for i in sun..web.Place(f64.From(rows * 7)) {
+        // SAFETY: The page gives as many rows as it says.
+        unsafe { points.Push(*(known + i)) }
+    }
+    const triple = orbit.Triple { X = 0.0 Y = 0.0 Z = 0.0 }
+    const show = Show {
+        heavens = orbit.Begin(orbit.Usual(), orbit.Laws {}, exact, false)
+        body = orbit.NewBody(0.0, orbit.Apophis(), 3600.0, exact)
+        flight = orbit.NewCourse(one, false)
+        best = orbit.Passing { Time = 0.0 Distance = 1.0e300 Speed = 0.0 Place = triple Going = triple }
+        known = points
+        lands = land()
+        time = 0.0
+        turn = 0.6
+        lift = 0.75
+        span = 230000000.0
+        goal = 230000000.0
+        near = 0.0
+        close = false
+    }
+    // SAFETY: The place is as large as the value, and the page keeps it until it closes.
+    unsafe {
+        const at = pointerCast<*Show>(take(sizeOf<Show>()))
+        moveInto(at, $show)
+        return at
+    }
+}
+
+/// Calculates one step of the sky or of Apophis. Returns the seconds for which Apophis is known.
+extern c fn Work(at *void) f64 as apophis_work {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        work(&*show)
+        return (*show).body.Time
+    }
+}
+
+fn work(&show Show) void {
+    if show.body.Time == lastSecond return
+    // Apophis only makes steps through a sky that is known, and so they are the same as in one go.
+    const wanted = show.body.Time + show.body.Size
+    if show.heavens.Until < lastSecond && show.heavens.Until < wanted {
+        show.heavens.Extend(lastSecond)
+        return
+    }
+    var body = replace show.body with orbit.NewBody(0.0, orbit.Apophis(), 1.0, exact)
+    show.heavens.Fly(&body, orbit.AsMeasured(), lastSecond)
+    const found = show.heavens.Closest(body, earth)
+    show.flight.Add(body.Last)
+    show.time = body.Time
+    show.body = body
+    match found {
+        Some(passing): { if passing.Distance < show.best.Distance { show.best = passing } }
+        None: {}
+    }
+}
+
+/// Shows another time, in seconds since 1 January 2021.
+extern c fn Turn(at *void, time f64) void as apophis_time {
+    // SAFETY: The page gives back what Start returned.
+    unsafe { (*pointerCast<*Show>(at)).time = time }
+}
+
+/// Moves the camera: around, up, and closer when `by` is more than one. `earthly` puts the Earth in the middle.
+extern c fn Look(at *void, turn f64, lift f64, by f64, earthly bool) void as apophis_look {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        if earthly != (*show).close {
+            (*show).close = earthly
+            (*show).goal = 62000.0 if earthly else 230000000.0
+        }
+        (*show).turn = (*show).turn + turn
+        (*show).lift = limited((*show).lift + lift, -1.5, 1.5)
+        (*show).goal = limited((*show).goal / by, 9000.0, 900000000.0)
+    }
+}
+
+fn limited(value f64, low f64, high f64) f64 {
+    if value < low return low
+    if value > high return high
+    value
+}
+
+/// A number for the page: 0 time, 1 distance from the centre of the Earth, 2 speed past it, 3 distance from the place
+/// that JPL Horizons gives or -1 outside of its days, 4 and 5 the closest approach and its time, 6 and 7 how many steps
+/// the sky and Apophis took, 8 to 13 place and speed at the end.
+extern c fn Tell(at *void, which i32) f64 as apophis_tell {
+    // SAFETY: The page gives back what Start returned.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        return tell(*show, which)
+    }
+}
+
+fn tell(show Show, which i32) f64 {
+    if show.flight.Steps == 0 return 0.0
+    const time = show.time
+    match which {
+        0: time
+        1: orbit.Length(from(show, time))
+        2: orbit.Length(orbit.Less(show.flight.SpeedAt(sun, time), show.heavens.SpeedAt(earth, time)))
+        3: gap(show, time)
+        4: show.best.Distance
+        5: show.best.Time
+        6: web.Count(show.heavens.Paths.Steps)
+        7: web.Count(show.flight.Steps)
+        _: show.body.State()[web.Place(f64.From(which - 8))]
+    }
+}
+
+/// Apophis seen from the centre of the Earth.
+fn from(show Show, time f64) orbit.Triple { orbit.Less(show.flight.PlaceAt(sun, time), show.heavens.PlaceAt(earth, time)) }
+
+/// How far Apophis is from where JPL Horizons has it, in km. Between two rows of Horizons their places and speeds give
+/// a polynomial, which is right to less than a metre.
+fn gap(show Show, time f64) f64 {
+    if time < firstSecond || time > lastSecond return -1.0
+    const step = 300.0
+    const rows = web.Count(len(show.known) / 7)
+    const row = limited(floor((time - firstSecond) / step), 0.0, rows - 2.0)
+    const s = (time - firstSecond) / step - row
+    const first = web.Place(row) * 7 + one
+    const next = first + 7
+    const here = from(show, time)
+    const mine [3]f64 = [here.X, here.Y, here.Z]
+    var sum = 0.0
+    var axis usize = 0
+    while axis < 3 {
+        const a = show.known[first + axis]
+        const b = show.known[next + axis]
+        const u = show.known[first + axis + 3] * step
+        const v = show.known[next + axis + 3] * step
+        const place = a + s * (u + s * (3.0 * (b - a) - 2.0 * u - v + s * (2.0 * (a - b) + u + v)))
+        sum += (place - mine[axis]) * (place - mine[axis])
+        axis += one
+    }
+    math.Sqrt(sum)
+}
+
+extern c fn floor(value f64) f64 as floor
