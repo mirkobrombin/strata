@@ -69,6 +69,9 @@ fn draw(&paper web.Paper, wide f64, high f64, north f64, east f64, size f64) voi
     for i in 0..4 {
         const at = web.Place(f64.From(i))
         web.Way(&paper, ball, corners[at][0], corners[at][1], corners[at + 1][0], corners[at + 1][1], 1.5, web.Hex(ink, 1.0))
+        const from = web.Pinned(ball, corners[at][0], corners[at][1], 0.0)
+        const to = web.Pinned(ball, corners[at + 1][0], corners[at + 1][1], 0.0)
+        if from.Deep > 0.0 && to.Deep > 0.0 { web.Avoid(&paper, from.X, from.Y, to.X, to.Y) }
     }
     const places [3] [2]f64 = [[19.7, -155.1], [38.3, 141.5], [-33.0, -71.6]]
     const names [3]String = ["Hilo", "Ishinomaki", "Valparaiso"]

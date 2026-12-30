@@ -1,7 +1,7 @@
 """Compares the close approaches of many orbits with the list of JPL.
 
 Usage: tools/cloud.py CLOUD.csv CAD.json, where the first file is the output of `proof cloud 10000 2027` and the second the answer of
-https://ssd-api.jpl.nasa.gov/cad.api?des=99942&date-min=2021-01-01&date-max=2200-01-01&dist-max=0.5&fullname=true
+https://ssd-api.jpl.nasa.gov/cad.api?des=99942&date-min=2021-01-01&date-max=2100-01-01&dist-max=0.5&fullname=true
 Writes a table: day, orbits, middle, deviation, the range of 3 deviations (0.135 % to 99.865 % of the orbits), and what the list has."""
 import csv
 import json
