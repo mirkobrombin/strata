@@ -1,6 +1,6 @@
 package strata.orbit
 
-import std.array as array
+import strata.science
 import science.math as math
 
 // Steps are whole multiples of this part of a second, so that sums of times are exact.
@@ -34,9 +34,9 @@ struct Motion {
     /// Seconds of the next step. It is negative when time runs back.
     Size f64
     /// Three numbers for each body.
-    Place array.Array<f64>
+    Place science.Numbers
     /// Three numbers for each body.
-    Speed array.Array<f64>
+    Speed science.Numbers
     /// The last step, for places inside of it.
     Last Arc
     /// How many steps were made.
@@ -45,13 +45,13 @@ struct Motion {
     Calls i64
     exact f64
     rule Rule
-    placeRest array.Array<f64>
-    speedRest array.Array<f64>
-    parts array.Array<f64>
-    guess array.Array<f64>
-    at array.Array<f64>
-    going array.Array<f64>
-    pull array.Array<f64>
+    placeRest science.Numbers
+    speedRest science.Numbers
+    parts science.Numbers
+    guess science.Numbers
+    at science.Numbers
+    going science.Numbers
+    pull science.Numbers
 }
 
 // The numbers of the method.
@@ -74,14 +74,14 @@ struct Arc {
     /// Seconds.
     Size f64
     /// For each number of the place: place, speed, acceleration and seven powers.
-    Terms array.Array<f64>
+    Terms science.Numbers
 }
 
 /// Starts bodies at a place and a speed.
 fn NewMotion(places [f64], speeds [f64], size f64, exact f64) Motion {
     const count = len(places)
-    var place = array.New<f64>()
-    var speed = array.New<f64>()
+    var place = science.Zeros(0)
+    var speed = science.Zeros(0)
     for value in places { place.Push(value) }
     for value in speeds { speed.Push(value) }
     Motion {
@@ -89,18 +89,18 @@ fn NewMotion(places [f64], speeds [f64], size f64, exact f64) Motion {
         Size = size
         Place = place
         Speed = speed
-        Last = Arc { Time = 0.0 Size = 0.0 Terms = array.Filled<f64>(count * 10, 0.0) }
+        Last = Arc { Time = 0.0 Size = 0.0 Terms = science.Zeros(count * 10) }
         Steps = 0
         Calls = 0
         exact = exact
         rule = newRule()
-        placeRest = array.Filled<f64>(count, 0.0)
-        speedRest = array.Filled<f64>(count, 0.0)
-        parts = array.Filled<f64>(count * 7, 0.0)
-        guess = array.Filled<f64>(count * 7, 0.0)
-        at = array.Filled<f64>(count, 0.0)
-        going = array.Filled<f64>(count, 0.0)
-        pull = array.Filled<f64>(count, 0.0)
+        placeRest = science.Zeros(count)
+        speedRest = science.Zeros(count)
+        parts = science.Zeros(count * 7)
+        guess = science.Zeros(count * 7)
+        at = science.Zeros(count)
+        going = science.Zeros(count)
+        pull = science.Zeros(count)
     }
 }
 
@@ -119,7 +119,7 @@ methods Motion {
         if left == 0.0 return
         var step = left if size(self.Size) > size(left) else self.Size
         if self.Steps > 0 { self.foresee(step / self.Last.Size, count) }
-        var pull = replace self.pull with array.New<f64>()
+        var pull = replace self.pull with science.Zeros(0)
         force(self.Time, self.Place, self.Speed, &pull)
         self.pull = pull
         self.Calls += 1
@@ -146,7 +146,7 @@ methods Motion {
         const count = len(self.Place)
         var slopes [7]f64 = [0.0; 7]
         var before = 2.0
-        var pull = replace self.pull with array.New<f64>()
+        var pull = replace self.pull with science.Zeros(0)
         for turn in 0..12 {
             var moved = 0.0
             var most = 0.0

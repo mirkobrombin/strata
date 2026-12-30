@@ -9,7 +9,7 @@
   html, body { margin: 0; height: 100%; background: #0b0b0f; color: #c9c9d2; font: 15px/1.5 system-ui, sans-serif; overflow: hidden }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none }
   main { position: fixed; left: 20px; top: 16px; width: min(400px, calc(100vw - 40px)); pointer-events: none }
-  h1 { margin: 0 0 4px; font-size: 20px; line-height: 1.3; color: #f2f2f5 }
+  h1 { margin: 0 0 4px; font-size: 19px; line-height: 1.3; color: #f2f2f5 }
   p { margin: 0 0 12px }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; font-variant-numeric: tabular-nums }
   dt { color: #9a9aa6 } dd { margin: 0; color: #f2f2f5 }
@@ -17,12 +17,15 @@
   button { font: inherit; color: #f2f2f5; background: #22222a; border: 1px solid #3a3a45; border-radius: 6px; padding: 7px 13px; cursor: pointer }
   button:hover { background: #2e2e38 } :focus-visible { outline: 2px solid #f47a20; outline-offset: 2px }
   input { flex: 1 1 240px; min-width: 0; accent-color: #f47a20; height: 28px }
+  .key { margin: 12px 0 6px } .key i { display: inline-block; width: 11px; height: 11px; border: 1.5px solid #f2f2f5; border-radius: 50%; margin-right: 4px; vertical-align: -1px }
+  .files button { pointer-events: auto; font-size: 13px; padding: 4px 9px } button:disabled { opacity: .45; cursor: default }
+  details { pointer-events: auto; max-height: 40vh; overflow: auto } summary { cursor: pointer; color: #f2f2f5 } details p { margin: 6px 0 }
   @media (max-width: 640px) { body { font-size: 13px } h1 { font-size: 17px } main p { margin-bottom: 6px } }
 </style>
 <canvas id="picture" tabindex="0" aria-label="The way of Apophis past the Earth"></canvas>
 <main>
   <h1>Apophis passes the Earth on 13 April 2029</h1>
-  <p>NASA excludes an impact for at least 100 years. Your browser is calculating the flight from 1 January 2021 on.</p>
+  <p>NASA excludes an impact for at least 100 years. Your browser calculates the flight from 1 January 2021 on, with the pull of the Sun, the planets, the Moon and 16 asteroids.</p>
   <dl>
     <dt>Time</dt><dd id="time">&nbsp;</dd>
     <dt>Distance from the centre</dt><dd id="distance"></dd>
@@ -31,6 +34,15 @@
     <dt>Away from JPL Horizons</dt><dd id="gap"></dd>
     <dt>Closest approach</dt><dd id="best"></dd>
   </dl>
+  <p class="key"><i></i> Apophis every hour, from JPL Horizons</p>
+  <p class="files"><button id="record" disabled>Save the record</button> <button id="table" disabled>Save the table (CSV)</button></p>
+  <details>
+    <summary>What comes from JPL and what is calculated here</summary>
+    <p>From NASA/JPL: where every body was and how fast it moved on 1 January 2021, the masses, the shapes of the Earth, the Sun and the Moon, and the small push of sunlight on Apophis (orbit solution 220).</p>
+    <p>Calculated here: every movement after that day. The places that Horizons gives for 2029 are only drawn and compared. The calculation never reads them.</p>
+    <p>So the small difference shows that this calculation of the motion is right. It does not show that I found the orbit: the people at JPL did, from years of observations.</p>
+    <p>The closest distance is 12 m from the one of Horizons. It was 48 m before I added the shape and the tides of the Moon. I added them after I had seen that my Moon was 4.7 km off, with values from publications. Started from 2023 the difference is 153 m, from 2026 it is 39 m. JPL itself knows the distance to about 3 km.</p>
+  </details>
 </main>
 <footer>
   <button id="play">Pause</button><button id="where">Solar system</button>
@@ -41,7 +53,7 @@ import shaders from './shaders.js'
 import { browser } from './strata.js'
 
 const $ = id => document.getElementById(id), picture = $('picture'), FIRST = 261187200, LAST = 261446400
-let room, last = 0, time = 0, playing = true, earthly = false, done = false, turn = 0, lift = 0, closer = 1, began = performance.now()
+let room, spent = 0, last = 0, time = 0, playing = true, earthly = false, done = false, turn = 0, lift = 0, closer = 1, began = performance.now()
 const number = (value, digits) => value.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 /* The program counts in TDB, which is 69.184 seconds ahead of UTC. */
 const clock = seconds => new Date(Date.UTC(2021, 0, 1) + (seconds - 69.184) * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
@@ -63,10 +75,11 @@ try {
 function frame(now) {
   const seconds = Math.min(0.1, (now - last) / 1000); last = now
   if (!done) {
-    const until = performance.now() + 12
+    const from = performance.now(), until = from + Math.min(40, Math.max(14, seconds * 700))
     while (performance.now() < until && !done) { time = room.work(); done = time >= LAST }
+    spent += performance.now() - from
     if (time > FIRST - 40 * 86400) earthly = true
-    if (done) { time = FIRST + 6 * 3600; room.time(time); $('time').dataset.took = ((performance.now() - began) / 1000).toFixed(1) }
+    if (done) { time = FIRST + 6 * 3600; room.time(time); $('time').dataset.took = `${((performance.now() - began) / 1000).toFixed(1)} of which ${(spent / 1000).toFixed(1)} calculating`; $('record').disabled = $('table').disabled = false }
   } else if (playing) {
     /* Slower near the Earth: 3 hours each second far away and 20 minutes close to it. */
     time = Math.min(LAST, time + seconds * Math.min(10800, Math.max(1200, room.tell(1) / 25)))
@@ -79,7 +92,7 @@ function frame(now) {
   const far = room.tell(1), gap = room.tell(3)
   $('time').textContent = clock(time)
   $('distance').textContent = number(far, far < 1e6 ? 1 : 0) + ' km'
-  $('height').textContent = number(far - 6371, far < 1e6 ? 0 : 0) + ' km'
+  $('height').textContent = number(far - 6371, 0) + ' km'
   $('speed').textContent = number(room.tell(2), 3) + ' km/s'
   $('gap').textContent = gap < 0 ? 'only from 12 to 15 April 2029' : number(gap * 1000, 0) + ' m'
   $('best').textContent = done ? `${number(room.tell(4), 1)} km, ${clock(room.tell(5)).slice(11)}` : `calculating, ${Math.round(100 * time / LAST)}%`
@@ -92,6 +105,18 @@ function frame(now) {
 $('play').onclick = () => { playing = !playing; if (playing && time >= LAST) time = FIRST }
 $('where').onclick = () => { earthly = !earthly }
 $('slide').oninput = event => { if (!done) return; playing = false; time = Number(event.target.value); room.time(time) }
+function text(which) {
+  const from = room.save(which), bytes = new Uint8Array(room.memory.buffer, from), words = new TextDecoder().decode(bytes.slice(0, bytes.indexOf(0)))
+  room.free(from)
+  return words
+}
+function save(name, words) {
+  const link = Object.assign(document.createElement('a'), { download: name, href: URL.createObjectURL(new Blob([words], { type: 'text/plain' })) })
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+$('record').onclick = () => save('apophis-2029.record.txt', text(0))
+$('table').onclick = () => save('apophis-2029.csv', text(1))
+picture.saved = text
 const hands = new Map()
 picture.addEventListener('pointerdown', event => { picture.setPointerCapture(event.pointerId); hands.set(event.pointerId, [event.clientX, event.clientY]) })
 for (const end of ['pointerup', 'pointercancel']) picture.addEventListener(end, event => hands.delete(event.pointerId))

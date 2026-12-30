@@ -1,7 +1,8 @@
 package strata.apophis
 
-import std.array as array
+import strata.science
 import science.math as math
+import std.text
 import strata.orbit
 import strata.web
 
@@ -27,13 +28,11 @@ const stationary f64 = 42164.0
 
 /// The flight of Apophis: what is calculated so far and what the picture shows of it.
 struct Show {
-    heavens orbit.Heavens
-    body orbit.Motion
-    flight orbit.Course
-    best orbit.Passing
+    flight orbit.Flight
     // Places of JPL Horizons, seven numbers each.
-    known array.Array<f64>
-    lands array.Array<orbit.Triple>
+    known science.Numbers
+    // Three numbers for each place on land.
+    lands science.Numbers
     time f64
     turn f64
     lift f64
@@ -49,17 +48,13 @@ extern c fn take(size usize) *void as malloc
 
 /// Starts on 1 January 2021 with the places of JPL. `known` holds rows of seven numbers from Horizons.
 extern c fn Start(known *const f64, rows i32) *void as apophis_start {
-    var points = array.New<f64>()
+    var points = science.Zeros(0)
     for i in sun..web.Place(f64.From(rows * 7)) {
         // SAFETY: The page gives as many rows as it says.
         unsafe { points.Push(*(known + i)) }
     }
-    const triple = orbit.Triple { X = 0.0 Y = 0.0 Z = 0.0 }
     const show = Show {
-        heavens = orbit.Begin(orbit.Usual(), orbit.Laws {}, exact, false)
-        body = orbit.NewBody(0.0, orbit.Apophis(), 3600.0, exact)
-        flight = orbit.NewCourse(one, false)
-        best = orbit.Passing { Time = 0.0 Distance = 1.0e300 Speed = 0.0 Place = triple Going = triple }
+        flight = orbit.NewFlight(exact)
         known = points
         lands = land()
         time = 0.0
@@ -83,28 +78,9 @@ extern c fn Work(at *void) f64 as apophis_work {
     // SAFETY: The page gives back what Start returned.
     unsafe {
         const show = pointerCast<*Show>(at)
-        work(&*show)
-        return (*show).body.Time
-    }
-}
-
-fn work(&show Show) void {
-    if show.body.Time == lastSecond return
-    // Apophis only makes steps through a sky that is known, and so they are the same as in one go.
-    const wanted = show.body.Time + show.body.Size
-    if show.heavens.Until < lastSecond && show.heavens.Until < wanted {
-        show.heavens.Extend(lastSecond)
-        return
-    }
-    var body = replace show.body with orbit.NewBody(0.0, orbit.Apophis(), 1.0, exact)
-    show.heavens.Fly(&body, orbit.AsMeasured(), lastSecond)
-    const found = show.heavens.Closest(body, earth)
-    show.flight.Add(body.Last)
-    show.time = body.Time
-    show.body = body
-    match found {
-        Some(passing): { if passing.Distance < show.best.Distance { show.best = passing } }
-        None: {}
+        discard (*show).flight.Step(lastSecond)
+        (*show).time = (*show).flight.Body.Time
+        return (*show).time
     }
 }
 
@@ -147,23 +123,20 @@ extern c fn Tell(at *void, which i32) f64 as apophis_tell {
 }
 
 fn tell(show Show, which i32) f64 {
-    if show.flight.Steps == 0 return 0.0
+    if show.flight.Way.Steps == 0 return 0.0
     const time = show.time
     match which {
         0: time
-        1: orbit.Length(from(show, time))
-        2: orbit.Length(orbit.Less(show.flight.SpeedAt(sun, time), show.heavens.SpeedAt(earth, time)))
+        1: orbit.Length(show.flight.FromEarth(time))
+        2: orbit.Length(show.flight.PastEarth(time))
         3: gap(show, time)
-        4: show.best.Distance
-        5: show.best.Time
-        6: web.Count(show.heavens.Paths.Steps)
-        7: web.Count(show.flight.Steps)
-        _: show.body.State()[web.Place(f64.From(which - 8))]
+        4: show.flight.Best.Distance
+        5: show.flight.Best.Time
+        6: web.Count(show.flight.Sky.Paths.Steps)
+        7: web.Count(show.flight.Way.Steps)
+        _: show.flight.Body.State()[web.Place(f64.From(which - 8))]
     }
 }
-
-/// Apophis seen from the centre of the Earth.
-fn from(show Show, time f64) orbit.Triple { orbit.Less(show.flight.PlaceAt(sun, time), show.heavens.PlaceAt(earth, time)) }
 
 /// How far Apophis is from where JPL Horizons has it, in km. Between two rows of Horizons their places and speeds give
 /// a polynomial, which is right to less than a metre.
@@ -175,7 +148,7 @@ fn gap(show Show, time f64) f64 {
     const s = (time - firstSecond) / step - row
     const first = web.Place(row) * 7 + one
     const next = first + 7
-    const here = from(show, time)
+    const here = show.flight.FromEarth(time)
     const mine [3]f64 = [here.X, here.Y, here.Z]
     var sum = 0.0
     var axis usize = 0
@@ -189,6 +162,28 @@ fn gap(show Show, time f64) f64 {
         axis += one
     }
     math.Sqrt(sum)
+}
+
+/// Writes a file for the page: 0 the record of the calculation, 1 a table with a row for each minute from 12 to 15
+/// April 2029. A zero ends the text, and the page gives the block back to the C library.
+extern c fn Save(at *void, which i32) *u8 as apophis_save {
+    // SAFETY: The page gives back what Start returned. The block has room for every byte and the zero.
+    unsafe {
+        const show = pointerCast<*Show>(at)
+        const words = (*show).flight.Record().Text() if which == 0 else (*show).flight.Rows(firstSecond, 60.0, 4321).Text()
+        var size usize = 0
+        for i in 0..text.ByteLen(words) { size += one }
+        const block = pointerCast<*u8>(take(size + one))
+        var from u64 = 0
+        for i in sun..size {
+            const byte = text.ByteAt(words, from) else { break }
+            const small = u8.From(byte) else { break }
+            *(block + i) = small
+            from += 1
+        }
+        *(block + size) = 0
+        return block
+    }
 }
 
 extern c fn floor(value f64) f64 as floor

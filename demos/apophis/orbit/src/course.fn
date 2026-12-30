@@ -1,6 +1,6 @@
 package strata.orbit
 
-import std.array as array
+import strata.science
 
 /// Paths that were calculated: the steps of the bodies, one after the other, with the polynomials between them.
 struct Course {
@@ -8,10 +8,10 @@ struct Course {
     Steps usize
     across usize
     back bool
-    starts array.Array<f64>
-    sizes array.Array<f64>
+    starts science.Numbers
+    sizes science.Numbers
     // For each step ten rows of numbers, one for each term of the polynomials.
-    terms array.Array<f64>
+    terms science.Numbers
 }
 
 // Place, speed, acceleration and seven powers.
@@ -23,9 +23,9 @@ fn NewCourse(bodies usize, back bool) Course {
         Steps = 0
         across = bodies * 3
         back = back
-        starts = array.New<f64>()
-        sizes = array.New<f64>()
-        terms = array.New<f64>()
+        starts = science.Zeros(0)
+        sizes = science.Zeros(0)
+        terms = science.Zeros(0)
     }
 }
 
