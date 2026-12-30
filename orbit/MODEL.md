@@ -94,7 +94,8 @@ calculation from 1 January 2021 in a worker and compares its record and its numb
 | Apophis | 20.6 billion | 54b2fdd5 |
 | Eclipse of 2027 | 38.7 billion | fedf2ef0 |
 
-The fingerprints are equal in Chromium, Firefox and WebKit on Linux.
+The fingerprints are equal in Chromium, Firefox and WebKit on Linux. The version in a record is the one of the calculation and stays 0.6.0
+as long as the results are the same.
 
 ## 2012 TC4 and Florence, 2017
 

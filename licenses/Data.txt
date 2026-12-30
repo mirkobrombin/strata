@@ -1,0 +1,36 @@
+Data of strata.orbit and of the demos Apophis, Eclipse and Tsunami
+
+Positions, speeds and masses, in orbit/src/bodies.fn, demos/apophis/data and demos/apophis/page/horizons.csv
+    NASA/JPL Horizons, https://ssd.jpl.nasa.gov/horizons/, ephemeris DE441, retrieved on 30 December 2026.
+    Solar System Dynamics Group, Jet Propulsion Laboratory, California Institute of Technology.
+
+Orbit of Apophis, its covariance and the list of close approaches, in orbit/src/bodies.fn and demos/apophis/results
+    NASA/JPL Small-Body Database, https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html, orbit solution 220.
+
+Points of the chart and the comparisons of the eclipses, in demos/eclipse
+    Eclipse Predictions by Fred Espenak, NASA's GSFC, https://eclipse.gsfc.nasa.gov/
+    Reproduction is permitted with this acknowledgment.
+
+Turning of the Earth: delta T, in demos/eclipse
+    Measured values of the IERS, https://www.iers.org, and predictions of the United States Naval Observatory.
+
+Rupture of 11 March 2011, in demos/tsunami/data/fault.csv
+    U.S. Geological Survey, National Earthquake Information Center, finite fault of the event usp000hvnu, 17 October 2018. Public domain.
+
+Buoys and their records, in demos/tsunami/data/stations.csv and demos/tsunami/records
+    National Oceanic and Atmospheric Administration (2005): Deep-Ocean Assessment and Reporting of Tsunamis (DART).
+    NOAA National Centers for Environmental Information. https://doi.org/10.7289/V5F18WNS
+
+Sea floor, downloaded by demos/tsunami/tools/etopo.py
+    NOAA National Centers for Environmental Information, 2022: ETOPO 2022 15 Arc-Second Global Relief Model.
+    https://doi.org/10.25921/fd45-gt74
+
+Laboratory waves, in demos/tsunami/known/data
+    Benchmark problems of NOAA, Pacific Marine Environmental Laboratory, https://nctr.pmel.noaa.gov/benchmark/
+    Conical island: M. J. Briggs and others, 1995.
+
+Phase speeds, in demos/tsunami/data/speed4km.csv
+    O. Sandanbata, S. Watada, T.-C. Ho and K. Satake, Geophysical Journal International 226, 2021, table of the authors.
+
+Coasts, in web/globe/coast.png
+    Natural Earth 5.1.2, 1:50m, https://www.naturalearthdata.com, public domain.

@@ -34,6 +34,7 @@ browser, and the desktop version has one for driving games.
 | `strata.math` | `math` | Vectors, angles, matrices and views |
 | `strata.science` | `science` | Calculations with 64-bit numbers: units, exact sums, tables, charts, NetCDF files and records that another computer can check |
 | `strata.science.files` | `science/files` | Reading and writing whole files |
+| `strata.orbit` | `orbit` | Paths of the planets, the Moon and small bodies, with relativity, and the shadow of the Moon on the Earth |
 | `strata.catalog` | `catalog` | Records of asset files, each named after its content |
 
 ## Use
@@ -243,6 +244,12 @@ writes a record with the SHA-256 of its inputs and results. The [guide](science/
 [demos/tsunami](demos/tsunami) computes the tsunami of 11 March 2011 over the Pacific, on the desktop and in a browser, and compares it with
 the buoys of NOAA. [demos/globe](demos/globe) draws a globe with numbers over it.
 
+`strata.orbit` calculates the solar system from the positions of 1 January 2021. [demos/apophis](demos/apophis) is the pass of the asteroid Apophis on
+13 April 2029, and [demos/eclipse](demos/eclipse) the total solar eclipse of 2 August 2027 with its times for any place. The model, its accuracy and its limits
+are in [orbit/MODEL.md](orbit/MODEL.md).
+
+`tools/results llvm c` repeats both calculations and compares every digit with the results in this repository.
+
 ## Strata Studio
 
 ```sh
@@ -266,10 +273,11 @@ tools/game demos/nightrun
 
 ## Requirements
 
-Foundation 1.7.4 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
+Foundation 1.7.7 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
 `tools/windows demos/player build/play.exe` builds one for Windows. The scripts in `tools` also use Zig as C
 compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a browser with WebGL 2.
-`strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS.
+`strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS. `strata.science`,
+`strata.science.files` and `strata.orbit` need no graphics card.
 
 ## Current limits
 
@@ -284,4 +292,5 @@ compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a b
 ## License
 
 MIT OR Apache-2.0. The asset archive has its own sources and licenses, listed in
-[licenses/Materials.txt](licenses/Materials.txt). The car model is CC BY 4.0.
+[licenses/Materials.txt](licenses/Materials.txt). The car model is CC BY 4.0. The sources of the scientific data are in
+[licenses/Data.txt](licenses/Data.txt).
