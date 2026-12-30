@@ -67,4 +67,5 @@ for folder in $(find "$work" -name page -type d -not -path "$work/$game/*"); do
     find "$folder" -mindepth 1 -maxdepth 1 -not -name index.html -exec cp -r {} "$output" \;
 done
 cp -r "$root/$game"/page/* "$output"
+if grep -q "coast.png" "$output"/*.html; then cp "$root/web/globe/coast.png" "$output"; fi
 echo "built $output"

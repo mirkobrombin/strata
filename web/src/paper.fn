@@ -38,6 +38,9 @@ struct Paper {
     Letters [4096]Letter
     Known usize
     Seven [7]f32
+    /// The boxes that Label leaves free, in units: left, top, right, foot, and 1 when a label may cross it.
+    Taken [1600] [5]f64
+    Takes usize
 }
 
 /// A color from the six digits that a page uses, such as 0xf47a20.
@@ -51,6 +54,7 @@ fn Tinge(a Tone, b Tone, t f64) Tone { Tone { R = Mix(a.R, b.R, t) G = Mix(a.G, 
 /// Starts an empty sheet as large as the window, in pixels.
 fn Blank(&p Paper, w i32, h i32, scale f64) void {
     p.Count = 0
+    p.Takes = 0
     p.W = w
     p.H = h
     p.Scale = scale
@@ -100,6 +104,9 @@ fn Shade(&p Paper, x f64, y f64, wide f64, high f64, round f64, top Tone, foot T
     const r = round * p.Scale
     item(&p, box, top, foot, [0.0, r, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0])
 }
+
+/// A round spot. It moves smoothly, because it does not wait for whole pixels.
+fn Disc(&p Paper, x f64, y f64, radius f64, color Tone) void { Line(&p, x, y, x, y, radius * 2.0, color) }
 
 /// The line around a box.
 fn Frame(&p Paper, x f64, y f64, wide f64, high f64, round f64, line f64, color Tone) void {

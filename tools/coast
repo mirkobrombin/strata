@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Makes web/globe/coast.png: for every place of the Earth how far the nearest coast is.
+
+Usage: tools/coast LAND.geojson LAKES.geojson. The files are ne_50m_land and ne_50m_lakes of Natural Earth 5.1.2, which are in the
+public domain. The picture has 4096 columns from 180 degrees west and 2048 rows from the north pole. 128 is the coast, and every
+step is half a kilometre: more on land, less on water. The globe draws a sharp coast from it at any size."""
+import json
+import pathlib
+import sys
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import distance_transform_edt
+
+WIDE, HIGH, FINER = 4096, 2048, 4
+W, H = WIDE * FINER, HIGH * FINER
+Image.MAX_IMAGE_PIXELS = None
+mask = Image.new("L", (W, H), 0)
+draw = ImageDraw.Draw(mask)
+for path, inside in ((sys.argv[1], 1), (sys.argv[2], 0)):
+    for feature in json.load(open(path))["features"]:
+        shape = feature["geometry"]
+        for polygon in shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]:
+            for i, ring in enumerate(polygon):
+                draw.polygon([((x + 180) / 360 * W, (90 - y) / 180 * H) for x, y, *_ in ring], fill=inside if i == 0 else 1 - inside)
+land = np.asarray(mask, dtype=bool)
+step = 20003.93 / H
+reach = int(70 / step) + 2
+out = np.zeros((HIGH, WIDE), np.float32)
+band = 16 * FINER
+for top in range(0, H, band):
+    low, high = max(0, top - reach), min(H, top + band + reach)
+    side = 40075.02 / W * max(np.cos(np.radians(90 - (top + band / 2) / H * 180)), 0.002)
+    around = min(W // 2, int(70 / side) + 2)
+    part = np.concatenate([land[low:high, -around:], land[low:high], land[low:high, :around]], axis=1)
+    far = distance_transform_edt(part, sampling=(step, side)) - distance_transform_edt(~part, sampling=(step, side))
+    far = far[top - low:top - low + band, around:around + W]
+    far = np.clip(np.where(far > 0, far - step / 2, far + step / 2), -64, 64)
+    out[top // FINER:(top + band) // FINER] = far.reshape(band // FINER, FINER, WIDE, FINER).mean(axis=(1, 3))
+picture = np.clip(np.round(128 + out * 2), 0, 255).astype(np.uint8)
+target = pathlib.Path(__file__).resolve().parent.parent / "web/globe/coast.png"
+Image.fromarray(picture).save(target, optimize=True)
+print(target, target.stat().st_size, "bytes, land", round(float((land.mean(axis=1) * np.cos(np.radians(90 - (np.arange(H) + 0.5) / H * 180))).sum() / np.cos(np.radians(90 - (np.arange(H) + 0.5) / H * 180)).sum()), 4))
