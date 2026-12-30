@@ -1,49 +1,239 @@
 package strata.apophis
 
+import std.fs
+import std.parse
+import std.split
+import std.text
 import strata.orbit
 
-/// Prints the paths next to which a file of JPL Horizons can be laid.
-fn track(until f64, every f64) void {
-    const heavens = orbit.NewHeavens(until, 0.000000001)
-    const effects = orbit.AsMeasured()
-    var body = orbit.Apophis(3600.0 if until > 0.0 else -3600.0, 0.000000001)
-    print(f"steps ${heavens.Steps}")
+const day f64 = 86400.0
+
+/// The date from which all seconds are counted: 1 January 2021 as a Julian date.
+const zero f64 = 2459215.5
+
+const usual f64 = 0.000000001
+
+/// Two days after the closest approach of 2029.
+const after f64 = 261446400.0
+
+fn date(time f64) f64 { zero + time / day }
+
+/// A body on 1 January 2021 with the first step of an hour.
+fn apophis(exact f64) orbit.Motion { orbit.NewBody(0.0, orbit.Apophis(), 3600.0, exact) }
+
+/// Flies to April 2029 and returns the closest approach to the Earth.
+fn approach(heavens orbit.Heavens, effects orbit.Effects, &body orbit.Motion) orbit.Passing {
+    var best = orbit.Passing { Time = 0.0 Distance = 1.0e300 Speed = 0.0 Place = orbit.Triple {} Going = orbit.Triple {} }
+    while body.Time != after {
+        heavens.Fly(&body, effects, after)
+        match heavens.Closest(body, 3) {
+            Some(found): { if found.Distance < best.Distance { best = found } }
+            None: {}
+        }
+    }
+    best
+}
+
+/// One row for each day: seconds, then the places of Apophis, the Earth, the Sun and the Moon in km.
+fn days(count f64) void {
+    const until = day * count
+    const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, until, usual)
+    var body = orbit.NewBody(0.0, orbit.Apophis(), 3600.0 if until > 0.0 else -3600.0, usual)
+    const back = until < 0.0
     var next = 0.0
     while body.Time != until {
-        heavens.Fly(&body, effects, until)
-        const back = until < 0.0
+        heavens.Fly(&body, orbit.AsMeasured(), until)
         while next >= body.Time if back else next <= body.Time {
+            const at = body.PlaceAt(next)
             const earth = heavens.PlaceAt(3, next)
             const sun = heavens.PlaceAt(0, next)
             const moon = heavens.PlaceAt(4, next)
-            print(f"${next} ${body.Last.PlaceAt(0, next)} ${body.Last.PlaceAt(1, next)} ${body.Last.PlaceAt(2, next)} ${earth.X} ${earth.Y} ${earth.Z} ${sun.X} ${sun.Y} ${sun.Z} ${moon.X} ${moon.Y} ${moon.Z}")
-            next += -every if back else every
+            print(f"${next} ${at.X} ${at.Y} ${at.Z} ${earth.X} ${earth.Y} ${earth.Z} ${sun.X} ${sun.Y} ${sun.Z} ${moon.X} ${moon.Y} ${moon.Z}")
+            next += -day if back else day
         }
     }
-    print(f"steps of the asteroid ${body.Steps}")
 }
 
-/// Prints every closest approach to the Earth below 0.1 au up to a year.
+/// Every approach to the Earth below half an astronomical unit up to a year.
 fn passes(years f64) void {
-    const until = 86400.0 * 365.25 * years
-    const heavens = orbit.NewHeavens(until, 0.000000001)
-    var body = orbit.Apophis(3600.0, 0.000000001)
+    const until = day * 365.25 * years
+    const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, until, usual)
+    var body = apophis(usual)
+    print("date,seconds,km,km/s")
     while body.Time != until {
         heavens.Fly(&body, orbit.AsMeasured(), until)
         match heavens.Closest(body, 3) {
-            Some(found): {
-                if found.Distance < 14959787.07 { print(f"${2459215.5 + found.Time / 86400.0} ${found.Time} ${found.Distance} ${found.Speed} ${found.Place.X} ${found.Place.Y} ${found.Place.Z}") }
-            }
+            Some(found): { if found.Distance < 74798935.35 { print(f"${date(found.Time)},${found.Time},${found.Distance},${found.Speed}") } }
             None: {}
         }
     }
 }
 
-fn main(args [String]) i32 {
-    if len(args) > 0 && args[0] == "passes" {
-        passes(80.0)
-        return 0
+/// How one row of a table differs from the full calculation.
+fn row(name String, now orbit.Passing, full orbit.Passing) void {
+    const x = now.Place.X - full.Place.X
+    print(f"${name},${now.Distance - full.Distance},${now.Time - full.Time},${orbit.Length(orbit.Triple { X = x Y = now.Place.Y - full.Place.Y Z = now.Place.Z - full.Place.Z })}")
+}
+
+fn without(name String, heavens orbit.Heavens, effects orbit.Effects, full orbit.Passing) void {
+    var body = apophis(usual)
+    row(name, approach(heavens, effects, &body), full)
+}
+
+fn lighter(name String, heavens orbit.Heavens, first usize, last usize, full orbit.Passing) void {
+    var effects = orbit.AsMeasured()
+    for i in first..last + 1 { effects.Weights[i] = 0.0 }
+    without(name, heavens, effects, full)
+}
+
+/// Leaves out one effect after the other and prints how far the closest approach of 2029 moves.
+fn effects() void {
+    const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, after, usual)
+    var body = apophis(usual)
+    const full = approach(heavens, orbit.AsMeasured(), &body)
+    print(f"all,${full.Distance},${full.Time},0")
+    print("left out,km of the distance,seconds,km of the place")
+    var now = orbit.AsMeasured()
+    now.Relativity = false
+    without("relativity on Apophis", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.OnlySun = true
+    without("relativity of all bodies but the Sun", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.Along = 0.0
+    without("Yarkovsky", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.Outward = 0.0
+    without("pressure of light", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.EarthShape = false
+    without("J2 of the Earth", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.EarthFiner = true
+    without("(added) J3 and J4 of the Earth", heavens, now, full)
+    now = orbit.AsMeasured()
+    now.SunShape = false
+    without("J2 of the Sun", heavens, now, full)
+    lighter("Mercury", heavens, 1, 1, full)
+    lighter("Venus", heavens, 2, 2, full)
+    lighter("the Moon", heavens, 4, 4, full)
+    lighter("Mars", heavens, 5, 5, full)
+    lighter("Jupiter", heavens, 6, 6, full)
+    lighter("Saturn", heavens, 7, 7, full)
+    lighter("Uranus", heavens, 8, 8, full)
+    lighter("Neptune", heavens, 9, 9, full)
+    lighter("Pluto", heavens, 10, 10, full)
+    lighter("16 asteroids", heavens, 11, 26, full)
+    lighter("Ceres", heavens, 11, 11, full)
+    lighter("Vesta", heavens, 14, 14, full)
+    print("left out between the bodies of the sky,km of the distance,seconds,km of the place")
+    sky("relativity", orbit.Laws { Relativity = false }, full)
+    sky("J2 of the Sun", orbit.Laws { SunShape = false }, full)
+    sky("J2 of the Earth on the Moon", orbit.Laws { EarthShape = false }, full)
+    sky("shape of the Moon", orbit.Laws { MoonShape = false }, full)
+    sky("tide", orbit.Laws { Tide = false }, full)
+}
+
+fn sky(name String, laws orbit.Laws, full orbit.Passing) void {
+    const heavens = orbit.NewHeavens(orbit.Usual(), laws, after, usual)
+    without(name, heavens, orbit.AsMeasured(), full)
+}
+
+/// How much the size of the steps matters, and what is left after flying to 2029 and back.
+fn numerics() void {
+    const fine = 0.000000000001
+    const best = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, after, fine)
+    var body = apophis(fine)
+    const full = approach(best, orbit.AsMeasured(), &body)
+    print(f"finest,${full.Distance},${full.Time},steps ${best.Steps} ${body.Steps}")
+    print("exactness,steps of the sky,steps of Apophis,km of the distance,seconds,km of the place")
+    var exact = 0.00001
+    for turn in 0..7 {
+        const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, after, exact)
+        var small = apophis(exact)
+        const now = approach(heavens, orbit.AsMeasured(), &small)
+        row(f"${exact},${heavens.Steps},${small.Steps}", now, full)
+        exact = exact / 10.0
     }
-    track(86400.0 * 3040.0, 86400.0)
+    const start = orbit.Usual()
+    const there = orbit.NewHeavens(start, orbit.Laws {}, after, usual)
+    const middle = there.StateAt(after)
+    const back = orbit.NewHeavens(middle, orbit.Laws {}, 0.0, usual)
+    const home = back.StateAt(0.0)
+    print("body,km after flying there and back")
+    const names [5]String = ["Sun", "Mercury", "Venus", "Earth", "Moon"]
+    var at usize = 0
+    for name in names {
+        print(f"${name},${apart(home.Bodies, start.Bodies, at * 6)}")
+        at += 1
+    }
+    var one = apophis(usual)
+    discard approach(there, orbit.AsMeasured(), &one)
+    var two = orbit.NewBody(after, one.State(), -3600.0, usual)
+    while two.Time != 0.0 { back.Fly(&two, orbit.AsMeasured(), 0.0) }
+    print(f"Apophis in the same sky and back,${apart(two.State(), orbit.Apophis(), 0)}")
+}
+
+fn apart(a [f64], b [f64], from usize) f64 {
+    const one usize = 1
+    const two usize = 2
+    orbit.Length(orbit.Triple { X = a[from] - b[from] Y = a[from + one] - b[from + one] Z = a[from + two] - b[from + two] })
+}
+
+/// A start from a file of tools/states.py: seconds, the 27 bodies and Apophis.
+struct Begin {
+    Sky orbit.Start
+    Apophis [6]f64
+}
+
+fn read(path String) Option<Begin> {
+    const content = fs.ReadTextSync(path, 100000) else { return .None }
+    var bodies [162]f64 = [0.0; 162]
+    var small [6]f64 = [0.0; 6]
+    var time = 0.0
+    var count usize = 0
+    for line in split.Lines(content) {
+        const fields = split.Split(line, ",")
+        if len(fields) == 2 && fields[0] == "JD" {
+            const jd = parse.F64(fields[1]) else { return .None }
+            time = (jd - zero) * day
+        }
+        if len(fields) != 7 { continue }
+        const one usize = 1
+        for i in one..len(fields) {
+            const value = parse.F64(fields[i]) else { return .None }
+            if count < len(bodies) { bodies[count] = value } else { small[count - len(bodies)] = value }
+            count += 1
+        }
+    }
+    if count != 168 { return .None }
+    .Some(Begin { Sky = orbit.Start { Time = time Bodies = bodies } Apophis = small })
+}
+
+/// Flies to April 2029 from the places in a file.
+fn from(path String) i32 {
+    match read(path) {
+        Some(begin): {
+            const heavens = orbit.NewHeavens(begin.Sky, orbit.Laws {}, after, usual)
+            var body = orbit.NewBody(begin.Sky.Time, begin.Apophis, 3600.0, usual)
+            const found = approach(heavens, orbit.AsMeasured(), &body)
+            print(f"${path},${date(begin.Sky.Time)},${found.Distance},${found.Time},${found.Place.X},${found.Place.Y},${found.Place.Z}")
+            0
+        }
+        None: {
+            print(f"cannot read ${path}")
+            1
+        }
+    }
+}
+
+fn main(args [String]) i32 {
+    const what = text.Copy(args[0]) if len(args) > 0 else ""
+    if what == "days" { days(3040.0) }
+    if what == "before" { days(-366.0) }
+    if what == "passes" { passes(80.0) }
+    if what == "effects" { effects() }
+    if what == "numerics" { numerics() }
+    if what == "from" && len(args) > 1 { return from(args[1]) }
     0
 }

@@ -50,6 +50,8 @@ struct Effects {
     OnlySun bool = false
     /// The bulge of the Earth.
     EarthShape bool = true
+    /// The next two terms of the shape of the Earth. JPL leaves them out for Apophis.
+    EarthFiner bool = false
     /// The bulge of the Sun.
     SunShape bool = true
     /// Push away from the Sun at one astronomical unit, in au/day^2.
@@ -140,6 +142,34 @@ fn bulge(mass f64, flattening f64, radius f64, pole Triple, way Triple) Triple {
     plus(times(way, factor * (1.0 - 5.0 * high * high / square)), times(pole, factor * 2.0 * high))
 }
 
+// The next two terms, J3 and J4, of the shape of the Earth.
+fn finer(mass f64, pole Triple, way Triple) Triple {
+    const far = Length(way)
+    const out = times(way, 1.0 / far)
+    const s = Dot(out, pole)
+    const near = earthRadius / far
+    const pull = mass / (far * far)
+    const three = -pull * earthPear * near * near * near
+    const four = -pull * earthFourth * near * near * near * near
+    const first = plus(
+        times(pole, 7.5 * s * s - 1.5), times(out, -0.5 * (35.0 * s * s * s - 15.0 * s)))
+    const second = plus(times(pole, 17.5 * s * s * s - 7.5 * s),
+        times(out, -0.125 * (315.0 * s * s * s * s - 210.0 * s * s + 15.0)))
+    plus(times(first, three), times(second, four))
+}
+
+// The pull of the tide that the Moon raises on the Earth. The Earth turns faster than the Moon goes around, so
+// the tide runs ahead of the Moon and takes it along: the formula of Mignard (1979) with the values of Neron
+// de Surgy and Laskar (1997), a Love number of 0.305 and a delay of 638 s.
+fn tide(moon f64, time f64, way Triple, going Triple) Triple {
+    const square = Dot(way, way)
+    const spin = times(earthPole(time), 0.0000729211515)
+    const late = plus(times(way, 2.0 * Dot(way, going) / square), plus(Cross(way, spin), going))
+    const near = earthRadius * earthRadius / square
+    const factor = -3.0 * 0.305 * moon * earthRadius * near * near / (square * square)
+    times(plus(way, times(late, 638.0)), factor)
+}
+
 // The north pole of the Earth, which moves by 20 arc seconds each year (IAU 2006, without nutation).
 fn earthPole(time f64) Triple {
     // Centuries since the year 2000.
@@ -162,6 +192,9 @@ fn small(sky Sky, effects Effects, time f64, place Triple, speed Triple) Triple 
     if effects.EarthShape {
         sum = plus(sum, bulge(sky.Mass[theEarth] * effects.Weights[theEarth], earthFlattening, earthRadius, earthPole(time),
                 minus(place, sky.Place[theEarth])))
+    }
+    if effects.EarthFiner {
+        sum = plus(sum, finer(sky.Mass[theEarth], earthPole(time), minus(place, sky.Place[theEarth])))
     }
     const way = minus(place, sky.Place[theSun])
     if effects.SunShape { sum = plus(sum, bulge(sky.Mass[theSun], sunFlattening, sunRadius, sunPole(), way)) }

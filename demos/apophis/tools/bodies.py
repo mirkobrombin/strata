@@ -62,6 +62,7 @@ assert order == ["e", "q", "tp", "om", "w", "i"], order
 table("elements", "e, q (au), time of perihelion (JD), node, argument, inclination (degrees), A1, A2 (au/day^2).", [("Apophis", values)])
 table("spread", "How these eight vary together.", [(n, [float(x) for x in r]) for n, r in zip(cloud["labels"], cloud["data"])])
 for name, note, key in (("lightSpeed", "km/s", "CLIGHT"), ("unitLength", "The astronomical unit in km.", "AU"), ("earthFlattening", "J2 of the Earth.", "J2E"),
+                        ("earthPear", "J3 of the Earth.", "J3E"), ("earthFourth", "J4 of the Earth.", "J4E"),
                         ("earthRadius", "km", "RE"), ("moonFlattening", "J2 of the Moon.", "J2M"), ("moonLength", "C22 of the Moon: it is longer toward the Earth.", "C22M"),
                         ("moonRadius", "km", "AM"), ("sunFlattening", "J2 of the Sun.", "J2SUN"), ("sunRadius", "km", "ASUN")):
     out.extend([f"// {note}", f"const {name} f64 = {constants[key]!r}", ""])

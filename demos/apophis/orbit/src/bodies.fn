@@ -215,6 +215,12 @@ const unitLength f64 = 149597870.7
 // J2 of the Earth.
 const earthFlattening f64 = 0.00108262539
 
+// J3 of the Earth.
+const earthPear f64 = -2.53241e-06
+
+// J4 of the Earth.
+const earthFourth f64 = -1.619898e-06
+
 // km
 const earthRadius f64 = 6378.1366
 

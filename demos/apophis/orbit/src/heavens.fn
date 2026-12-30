@@ -10,6 +10,7 @@ struct Heavens {
     Until f64
     /// How many steps were made.
     Steps i64
+    back bool
     starts array.Array<f64>
     sizes array.Array<f64>
     // For each step: nine rows of numbers, one for each term of the polynomials.
@@ -21,8 +22,33 @@ const across usize = 81
 // Place, speed, acceleration and seven powers.
 const rows usize = 10
 
+/// Which effects act between the bodies of the sky.
+struct Laws {
+    /// The first terms of general relativity after Newton.
+    Relativity bool = true
+    /// The bulge of the Sun.
+    SunShape bool = true
+    /// The bulge of the Earth, which turns the path of the Moon.
+    EarthShape bool = true
+    /// The shape of the Moon.
+    MoonShape bool = true
+    /// The tide that the Moon raises on the Earth.
+    Tide bool = true
+}
+
+/// Where the 27 bodies are at one time: place and speed of each, from the barycentre, in km and km/s.
+struct Start {
+    /// Seconds since 1 January 2021.
+    Time f64
+    /// Six numbers for each body.
+    Bodies [162]f64
+}
+
+/// The places of JPL for 1 January 2021.
+fn Usual() Start { Start { Time = 0.0 Bodies = starts() } }
+
 // What pulls the bodies of the sky on each other.
-fn pullAll(time f64, places [f64], speeds [f64], &pulls [f64]) void {
+fn pullAll(laws Laws, time f64, places [f64], speeds [f64], &pulls [f64]) void {
     var sky = Sky {}
     for i in theSun..all { sky.Place[i] = Triple { X = places[i * 3] Y = places[i * 3 + 1] Z = places[i * 3 + 2] } }
     for i in theSun..heavy { sky.Speed[i] = Triple { X = speeds[i * 3] Y = speeds[i * 3 + 1] Z = speeds[i * 3 + 2] } }
@@ -31,23 +57,20 @@ fn pullAll(time f64, places [f64], speeds [f64], &pulls [f64]) void {
     for i in theSun..heavy { sky.Pull[i] = newton(sky, full, i, theSun, all, sky.Place[i]) }
     var sums [27]Triple = [Triple {}; 27]
     for i in theSun..heavy {
-        var more = einstein(sky, full, i, sky.Place[i], sky.Speed[i])
-        if i != theSun { more = plus(more, bulge(sky.Mass[theSun], sunFlattening, sunRadius, sunPole(), minus(sky.Place[i], sky.Place[theSun]))) }
-        sums[i] = more
+        if laws.Relativity { sums[i] = einstein(sky, full, i, sky.Place[i], sky.Speed[i]) }
+        if laws.SunShape && i != theSun {
+            const way = minus(sky.Place[i], sky.Place[theSun])
+            sums[i] = plus(sums[i], bulge(sky.Mass[theSun], sunFlattening, sunRadius, sunPole(), way))
+        }
     }
-    const lift = bulge(sky.Mass[theEarth], earthFlattening, earthRadius, earthPole(time), minus(sky.Place[theMoon], sky.Place[theEarth]))
-    // The Moon always turns the same side to the Earth, and so its own shape only pulls along the line between.
-    const line = minus(sky.Place[theEarth], sky.Place[theMoon])
-    const near = moonRadius / Length(line)
-    const shape = 3.0 * near * near * (0.5 * moonFlattening + 3.0 * moonLength)
-    const cube = Dot(line, line) * Length(line)
-    const pulled = plus(lift, times(line, shape * sky.Mass[theEarth] / cube))
-    sums[theMoon] = plus(sums[theMoon], pulled)
-    sums[theEarth] = minus(sums[theEarth], times(pulled, sky.Mass[theMoon] / sky.Mass[theEarth]))
+    const lift = near(sky, laws, time)
+    sums[theMoon] = plus(sums[theMoon], lift)
+    sums[theEarth] = minus(sums[theEarth], times(lift, sky.Mass[theMoon] / sky.Mass[theEarth]))
     for i in theSun..heavy { sums[i] = plus(sky.Pull[i], sums[i]) }
     for i in heavy..all {
         const speed = Triple { X = speeds[i * 3] Y = speeds[i * 3 + 1] Z = speeds[i * 3 + 2] }
-        sums[i] = plus(newton(sky, full, i, theSun, all, sky.Place[i]), schwarzschild(sky, sky.Place[i], speed))
+        sums[i] = newton(sky, full, i, theSun, all, sky.Place[i])
+        if laws.Relativity { sums[i] = plus(sums[i], schwarzschild(sky, sky.Place[i], speed)) }
     }
     for i in theSun..all {
         pulls[i * 3] = sums[i].X
@@ -56,23 +79,42 @@ fn pullAll(time f64, places [f64], speeds [f64], &pulls [f64]) void {
     }
 }
 
-/// Calculates the paths up to a time in seconds, which is negative for the past.
-fn NewHeavens(until f64, exact f64) Heavens {
+// What the shapes of the Earth and the Moon and the tide add to the pull of the Earth on the Moon.
+fn near(sky Sky, laws Laws, time f64) Triple {
+    const way = minus(sky.Place[theMoon], sky.Place[theEarth])
+    const mass = sky.Mass[theEarth]
+    var sum = Triple {}
+    if laws.EarthShape { sum = bulge(mass, earthFlattening, earthRadius, earthPole(time), way) }
+    if laws.MoonShape {
+        // The Moon always turns the same side to the Earth, and so its own shape only pulls along the line between.
+        const far = Length(way)
+        const small = moonRadius / far
+        const shape = 3.0 * small * small * (0.5 * moonFlattening + 3.0 * moonLength)
+        sum = plus(sum, times(way, -shape * mass / (far * far * far)))
+    }
+    if laws.Tide { sum = plus(sum, tide(sky.Mass[theMoon], time, way, minus(sky.Speed[theMoon], sky.Speed[theEarth]))) }
+    sum
+}
+
+/// Calculates the paths from a start to a time in seconds, which can lie before it.
+fn NewHeavens(start Start, laws Laws, until f64, exact f64) Heavens {
     var places [81]f64 = [0.0; 81]
     var speeds [81]f64 = [0.0; 81]
-    const starts = starts()
     for i in theSun..all {
         for axis in theSun..three {
-            places[i * 3 + axis] = starts[i * 6 + axis]
-            speeds[i * 3 + axis] = starts[i * 6 + 3 + axis]
+            places[i * 3 + axis] = start.Bodies[i * 6 + axis]
+            speeds[i * 3 + axis] = start.Bodies[i * 6 + 3 + axis]
         }
     }
-    var motion = NewMotion(places, speeds, 3600.0 if until > 0.0 else -3600.0, exact)
+    var motion = NewMotion(places, speeds, 3600.0 if until > start.Time else -3600.0, exact)
+    motion.Time = start.Time
     var begun = array.New<f64>()
     var sizes = array.New<f64>()
     var terms = array.New<f64>()
     while motion.Time != until {
-        motion.Step(until, pullAll)
+        motion.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(laws) {
+            pullAll(laws, time, places, speeds, &pulls)
+        })
         begun.Push(motion.Last.Time)
         sizes.Push(motion.Last.Size)
         // The weights of the integrals are put in here, so that a place later costs only one polynomial.
@@ -84,7 +126,7 @@ fn NewHeavens(until f64, exact f64) Heavens {
             }
         }
     }
-    Heavens { Until = until Steps = motion.Steps starts = begun sizes = sizes terms = terms }
+    Heavens { Until = until back = until < start.Time Steps = motion.Steps starts = begun sizes = sizes terms = terms }
 }
 
 methods Heavens {
@@ -92,11 +134,10 @@ methods Heavens {
     fn find(self, time f64) usize {
         var low = theSun
         var high = len(self.starts)
-        const back = self.Until < 0.0
         while high - low > 1 {
             const middle = (low + high) / 2
             const start = self.starts[middle]
-            const before = time > start if back else time < start
+            const before = time > start if self.back else time < start
             if before { high = middle } else { low = middle }
         }
         low
@@ -118,6 +159,18 @@ methods Heavens {
         const h = way / self.sizes[step]
         const row = step * across * 10 + body * 3
         Triple { X = self.speed(row, way, h) Y = self.speed(row + 1, way, h) Z = self.speed(row + 2, way, h) }
+    }
+
+    /// Where all 27 bodies are at a time, for a new start.
+    fn StateAt(self, time f64) Start {
+        var bodies [162]f64 = [0.0; 162]
+        for i in theSun..all {
+            const place = self.PlaceAt(i, time)
+            const speed = self.SpeedAt(i, time)
+            const six [6]f64 = [place.X, place.Y, place.Z, speed.X, speed.Y, speed.Z]
+            for k in theSun..len(six) { bodies[i * 6 + k] = six[k] }
+        }
+        Start { Time = time Bodies = bodies }
     }
 
     fn place(self, at usize, way f64, h f64) f64 {
@@ -178,16 +231,36 @@ methods Heavens {
     }
 }
 
-/// Apophis on 1 January 2021, as solution 220 of JPL has it.
-fn Apophis(size f64, exact f64) Motion {
-    const start = apophisStart()
-    const place [3]f64 = [start[0], start[1], start[2]]
-    const speed [3]f64 = [start[3], start[4], start[5]]
-    NewMotion(place, speed, size, exact)
+/// Apophis on 1 January 2021, as solution 220 of JPL has it: place in km and speed in km/s.
+fn Apophis() [6]f64 { apophisStart() }
+
+/// A small body at a time in seconds.
+fn NewBody(time f64, state [6]f64, size f64, exact f64) Motion {
+    const place [3]f64 = [state[0], state[1], state[2]]
+    const speed [3]f64 = [state[3], state[4], state[5]]
+    var body = NewMotion(place, speed, size, exact)
+    body.Time = time
+    body
 }
 
 /// The effects as solution 220 of JPL has them.
 fn AsMeasured() Effects {
     const elements = elements()
     Effects { Outward = elements[6] Along = elements[7] }
+}
+
+methods Motion {
+    /// Where the first body is at a time inside the last step.
+    fn PlaceAt(self, time f64) Triple {
+        const one usize = 1
+        const two usize = 2
+        Triple { X = self.Last.PlaceAt(theSun, time) Y = self.Last.PlaceAt(one, time) Z = self.Last.PlaceAt(two, time) }
+    }
+
+    /// Place and speed of the first body now.
+    fn State(self) [6]f64 {
+        const one usize = 1
+        const two usize = 2
+        [self.Place[theSun], self.Place[one], self.Place[two], self.Speed[theSun], self.Speed[one], self.Speed[two]]
+    }
 }
