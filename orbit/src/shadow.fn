@@ -36,9 +36,6 @@ struct Spot {
     East f64
 }
 
-/// Half the width of the Sun in km: 959.63 seconds of arc at one astronomical unit, as in the eclipse tables of NASA.
-const sunWide f64 = 695989.6
-
 /// Half the width of the Moon in km, 0.272281 of the Earth: the bottom of the valleys at its edge, as in those tables.
 const moonDeep f64 = 1736.645
 
@@ -55,6 +52,8 @@ const wideEarth f64 = 6378.137
 struct Shadow {
     Sky Heavens
     Late f64
+    /// Half the width of the Sun in seconds of arc, at one astronomical unit.
+    Sun f64 = 959.63
 }
 
 methods Shadow {
@@ -75,7 +74,7 @@ methods Shadow {
         const up = minus(Ground(standing, spot.North, spot.East, height + 1.0), at)
         Sight {
             Apart = math.Atan2(Length(Cross(star, moon)), Dot(star, moon))
-            Sun = math.Asin(sunWide / Length(star))
+            Sun = math.Asin(math.Sin(self.Sun * arcSecond) * unitLength / Length(star))
             Moon = math.Asin(moonDeep / Length(moon))
             Height = math.Asin(Dot(up, star) / Length(up) / Length(star)) / degree
         }

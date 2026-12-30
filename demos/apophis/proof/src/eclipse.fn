@@ -30,11 +30,11 @@ fn whole(value f64) f64 {
     near - 1.0 if near > value else near
 }
 
-/// The eclipse of 8 April 2024 or 2 August 2027. `late` is delta T.
-fn eclipse(year String, late f64) i32 {
+/// The eclipse of 8 April 2024 or 2 August 2027. `late` is delta T, `sun` half the width of the Sun in seconds of arc.
+fn eclipse(year String, late f64, sun f64) i32 {
     const first = year == "2024"
     const near = 103141080.0 if first else 207742032.0
-    const shadow = orbit.Shadow { Sky = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, near + day, usual) Late = late }
+    const shadow = orbit.Shadow { Sky = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, near + day, usual) Late = late Sun = sun }
     const greatest = shadow.Greatest(near)
     const spot = shadow.Centre(greatest) else { return 1 }
     const there = shadow.At(spot, 0.0, greatest)
@@ -76,4 +76,25 @@ fn eclipse(year String, late f64) i32 {
         print(f"${one.name},${clock(local.First)},${from},${clock(local.Middle)},${until},${clock(local.Last)},${local.Height},${local.Part},${local.Third - local.Second}")
     }
     0
+}
+
+/// The middle of the shadow every two minutes of UT1, with the height of the Sun, the width of the band and the time of
+/// totality.
+fn path(year String, late f64) void {
+    const near = 103141080.0 if year == "2024" else 207742032.0
+    const midnight = whole(near / day) * day + late
+    const shadow = orbit.Shadow { Sky = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, near + day, usual) Late = late }
+    print("ut1_minutes,north,east,sun_height,width_km,totality_s")
+    for turn in 0..720 {
+        const time = midnight + 120.0 * f64.From(turn)
+        if time > near - 10800.0 && time < near + 10800.0 {
+            match shadow.Centre(time) {
+                Some(centre): {
+                    const local = shadow.At(centre, 0.0, time)
+                    print(f"${2 * turn},${centre.North},${centre.East},${local.Height},${shadow.Width(time)},${local.Third - local.Second}")
+                }
+                None: {}
+            }
+        }
+    }
 }

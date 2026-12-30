@@ -82,7 +82,42 @@ Moon is taken as the centre of its disc, the movement of the pole over the groun
 
 ### 8 April 2024
 
-Start on 1 January 2021. Command: `proof eclipse 2024`. It gives the moment and place of the greatest eclipse, the duration and width
-there, the central line every ten minutes, and the times in Mazatlan, Dallas, Indianapolis, Cleveland, Montreal
-and New York. This section and
-the program are committed before the result, and the result before the comparison with the values of NASA.
+Start on 1 January 2021. Program in commit 4da6cf0, result in commit 9b6de03, NASA values fetched after both. Result:
+`results/eclipse-2024.csv` (`proof eclipse 2024`), central line every two minutes: `results/path-2024.csv` (`proof path 2024 69.2006`).
+
+| Greatest eclipse | Calculated | NASA (Espenak) |
+| --- | --- | --- |
+| Time | 18:18:29.3 TT | 18:18:29.0 TT |
+| Place, delta T of 70.6 s | 25.289 N, 104.141 W | 25.287 N, 104.138 W |
+| Totality | 267.98 s | 268.1 s |
+| Width | 197.5 km | 197.5 km |
+
+| Comparison | Difference |
+| --- | --- |
+| 90 places of the central line with the Sun above 20 degrees, NASA (`tools/eclipse.py`) | place 0.61 km on average, 1.41 km at most; totality -0.12 s on average, -0.20 s at most |
+| All 98 places | place 0.93 km on average, 23.3 km at most, where the Sun rises and the shadow is long; totality -0.45 s at most |
+| Contacts in six towns, with the Sun and the Moon of Horizons (`tools/contacts.py`) | 0.02 to 0.18 s, at the edge of the band in Montreal 0.33 s |
+
+NASA used the ephemerides VSOP87 and ELP2000-85. Horizons uses DE441. Contact times measured by observers were not found.
+
+A Sun of 959.95 seconds of arc, as recent measurements suggest, makes the greatest totality 1.6 s shorter.
+
+### 2 August 2027
+
+The same program, with delta T of 69.26 s (USNO prediction, error 0.41 s): `results/eclipse-2027.csv`, `results/path-2027.csv`.
+
+| Greatest eclipse | Calculated | NASA (Espenak) |
+| --- | --- | --- |
+| Time | 10:07:50.0 TT | 10:07:49.4 TT |
+| Totality | 382.5 s | 382.6 s |
+| Width | 257.6 km | 257.7 km |
+
+| Comparison | Difference |
+| --- | --- |
+| 96 places of the central line with the Sun above 20 degrees, NASA, delta T of 71.7 s | place 0.84 km on average, 1.77 km at most; totality -0.09 s on average, -0.18 s at most |
+| All 102 places | place 1.02 km on average, 8.6 km at most |
+| Contacts in six towns, with the Sun and the Moon of Horizons and its delta T of 68.954 s | 0.01 to 0.32 s, at the edge of the band in Malaga 0.55 s |
+
+Totality in Luxor: 380.5 s. In Cadiz: 174.5 s. A Sun of 959.95 seconds of arc makes it 1.6 s shorter in Luxor and 2.2 s in Cadiz.
+
+An error of 0.41 s in delta T moves the band by 0.17 km to the east or west.

@@ -193,3 +193,19 @@ test "the bulge of the Earth turns the plane of a satellite" {
     print(f"node after 200 turns: ${node} radians, first order of the theory ${known}")
     expect(size(node / known - 1.0) < 0.002)
 }
+
+test "the shadow of the Moon crosses the Earth on 8 April 2024" {
+    const near = 103141080.0
+    const shadow = Shadow { Sky = NewHeavens(Usual(), Laws {}, near + 86400.0, 0.000000001) Late = 70.6 }
+    const greatest = shadow.Greatest(near)
+    // NASA: 18:18:29.0 TT, 25 degrees 17.2 minutes north, 104 degrees 8.3 minutes west, 4 minutes and 28.1 seconds.
+    expect(size(greatest - 103141109.0) < 1.0)
+    const spot = shadow.Centre(greatest) else { panic("the shadow misses the Earth") }
+    expect(size(spot.North - 25.2867) < 0.01 && size(spot.East + 104.1383) < 0.01)
+    const local = shadow.At(spot, 0.0, greatest)
+    expect(size(local.Third - local.Second - 268.1) < 0.3)
+    // The centres of the Sun and the Moon meet there.
+    expect(shadow.See(spot, 0.0, greatest).Apart < 0.0000001)
+    const outside = shadow.At(Spot { North = 40.7128 East = -74.006 }, 0.0, greatest)
+    expect(outside.Second == 0.0 && outside.First > 0.0 && size(outside.Part - 0.9105) < 0.001)
+}
