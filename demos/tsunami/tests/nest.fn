@@ -1,0 +1,62 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+const metres f64 = 10000.0
+
+fn round(x f64, y f64) f64 { 2.0 * math.Exp(-(x * x + y * y) / (2.0 * 60000.0 * 60000.0)) }
+
+fn pond(columns usize, rows usize, width f64, step f64, west f64, south f64) Sea {
+    var sea = NewSea(columns, rows, 2, width, width, step)
+    for line in 0..rows + 4 {
+        for column in 0..sea.Wide {
+            const at = line * sea.Wide + column
+            sea.Floor[at] = -4000.0
+            sea.Level[at] = round(west + (science.Real(column) - 0.5) * width, south + (science.Real(line) - 1.5) * width)
+        }
+    }
+    sea
+}
+
+fn nothing() Rising {
+    Rising { FirstLine = 1 Lines = 0 FirstColumn = 1 Columns = 0 Slices = 0 Steps = 1 Shifts = science.Zeros(0) }
+}
+
+test "a wave leaves a finer grid without a loss of water and almost without an echo" {
+    // A pond of 200 by 200 cells with a grid five times as fine in the middle, where the wave starts.
+    const nest = Nest { Column = 75 Row = 75 Columns = 50 Rows = 50 Fine = 5 Turns = 5 }
+    const step = 30.0
+    var outer = pond(200, 200, metres, step, -1000000.0, -1000000.0)
+    outer.SetFaces(true, 0.0)
+    var inner = pond(250, 250, metres / 5.0, step / 5.0, -250000.0, -250000.0)
+    inner.Fed = true
+    inner.SetFaces(true, 0.0)
+    inner.give(&outer, nest)
+    var alone = pond(200, 200, metres, step, -1000000.0, -1000000.0)
+    alone.SetFaces(true, 0.0)
+    const before = outer.Volume()
+    const none = nothing()
+    // The wave needs 1260 seconds from the middle to the line between the grids, and after 3600 it is well outside.
+    for turn in 0..120 {
+        AdvanceBoth(&outer, &inner, nest, none, none)
+        alone.AdvanceAll()
+    }
+    var most = 0.0
+    var worst = 0.0
+    var echo = 0.0
+    for row in 0..alone.Rows {
+        for column in 0..alone.Columns {
+            const at = alone.At(column, row)
+            const level = alone.Level[at]
+            const difference = math.Hypot(outer.Level[at] - level, 0.0)
+            if level > most { most = level }
+            if difference > worst { worst = difference }
+            if column > 85 && column < 115 && row > 85 && row < 115 && difference > echo { echo = difference }
+        }
+    }
+    print(f"crest ${science.FixedText(most, 4)}, largest difference ${science.FixedText(worst, 4)}, in the middle ${science.FixedText(echo, 5)}, water ${science.ShortestText(outer.Volume() / before - 1.0)}")
+    expect(worst < most * 0.1)
+    expect(echo < most * 0.01)
+    expect(math.Hypot(outer.Volume() / before - 1.0, 0.0) < 1.0e-12)
+}

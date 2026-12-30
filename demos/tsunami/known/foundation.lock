@@ -1,9 +1,9 @@
 format foundation.lock/v1
 root tsunami.known 0.6.0
 target linux
-package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb path ../../../../science/math
-package strata.science 0.6.0 sha256:58b320d4fa4c5997d7b1432ab04aaebb654bd2e756b5b5dce3289355fbb8e78d path ../../../science
-package strata.tsunami 0.6.0 sha256:1c5c2c1a0973fccb17c763bde4d3bc91d8c8ba70d8a910375425e7a9ebb05865 path ..
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+package strata.science 0.6.0 sha256:72bb203d0bf5de65b20f6d37781204ea1ddba5aefdb3f290a6b03fa7c37d2bab path ../../../science
+package strata.tsunami 0.6.0 sha256:24409722947b0b71032f8431de0a160b234c705855a2054139dd1a40f05d593f path ..
 edge strata.science science.math
 edge strata.tsunami science.math
 edge strata.tsunami strata.science

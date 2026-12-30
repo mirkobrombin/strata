@@ -1,6 +1,7 @@
 package tsunami.run
 
 import std.fs
+import std.text
 import std.time
 import strata.science
 import strata.tsunami
@@ -31,29 +32,42 @@ fn seconds(since time.MonotonicInstant) f64 {
 }
 
 // Computes the tsunami of 11 March 2011 over the Pacific and writes the level at each buoy, one row for each minute.
-// Arguments: the file of heights, the folder with the other data, arc-minutes of a cell, hours, whether slopes that move
-// sideways count (1 or 0), the output.
+// Arguments: the heights of the Earth, those near the source, the folder with the other data, arc-minutes of a cell, hours, the
+// additions (none, flood, near, or flood+near), the output.
 fn main(args [String]) i32 {
-    if len(args) != 6 {
-        print("use: run HEIGHTS DATA MINUTES HOURS SLOPES OUTPUT")
+    if len(args) != 7 {
+        print("use: run HEIGHTS NEAR DATA MINUTES HOURS ADDITIONS OUTPUT")
         return 2
     }
     const bytes = fs.ReadArraySync(args[0], 40000000) else { panic("cannot read the heights") }
-    const stations = load(f"${args[1]}/stations.csv")
-    const rupture = tsunami.NewRupture(load(f"${args[1]}/fault.csv")) else { panic("the rupture has no such columns") }
-    const region = tsunami.Pacific(number(args[2]))
-    const minutes = number(args[3]) * 60
+    const stations = load(f"${args[2]}/stations.csv")
+    const rupture = tsunami.NewRupture(load(f"${args[2]}/fault.csv")) else { panic("the rupture has no such columns") }
+    const region = tsunami.Pacific(number(args[3]))
+    const minutes = number(args[4]) * 60
+    const floods = text.Contains(args[5], "flood")
+    const nested = text.Contains(args[5], "near")
     const relief = tsunami.WholeRelief()
     const step = tsunami.StepFor(region, relief, bytes)
-    var sea = tsunami.NewOcean(region, relief, bytes, step, 0.025, 0, region.Rows, 2)
+    var sea = tsunami.NewOcean(region, relief, bytes, step, 0.025, floods, 0, region.Rows, 2)
     var clock = time.MonotonicNow()
-    const rising = tsunami.Raise(sea, region, 0, rupture, args[4] == "1")
-    print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step, rupture in ${rising.Steps} steps, ${science.FixedText(seconds(clock), 1)} s for the ground")
+    const rising = tsunami.Raise(sea, region, 0, rupture, true)
+    print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step, rupture in ${rising.Slices} slices, ${science.FixedText(seconds(clock), 1)} s for the ground")
+    const inside = tsunami.Around(region, rupture, 5)
+    const close = tsunami.CloseRelief(inside)
+    const closeBytes = fs.ReadArraySync(args[1], 40000000) else { panic("cannot read the heights near the source") }
+    if len(closeBytes) != close.Columns * close.Rows * 2 { panic("the heights near the source are of another region") }
+    const nest = tsunami.NewNest(region, inside, tsunami.TurnsFor(inside, close, closeBytes, step))
+    clock = time.MonotonicNow()
+    var inner = tsunami.NewOcean(inside if nested else small(inside), close, closeBytes, step / science.Real(nest.Turns), 0.025, floods, 0, inside.Rows if nested else 1, 2)
+    inner.OpenSides = false
+    inner.OpenEnds = false
+    inner.Fed = true
+    const risingInside = tsunami.Raise(inner, inside if nested else small(inside), 0, rupture, true)
+    if nested { print(f"near the source ${inside.Columns} by ${inside.Rows} cells, ${nest.Turns} steps in one, ${science.FixedText(seconds(clock), 1)} s for the ground") }
     var names = "minute"
     for row in 0..stations.Rows { names = names + "," + science.FixedText(stations.At(0, row), 0) }
     var table = science.NewTable(names, minutes + 1)
     clock = time.MonotonicNow()
-
     var turns = 0
     var passed = 0.0
     while passed < 60.0 - step * 0.5 {
@@ -62,12 +76,17 @@ fn main(args [String]) i32 {
     }
     for minute in 0..minutes {
         for turn in 0..turns {
-            sea.Shake(rising)
-            sea.AdvanceAll()
+            if nested { tsunami.AdvanceBoth(&sea, &inner, nest, rising, risingInside) } else {
+                sea.Shake(rising)
+                sea.AdvanceAll()
+            }
         }
         table.Set(0, minute + 1, science.Real(minute + 1))
         for row in 0..stations.Rows {
-            table.Set(row + 1, minute + 1, sea.LevelAt(region, 0, stations.At(1, row), stations.At(2, row)))
+            const latitude = stations.At(1, row)
+            const longitude = stations.At(2, row)
+            const fine = nested && tsunami.Inside(inside, latitude, longitude)
+            table.Set(row + 1, minute + 1, inner.LevelAt(inside, 0, latitude, longitude) if fine else sea.LevelAt(region, 0, latitude, longitude))
         }
     }
     const took = seconds(clock)
@@ -75,11 +94,16 @@ fn main(args [String]) i32 {
     var print1 = science.NewFingerprint()
     print1.AddNumbers(table.Numbers)
     print(f"levels at the buoys sha256:${print1.Text()}, volume ${science.ShortestText(sea.Volume() / 1.0e9)} km3")
-    save(args[5], table.Text())
+    save(args[6], table.Text())
     0
 }
 
 fn whole(value i64) usize {
     const result = usize.From(value) else { return 0 }
     result
+}
+
+// The south-west corner alone, for runs without a finer grid.
+fn small(region tsunami.Region) tsunami.Region {
+    tsunami.Region { West = region.West South = region.South Size = region.Size Columns = 5 Rows = 5 }
 }

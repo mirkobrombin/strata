@@ -27,7 +27,9 @@ The levels and the comparison are in `results/first`. The median error of the fi
 
 I run each one alone on top of the first result, and then all together. The last model has all of them.
 
-1. Flooding. A cell of land gets wet when the water next to it is higher, and it can dry again.
+1. Flooding. A cell of land gets wet when the water next to it is higher, and it can dry again. The drag of the ground then follows the depth of
+   the moment where the water is less than 100 metres deep. Without flooding it keeps the depth at rest, and at least 10 metres. The
+   land moves with the rupture too.
 2. A finer grid near the source: cells of a fifth of the size, in the box around the centers of the rectangles of the rupture, 6 degrees larger on
    each side. The two grids exchange water in both directions at each step.
 3. A finer ocean: 5 arc-minutes instead of 10, and 1 near the source.
@@ -36,6 +38,15 @@ I run each one alone on top of the first result, and then all together. The last
    Research 119, 4287 to 4310, 2014. I check the speeds against their published curve first. I show each buoy with and without this correction.
 
 The Manning number stays 0.025. It is the usual value for the sea floor in this kind of model, and I do not try others.
+
+The first result counted the move of the ground up to longitude 156 east. All later runs use a rule that fits any rupture: the box around the
+centers of the rectangles, 8 degrees larger on each side. I repeat the first run with it, and the additions are compared with that one.
+
+## The laboratory cases
+
+`known` compares the solver with a solitary wave on a beach and with one around a conical island, from the benchmarks of NOAA. The beach has a
+known solution without friction. For the island the Manning number is 0.01, that of smooth concrete. My first run of the island had no
+friction, and the root mean square error of the runup was 39, 19 and 10 percent for the three wave heights with cells of 2.5 cm.
 
 ## The rupture
 

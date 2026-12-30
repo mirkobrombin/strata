@@ -37,6 +37,15 @@ struct Sea {
     /// Whether the first and the last row lie on the sides of the grid, and not next to other rows.
     AtSouth bool
     AtNorth bool
+    /// Whether the water that crosses the four sides comes from `Feeds`, as in a finer grid inside another one.
+    Fed bool
+    /// The Manning number of the ground.
+    Manning f64
+    /// Whether water can climb the land.
+    Floods bool
+    /// Whether the drag follows the depth of the moment where the water is less than 100 metres deep. SetFaces turns it on together
+    /// with flooding.
+    Shoals bool
     /// Steps done.
     Turn i64
     /// The height of the surface over the sea at rest, in metres.
@@ -76,6 +85,11 @@ struct Sea {
     /// For every row: gravity in metres per second squared, in the middle and at the north face.
     PullMiddle science.Numbers
     PullSide science.Numbers
+    /// Square metres per second that come in over the west and east side for every line, and over the south and north side for every column.
+    FeedWest science.Numbers
+    FeedEast science.Numbers
+    FeedSouth science.Numbers
+    FeedNorth science.Numbers
 }
 
 /// Makes a sea with ground at height zero, square metres for cells and no rotation. The caller sets the rest.
@@ -94,6 +108,10 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         OpenEnds = false
         AtSouth = true
         AtNorth = true
+        Fed = false
+        Manning = 0.0
+        Floods = false
+        Shoals = false
         Turn = 0
         Level = science.Zeros(size)
         Floor = science.Zeros(size)
@@ -118,6 +136,10 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         ByRise = science.Zeros(lines)
         PullMiddle = science.Zeros(lines)
         PullSide = science.Zeros(lines)
+        FeedWest = science.Zeros(lines)
+        FeedEast = science.Zeros(lines)
+        FeedSouth = science.Zeros(wide)
+        FeedNorth = science.Zeros(wide)
     }
     for line in 0..lines {
         sea.ByWidth[line] = 1.0 / width
@@ -162,9 +184,12 @@ methods Sea {
     }
 
     /// Sets the faces from the ground. With `coast` the water stops where the ground is above sea level. Otherwise it can
-    /// climb, and a face is as high as the higher of its two cells. `manning` tells how rough the ground is.
+    /// climb, and a face is as high as the higher of its two cells. In open sea a face has the mean of the two. `manning` tells how rough the ground is.
     fn SetFaces(&self, coast bool, manning f64) void {
         const lines = self.Rows + self.Margin * 2
+        self.Manning = manning
+        self.Floods = !coast
+        self.Shoals = !coast && manning > 0.0
         for line in 0..lines {
             for column in 0..self.Wide {
                 const at = line * self.Wide + column
@@ -178,12 +203,12 @@ methods Sea {
                 self.DragEast[at] = self.Step * self.PullMiddle[line] * drag(east, manning)
                 self.DragNorth[at] = self.Step * self.PullSide[line] * drag(north, manning)
             }
-            if !self.Round && !self.OpenSides {
+            if !self.Round && !self.OpenSides && !self.Fed {
                 self.SillEast[line * self.Wide] = Wall
                 self.SillEast[line * self.Wide + self.Columns] = Wall
             }
         }
-        if !self.OpenEnds {
+        if !self.OpenEnds && !self.Fed {
             for column in 0..self.Wide {
                 if self.AtSouth { self.SillNorth[(self.Margin - 1) * self.Wide + column] = Wall }
                 if self.AtNorth { self.SillNorth[(self.Margin + self.Rows - 1) * self.Wide + column] = Wall }
@@ -195,6 +220,8 @@ methods Sea {
 fn larger(a f64, b f64) f64 { a if a > b else b }
 
 fn sill(a f64, b f64, coast bool) f64 {
+    // No tsunami falls this low, so these cells never dry.
+    if a < -50.0 && b < -50.0 return (a + b) * 0.5
     if !coast return larger(a, b)
     if a >= 0.0 || b >= 0.0 return Wall
     (a + b) * 0.5
