@@ -1,0 +1,209 @@
+package strata.science
+
+import std.text
+
+/// Bytes in one block of memory that grows as needed. It works like an array: index it, take its length, lend it to a `[u8]` parameter.
+@sequence(Items, Count)
+struct Bytes {
+    Items *u8
+    Count usize
+    room usize
+
+    /// Adds a byte at the end.
+    fn Push(&self, value u8) void {
+        if self.Count == self.room {
+            // SAFETY: Every byte moves into the new block before the old one goes back.
+            unsafe {
+                const room = self.room * 2 + 64
+                const block = allocate(room)
+                if isNull(block) { panic("no memory for a list of bytes") }
+                const items = pointerCast<*u8>(block)
+                for i in 0..self.Count { *(items + i) = *(self.Items + i) }
+                release(pointerCast<*void>(self.Items))
+                self.Items = items
+                self.room = room
+            }
+        }
+        // SAFETY: The block has room past the last byte.
+        unsafe { *(self.Items + self.Count) = value }
+        self.Count += 1
+    }
+
+    fn drop(&self) void {
+        // SAFETY: The block came from allocate and nobody else owns it.
+        unsafe { release(pointerCast<*void>(self.Items)) }
+    }
+}
+
+/// Makes an empty list of bytes.
+fn NewBytes() Bytes {
+    // SAFETY: The size is not zero, and a missing block ends the program.
+    unsafe {
+        const block = allocate(64)
+        if isNull(block) { panic("no memory for a list of bytes") }
+        return Bytes { Items = pointerCast<*u8>(block) Count = 0 room = 64 }
+    }
+}
+
+/// A file in the classic format of NetCDF with 64-bit offsets. Programs that read NetCDF-3 or NetCDF-4 open it. The names of the attributes follow the CF
+/// conventions, version 1.8. Numbers are stored as f64, and a NaN is a missing value.
+struct NetCdf {
+    dimensions Bytes
+    dimensionCount u32
+    notes Bytes
+    noteCount u32
+    variables Bytes
+    variableCount u32
+    data Bytes
+    // Where the offsets of the variables lie in `variables`.
+    offsets Bytes
+    sizes Numbers
+
+    /// Adds a dimension and the variable with its coordinates, and returns its number. Units of an axis are for example `degrees_north`, `degrees_east`, `m`
+    /// or `seconds since 2011-03-11 05:46:24`.
+    fn Axis(&self, name String, units String, meaning String, values [f64]) usize {
+        const at = len(self.sizes)
+        putText(&self.dimensions, name)
+        put32(&self.dimensions, u32Of(len(values)))
+        self.dimensionCount += 1
+        self.sizes.Push(Real(len(values)))
+        self.add(name, units, meaning, [at], values, true)
+        at
+    }
+
+    /// Adds a variable over the axes with these numbers. The last axis runs fastest.
+    fn Variable(&self, name String, units String, meaning String, axes [usize], values [f64]) void {
+        self.add(name, units, meaning, axes, values, false)
+    }
+
+    fn add(&self, name String, units String, meaning String, axes [usize], values [f64], axis bool) void {
+        var size = 1.0
+        for which in axes { size = size * self.sizes[which] }
+        if size != Real(len(values)) { panic("a variable of a NetCDF file has another size than its axes") }
+        putText(&self.variables, name)
+        put32(&self.variables, u32Of(len(axes)))
+        for which in axes { put32(&self.variables, u32Of(which)) }
+        // The attributes: 12 announces a list of them, 2 is text and 6 is f64.
+        put32(&self.variables, 12)
+        put32(&self.variables, 2 if axis else 3)
+        putNote(&self.variables, "units", units)
+        putNote(&self.variables, "long_name", meaning)
+        // An axis has no missing values.
+        if !axis {
+            putText(&self.variables, "_FillValue")
+            put32(&self.variables, 6)
+            put32(&self.variables, 1)
+            put64(&self.variables, 0x7FF8000000000000)
+        }
+        put32(&self.variables, 6)
+        put32(&self.variables, u32Of(len(values) * 8))
+        const here = u64.From(len(self.variables))
+        put64(&self.offsets, here)
+        const first = u64.From(len(self.data))
+        put64(&self.variables, first)
+        self.variableCount += 1
+        for value in values { put64(&self.data, Bits(value) if value == value else 0x7FF8000000000000) }
+    }
+
+    /// Adds an attribute of the whole file, such as `source`, `references` or `history`.
+    fn Note(&self, name String, words String) void {
+        putNote(&self.notes, name, words)
+        self.noteCount += 1
+    }
+
+    /// The whole file.
+    fn Bytes(self) Bytes {
+        var out = NewBytes()
+        const magic [4]u8 = [67, 68, 70, 2]
+        for byte in magic { out.Push(byte) }
+        put32(&out, 0)
+        putList(&out, 10, self.dimensionCount, self.dimensions)
+        putList(&out, 12, self.noteCount, self.notes)
+        const start = u64.From(len(out) + 8 + len(self.variables))
+        const before = len(out) + 8
+        putList(&out, 11, self.variableCount, self.variables)
+        for which in 0..len(self.offsets) / 8 {
+            // Until now an offset counted from the first number.
+            const at = before + place(get64(self.offsets, which * 8))
+            const offset = get64(out, at) + start
+            for i in 0..word { out[at + i] = low(offset >> shift(word - 1 - i)) }
+        }
+        for i in 0..len(self.data) { out.Push(self.data[i]) }
+        out
+    }
+}
+
+const word usize = 8
+
+/// Makes a file without variables.
+fn NewNetCdf(title String) NetCdf {
+    var file = NetCdf {
+        dimensions = NewBytes()
+        dimensionCount = 0
+        notes = NewBytes()
+        noteCount = 0
+        variables = NewBytes()
+        variableCount = 0
+        data = NewBytes()
+        offsets = NewBytes()
+        sizes = Zeros(0)
+    }
+    file.Note("Conventions", "CF-1.8")
+    file.Note("title", title)
+    file
+}
+
+fn put32(&out Bytes, value u32) void {
+    const four usize = 4
+    for i in 0..four { out.Push(low(u64.From(value) >> shift(four - 1 - i))) }
+}
+
+fn put64(&out Bytes, value u64) void {
+    for i in 0..word { out.Push(low(value >> shift(word - 1 - i))) }
+}
+
+// A text has its length before it and zeros after it, up to a multiple of four bytes.
+fn putText(&out Bytes, words String) void {
+    const size = text.ByteLen(words)
+    put32(&out, u32Of(place(size)))
+    var at u64 = 0
+    while at < size {
+        out.Push(low(byteOf(words, at)))
+        at += 1
+    }
+    while at % 4 != 0 {
+        out.Push(0)
+        at += 1
+    }
+}
+
+fn putNote(&out Bytes, name String, words String) void {
+    putText(&out, name)
+    put32(&out, 2)
+    putText(&out, words)
+}
+
+// An empty list has the number zero in place of its kind.
+fn putList(&out Bytes, kind u32, count u32, items Bytes) void {
+    put32(&out, kind if count > 0 else 0)
+    put32(&out, count)
+    for i in 0..len(items) { out.Push(items[i]) }
+}
+
+fn get64(from Bytes, at usize) u64 {
+    var value u64 = 0
+    for i in 0..word { value = value * 256 + u64.From(from[at + i]) }
+    value
+}
+
+fn shift(bytes usize) u64 { u64.From(bytes) * 8 }
+
+fn low(value u64) u8 {
+    const byte = u8.From(value & 255) else { return 0 }
+    byte
+}
+
+fn u32Of(count usize) u32 {
+    const value = u32.From(count) else { panic("too large for a NetCDF file") }
+    value
+}
