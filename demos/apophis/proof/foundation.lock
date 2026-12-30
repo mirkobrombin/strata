@@ -2,6 +2,6 @@ format foundation.lock/v1
 root strata.apophis.proof 0.6.0
 target linux
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
-package strata.orbit 0.6.0 sha256:3f01e5c2209cebc69c5070476f2e1c0f440746cf4442916b8464437120e4ef3c path ../orbit
+package strata.orbit 0.6.0 sha256:2687a9849086adc071ac999cb34a5a351e6b290a6752e4b52cc4d8580a18c6ba path ../orbit
 edge strata.apophis.proof strata.orbit
 edge strata.orbit science.math

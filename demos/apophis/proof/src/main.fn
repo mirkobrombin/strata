@@ -234,6 +234,16 @@ fn main(args [String]) i32 {
     if what == "passes" { passes(80.0) }
     if what == "effects" { effects() }
     if what == "numerics" { numerics() }
+    if what == "site" { site() }
     if what == "from" && len(args) > 1 { return from(args[1]) }
     0
+}
+
+/// Where Luxor is, seen from the centre of the Earth.
+fn site() void {
+    for turn in 0..4 {
+        const time = 207532800.0 + 21600.0 * f64.From(turn)
+        const at = orbit.Ground(orbit.Stand(time, 69.184), 25.6872, 32.6396, 0.0)
+        print(f"${date(time)} ${at.X} ${at.Y} ${at.Z}")
+    }
 }
