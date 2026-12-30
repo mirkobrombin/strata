@@ -5,11 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 program=$(realpath "$1") heights=$(realpath "$2") near=$(realpath "$3")
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-"$program" "$heights" "$near" data 30 1 flood+near "$out/open.csv" > /dev/null
+"$program" "$heights" "$near" data data/speeds.csv 30 1 flood+near "$out/open.csv" > /dev/null
 mkdir "$out/box"
 links=(); for name in lib lib64; do [ -L /$name ] && links+=(--symlink "$(readlink /$name)" /$name) || { [ -e /$name ] && links+=(--ro-bind /$name /$name); }; done
 bwrap --unshare-all --ro-bind /usr/lib /usr/lib $([ -d /usr/lib64 ] && [ ! -L /usr/lib64 ] && echo --ro-bind /usr/lib64 /usr/lib64) "${links[@]}" \
     --ro-bind "$program" /run --ro-bind "$heights" /heights --ro-bind "$near" /near --bind "$out/box" /out \
-    --ro-bind data/fault.csv /data/fault.csv --ro-bind data/stations.csv /data/stations.csv --ro-bind data/speed4km.csv /data/speed4km.csv \
-    /run /heights /near /data 30 1 flood+near /out/box.csv
+    --ro-bind data/fault.csv /data/fault.csv --ro-bind data/stations.csv /data/stations.csv --ro-bind data/speeds.csv /speeds.csv \
+    /run /heights /near /data /speeds.csv 30 1 flood+near /out/box.csv
 cmp "$out/open.csv" "$out/box/box.csv" && cmp "$out/open.csv.corrected" "$out/box/box.csv.corrected" && echo "same levels with the five inputs and no other file"

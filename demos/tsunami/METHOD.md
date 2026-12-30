@@ -9,7 +9,8 @@ Tsunami of 11 March 2011, computed over the Pacific and compared with deep-ocean
 - Rupture: finite fault of the USGS, product usp000hvnu, "Preliminary, Version 1", 17 October 2018, inverted from seismic waves. 325 rectangles,
   each with its slip, start and duration. The rupture lasts 204 seconds.
 - Buoys: name, latitude and longitude, NOAA.
-- Phase speeds for the correction below: Sandanbata, Watada, Ho and Satake, 2021.
+- Phase speeds for the correction below: `data/speeds.csv`, computed by `tools/modes.py`. The results of 30 December 2026 have those of Sandanbata,
+  Watada, Ho and Satake, 2021.
 - Physical constants: WGS 84, Manning number 0.025.
 
 The records of the buoys are in `records`. Only `tools/compare.py` reads them. A test runs the program with the files above and no others.
@@ -31,11 +32,29 @@ of Geophysical Research 119, 4287 to 4310, 2014. Each frequency of the level at 
 slowness.
 
 - Way: great circle from the center of the slip to the buoy, ocean 4 km deep.
-- Slowness of the ocean: table of Sandanbata and others, Geophysical Journal International 226, 1975 to 1985, 2021.
+- Slowness of the ocean in the frozen model: table of Sandanbata and others, Geophysical Journal International 226, 1975 to 1985, 2021. The table has no
+  written license, so `tools/sandanbata.py` downloads it from the authors and checks its SHA-256.
+- Slowness of the ocean in the program: next section.
 - Slowness of the calculation: dispersion relation of the grid, at 100 places along the way.
 - The mean and the frequencies outside of the table or above the limit of the grid are removed. The last two hours fade out before the transform.
 
 The tables give each buoy with and without the correction.
+
+## Phase speeds
+
+`tools/modes.py` computes the tsunami modes of an elastic Earth with gravity under an ocean 4 km deep.
+
+- Equations: spheroidal oscillations, Alterman, Jarosch and Pekeris, 1959.
+- Earth: PREM, Dziewonski and Anderson, 1981, anisotropic, with elasticity that depends on the frequency. The deepest kilometre of the ocean takes the place of rock.
+- Sea water: UNESCO equation of state of 1980, salinity 35, 0 degrees Celsius.
+
+| Comparison with the tables of the authors | Largest difference in speed |
+|---|---|
+| Ocean of constant density, 107 orders from 2 to 5000 | 0.004 % |
+| Stratified ocean, table of the frozen model | 0.04 % |
+
+The second table has the density of Ho, Satake and Watada, 2017. A difference of 0.04 percent is 34 seconds after 17,000 km. The model was changed after the
+freeze, and the table of the medians has both: `5-flood-near-corrected` is the frozen model and `5-flood-near-modes` has these phase speeds.
 
 ## Runs
 
@@ -71,7 +90,7 @@ All buoys with a record in the minutes of the first wave are in the tables. A ma
 The final model has cells of 5 arc-minutes, 1 arc-minute near the rupture, flooding and the phase correction. Its result for 2011 is in `results/tohoku.record`:
 levels at the buoys sha256:eef6a576bd7cce0f7c4eb4ad2488b4070906fe8f1bc2d63d4f56ca04b2bc2aa2.
 
-The commit that adds this section freezes `src`, `run`, `data/speed4km.csv` and `tools/compare.py`. After it, in this order:
+The commit that adds this section freezes `src`, `run`, the table of Sandanbata and others and `tools/compare.py`. After it, in this order:
 
 1. Finite fault of the USGS for the earthquake of Chile of 27 February 2010, 06:34:11 UTC: the product that the event page shows.
 2. Places of the buoys from the page of NOAA on the event, with `tools/places.py`, and heights of ETOPO 2022 around the rupture.

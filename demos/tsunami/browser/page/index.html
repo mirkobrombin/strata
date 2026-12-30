@@ -10,6 +10,7 @@
   <h1 id="title">Tsunami of 11 March 2011</h1>
   <p>The tsunami over the Pacific, computed with the shallow water equations from the USGS model of the rupture and compared with the deep-ocean buoys of NOAA. <b>Calculate</b> repeats the calculation in the browser. The program is written in <a href="https://lang.foundation">Foundation</a>, a programming language, with its package <a href="https://github.com/mirkobrombin/strata/tree/main/science/guide">strata.science</a>.</p>
   <p data-event="2011">The earthquake and the tsunami killed 19,787 people, and 2,549 are missing. <a href="https://www.fdma.go.jp/disaster/higashinihon/items/166.pdf">Fire and Disaster Management Agency of Japan, 1 March 2026</a>.</p>
+  <p data-event="2010" hidden>The earthquake and the tsunami killed 521 people, and 56 were missing. <a href="https://www.memoriachilena.gob.cl/602/w3-article-93853.html">Memoria Chilena, National Library of Chile</a>.</p>
 </header>
 <main>
   <section id="work" aria-label="Ocean and buoys">
@@ -64,23 +65,25 @@
     <h2>Data</h2>
     <ul>
       <li>Sea floor and land: <a href="https://doi.org/10.25921/fd45-gt74">ETOPO 2022</a>, NOAA, 60 arc-seconds. Public domain.</li>
-      <li>Rupture: <a href="https://earthquake.usgs.gov/earthquakes/eventpage/official20110311054624120_30/finite-fault">finite fault of the USGS</a>, &ldquo;Preliminary, Version 1&rdquo;, from seismic waves. Public domain.</li>
-      <li>Buoys: <a href="https://www.ngdc.noaa.gov/hazard/dart/2011honshu_dart.html">DART records of NOAA</a>, with the tide that NOAA fits to them taken away. Public domain.</li>
-      <li>Phase speeds: Sandanbata, Watada, Ho and Satake, 2021.</li>
+      <li data-event="2011">Rupture: <a href="https://earthquake.usgs.gov/earthquakes/eventpage/official20110311054624120_30/finite-fault">finite fault of the USGS</a>, &ldquo;Preliminary, Version 1&rdquo;, from seismic waves. Public domain.</li>
+      <li data-event="2010" hidden>Rupture: <a href="https://earthquake.usgs.gov/earthquakes/eventpage/official20100227063411530_30/finite-fault">finite fault of the USGS</a>, &ldquo;Preliminary&rdquo;, &ldquo;Version 1&rdquo;, 17 October 2018, from seismic waves. Public domain.</li>
+      <li data-event="2011">Buoys: <a href="https://www.ngdc.noaa.gov/hazard/dart/2011honshu_dart.html">DART records of NOAA</a>, with the tide that NOAA fits to them taken away. Public domain.</li>
+      <li data-event="2010" hidden>Buoys: <a href="https://www.ncei.noaa.gov/products/natural-hazards/tsunamis-earthquakes-volcanoes/tsunamis/recent-significant-events/chile-feb-2010-dart-summary">DART records of NOAA</a>, with the tide that NOAA fits to them taken away. Public domain.</li>
+      <li>Phase speeds of the stored calculation: Sandanbata, Watada, Ho and Satake, <a href="https://doi.org/10.1093/gji/ggab192">2021</a>. Phase speeds in the browser: <code>modes.py</code>, from the model of the Earth of Dziewonski and Anderson, 1981, and the equation of state of sea water of UNESCO, 1980.</li>
       <li>Colours of the land and of the sea floor: ETOPO 2022. Coasts: <a href="https://www.naturalearthdata.com">Natural Earth</a>.</li>
     </ul>
     <h2>Method</h2>
     <ul>
       <li>Shallow water equations with rotation and friction, scheme of Stelling and Duinmeijer, 2003. Manning number 0.025.</li>
       <li>Ground: Okada, 1985, for each rectangle of the rupture at its time. The rupture lasts 204 seconds.</li>
-      <li>Cells of 5 arc-minutes over the Pacific and 1 arc-minute near Japan. Land gets wet and dry.</li>
+      <li>Cells of 5 arc-minutes over the Pacific and 1 arc-minute near <span class="place">Japan</span>. Land gets wet and dry.</li>
       <li>Delay of the solid Earth and of the compressible sea water: Watada, Kusumoto and Satake, 2014. It changes the levels at the buoys. The globe has the levels before the delay.</li>
       <li>64-bit numbers on the processor. Graphics cards have 32-bit numbers in a browser.</li>
       <li>The levels at the buoys are read by the comparison after the calculation. No value is fitted to them.</li>
     </ul>
     <h2>Accuracy</h2>
     <ul>
-      <li>Ground: table 2 of Okada (1985) to its last digit. Difference from the displacement that the USGS publishes for the same rupture: 12 percent, and 1.4 percent after a shift by 3.8 km.</li>
+      <li>Ground: table 2 of Okada (1985) to its last digit. Difference from the displacement that the USGS publishes for the rupture of 2011: 12 percent, and 1.4 percent after a shift by 3.8 km.</li>
       <li>Wave on a beach, NOAA benchmark: runup 2.9 percent below the exact solution.</li>
       <li>Delay: 5.6 percent from the published example.</li>
       <li>Digits: the same SHA-256 of the levels from the native program and from the browser.</li>
@@ -91,7 +94,7 @@
     <h2>Limits</h2>
     <ul id="limits">
       <li>Tsunami warnings come from the <a href="https://www.tsunami.gov">warning centers</a>. This program computes a past event from a rupture that the USGS published in its present form in 2018.</li>
-      <li>Heights on the coast: cells of 1 arc-minute are 1.5 by 1.9 km near Japan. Harbours, walls and streets are smaller than a cell.</li>
+      <li>Heights on the coast: cells of 1 arc-minute are 1.5 by 1.9 km near <span class="place">Japan</span>. Harbours, walls and streets are smaller than a cell.</li>
       <li>The equations have no dispersion: short waves are as fast as long ones. The delay corrects this at the buoys.</li>
     </ul>
     <h2>Files</h2>

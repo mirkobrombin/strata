@@ -1,13 +1,6 @@
 #!/bin/bash
-# Builds the page. HEIGHTS, NEAR and WHOLE are the files of tools/etopo.py, tools/cut.py and tools/near.py, and RUN is what `run` wrote for the calculation
-# that the page shows first. usage: tools/page FOLDER HEIGHTS NEAR WHOLE RUN
+# Builds the page. tools/pagedata has the content of INPUTS. usage: tools/page FOLDER INPUTS
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-folder=$(realpath -m "$1") heights=$(realpath "$2") near=$(realpath "$3") whole=$(realpath "$4") run=$(realpath "$5")
-"$here/../../tools/web" demos/tsunami/browser "$folder"
-mkdir -p "$folder/data"
-python3 "$here/tools/pack.py" "$heights" "$near" "$whole" "$folder/data"
-cp "$here"/data/*.csv "$here/records/tohoku.csv" "$here/browser/fingerprints.json" "$folder/data"
-cp "$here"/results/{stages,study,island}.csv "$folder/data"
-cp "$run.corrected" "$folder/data/levels.csv"
-python3 "$here/tools/pictures.py" "$run" "$(git -C "$here" log -1 --format=%H -- src run)" "$folder/data"
+"$here/../../tools/web" demos/tsunami/browser "$1"
+"$here/tools/pagedata" "$1" "$2"

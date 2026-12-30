@@ -14,17 +14,18 @@ const words = {}
 // The two events. `?event=2010` in the address opens the second one.
 const events = {
   2011: { folder: 'data/', title: 'Tsunami of 11 March 2011', place: 'Japan', near: 1020, view: { north: 20, east: 180 }, first: '21418' },
-  2010: { folder: 'data/2010/', title: 'Tsunami of 27 February 2010', place: 'Chile', near: 960, view: { north: -12, east: -118 }, first: '32412' },
+  2010: { folder: 'data/2010/', title: 'Tsunami of 27 February 2010', place: 'Chile', near: 660, view: { north: -12, east: -118 }, first: '32412' },
 }
 const year = new URLSearchParams(location.search).get('event') === '2010' ? '2010' : '2011', event = events[year]
 document.title = $('title').textContent = event.title
 $('event').value = year; $('event').onchange = () => { location.search = $('event').value === '2011' ? '' : '?event=2010' }
 for (const part of document.querySelectorAll('[data-event]')) part.hidden = part.dataset.event !== year
+for (const name of document.querySelectorAll('.place')) name.textContent = event.place
 await Promise.all(['fault', 'stations', 'levels', 'records', 'fingerprints.json', 'run.json'].map(async name => { words[name] = await text(`${event.folder}${name.includes('.') ? name : name + '.csv'}`) }))
-words.speed4km = await text('data/speed4km.csv')
+words.speeds = await text('data/speeds.csv')
 const places = table(words.stations), record = table(words.records), known = table(words.levels), prints = JSON.parse(words['fingerprints.json']), facts = JSON.parse(words['run.json'])
 const buoys = Array.from({ length: places.rows }, (_, i) => {
-  const name = String(places.columns[0][i]), seen = record.columns[record.names.indexOf(name)], minutes = record.columns[0], zero = minutes.indexOf(0)
+  const name = String(places.columns[0][i]), seen = record.columns[record.names.indexOf(name)] ?? record.columns[0].map(() => NaN), minutes = record.columns[0], zero = minutes.indexOf(0)
   return { name, latitude: places.columns[1][i], longitude: places.columns[2][i], record: seen.slice(zero, zero + 1561), computed: known.columns[known.names.indexOf(name)], live: null }
 })
 
@@ -71,7 +72,7 @@ const ofLive = () => `${cells(live.grid.minutes, live.grid.nested ? live.grid.mi
 function source() {
   $('source').textContent = ocean === stored ? `Stored calculation: ${ofStored}.` : `This browser: ${ofLive()}.`
   $('made').innerHTML = `Computed: ${ofStored}, delay of the solid Earth and of the sea water; commit <a href="https://github.com/mirkobrombin/strata/commit/${facts.commit}">${facts.commit.slice(0, 7)}</a>.` +
-    (live ? ` This browser: ${ofLive()}${live.complete ? ', the same delay' : ''}.` : '')
+    (live ? ` This browser: ${ofLive()}${live.complete ? ', delay with the phase speeds of <code>modes.py</code>' : ''}.` : '')
 }
 
 function pins() {
@@ -206,8 +207,8 @@ function finish(mine) {
     (expected ? expected === mine.print ? 'Same as the native program.' : `Different from the native program, which has sha256:${expected}.` : '')
   document.body.dataset.print = mine.print; document.body.dataset.same = expected === mine.print; document.body.dataset.seconds = mine.seconds
   $('made-files').hidden = false
-  // The same delay that the stored levels have.
-  if (mine.complete) buoys.forEach((buoy, i) => { buoy.live.levels = program.correct(mine.levels[i].slice(), buoy.latitude, buoy.longitude, mine.fault, words.speed4km, mine.work.minutes, mine.step) })
+  // The delay with the phase speeds of tools/modes.py.
+  if (mine.complete) buoys.forEach((buoy, i) => { buoy.live.levels = program.correct(mine.levels[i].slice(), buoy.latitude, buoy.longitude, mine.fault, words.speeds, mine.work.minutes, mine.step) })
   source(); chart(); show()
 }
 
@@ -268,7 +269,7 @@ show()
 for (const buoy of buoys) buoy.measured ??= program.measure(buoy.computed, buoy.record)
 $('medians').textContent = results($('results'), buoys, which => { choose(which); $('buoy').scrollIntoView({ block: 'center' }) })
 const [stages, study, island, both] = await Promise.all(['stages', 'study', 'island', 'events'].map(name => text(`data/${name}.csv`)))
-listed($('stages'), stages, [['Model', row => { const [size, ...parts] = row.calculation.split('-'); return [`${size} arc-minutes`, ...parts.map(part => ({ none: '', flood: 'flooding', near: `${size / 5} near the rupture`, corrected: 'delay' })[part])].filter(Boolean).join(', ') }], ['Arrival, min', 'arrival_min'], ['First crest, ratio', 'crest'], ['Error, first wave', 'error_first_wave'], ['Error, three hours', 'error_3h'], ['Error, shifted', 'error_after_delay']])
+listed($('stages'), stages, [['Model', row => { const [size, ...parts] = row.calculation.split('-'); return [`${size} arc-minutes`, ...parts.map(part => ({ none: '', flood: 'flooding', near: `${size / 5} near the rupture`, corrected: 'delay', modes: 'delay with the phase speeds of modes.py' })[part])].filter(Boolean).join(', ') }], ['Arrival, min', 'arrival_min'], ['First crest, ratio', 'crest'], ['Error, first wave', 'error_first_wave'], ['Error, three hours', 'error_3h'], ['Error, shifted', 'error_after_delay']])
 listed($('blind'), both, [['Event', 'event'], ['Buoys', 'buoys'], ['Arrival, min', 'arrival_min'], ['First crest, ratio', 'crest'], ['Error, first wave', 'error_first_wave'], ['Error, three hours', 'error_3h'], ['Error, shifted', 'error_after_delay']])
 listed($('study'), study, [['Buoy', 'buoy'], ['This model', 'error'], ['GeoClaw', 'geoclaw'], ['This model, shifted', 'error_shifted'], ['GeoClaw, shifted', 'geoclaw_shifted']])
 listed($('island'), island, [['Program', 'program'], ['Wave 0.045 of the depth', 'a'], ['0.091', 'b'], ['0.181', 'c']])
