@@ -1,15 +1,20 @@
 package strata.science.files
 
+import std.fs
 import strata.science
 
 test "files come back as they were written" {
     var some = science.NewBytes()
     for i in 0..300 { some.Push(200 if i % 3 == 0 else 13) }
-    expect(Save("build/test.bin", some))
-    const back = Load("build/test.bin", 300) else { panic("no file") }
+    expect(Save("written-by-the-test.bin", some))
+    const back = Load("written-by-the-test.bin", 300) else { panic("no file") }
     var same = len(back) == 300
     for i in 0..len(back) { if back[i] != some[i] { same = false } }
     expect(same)
-    expect(Load("build/test.bin", 299).IsNone())
-    expect(LoadText("build-test.missing", 10).IsNone())
+    expect(Load("written-by-the-test.bin", 299).IsNone())
+    expect(LoadText("missing.bin", 10).IsNone())
+    match fs.RemoveFile("written-by-the-test.bin") {
+        Ok: {}
+        Err(_): panic("the file stays")
+    }
 }

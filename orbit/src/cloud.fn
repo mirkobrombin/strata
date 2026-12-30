@@ -119,7 +119,7 @@ fn Together(orbits [Likely], exact f64) Motion {
 methods Heavens {
     /// Makes one step of all orbits of a cloud.
     fn FlyTogether(self, &bodies Motion, orbits [Likely], until f64) void {
-        bodies.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(self, orbits) {
+        bodies.Step(until, fn(time f64, places science.Numbers, speeds science.Numbers, &pulls science.Numbers) void capture(self, orbits) {
             const sky = self.sky(time)
             var effects = AsMeasured()
             for i in theSun..len(orbits) {

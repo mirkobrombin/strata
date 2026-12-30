@@ -113,7 +113,7 @@ fn size(value f64) f64 { -value if value < 0.0 else value }
 
 methods Motion {
     /// Makes one step that does not go past a time. The force writes an acceleration for each number.
-    fn Step(&self, until f64, force fn(f64, [f64], [f64], &[f64]) void) void {
+    fn Step(&self, until f64, force fn(f64, science.Numbers, science.Numbers, &science.Numbers) void) void {
         const count = len(self.Place)
         const left = until - self.Time
         if left == 0.0 return
@@ -142,7 +142,7 @@ methods Motion {
     }
 
     // Finds the polynomial of the acceleration in a step.
-    fn settle(&self, step f64, force fn(f64, [f64], [f64], &[f64]) void) void {
+    fn settle(&self, step f64, force fn(f64, science.Numbers, science.Numbers, &science.Numbers) void) void {
         const count = len(self.Place)
         var slopes [7]f64 = [0.0; 7]
         var before = 2.0

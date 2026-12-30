@@ -1,6 +1,7 @@
 package strata.orbit
 
 import science.math as math
+import strata.science
 
 /// The paths of the Sun, the planets, the Moon, Pluto and sixteen asteroids from 1 January 2021 on, or back
 /// from it. They are calculated once, and any number of small bodies can then fly through them.
@@ -113,7 +114,7 @@ methods Heavens {
     /// Calculates one more step, which does not go past a time.
     fn Extend(&self, until f64) void {
         const laws = self.laws
-        self.motion.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(laws) {
+        self.motion.Step(until, fn(time f64, places science.Numbers, speeds science.Numbers, &pulls science.Numbers) void capture(laws) {
             pullAll(laws, time, places, speeds, &pulls)
         })
         // The paths move out for a moment, since one part of a value cannot be edited while another is read.
@@ -156,7 +157,7 @@ methods Heavens {
 
     /// Makes one step of a small body.
     fn Fly(self, &body Motion, effects Effects, until f64) void {
-        body.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(self, effects) {
+        body.Step(until, fn(time f64, places science.Numbers, speeds science.Numbers, &pulls science.Numbers) void capture(self, effects) {
             const place = Triple { X = places[0] Y = places[1] Z = places[2] }
             const speed = Triple { X = speeds[0] Y = speeds[1] Z = speeds[2] }
             const sum = small(self.sky(time), effects, time, place, speed)

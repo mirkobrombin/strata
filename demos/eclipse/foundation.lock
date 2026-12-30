@@ -4,7 +4,7 @@ target linux
 native c eclipse - sha256:08a52803fefed92c7f53f11b8cea185987c7dbd3b4a4db70a38955e7a45eed1f
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.math 0.7.0 sha256:f26e6e80395d74ea8c766b3418c860e76d5981ab504393144db46c7fca96be8f path ../../math
-package strata.orbit 0.7.0 sha256:2bc2275e1d61097c1f391cf1cd673409264e78c2950cb7d78f2062799eb4254f path ../../orbit
+package strata.orbit 0.7.0 sha256:56543c08e225b21fdace032c8880101a90ed9fb99edeb01ea9ee3099ee5f33db path ../../orbit
 package strata.science 0.7.0 sha256:d638e20d02a01d8cfad1eef3318936c2ad5accdcbfa7159b3f8a517c4a30815f path ../../science
 package strata.web 0.7.0 sha256:e837fc0e6b576d58fbba28f94a42b1657c0c407fc65e876731d023d5ca9420ed path ../../web
 edge strata.eclipse science.math

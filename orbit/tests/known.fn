@@ -11,7 +11,7 @@ const wide f64 = 150000000.0
 const half f64 = 3.141592653589793
 
 /// One body around a mass that stands still.
-fn around(time f64, at [f64], going [f64], &pull [f64]) void {
+fn around(time f64, at science.Numbers, going science.Numbers, &pull science.Numbers) void {
     const two usize = 2
     const r = math.Sqrt(at[0] * at[0] + at[1] * at[1] + at[two] * at[two])
     const k = -mass / (r * r * r)
@@ -115,7 +115,7 @@ test "the bodies of the sky keep energy, momentum and turning momentum" {
 }
 
 /// The Sun alone at rest, with its first term of relativity.
-fn curved(time f64, at [f64], going [f64], &pull [f64]) void {
+fn curved(time f64, at science.Numbers, going science.Numbers, &pull science.Numbers) void {
     var sky = Sky {}
     sky.Mass = [0.0; 27]
     sky.Mass[0] = mass
@@ -167,7 +167,7 @@ fn falling(body Motion, time f64) bool {
 const planet f64 = 398600.435
 
 /// A satellite of an Earth with a bulge, whose pole is the third axis.
-fn low(time f64, at [f64], going [f64], &pull [f64]) void {
+fn low(time f64, at science.Numbers, going science.Numbers, &pull science.Numbers) void {
     const two usize = 2
     const place = Triple { X = at[0] Y = at[1] Z = at[two] }
     const r = Length(place)
