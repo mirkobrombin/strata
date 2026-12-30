@@ -72,11 +72,13 @@ test "three parts of an ocean give the digits of the whole" {
     }
     var wrong = 0
     var highest = 0.0
+    var seal = science.NewFingerprint()
     for row in 0..plan.Ocean.Rows {
         for column in 0..plan.Ocean.Columns {
             const level = whole.Outer.Level[whole.Outer.At(column, row)]
             const part = if row < a { first.Outer.Level[first.Outer.At(column, row)] } else if row < b { second.Outer.Level[second.Outer.At(column, row - a)] } else { third.Outer.Level[third.Outer.At(column, row - b)] }
             if science.Bits(level) != science.Bits(part) { wrong += 1 }
+            seal.AddNumber(level)
             if level > highest && whole.Outer.Floor[whole.Outer.At(column, row)] < 0.0 { highest = level }
         }
     }
@@ -88,6 +90,9 @@ test "three parts of an ocean give the digits of the whole" {
         if science.Bits(level) != science.Bits(part) { wrong += 1 }
     }
     print(f"highest level ${science.FixedText(highest, 3)}, cells with another number ${wrong}")
+    // The digits of all levels on every system.
+    const found = seal.Text()
+    if found != "817f236bed0883bfcdb5d5ac203d8b614350ca86d483cdd2ead7b555c55ae024" { panic(f"other digits: ${found}") }
     expect(wrong == 0)
     expect(highest > 0.5)
 }
