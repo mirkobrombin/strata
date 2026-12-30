@@ -12,8 +12,8 @@
 | Tide of the Earth raised by the Moon: Love number 0.305, delay 638 s | Neron de Surgy and Laskar (1997), with the formula of Mignard |
 
 Nothing is fitted. No value was changed to come closer to Horizons. The places that Horizons gives after the start are
-used in two ways: the page draws them, and the tools compare with them. The package `orbit` that calculates the motion
-does not receive them.
+used in two ways: the page draws them, and the tools compare with them. This package, which calculates the motion,
+does not receive them. With a wrong table of Horizons the page writes the same record, digit for digit.
 
 ## Effects
 
@@ -31,6 +31,26 @@ worse with them.
 Left out: the other 327 asteroids of DE441, the finer turning of the Moon, J3 and J4 of the Earth (Apophis: 4 mm).
 
 From here on an effect is written in this file, with its source, before its result is compared with anything.
+
+## How far from Horizons in 2029
+
+Horizons has the closest distance at 38,011.3435 km. The calculated one depends on the day of the start:
+
+| Start | Difference |
+| --- | --- |
+| 1 January 2021 | +12 m |
+| 1 January 2023 | +153 m |
+| 1 January 2026 | -39 m |
+| 13 April 2029, one day before | +0.5 m |
+
+So the difference is between 1 and 153 m, and the 12 m from 2021 are partly luck: errors with opposite signs cancel.
+
+What I tried to find the cause (`proof cross`, `proof patched`):
+
+- The last digit of the starting states changes the distance by 2 cm. A2 is the same number for all starts. Neither is the cause.
+- When the planets start again from JPL every 30 days, the difference is +23 m from 2021 and +8 m from December 2022. So nearly all
+  of the 153 m comes from the motion of the planets as I calculate it, and not from the motion of Apophis.
+- The planets of DE441 feel 343 asteroids and mine 16. That is my best guess for the rest. I have not tested it.
 
 ## Test without looking
 

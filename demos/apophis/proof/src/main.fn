@@ -275,6 +275,43 @@ fn cross(path String) i32 {
     }
 }
 
+/// Flies Apophis from the first file on, in a sky that starts again from JPL in every file. What is still different at the
+/// end then comes from the motion of Apophis and not from that of the planets.
+fn patched(paths [String]) i32 {
+    var best = 1.0e300
+    var state [6]f64 = [0.0; 6]
+    var next = 0.0
+    const one usize = 1
+    for i in one..len(paths) {
+        match read(paths[i]) {
+            Some(begin): {
+                if i == one { state = begin.Apophis }
+                const start = begin.Sky.Time
+                next = after
+                if i + 1 < len(paths) {
+                    match read(paths[i + 1]) {
+                        Some(later): { next = later.Sky.Time }
+                        None: { return 1 }
+                    }
+                }
+                const heavens = orbit.NewHeavens(begin.Sky, orbit.Laws {}, next, usual)
+                var body = orbit.NewBody(start, state, 3600.0, usual)
+                while body.Time != next {
+                    heavens.Fly(&body, orbit.AsMeasured(), next)
+                    match heavens.Closest(body, 3) {
+                        Some(found): { if found.Distance < best { best = found.Distance } }
+                        None: {}
+                    }
+                }
+                state = body.State()
+            }
+            None: { return 1 }
+        }
+    }
+    print(f"${len(paths) - 1} skies of JPL, closest approach ${best} km")
+    0
+}
+
 fn one(name String, heavens orbit.Heavens, start f64, state [6]f64) void {
     var body = orbit.NewBody(start, state, 3600.0, usual)
     print(f"${name},${approach(heavens, orbit.AsMeasured(), &body).Distance}")
@@ -312,6 +349,7 @@ fn main(args [String]) i32 {
         return blind(args[1], until)
     }
     if what == "cross" && len(args) > 1 { return cross(args[1]) }
+    if what == "patched" && len(args) > 1 { return patched(args) }
     if what == "from" && len(args) > 1 { return from(args[1]) }
     0
 }

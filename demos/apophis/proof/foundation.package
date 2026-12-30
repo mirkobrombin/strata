@@ -3,4 +3,4 @@ name strata.apophis.proof
 version 0.6.0
 language 2
 source src
-dependency strata.orbit 0.6.0 path ../orbit
+dependency strata.orbit 0.6.0 path ../../../orbit
