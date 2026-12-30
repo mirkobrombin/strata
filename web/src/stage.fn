@@ -1072,6 +1072,7 @@ fn Show(&t Stage, &s Scene) void {
             cover()
             i += 1
         }
+        if s.Clear { empty(&t) }
         air(&t, &s, torch)
         const odd usize = 1 if t.Count % 2 == 1 else 0
         give(cString("firstMap"), t.Images[6])
@@ -1112,6 +1113,17 @@ fn rift(&t Stage, &s Scene) void {
         list(&t, cString("riftIs"), s.Eye.X + s.RiftWay.X * rise, s.Eye.Z + s.RiftWay.Z * rise, math.Most(s.RiftWide, 1.0), s.Rift)
         list(&t, cString("riftGlow"), s.RiftGlow.X, s.RiftGlow.Y, s.RiftGlow.Z, s.RiftTurn)
     }
+}
+
+/// Takes the sky out of the light, so that the page shows there.
+fn empty(&t Stage) void {
+    // SAFETY: Names come from cString.
+    unsafe {
+        ready(&t, 31, cString("screen"), cString("empty"))
+        use(&t, 31)
+        give(cString("depthMap"), t.Images[4])
+    }
+    cover()
 }
 
 /// Lays the air over the light, then everything that floats in it.

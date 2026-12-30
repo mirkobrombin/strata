@@ -42,6 +42,10 @@ void main() {
     ivec2 center = ivec2(floor(source));
     vec3 sum = vec3(0), mean = vec3(0), power = vec3(0);
     float total = 0.0, best = 0.0, nearest = 0.0, mass = 0.0;
+#ifdef WEB
+    /* How much of the pixel the scene covers. It is one everywhere unless the scene leaves out its sky. */
+    float cover = 0.0, least = 1.0, most = 0.0;
+#endif
     ivec2 front = center, last = ivec2(frame.size.xy) - 1;
     float ratio = frame.target.x * frame.size.z;
     /* Both weights are products of one factor for each axis. */
@@ -56,6 +60,10 @@ void main() {
         vec3 c = toYcc(squash(texelFetch(images[push.a], q, 0).rgb));
         float w = wx[x + 1] * wy[y + 1];
         sum += c * w; total += w;
+#ifdef WEB
+        float a = min(texelFetch(images[push.a], q, 0).a, 1.0);
+        cover += a * w; least = min(least, a); most = max(most, a);
+#endif
         best = max(best, w);
         /* Moments fade with distance, so the limits do not step between source pixels. */
         float m = mx[x + 1] * my[y + 1];
@@ -84,6 +92,9 @@ void main() {
     if (calmIs.x > 3.0) before = uv;
 #endif
     vec3 color = current;
+#ifdef WEB
+    cover /= total;
+#endif
     if (all(greaterThan(before, vec2(0))) && all(lessThan(before, vec2(1))) && frame.weather.z > 0.0) {
         vec3 history = toYcc(squash(past(before)));
         vec3 low = mean - 1.35 * spread, high = mean + 1.35 * spread;
@@ -102,6 +113,13 @@ void main() {
         if (calm) blend = min(blend, 2.0 * best / (calmIs.x + 8.0));
 #endif
         color = mix(history, current, sat(blend));
+#ifdef WEB
+        cover = mix(clamp(mapLod(push.b, CLAMP, before, 0.0).a, least, most), cover, sat(blend));
+#endif
     }
+#ifdef WEB
+    imageStore(stores[push.c], pixel, vec4(expand(toRgb(color)), cover));
+#else
     imageStore(stores[push.c], pixel, vec4(expand(toRgb(color)), 1));
+#endif
 }

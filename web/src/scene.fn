@@ -249,6 +249,9 @@ struct Scene {
     Relief f64
     /// What Survey and Breathe found out about the place. Without it every place is as open as a field.
     Open Around
+    /// Leaves out the sky, so that the page behind the canvas shows. The page asks for its context with `alpha: true`. The sun and the
+    /// sky still light the scene.
+    Clear bool
     /// The sea: how high it stands, how strong its waves are and the color of deep water. Without waves there is none. See Water.
     SeaAt f64
     Waves f64

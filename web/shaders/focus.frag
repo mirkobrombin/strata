@@ -16,7 +16,7 @@ void main() {
     float here = distanceAt(uv), own = abs(blurAt(here));
     if (modes.x == 1) {
         vec4 sharp = texelFetch(firstMap, ivec2(gl_FragCoord.xy), 0), soft = texture(secondMap, uv);
-        result = clean(vec4(mix(sharp.rgb, soft.rgb, smoothstep(0.06, 0.24, max(own, soft.a))), 1));
+        result = clean(vec4(mix(sharp.rgb, soft.rgb, smoothstep(0.06, 0.24, max(own, soft.a))), sharp.a));
         return;
     }
     vec2 step_ = vec2(frame.target.y * frame.target.z, 1.0) * pushP.z;

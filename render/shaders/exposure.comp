@@ -12,7 +12,14 @@ void main() {
     for (int y = 0; y < 24; ++y) for (int x = 0; x < 40; ++x) {
         vec2 uv = (vec2(x, y) + 0.5) / vec2(40, 24), o = uv - vec2(0.5, 0.55);
         float w = exp(-3.0 * dot(o, o));
+#ifdef WEB
+        /* Only what the scene covers counts. */
+        vec4 seen = mapLod(push.a, CLAMP, uv, 0.0);
+        w *= max(seen.a, 1e-4);
+        sum += w * log2(max(luma(seen.rgb) / max(seen.a, 1e-4), 1e-4));
+#else
         sum += w * log2(max(luma(mapLod(push.a, CLAMP, uv, 0.0).rgb), 1e-4));
+#endif
         total += w;
     }
     float wanted = 0.2 / exp2(sum / total);

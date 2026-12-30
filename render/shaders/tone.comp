@@ -61,12 +61,22 @@ void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(pixel, ivec2(frame.target.xy)))) return;
     vec2 uv = (vec2(pixel) + 0.5) * frame.target.zw;
+#ifdef WEB
+    /* The colors of a pixel that is only partly covered hold less light. They are made whole for the display and thinned again after it. */
+    vec4 whole = texelFetch(images[push.a], pixel, 0);
+    vec3 c = whole.rgb / clamp(whole.a, 0.004, 1.0);
+#else
     vec3 c = texelFetch(images[push.a], pixel, 0).rgb;
+#endif
     /* Contrast adaptive sharpening on compressed values, limited by the neighbors. */
     vec3 m = c / (1.0 + luma(c)), low = m, high = m, sum = vec3(0);
     const ivec2 around[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
     for (int i = 0; i < 4; ++i) {
         vec3 s = texelFetch(images[push.a], clamp(pixel + around[i], ivec2(0), ivec2(frame.target.xy) - 1), 0).rgb;
+#ifdef WEB
+        float a = texelFetch(images[push.a], clamp(pixel + around[i], ivec2(0), ivec2(frame.target.xy) - 1), 0).a;
+        s = a < 0.5 ? c : s / min(a, 1.0);
+#endif
         s /= 1.0 + luma(s);
         low = min(low, s); high = max(high, s); sum += s;
     }
@@ -88,5 +98,10 @@ void main() {
     c = graded(c);
 #endif
     c += (dither(vec2(pixel), frame.weather.w) - 0.5) / 255.0;
+#ifdef WEB
+    float cover = whole.a < 0.004 ? 0.0 : min(whole.a, 1.0);
+    imageStore(stores[push.c], pixel, vec4(sat(c) * cover, cover));
+#else
     imageStore(stores[push.c], pixel, vec4(sat(c), 1));
+#endif
 }

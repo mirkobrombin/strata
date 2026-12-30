@@ -17,5 +17,9 @@ void main() {
             c += mapLod(push.a, CLAMP, uv + vec2(x, y) * t * 0.5, 0.0).rgb * 0.25;
         c = mix(mapLod(push.b, CLAMP, uv, 0.0).rgb, c, 0.62);
     }
+#ifdef WEB
+    imageStore(stores[push.c], ivec2(gl_GlobalInvocationID.xy), vec4(c, mapLod(push.a, CLAMP, uv, 0.0).a));
+#else
     imageStore(stores[push.c], ivec2(gl_GlobalInvocationID.xy), vec4(c, 1));
+#endif
 }
