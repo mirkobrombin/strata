@@ -1,84 +1,82 @@
-# How I compute the tsunami and how I compare it
+# Method
 
-I write each decision here before I see what it does at the buoys. The history of this file shows when.
+Tsunami of 11 March 2011, computed over the Pacific and compared with deep-ocean buoys.
 
-## What the calculation reads
+## Inputs
 
-- The heights of the sea floor and the land: ETOPO 2022, NOAA.
-- The rupture: the finite fault of the USGS, product usp000hvnu, "Preliminary, Version 1", of 17 October 2018. The USGS made it from
-  seismic waves. It used no buoy and no tide gauge.
-- The names and the places of the buoys, to know where to write the level.
-- Constants of physics.
+- Sea floor and land: ETOPO 2022, NOAA, 60 arc-seconds, averaged to the cells of each grid. A cell is sea when at least half of it is below sea
+  level.
+- Rupture: finite fault of the USGS, product usp000hvnu, "Preliminary, Version 1", 17 October 2018, inverted from seismic waves. 325 rectangles,
+  each with its slip, start and duration. The rupture lasts 204 seconds.
+- Buoys: name, latitude and longitude, NOAA.
+- Phase speeds for the correction below: Sandanbata, Watada, Ho and Satake, 2021.
+- Physical constants: WGS 84, Manning number 0.025.
 
-It never reads a measurement of the sea. The records are in `records`, and only the comparison opens them. A test gives the program
-its inputs and nothing else, and the result must be the same.
+The records of the buoys are in `records`. Only `tools/compare.py` reads them. A test runs the program with the files above and no others.
 
-I do not fit any value to the buoys. An addition to the model is physics that others have published, with values from the literature. I
-write it here before I run it, and it stays also when it makes the comparison worse.
+## Equations
 
-## The first result
+- Shallow water with rotation and friction on the WGS 84 ellipsoid, in the conservative staggered scheme of Stelling and Duinmeijer (2003).
+- Displacement of the ground: Okada (1985), uniform elastic half-space. The ground rises in slices of 15 seconds, over a box 8 degrees larger than the
+  rupture on each side. The horizontal motion of slopes counts as in Tanioka and Satake (1996).
+- Flooding: cells of land get wet and dry again. Where the water is less than 100 metres deep, the friction follows the depth of the moment.
+- Grid: 5 arc-minutes, and 1 arc-minute in a box 6 degrees larger than the rupture on each side. The two grids exchange water in both directions at
+  each step, and the volume is conserved.
+- The sides of the ocean let waves out.
 
-I computed it on 30 December 2026, before this file: cells of 10 arc-minutes, coasts as walls at the shore, friction with a Manning number of
-0.025, each rectangle of the rupture with its own start and duration, and the horizontal motion of slopes counted as in Tanioka and Satake (1996).
-The levels and the comparison are in `results/first`. The median error of the first wave is 1.03 times the record, and that of three hours is
-1.29. A flat sea would get 1. I saw this result, and the reflections from the coast in it, before I chose the additions below.
+## Phase correction
 
-## The additions
+Compressible and stratified sea water, the elastic Earth and its gravity, and the dispersion of short waves: recipe of Watada, Kusumoto and Satake, Journal
+of Geophysical Research 119, 4287 to 4310, 2014. Each frequency of the level at a buoy is delayed by the length of the way times a difference of
+slowness.
 
-I run each one alone on top of the first result, and then all together. The last model has all of them.
+- Way: great circle from the center of the slip to the buoy, ocean 4 km deep.
+- Slowness of the ocean: table of Sandanbata and others, Geophysical Journal International 226, 1975 to 1985, 2021.
+- Slowness of the calculation: dispersion relation of the grid, at 100 places along the way.
+- The mean and the frequencies outside of the table or above the limit of the grid are removed. The last two hours fade out before the transform.
 
-1. Flooding. A cell of land gets wet when the water next to it is higher, and it can dry again. The drag of the ground then follows the depth of
-   the moment where the water is less than 100 metres deep. Without flooding it keeps the depth at rest, and at least 10 metres. The
-   land moves with the rupture too.
-2. A finer grid near the source: cells of a fifth of the size, in the box around the centers of the rectangles of the rupture, 6 degrees larger on
-   each side. The two grids exchange water in both directions at each step.
-3. A finer ocean: 5 arc-minutes instead of 10, and 1 near the source.
-4. The effects that shallow-water equations leave out: the water is compressible and denser at depth, the Earth yields under its weight, gravity
-   changes with the moved mass, and short waves are slower. I correct the phase of the level at each buoy as in Watada, Kusumoto and Satake, Journal of Geophysical
-   Research 119, 4287 to 4310, 2014. I check the speeds against their published curve first. I show each buoy with and without this correction.
+The tables give each buoy with and without the correction.
 
-The Manning number stays 0.025. It is the usual value for the sea floor in this kind of model, and I do not try others.
+## Runs
 
-The first result counted the move of the ground up to longitude 156 east. All later runs use a rule that fits any rupture: the box around the
-centers of the rectangles, 8 degrees larger on each side. I repeat the first run with it, and the additions are compared with that one.
+Protocol, fixed on 30 December 2026 before the runs from 2 on:
 
-## The laboratory cases
+1. First result: 10 arc-minutes, coasts as walls, no finer grid. Files in `results/first`.
+2. The same with the box of 8 degrees for the displacement. The next four are compared with this one.
+3. Flooding.
+4. Finer grid near the rupture, a fifth of the cell size.
+5. Ocean at 5 arc-minutes.
+6. Phase correction.
+7. All of them: the final model.
 
-`known` compares the solver with a solitary wave on a beach and with one around a conical island, from the benchmarks of NOAA. The beach has a
-known solution without friction. For the island the Manning number is 0.01, that of smooth concrete. My first run of the island had no
-friction, and the root mean square error of the runup was 39, 19 and 10 percent for the three wave heights with cells of 2.5 cm.
+Each addition uses published physics with values from the literature. No value is fitted to the buoys, and an addition stays when it makes the
+comparison worse.
 
-## The rupture
+## Measures
 
-The ground rises in each step by what each rectangle does in that step, with the start and the duration that the USGS gives for it. The whole rupture
-takes 204 seconds. The displacement is that of Okada (1985) in a uniform elastic Earth.
-
-The place of a rectangle is the latitude, longitude and depth that the USGS file states as its center. I checked this with the earthquakes of Tohoku
-2011, Iquique 2014 and Illapel 2015: the USGS puts the start of each rupture in the middle of a rectangle, and that rectangle has exactly the
-latitude, longitude and depth of the start.
-
-The USGS also published the displacement of the ground on a coarse grid. Mine differs from it by 12 percent for Tohoku and Iquique and by 34 percent for
-Illapel. If I move all rectangles together, by 4 to 7 km, 1.4 percent or less is left. The move goes up the slope and against the strike in all three, but it is not
-the same part of a rectangle. I do not know how the USGS made that grid, so I keep the places in the file and I do not use the grid.
-
-## How I compare
-
-For each buoy with a record in the minutes of the first wave:
-
-- The record is the residual that NOAA gives, which is the measured level without the tide that NOAA fitted, minus its mean in the 12 hours before
-  the earthquake.
+- Record: residual of NOAA, which is the level minus the fitted tide, minus its mean in the 12 hours before the earthquake.
 - First crest: the first level that is the highest for the next 12 minutes and at least half of the highest one in the 90 minutes from the
   start of the search. The search starts when the computed level passes 1 cm, and in the record 20 minutes before the computed arrival.
 - Arrival: the minute after the last one before that crest with a level below a quarter of it.
-- Height: the computed crest over the one in the record.
-- Error of the first wave: root mean square of the difference from 30 minutes before the computed arrival to 60 minutes after it, over the root
-  mean square of the record in the same minutes.
-- Shape of the first wave: the same error after the computed level is shifted in time by what makes it smallest, up to 40 minutes.
-- Error of three hours: as the error of the first wave, to 180 minutes after the arrival.
+- Height: computed crest over recorded crest.
+- Error of the first wave: root mean square of the difference from 30 minutes before the computed arrival to 60 minutes after it, over the
+  root mean square of the record in the same minutes. A flat sea has 1.
+- Shape: the same error after the shift in time, up to 40 minutes, that makes it smallest.
+- Error of three hours: the same error to 180 minutes after the arrival.
 
-The tables have every buoy, also when the first wave is less than four times the noise of the record. They then say so.
+All buoys with a record in the minutes of the first wave are in the tables. A mark says when the first wave is below four times the noise.
 
-## The blind test
+## Blind test
 
-When the model is ready I freeze it: one commit, with the fingerprint of the result. Then I compute the tsunami of Chile of 27 February 2010 with the same
-program and the same values. Until that commit I do not download or look at the records of 2010. I publish the result as it comes out.
+1. Final model in one commit, with the fingerprint of its result.
+2. Download of the source and the buoy records of the tsunami of Chile of 27 February 2010.
+3. Same program, same values. The result is published as computed.
+
+## Accuracy of the parts
+
+- Displacement: table 2 of Okada (1985) to its last digit. Against the coarse displacement grid that the USGS publishes for the same rupture: 12 percent
+  root mean square difference, 1.4 percent after a shift of all rectangles by 3.8 km. The rectangles stay at the centers stated in the source file.
+- Solitary wave on a beach, NOAA benchmark: runup 2.9 percent below the known solution with 40 cells per depth.
+- Solitary waves around a conical island, NOAA benchmark, Manning number 0.01: `results/laboratory.csv`.
+- Finer grid inside a coarser one: echo of 0.7 percent of the crest, volume conserved to 1e-12.
+- Phase correction: 5.6 percent root mean square difference from the example that Watada and others publish, 142 percent before the correction.

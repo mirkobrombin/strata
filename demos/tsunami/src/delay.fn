@@ -1,0 +1,198 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// The way of a wave from a rupture to a buoy, for the correction of its phase.
+struct Way {
+    /// Metres.
+    Length f64
+    /// The latitude and the bearing at `Places` places along the way, in radians, one after the other.
+    Places usize
+    Spots science.Numbers
+}
+
+/// The middle of the slip: latitude and longitude in degrees.
+fn CenterOf(rupture Rupture) Move3 {
+    var all = 0.0
+    var latitude = 0.0
+    var longitude = 0.0
+    for which in 0..rupture.Count() {
+        const patch = rupture.At(which)
+        const weight = patch.Slip * patch.Length * patch.Width
+        all += weight
+        latitude += weight * patch.Latitude
+        longitude += weight * patch.Longitude
+    }
+    Move3 { East = longitude / all North = latitude / all Up = 0.0 }
+}
+
+/// The great circle between two places given in degrees.
+fn GreatCircle(latitude f64, longitude f64, toLatitude f64, toLongitude f64) Way {
+    const places usize = 100
+    const a = direction(latitude, longitude)
+    const b = direction(toLatitude, toLongitude)
+    const cross = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    const sine = math.Sqrt(cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2])
+    const angle = math.Atan2(sine, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])
+    var spots = science.Zeros(places * 2)
+    for i in 0..places {
+        const share = (science.Real(i) + 0.5) / science.Real(places) * angle
+        const u = math.Sin(angle - share) / sine
+        const v = math.Sin(share) / sine
+        const x = a[0] * u + b[0] * v
+        const y = a[1] * u + b[1] * v
+        const z = a[2] * u + b[2] * v
+        // The bearing follows from the axis of the circle: its height over the equator is the cosine of the latitude times the sine
+        // of the bearing.
+        const across = math.Sqrt(x * x + y * y)
+        const east = cross[2] / sine / across
+        spots[i * 2] = math.Atan2(z, across)
+        spots[i * 2 + 1] = math.Asin(1.0 if east > 1.0 else -1.0 if east < -1.0 else east)
+    }
+    // The mean radius of the Earth.
+    Way { Length = angle * 6371008.8 Places = places Spots = spots }
+}
+
+fn direction(latitude f64, longitude f64) [3]f64 {
+    const c = math.Cos(latitude * degree)
+    [c * math.Cos(longitude * degree), c * math.Sin(longitude * degree), math.Sin(latitude * degree)]
+}
+
+/// The mean slowness on a way of waves of this angular frequency in the grid, in seconds per metre, over an ocean of `depth` metres.
+/// It is a NaN when the grid cannot carry them. `size` is the angle of a cell in degrees.
+fn GridSlowness(way Way, frequency f64, depth f64, size f64, step f64) f64 {
+    var sum = 0.0
+    for i in 0..way.Places {
+        const here = parallel(way.Spots[i * 2], Flatness)
+        const height = here.meridian * size * degree
+        const width = Radius * here.length * size * degree
+        const bearing = way.Spots[i * 2 + 1]
+        const s = math.Sin(frequency * step * 0.5) / step
+        const goal = s * s / (here.pull * depth)
+        const x = math.Sin(bearing)
+        const y = math.Cos(bearing)
+        // The sum grows with the wave number up to half a wave in a cell. Halving the interval finds the one that fits.
+        var low = 0.0
+        var high f64 = 3.141592653589793 / larger(larger(x, -x) * width, larger(y, -y) * height)
+        if carried(high, x, y, width, height) < goal return science.FromBits(0x7FF8000000000000)
+        for turn in 0..60 {
+            const middle = (low + high) * 0.5
+            if carried(middle, x, y, width, height) < goal { low = middle } else { high = middle }
+        }
+        sum += (low + high) * 0.5 / frequency
+    }
+    sum / science.Real(way.Places)
+}
+
+// What the differences between cells make of a wave with this wave number.
+fn carried(number f64, x f64, y f64, width f64, height f64) f64 {
+    const a = math.Sin(number * x * width * 0.5) / width
+    const b = math.Sin(number * y * height * 0.5) / height
+    a * a + b * b
+}
+
+/// The slowness of a table with the columns `angular_frequency` and `speed_m_s`, or a NaN outside of it.
+fn TableSlowness(table science.Table, frequency f64) f64 {
+    for row in 1..table.Rows {
+        const high = table.At(0, row)
+        const low = table.At(0, row - 1)
+        if frequency >= low && frequency <= high {
+            const share = (frequency - low) / (high - low)
+            return 1.0 / (table.At(1, row - 1) * (1.0 - share) + table.At(1, row) * share)
+        }
+    }
+    science.FromBits(0x7FF8000000000000)
+}
+
+/// Delays each frequency of a series by a time of its own. `delay` has the seconds for the frequencies 0, 1, 2 ... over the whole length,
+/// which is a power of two and at least twice that of the series. A NaN takes the frequency out. The series fades out over its last `fade` numbers.
+fn Delayed(series [f64], interval f64, delay [f64], fade usize) science.Numbers {
+    const all = (len(delay) - 1) * 2
+    var real = science.Zeros(all)
+    var other = science.Zeros(all)
+    for i in 0..len(series) {
+        const left = len(series) - i
+        const weight f64 = 1.0 if left > fade else 0.5 - 0.5 * math.Cos(3.141592653589793 * science.Real(left) / science.Real(fade))
+        real[i] = series[i] * weight
+    }
+    transform(&real, &other, -1.0)
+    const base = 2.0 * 3.141592653589793 / (science.Real(all) * interval)
+    for i in 0..len(delay) {
+        const wait = delay[i]
+        const keep f64 = 1.0 if wait == wait else 0.0
+        const angle f64 = -base * science.Real(i) * wait if wait == wait else 0.0
+        const c = math.Cos(angle) * keep
+        const s = math.Sin(angle) * keep
+        const a = real[i] * c - other[i] * s
+        // The highest frequency is a real number.
+        const b f64 = 0.0 if i == len(delay) - 1 else real[i] * s + other[i] * c
+        real[i] = a
+        other[i] = b
+        if i > 0 && i < len(delay) - 1 {
+            real[all - i] = a
+            other[all - i] = -b
+        }
+    }
+    transform(&real, &other, 1.0)
+    var out = science.Zeros(len(series))
+    for i in 0..len(series) { out[i] = real[i] / science.Real(all) }
+    out
+}
+
+// The Fourier transform of J. W. Cooley and J. W. Tukey, in place, for a length that is a power of two.
+fn transform(&real science.Numbers, &other science.Numbers, sign f64) void {
+    const count = len(real)
+    var to usize = 0
+    for from in 1..count {
+        var bit = count / 2
+        while (to & bit) != 0 {
+            to -= bit
+            bit = bit / 2
+        }
+        to += bit
+        if from < to {
+            const a = real[from]
+            real[from] = real[to]
+            real[to] = a
+            const b = other[from]
+            other[from] = other[to]
+            other[to] = b
+        }
+    }
+    var half usize = 1
+    while half < count {
+        for k in 0..half {
+            const angle = sign * 3.141592653589793 * science.Real(k) / science.Real(half)
+            const c = math.Cos(angle)
+            const s = math.Sin(angle)
+            var at = k
+            while at < count {
+                const far = at + half
+                const a = real[far] * c - other[far] * s
+                const b = real[far] * s + other[far] * c
+                real[far] = real[at] - a
+                other[far] = other[at] - b
+                real[at] = real[at] + a
+                other[at] = other[at] + b
+                at += half * 2
+            }
+        }
+        half = half * 2
+    }
+}
+
+/// The levels of one buoy, one for each minute from the earthquake on, with the phase as if the ocean were 4 km deep on an Earth that yields. `size` and
+/// `step` are those of the grid.
+fn Yielding(series [f64], way Way, speeds science.Table, size f64, step f64) science.Numbers {
+    var all usize = 2
+    while all < len(series) * 2 { all = all * 2 }
+    var delay = science.Zeros(all / 2 + 1)
+    // The mean lies outside of the table, as in the recipe.
+    delay[0] = science.FromBits(0x7FF8000000000000)
+    for i in 1..len(delay) {
+        const frequency = 2.0 * 3.141592653589793 * science.Real(i) / (science.Real(all) * 60.0)
+        delay[i] = way.Length * (TableSlowness(speeds, frequency) - GridSlowness(way, frequency, 4000.0, size, step))
+    }
+    Delayed(series, 60.0, delay, 120)
+}

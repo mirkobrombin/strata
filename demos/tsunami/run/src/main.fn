@@ -95,6 +95,17 @@ fn main(args [String]) i32 {
     print1.AddNumbers(table.Numbers)
     print(f"levels at the buoys sha256:${print1.Text()}, volume ${science.ShortestText(sea.Volume() / 1.0e9)} km3")
     save(args[6], table.Text())
+    // The same levels as if the Earth yielded and the sea water were compressible. A finer grid only helps near the source, so the ocean counts.
+    const speeds = load(f"${args[2]}/speed4km.csv")
+    const center = tsunami.CenterOf(rupture)
+    for row in 0..stations.Rows {
+        const way = tsunami.GreatCircle(center.North, center.East, stations.At(1, row), stations.At(2, row))
+        var level = science.Zeros(table.Rows)
+        for minute in 0..table.Rows { level[minute] = table.At(row + 1, minute) }
+        const moved = tsunami.Yielding(level, way, speeds, region.Size, step)
+        for minute in 0..table.Rows { table.Set(row + 1, minute, moved[minute]) }
+    }
+    save(f"${args[6]}.corrected", table.Text())
     0
 }
 
