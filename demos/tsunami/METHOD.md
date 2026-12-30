@@ -42,9 +42,13 @@ The Manning number stays 0.025. It is the usual value for the sea floor in this 
 The ground rises in each step by what each rectangle does in that step, with the start and the duration that the USGS gives for it. The whole rupture
 takes 204 seconds. The displacement is that of Okada (1985) in a uniform elastic Earth.
 
-The USGS also published the displacement on a coarse grid. Mine differs from it by 12 percent. One shift of 3.8 km of all the rectangles
-brings the difference down to 1.4 percent. So the physics is the same, and the two files of the USGS disagree on the place by 3.8 km. I keep the
-places that the file states as the center of each rectangle.
+The place of a rectangle is the latitude, longitude and depth that the USGS file states as its center. I checked this with the earthquakes of Tohoku
+2011, Iquique 2014 and Illapel 2015: the USGS puts the start of each rupture in the middle of a rectangle, and that rectangle has exactly the
+latitude, longitude and depth of the start.
+
+The USGS also published the displacement of the ground on a coarse grid. Mine differs from it by 12 percent for Tohoku and Iquique and by 34 percent for
+Illapel. If I move all rectangles together, by 4 to 7 km, 1.4 percent or less is left. The move goes up the slope and against the strike in all three, but it is not
+the same part of a rectangle. I do not know how the USGS made that grid, so I keep the places in the file and I do not use the grid.
 
 ## How I compare
 
