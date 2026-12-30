@@ -1,4 +1,4 @@
-"""Writes orbit/src/nodes.fn: the places inside a step for the method of order 15, with 50 digits."""
+"""Writes src/nodes.fn: the places inside a step for the method of order 15, with 50 digits."""
 import os
 from decimal import Decimal as D, getcontext
 
@@ -53,5 +53,5 @@ out += rows("placeWeights", "Row n: what the seven powers add to the place at no
             [[h**(k + 3) / ((k + 2) * (k + 3)) for k in range(7)] for h in places])
 out += rows("speedWeights", "Row n: what the seven powers add to the speed at node n.",
             [[h**(k + 2) / (k + 2) for k in range(7)] for h in places])
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../orbit/src/nodes.fn"), "w") as file:
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/nodes.fn"), "w") as file:
     file.write(out.rstrip("\n") + "\n")

@@ -63,7 +63,7 @@ methods Flight {
     /// Places and speeds seen from the Earth, one row for each `step` seconds.
     fn Rows(self, from f64, step f64, rows usize) science.Table {
         var table = science.NewTable("tdb_seconds_since_2021,x_km,y_km,z_km,vx_km_s,vy_km_s,vz_km_s,distance_km", rows)
-        table.Notes = "Apophis seen from the centre of the Earth, axes of the ICRF\\nStates of 1 January 2021 and masses: NASA/JPL Horizons, DE441, orbit solution 220 of 25 June 2024\\nThe motion after that day is calculated by strata.orbit"
+        table.Notes = "Apophis from the centre of the Earth, axes of the ICRF\nData: NASA/JPL Horizons, 1 January 2021, DE441, orbit solution 220\nProgram: strata.orbit"
         for row in 0..rows {
             const time = from + step * science.Real(row)
             const at = self.FromEarth(time)
@@ -77,9 +77,8 @@ methods Flight {
     /// What the calculation used and what it gave. Two machines that did the same work write the same text.
     fn Record(self) science.Record {
         var record = science.NewRecord("strata.apophis", "0.6.0")
-        record.Note("from NASA/JPL", "states of 1 January 2021 (Horizons, DE441), masses, forces of sunlight on Apophis (orbit solution 220 of 25 June 2024)")
-        record.Note("calculated", "the motion of all bodies after that day")
-        record.Note("effects", "relativity (EIH), shape of the Earth, the Sun and the Moon (J2), tide of the Earth, 16 asteroids, sunlight on Apophis")
+        record.Note("data", "NASA/JPL Horizons, states of 1 January 2021, masses (DE441), A1 and A2 of Apophis (orbit solution 220)")
+        record.Note("forces", "gravity of 27 bodies, relativity (EIH), shapes of the Earth, the Sun and the Moon, tides, sunlight on Apophis")
         record.Parameter("part of a step that may be left out", self.exact)
         record.Parameter("start (seconds since 2021 January 1 TDB)", self.first.Time)
         record.Parameter("end (seconds)", self.Body.Time)

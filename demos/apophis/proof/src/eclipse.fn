@@ -1,0 +1,79 @@
+package strata.apophis.proof
+
+import std.text
+import strata.orbit
+
+struct Town {
+    name String
+    at orbit.Spot
+}
+
+fn town(name String, north f64, east f64) Town { Town { name = text.Copy(name) at = orbit.Spot { North = north East = east } } }
+
+/// A time in seconds since 1 January 2021 (TDB) as hours, minutes and seconds of UTC. No leap second is known after 2016.
+fn clock(time f64) String {
+    const seconds = time - 69.184
+    const days = whole(seconds / day)
+    const tenths = whole((seconds - days * day) * 10.0 + 0.5)
+    const hours = whole(tenths / 36000.0)
+    const minutes = whole((tenths - hours * 36000.0) / 600.0)
+    const rest = tenths - hours * 36000.0 - minutes * 600.0
+    f"${two(hours)}:${two(minutes)}:${two(whole(rest / 10.0))}.${rest - whole(rest / 10.0) * 10.0}"
+}
+
+fn two(value f64) String { f"0${value}" if value < 10.0 else f"${value}" }
+
+/// The whole part of a positive number.
+fn whole(value f64) f64 {
+    const far = 6755399441055744.0
+    const near = (value + far) - far
+    near - 1.0 if near > value else near
+}
+
+/// The eclipse of 8 April 2024 or 2 August 2027. `late` is delta T.
+fn eclipse(year String, late f64) i32 {
+    const first = year == "2024"
+    const near = 103141080.0 if first else 207742032.0
+    const shadow = orbit.Shadow { Sky = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, near + day, usual) Late = late }
+    const greatest = shadow.Greatest(near)
+    const spot = shadow.Centre(greatest) else { return 1 }
+    const there = shadow.At(spot, 0.0, greatest)
+    print(f"delta T ${late} s")
+    print(f"greatest eclipse ${clock(greatest)} UTC, shadow axis ${shadow.Miss(greatest)} km from the centre of the Earth")
+    print(f"place ${spot.North} north ${spot.East} east, Sun ${there.Height} degrees high")
+    print(f"totality ${there.Third - there.Second} s, width ${shadow.Width(greatest)} km")
+    print("utc,north,east,sun_height,totality_s")
+    for turn in -13..14 {
+        const time = greatest - late + 600.0 * f64.From(turn)
+        match shadow.Centre(time) {
+            Some(centre): {
+                const local = shadow.At(centre, 0.0, time)
+                print(f"${clock(time)},${centre.North},${centre.East},${local.Height},${local.Third - local.Second}")
+            }
+            None: {}
+        }
+    }
+    const towns [6]Town = [
+        town("Mazatlan", 23.2494, -106.4111),
+        town("Dallas", 32.7767, -96.797),
+        town("Indianapolis", 39.7684, -86.1581),
+        town("Cleveland", 41.4993, -81.6944),
+        town("Montreal", 45.5017, -73.5673),
+        town("New York", 40.7128, -74.006)
+    ] if first else [
+        town("Cadiz", 36.5271, -6.2886),
+        town("Malaga", 36.7213, -4.4214),
+        town("Tangier", 35.7595, -5.834),
+        town("Luxor", 25.6872, 32.6396),
+        town("Mecca", 21.4225, 39.8262),
+        town("Rome", 41.9028, 12.4964)
+    ]
+    print("town,partial_from,total_from,middle,total_until,partial_until,sun_height,part,totality_s")
+    for one in towns {
+        const local = shadow.At(one.at, 0.0, greatest)
+        const from = clock(local.Second) if local.Second != 0.0 else ""
+        const until = clock(local.Third) if local.Second != 0.0 else ""
+        print(f"${one.name},${clock(local.First)},${from},${clock(local.Middle)},${until},${clock(local.Last)},${local.Height},${local.Part},${local.Third - local.Second}")
+    }
+    0
+}

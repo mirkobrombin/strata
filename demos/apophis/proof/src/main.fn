@@ -350,6 +350,13 @@ fn main(args [String]) i32 {
     }
     if what == "cross" && len(args) > 1 { return cross(args[1]) }
     if what == "patched" && len(args) > 1 { return patched(args) }
+    if what == "eclipse" && len(args) > 1 {
+        // Measured by the IERS for 2024, predicted by the USNO for 2027.
+        const usualLate = 69.2006 if args[1] == "2024" else 69.26
+        if len(args) == 2 { return eclipse(args[1], usualLate) }
+        const late = parse.F64(args[2]) else { return 1 }
+        return eclipse(args[1], late)
+    }
     if what == "from" && len(args) > 1 { return from(args[1]) }
     0
 }

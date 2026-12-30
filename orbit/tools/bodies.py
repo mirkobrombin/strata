@@ -1,4 +1,4 @@
-"""Writes orbit/src/bodies.fn from the answers of JPL Horizons and SBDB in a folder.
+"""Writes src/bodies.fn from the answers of JPL Horizons and SBDB in a folder.
 
 bodies.py FOLDER: state.*.txt (Horizons), gm_de440.tpc and header.441 (JPL), sbdb.json (SBDB).
 """
@@ -66,5 +66,5 @@ for name, note, key in (("lightSpeed", "km/s", "CLIGHT"), ("unitLength", "The as
                         ("earthRadius", "km", "RE"), ("moonFlattening", "J2 of the Moon.", "J2M"), ("moonLength", "C22 of the Moon: it is longer toward the Earth.", "C22M"),
                         ("moonRadius", "km", "AM"), ("sunFlattening", "J2 of the Sun.", "J2SUN"), ("sunRadius", "km", "ASUN")):
     out.extend([f"// {note}", f"const {name} f64 = {constants[key]!r}", ""])
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../orbit/src/bodies.fn"), "w") as file:
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/bodies.fn"), "w") as file:
     file.write("\n".join(out).rstrip("\n") + "\n")
