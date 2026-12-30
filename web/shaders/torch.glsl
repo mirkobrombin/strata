@@ -2,6 +2,9 @@
 uniform highp sampler2DShadow torchMap;
 uniform mat4 torchView;
 
+#ifdef PLAIN
+float torchlight(vec3 point, vec3 n) { return 0.0; }
+#else
 float torchlight(vec3 point, vec3 n) {
     vec4 p = torchView * vec4(point + n * 0.012, 1);
     if (p.w <= 0.05) return 0.0;
@@ -18,3 +21,4 @@ float torchlight(vec3 point, vec3 n) {
     float away = dot(q.xy, q.xy), beam = exp(-away * 11.0) + 0.20 * exp(-away * 2.6) * smoothstep(1.0, 0.55, away);
     return sum / 6.0 * beam * p.w * p.w / square(p.w + 1.7);
 }
+#endif

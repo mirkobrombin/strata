@@ -4,7 +4,7 @@ target linux
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../../math
 package strata.ui 0.6.0 sha256:b18cf5e1a4ec66a48be468bdf6d5384e49e38c2907811b97392a86113481964b path ../../../ui
 package strata.ui.space 0.6.0 sha256:94728b0bab7fdcb3cc9d5da846f42656b72e414b708cd47b56426101871a123d path ../../../ui/space
-package strata.web 0.6.0 sha256:30d5f8b6d68d4065263899867b8e376ef673d5ccca73a2313405ed2a5913c3ae path ../../../web
+package strata.web 0.6.0 sha256:04a6f81df6b11e70ebc8dbad3c4e7af6d735bb85e21cfa4828ab175256b049b2 path ../../../web
 edge strata.carousel.faces strata.ui
 edge strata.carousel.faces strata.ui.space
 edge strata.ui.space strata.ui

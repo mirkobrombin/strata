@@ -1,4 +1,9 @@
 /* Fair weather clouds in a slab above the peaks. Altitudes are in meters. */
+#ifdef PLAIN
+/* A scene in a browser that shows no sky and has no torch leaves both out, and its page loads sooner. */
+vec4 clouds(vec3 d, int steps, float noise) { return vec4(0, 0, 0, 1); }
+float cloudShade(vec3 point) { return 1.0; }
+#else
 const float CLOUDBASE = 1650.0, CLOUDTOP = 2650.0;
 
 /* The noise image without its small octaves, which would smear into vertical curtains. */
@@ -118,3 +123,4 @@ float cloudShade(vec3 point) {
     float rise = (CLOUDBASE + 200.0 - frame.eye.y - point.y) / max(frame.sun.y, 0.08);
     return 1.0 - 0.82 * smoothstep(0.25, 0.85, cloudCover((frame.eye.xyz + point + frame.sun.xyz * rise).xz));
 }
+#endif

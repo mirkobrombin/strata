@@ -512,8 +512,10 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
     const world usize = 0 if shaded else 1
     const many usize = 13 if shaded else 15
     const body usize = 14 if shaded else 16
-    wear(&t, &s, world, view_, shaded)
-    if shaded { bright(&t, s.Power, math.Vector(0.0, 0.0, 0.0)) }
+    if s.PieceCount > 0 {
+        wear(&t, &s, world, view_, shaded)
+        if shaded { bright(&t, s.Power, math.Vector(0.0, 0.0, 0.0)) }
+    }
     var i usize = 0
     while i < s.PieceCount {
         const p = s.Pieces[i]
@@ -527,8 +529,8 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
     }
     if shaded && t.SeaMesh > 0 && s.Waves > 0.0 { sea(&t, &s) }
     solids(&t, &s, seen, view_, 0 if shaded else 1, grain)
-    if s.ActorCount > 0 { wear(&t, &s, body, view_, shaded) }
-    var now = body
+    // Most places for actors are empty. The first actor that is drawn chooses the program, and 32 stands for none.
+    var now usize = 32
     i = 0
     while i < s.ActorCount {
         // What is in the hands casts no shadow of its own torch.
@@ -536,7 +538,10 @@ fn shapes(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, shaded bool, fa
             const at = s.Actors[i].At
             const glow = s.Actors[i].Glow
             const mesh = s.Actors[i].Mesh
-            if shaded { now = pictured(&t, &s, mesh, body, 21, now, view_) }
+            if shaded { now = pictured(&t, &s, mesh, body, 21, now, view_) } else {
+                if now != body { wear(&t, &s, body, view_, false) }
+                now = body
+            }
             // SAFETY: Names come from cString.
             unsafe {
                 pose(&t, cString("bones"), s.Actors[i].Bones)
@@ -1063,7 +1068,7 @@ fn Show(&t Stage, &s Scene) void {
         const inside i32 = 0 if s.Outside == 1 else 1
         bind(t.Targets[2], t.W, t.H, 0)
         i = 6
-        while i < 8 {
+        while i < (7 if s.Dull else 8) {
             use(&t, i)
             modes(0, 1 if s.Outside == 1 && s.Waves > 0.0 else 0, inside)
             list(&t, cString("directIs"), s.Direct if s.Direct > 0.0 else 1.0, s.Relief, 0.0, 0.0)

@@ -25,6 +25,7 @@ fn air(&s web.Scene) void {
     s.Shafts = 0.0
     s.Contrast = 0.10
     s.Clear = true
+    s.Dull = true
     s.Sun = v(-0.62, 0.36, 0.70)
     s.Sunlight = 2.6
     s.Exposure = -4.6
@@ -184,7 +185,7 @@ fn one(&r Room, &bits actors.List<Bit>, i usize, face faces.Face, beat f64, w Ri
     const wet = b.Effect == 1 && b.State > 1
     web.Stand(&s, web.Solid {
         Mesh = mesh Material = -1 Now = full Before = full if b.Fresh else b.Was Tint = tint Glow = glow
-        Rough = 0.22 if wet else (0.45 if b.Flat else 0.6) Coat = 1.0 if wet else 0.35 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0
+        Rough = 0.16 if wet else (0.45 if b.Flat else 0.6) Coat = 0.35 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0
     })
     bits[i].Was = full
     bits[i].Fresh = false

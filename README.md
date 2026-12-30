@@ -272,6 +272,9 @@ const made = await prepare(gl, shaders, [['screen', 'light'], ['scene+SOLIDS', '
 const env = browser(gl, shaders, () => game.memory, [], [], { made, later: true })
 ```
 
+A scene with `Clear` that has no torch either can take `plain(shaders)` in place of `shaders`: the programs for the sky and the torch are
+left out, so the others compile sooner. `Dull` leaves out the pass for metal and clear layers.
+
 `cost(gl, draw)` draws and gives the milliseconds until the graphics card had the picture ready. `demos/carousel` uses all of these.
 Its page shows a still picture first, puts the cards that move in its place when the machine is quick enough, and draws only while
 something changes.

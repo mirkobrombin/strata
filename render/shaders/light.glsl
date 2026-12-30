@@ -14,12 +14,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #define beyond(r, pixel) around(r)
 #endif
 
-#ifdef WEB
-/* Scenes in a browser have no lake. */
-#undef WATER
-#define WATER -100000.0
-#endif
-
 vec3 sunDisk(vec3 d) {
     float c = dot(d, frame.sun.xyz), edge = cos(0.0065);
     return c > edge ? sunLight() * (frame.sun.w < 1.0 ? 30.0 : 220.0) * smoothstep(edge, cos(0.0045), c) : vec3(0);
@@ -59,6 +53,7 @@ vec4 trace(vec3 at, vec3 r, float reach, float blur) {
     return vec4(0);
 }
 
+#ifndef WEB
 vec3 ripple(vec2 p, float far) {
     float t = frame.eye.w;
     vec2 flow = normalize(vec2(roadSlope(p.y), 1));
@@ -92,6 +87,7 @@ vec3 river(vec3 below, vec3 point, vec3 d, vec2 pixel) {
     vec4 air = haze(at);
     return color * air.a + air.rgb;
 }
+#endif
 
 #endif
 
@@ -108,15 +104,24 @@ void main() {
 #ifdef POLISH
         return;
 #endif
+#ifdef PLAIN
+        color = vec3(0);
+#else
         vec4 cloud = clouds(d, 18, dither(vec2(pixel), frame.weather.w));
         color = skyColor(d) + stars(d) + sunDisk(d) * smoothstep(-0.01, 0.01, d.y);
 #ifdef WEB
         color = color * riftShade(d) + riftBeyond(d);
 #endif
         color = color * cloud.a + cloud.rgb;
+#endif
     } else {
         vec4 s = texelFetch(images[SURFACE], pixel, 0);
+#ifdef WEB
+        /* Scenes in a browser have no lake. */
+        const bool wet = false;
+#else
         bool wet = point.y + frame.eye.y < WATER && frame.eye.y > WATER;
+#endif
 #ifdef POLISH
         if (!(wet || s.y > 0.5 || s.w > 0.6)) return;
 #else
@@ -198,7 +203,7 @@ void main() {
 #endif
         if (lamp) color += albedo * 9.0 * (1.0 - s.z);
         vec4 air = haze(point);
-#ifdef POLISH
+#if defined(POLISH) && !defined(WEB)
         if (wet) color = river(color, point, d, vec2(pixel));
         else
 #endif
