@@ -196,6 +196,9 @@ tools/web demos/room build/room
 python3 -m http.server -d build/room
 ```
 
+The build makes the interface library small and the rest fast. A file called `small` in the folder of a game
+names its own packages that draw an interface, one on each line, as in [studio/small](studio/small).
+
 [demos/room](demos/room) is a small room to walk through and shows all the parts a page needs.
 [demos/blocks](demos/blocks) is the scene of the Strata page and a car chase of 30 seconds, and [demos/holdon](demos/holdon) has
 the first four episodes of a film without words. The build script and the shader translator are in this repository, not in the

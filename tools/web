@@ -46,6 +46,10 @@ target="--target freestanding --triple wasm32-unknown-unknown"
     && foundationc emit-llvm . -o "$work/game.ll" $target) < /dev/null > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
 # A page shows no traces, so the program leaves them out.
 sed -i '/call void @fdn_frame_\(enter\|leave\)/d' "$work/game.ll"
+# What draws and reads an interface runs when somebody acts, so it is made small. The rest stays fast. A game names its own packages
+# of that kind in a file called small, one on each line.
+small=$(sed 's/[^A-Za-z0-9_.]//g; /^$/d; s/\./_/g' "$root/$game/small" 2>/dev/null | paste -sd '|' || true)
+sed -Ei "/^define .*@fdn_fn_(foundation_ui|std_unicode|std_text|std_format|std_parse|strata_ui|strata_ui_space${small:+|$small})_[A-Za-z0-9]/"'s/( (nounwind|#[0-9]+|!dbg [^{]*|personality [^{]*)*)\{$/ minsize optsize\1{/' "$work/game.ll"
 # Every package whose functions the host calls has a header.
 for file in $(find "$work" -name foundation.package -not -path "$work/$game/*" -not -path "$work/library/*"); do
     folder=$(dirname "$file"); name=$(awk '$1 == "native_name" { print $2 }' "$file")
