@@ -16,6 +16,7 @@ member science_files science/files library
 member tsunami demos/tsunami library
 member ui ui library
 member ui_screen ui/screen library
+member ui_space ui/space library
 member ui_web ui/web library
 member blocks demos/blocks
 member blocks_edit demos/blocks/edit

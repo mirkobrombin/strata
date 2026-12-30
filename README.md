@@ -30,6 +30,7 @@ browser, and the desktop version has one for driving games.
 | `strata.ui` | `ui` | Menus and panels for games: blocks, numbers, colors and lists, with keyboard, gamepad and touch |
 | `strata.ui.web` | `ui/web` | Draws `strata.ui` in a browser, over a picture of `strata.web` |
 | `strata.ui.screen` | `ui/screen` | Draws `strata.ui` in a window, on the canvas of `strata.screen` |
+| `strata.ui.space` | `ui/space` | Places the components of a screen in a scene as solids, with their letters, for a game or a page in 3D |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
 | `strata.runtime` | `runtime` | Vehicle and terrain simulation, collisions, physics, scenes and animation |

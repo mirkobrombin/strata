@@ -1,0 +1,347 @@
+package strata.ui.space
+
+import std.array
+import foundation.ui
+
+/// One solid piece of a component. Places are in pixels from the upper left corner of the frame, and `Back` and `Deep` are pixels
+/// towards the eye.
+struct Part {
+    /// The component that it belongs to, or 0.
+    Element i32
+    /// The number of the shape among those of its component, and of the piece in the shape.
+    Shape i32
+    Cell i32
+    X f64
+    Y f64
+    HalfX f64
+    HalfY f64
+    Back f64
+    Deep f64
+    Color ui.Color
+    /// Says that it is a part of a letter.
+    Letter bool = false
+}
+
+/// Arranges the components of a session for letters that are made of dots.
+fn Arrange<S>(session ui.Session<S>, wide f32, high f32) ui.Frame {
+    session.Arrange(wide, high, fn(words String, style ui.TextStyle) f32 { Width(words, style.Size) })
+}
+
+/// Turns what a frame draws into solid pieces. What lies on something else stands on it, and a component with sides is as deep as
+/// they are.
+fn Parts(frame ui.Frame) array.Array<Part> {
+    var made = maker {}
+    for place in frame.Places { if place.Active { made.places.Push(place) } }
+    for shape in frame.Shapes {
+        match shape {
+            Box(box): { made.box(box) }
+            Quad(quad): { made.quad(quad) }
+            Words(words): { made.words(words) }
+            Clip(area): { made.clip = .Some(area) }
+            Unclip: { made.clip = .None }
+        }
+    }
+    replace made.parts with array.New<Part>()
+}
+
+/// The ground of a panel as flat pieces, with its upper right corner cut.
+fn Ground(wide f64, high f64, cut f64, step f64, deep f64, color ui.Color) array.Array<Part> {
+    var parts = array.New<Part>()
+    const area = plate { x = 0.0 y = 0.0 wide = wide high = high cut = cut back = -deep deep = deep color = color }
+    area.cells(&parts, step, step)
+    parts
+}
+
+/// Something that lies in the frame, whose front others can stand on.
+struct plate {
+    element i32 = 0
+    shape i32 = 0
+    x f64
+    y f64
+    wide f64
+    high f64
+    cut f64 = 0.0
+    round f64 = 0.0
+    lean f64 = 0.0
+    back f64
+    deep f64
+    color ui.Color
+
+    fn has(self, x f64, y f64) bool { x >= self.x && x <= self.x + self.wide && y >= self.y && y <= self.y + self.high }
+
+    /// Adds the pieces of this plate, about as large as `stepX` and `stepY`.
+    fn cells(self, &parts array.Array<Part>, stepX f64, stepY f64) void {
+        const across = count(self.wide / stepX)
+        const down = count(self.high / stepY)
+        const halfX = self.wide / f64.From(across) * 0.5
+        const halfY = self.high / f64.From(down) * 0.5
+        const bottom = self.y + self.high
+        var cell = 0
+        var row = 0
+        while row < down {
+            var column = 0
+            while column < across {
+                const x = self.x + halfX * f64.From(2 * column + 1)
+                const y = self.y + halfY * f64.From(2 * row + 1)
+                if self.keeps(x, y) {
+                    parts.Push(Part {
+                        Element = self.element
+                        Shape = self.shape
+                        Cell = cell
+                        X = x + self.lean * (bottom - y - self.high * 0.5)
+                        Y = y
+                        HalfX = halfX
+                        HalfY = halfY
+                        Back = self.back
+                        Deep = self.deep
+                        Color = self.color
+                    })
+                }
+                cell += 1
+                column += 1
+            }
+            row += 1
+        }
+    }
+
+    /// Whether the middle of a piece is inside of the cut and of the round corners.
+    fn keeps(self, x f64, y f64) bool {
+        const right = self.x + self.wide - x
+        const top = y - self.y
+        if self.cut > 0.0 && right + top < self.cut return false
+        if self.round <= 0.0 return true
+        const sideways = self.round - least(x - self.x, right)
+        const upward = self.round - least(top, self.y + self.high - y)
+        sideways <= 0.0 || upward <= 0.0 || sideways * sideways + upward * upward <= self.round * self.round
+    }
+}
+
+/// What one pass over a frame remembers.
+struct maker {
+    /// Where somebody can use a component.
+    places array.Array<ui.Place> = array.New<ui.Place>()
+    parts array.Array<Part> = array.New<Part>()
+    plates array.Array<plate> = array.New<plate>()
+    clip Option<ui.Area> = .None
+    /// How deep the next box is, when its sides came before it.
+    deep f64 = 0.0
+
+    /// The smallest component that somebody can use at a point.
+    fn owner(self, x f64, y f64) Option<ui.Place> {
+        var found Option<ui.Place> = .None
+        var smallest = 1000000000.0
+        for place in self.places {
+            const size = f64.From(place.Width) * f64.From(place.Height)
+            const left = f64.From(place.X) - 8.0
+            const top = f64.From(place.Y) - 8.0
+            if size < smallest && x >= left && y >= top && x <= left + 16.0 + f64.From(place.Width) &&
+                y <= top + 16.0 + f64.From(place.Height) {
+                smallest = size
+                found = .Some(place)
+            }
+        }
+        found
+    }
+
+    /// The front of what lies under a point.
+    fn under(self, x f64, y f64) f64 {
+        var front = 0.0
+        for item in self.plates {
+            if item.has(x, y) && item.back + item.deep > front { front = item.back + item.deep }
+        }
+        front
+    }
+
+    fn hides(self, x f64, y f64) bool {
+        const area = self.clip else { return false }
+        const left = f64.From(area.X)
+        const top = f64.From(area.Y)
+        x < left || y < top || x > left + f64.From(area.Width) || y > top + f64.From(area.Height)
+    }
+
+    fn next(self, element i32) i32 {
+        var many = 0
+        for item in self.plates { if item.element == element { many += 1 } }
+        many
+    }
+
+    fn box(&self, box ui.Box) void {
+        const deep = replace self.deep with 0.0
+        const wide = f64.From(box.Width)
+        const high = f64.From(box.Height)
+        if box.Color.Alpha < 40 || wide <= 0.0 || high <= 0.0 return
+        var x = f64.From(box.X)
+        var y = f64.From(box.Y)
+        if self.hides(x + wide * 0.5, y + high * 0.5) return
+        var element = 0
+        var sunk = 0.0
+        match self.owner(x + wide * 0.5, y + high * 0.5) {
+            None: {}
+            Some(place): {
+                element = place.Element
+                // A block that is pressed goes back instead of to the side.
+                if deep > 0.0 {
+                    sunk = f64.From(place.X) - x
+                    x += sunk
+                    y -= sunk
+                }
+            }
+        }
+        const small = least(wide, high)
+        const thick = deep * 2.0 if deep > 0.0 else least(6.0, 2.0 + small * 0.25)
+        const back = self.under(x + wide * 0.5, y + high * 0.5)
+        const flat = plate {
+            element = element
+            shape = self.next(element)
+            x = x
+            y = y
+            wide = wide
+            high = high
+            cut = f64.From(box.Cut)
+            round = least(f64.From(box.Radius), small * 0.5)
+            lean = f64.From(box.Lean)
+            back = back
+            deep = most(1.0, thick - sunk)
+            color = box.Color
+        }
+        const ring = f64.From(box.Ring)
+        if ring > 0.0 {
+            self.ring(flat, ring)
+            return
+        }
+        const step = 13.0 if small >= 20.0 else most(small, 13.0)
+        flat.cells(&self.parts, step, step)
+        self.plates.Push(flat)
+    }
+
+    /// Four bars along the sides of a plate.
+    fn ring(&self, flat plate, thick f64) void {
+        var side = 0
+        while side < 4 {
+            var bar = flat
+            bar.shape = flat.shape * 8 + 100 + side
+            bar.cut = 0.0
+            bar.round = 0.0
+            bar.deep = 3.0
+            if side < 2 {
+                bar.high = thick
+                if side == 1 { bar.y = flat.y + flat.high - thick }
+            } else {
+                bar.wide = thick
+                if side == 3 { bar.x = flat.x + flat.wide - thick }
+            }
+            bar.cells(&self.parts, 26.0, 26.0)
+            side += 1
+        }
+    }
+
+    /// The two sides of a block only tell how deep it is. Any other area with four corners becomes a row of pieces.
+    fn quad(&self, quad ui.Quad) void {
+        const x1 = f64.From(quad.X1)
+        const y1 = f64.From(quad.Y1)
+        const x2 = f64.From(quad.X2)
+        const y2 = f64.From(quad.Y2)
+        const x3 = f64.From(quad.X3)
+        const y3 = f64.From(quad.Y3)
+        const x4 = f64.From(quad.X4)
+        const y4 = f64.From(quad.Y4)
+        const rise = y1 - y2
+        if rise > 0.0 && near(x2 - x1, rise) && near(x3 - x4, rise) && near(y4 - y3, rise) {
+            self.deep = rise
+            return
+        }
+        if quad.Color.Alpha < 40 return
+        // From the side 1 to 4 to the side 2 to 3.
+        const long = most(size(x2 - x1), size(y2 - y1))
+        const pieces = count(long / 4.0)
+        const middleX = (x1 + x2 + x3 + x4) * 0.25
+        const middleY = (y1 + y2 + y3 + y4) * 0.25
+        if self.hides(middleX, middleY) return
+        var element = 0
+        match self.owner(middleX, middleY) {
+            None: {}
+            Some(place): { element = place.Element }
+        }
+        const back = self.under(middleX, middleY)
+        const shape = self.next(element)
+        var i = 0
+        while i < pieces {
+            const at = (f64.From(i) + 0.5) / f64.From(pieces)
+            const topX = x1 + (x2 - x1) * at
+            const topY = y1 + (y2 - y1) * at
+            const lowX = x4 + (x3 - x4) * at
+            const lowY = y4 + (y3 - y4) * at
+            self.parts.Push(Part {
+                Element = element
+                Shape = shape + 1000
+                Cell = i
+                X = (topX + lowX) * 0.5
+                Y = (topY + lowY) * 0.5
+                HalfX = most(1.0, most(size(x2 - x1) / f64.From(pieces), size(lowX - topX)) * 0.5)
+                HalfY = most(1.0, most(size(y2 - y1) / f64.From(pieces), size(lowY - topY)) * 0.5)
+                Back = back
+                Deep = 4.0
+                Color = quad.Color
+            })
+            i += 1
+        }
+    }
+
+    fn words(&self, words ui.Words) void {
+        var x = f64.From(words.X) - f64.From(words.Shift)
+        var y = f64.From(words.Y) + f64.From(words.Height) * 0.5
+        const middle = f64.From(words.X) + f64.From(words.Width) * 0.5
+        if self.hides(middle, y) return
+        var element = 0
+        match self.owner(middle, y) {
+            None: {}
+            Some(place): { element = place.Element }
+        }
+        // The letters go back with the block that they are on.
+        for item in self.plates {
+            if item.element == element && element > 0 && item.has(middle, y) && item.shape == 0 {
+                const off = y - (item.y + item.high * 0.5)
+                if size(off) < 7.0 { y -= off }
+            }
+        }
+        const made = letters {
+            element = element
+            shape = self.next(element) + 2000 + many(self.parts, element)
+            back = self.under(middle, y)
+            deep = 3.0
+            color = words.Color
+        }
+        const from = len(self.parts)
+        made.write(&self.parts, words.Text, x, y, f64.From(words.Style.Size))
+        if words.Clip {
+            const right = f64.From(words.X) + f64.From(words.Width)
+            var i = from
+            while i < len(self.parts) {
+                if self.parts[i].X < f64.From(words.X) || self.parts[i].X > right { self.parts[i].HalfX = 0.0 }
+                i += 1
+            }
+        }
+    }
+}
+
+/// How many pieces of a component are there already, so that each of its texts has a number of its own.
+fn many(parts array.Array<Part>, element i32) i32 {
+    var found = 0
+    for part in parts { if part.Element == element && part.Letter && part.Cell == 0 { found += 1 } }
+    found
+}
+
+fn size(value f64) f64 { -value if value < 0.0 else value }
+
+fn near(left f64, right f64) bool { size(left - right) < 0.01 }
+
+fn least(left f64, right f64) f64 { left if left < right else right }
+
+fn most(left f64, right f64) f64 { left if left > right else right }
+
+/// The nearest whole number, and at least one.
+fn count(value f64) i32 {
+    var found = 1
+    while f64.From(found) + 0.5 <= value && found < 400 { found += 1 }
+    found
+}

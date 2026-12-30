@@ -1,0 +1,98 @@
+package strata.ui.space
+
+import std.array
+import foundation.ui
+import strata.ui as kit
+
+struct room {
+    on bool = false
+    many i32 = 0
+}
+
+fn draw(&now room, &screen ui.Screen) void {
+    screen.Look = kit.Looks().Dark
+    const go = kit.Block { Label = "Go" Kind = .Main Deep = 7 }
+    if go.Draw(&screen) { now.many += 1 }
+    discard screen.Switch("Lamp", &now.on)
+}
+
+fn session() ui.Session<room> { ui.NewSession<room>(room {}, true, draw) }
+
+/// The first piece of the component at a place, which is not a letter.
+fn firstAt(frame ui.Frame, parts array.Array<Part>, x f32, y f32) Option<Part> {
+    const element = frame.At(x, y) else { return .None }
+    for part in parts { if part.Element == element && !part.Letter { return .Some(part) } }
+    .None
+}
+
+/// The place of a component that somebody can use, counted from 0.
+fn usable(frame ui.Frame, number i32) ui.Place {
+    var left = number
+    for place in frame.Places {
+        if place.Active {
+            if left == 0 { return place }
+            left -= 1
+        }
+    }
+    panic("no component")
+}
+
+test "a block is as deep as its sides and its letters stand on it" {
+    const menu = session()
+    const frame = Arrange<room>(menu, 200.0, 200.0)
+    const parts = Parts(frame)
+    const place = usable(frame, 0)
+    const block = firstAt(frame, parts, place.X + 5.0, place.Y + 5.0) else { panic("no block") }
+    expect(block.Deep == 14.0)
+    expect(block.Back == 0.0)
+    var signs = 0
+    for part in parts {
+        if part.Letter && part.Element == block.Element {
+            signs += 1
+            expect(part.Back == 14.0)
+        }
+    }
+    expect(signs > 4)
+}
+
+test "a block that is pressed goes back and stays at its place" {
+    var menu = session()
+    const frame = Arrange<room>(menu, 200.0, 200.0)
+    const place = usable(frame, 0)
+    const x = place.X + 5.0
+    const y = place.Y + 5.0
+    const before = firstAt(frame, Parts(frame), x, y) else { panic("no block") }
+    menu.PointerDown(frame, x, y)
+    discard menu.Advance(400)
+    const later = Arrange<room>(menu, 200.0, 200.0)
+    const after = firstAt(later, Parts(later), x, y) else { panic("no block") }
+    expect(size(after.X - before.X) < 0.01)
+    expect(size(after.Y - before.Y) < 0.01)
+    expect(after.Deep < before.Deep)
+}
+
+test "the knob of a switch stands on its track" {
+    const menu = session()
+    const frame = Arrange<room>(menu, 200.0, 200.0)
+    const place = usable(frame, 1)
+    var highest = 0.0
+    for part in Parts(frame) { if part.Element == place.Element && !part.Letter && part.Back > highest { highest = part.Back } }
+    expect(highest > 0.0)
+}
+
+test "a text takes the room that it was measured with" {
+    var parts = array.New<Part>()
+    Write(&parts, "HO", 10.0, 20.0, 16.0, 0.0, 3.0, ui.Rgb(0xffffff))
+    var right = 0.0
+    for part in parts { if part.X + part.HalfX > right { right = part.X + part.HalfX } }
+    expect(size(right - 10.0 - f64.From(Width("HO", 16.0))) < 0.01)
+    expect(Width("", 16.0) == 0.0)
+    expect(Width("ab", 16.0) == Width("AB", 16.0))
+}
+
+test "the ground of a panel leaves out the pieces in its cut" {
+    const whole = Ground(120.0, 120.0, 0.0, 12.0, 4.0, ui.Rgb(0x202020))
+    const cut = Ground(120.0, 120.0, 36.0, 12.0, 4.0, ui.Rgb(0x202020))
+    expect(len(whole) == 100)
+    expect(len(cut) == 97)
+}

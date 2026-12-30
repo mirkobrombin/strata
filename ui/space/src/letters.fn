@@ -1,0 +1,190 @@
+package strata.ui.space
+
+import std.array
+import std.text
+import foundation.ui
+import strata.web
+
+/// Letters are five dots wide and seven high, with one between them.
+fn dotOf(size f64) f64 { size * 0.103 }
+
+/// The width of a text whose letters have this size.
+fn Width(words String, size f32) f32 {
+    var many f32 = 0.0
+    var at u64 = 0
+    while at < text.ByteLen(words) {
+        const took = u64.From(web.CodeAt(words, at)[1]) else { return 0.0 }
+        at += took
+        many += 1.0
+    }
+    if many == 0.0 return 0.0
+    (many * 6.0 - 1.0) * size * 0.103
+}
+
+/// How the pieces of a text belong to a frame.
+struct letters {
+    element i32
+    shape i32
+    back f64
+    deep f64
+    color ui.Color
+
+    /// Adds the pieces of a text that begins at `x`, with its middle at `y`.
+    fn write(self, &parts array.Array<Part>, words String, x f64, y f64, size f64) void {
+        const dot = dotOf(size)
+        var pen = x
+        var cell = 0
+        var at u64 = 0
+        while at < text.ByteLen(words) {
+            const code = web.CodeAt(words, at)
+            const took = u64.From(code[1]) else { return }
+            at += took
+            cell = self.sign(&parts, dotsOf(code[0]), pen, y - 3.5 * dot, dot, cell)
+            pen += 6.0 * dot
+        }
+    }
+
+    /// Joins the dots of a sign that lie side by side to bars, and the bars that are as wide to larger ones.
+    fn sign(self, &parts array.Array<Part>, dots u64, x f64, y f64, dot f64, from i32) i32 {
+        var left = dots
+        var cell = from
+        var row u64 = 0
+        while row < 7 {
+            var column u64 = 0
+            while column < 5 {
+                if lit(left, column, row) {
+                    var wide u64 = 1
+                    while column + wide < 5 && lit(left, column + wide, row) { wide += 1 }
+                    var high u64 = 1
+                    while row + high < 7 && full(left, column, row + high, wide) { high += 1 }
+                    left = without(left, column, row, wide, high)
+                    parts.Push(Part {
+                        Element = self.element
+                        Shape = self.shape
+                        Cell = cell
+                        X = x + (number(column) + number(wide) * 0.5) * dot
+                        Y = y + (number(row) + number(high) * 0.5) * dot
+                        HalfX = number(wide) * 0.5 * dot
+                        HalfY = number(high) * 0.5 * dot
+                        Back = self.back
+                        Deep = self.deep
+                        Color = self.color
+                        Letter = true
+                    })
+                    cell += 1
+                }
+                column += 1
+            }
+            row += 1
+        }
+        cell
+    }
+}
+
+/// Adds a text of its own to the pieces of a frame.
+fn Write(&parts array.Array<Part>, words String, x f64, y f64, size f64, back f64, deep f64, color ui.Color) void {
+    const made = letters { element = 0 shape = 3000 + many(parts, 0) back = back deep = deep color = color }
+    made.write(&parts, words, x, y, size)
+}
+
+fn lit(dots u64, column u64, row u64) bool { ((dots >> (column * 7 + row)) & 1) == 1 }
+
+fn full(dots u64, column u64, row u64, wide u64) bool {
+    var at u64 = 0
+    while at < wide {
+        if !lit(dots, column + at, row) return false
+        at += 1
+    }
+    true
+}
+
+fn without(dots u64, column u64, row u64, wide u64, high u64) u64 {
+    var left = dots
+    var down u64 = 0
+    while down < high {
+        var at u64 = 0
+        while at < wide {
+            const one u64 = 1
+            left = left & ~(one << ((column + at) * 7 + row + down))
+            at += 1
+        }
+        down += 1
+    }
+    left
+}
+
+fn number(value u64) f64 {
+    const small = i32.From(value) else { return 0.0 }
+    f64.From(small)
+}
+
+/// The dots of a sign, column after column, the lowest bit at the top of the first one. Small letters look like large ones, and a
+/// sign without dots of its own is a frame.
+fn dotsOf(code i32) u64 {
+    const sign = code - 32 if code > 96 && code < 123 else code
+    if sign == 32 return 0
+    if sign == 33 return 1556480
+    if sign == 34 return 6291840
+    if sign == 35 return 5635391380
+    if sign == 36 return 4922004772
+    if sign == 37 return 26516523427
+    if sign == 38 return 21547541686
+    if sign == 39 return 49664
+    if sign == 40 return 136875520
+    if sign == 41 return 59285632
+    if sign == 42 return 5386503188
+    if sign == 43 return 2165277704
+    if sign == 44 return 796672
+    if sign == 45 return 2164392968
+    if sign == 46 return 1585152
+    if sign == 47 return 813828192
+    if sign == 48 return 16788908222
+    if sign == 49 return 136306944
+    if sign == 50 return 18944913602
+    if sign == 51 return 13311762593
+    if sign == 52 return 4561603096
+    if sign == 53 return 15446663847
+    if sign == 54 return 13039199548
+    if sign == 55 return 815954049
+    if sign == 56 return 14649812150
+    if sign == 57 return 8140252294
+    if sign == 58 return 891648
+    if sign == 59 return 895744
+    if sign == 60 return 267357704
+    if sign == 61 return 5410982420
+    if sign == 62 return 2207235968
+    if sign == 63 return 1630814338
+    if sign == 64 return 16781305010
+    if sign == 65 return 33858799870
+    if sign == 66 return 14649812223
+    if sign == 67 return 9264193726
+    if sign == 68 return 7588569343
+    if sign == 69 return 17602602239
+    if sign == 70 return 287458559
+    if sign == 71 return 32903422142
+    if sign == 72 return 34108212351
+    if sign == 73 return 138403968
+    if sign == 74 return 401629216
+    if sign == 75 return 17519936639
+    if sign == 76 return 17315143807
+    if sign == 77 return 34095694207
+    if sign == 78 return 34124989055
+    if sign == 79 return 16780386494
+    if sign == 80 return 1629635839
+    if sign == 81 return 25303474366
+    if sign == 82 return 18876876031
+    if sign == 83 return 13307634886
+    if sign == 84 return 272613505
+    if sign == 85 return 17046708287
+    if sign == 86 return 8389660703
+    if sign == 87 return 17046577215
+    if sign == 88 return 26617186915
+    if sign == 89 return 1897661447
+    if sign == 90 return 18131085537
+    if sign == 94 return 12731136
+    if sign == 95 return 17315143744
+    if sign == 124 return 266354560
+    if sign == 176 return 4276866
+    if sign == 8364 return 17627963156
+    34228691199
+}
