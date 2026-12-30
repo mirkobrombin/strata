@@ -1,0 +1,159 @@
+package strata.science
+
+import std.text
+
+/// Columns of numbers with names, as in a CSV file. An empty field is a NaN.
+struct Table {
+    /// The names of the columns, with commas between them.
+    Names String
+    /// The lines before the names that start with `#`, without that sign.
+    Notes String
+    Columns usize
+    Rows usize
+    /// The numbers, one column after the other.
+    Numbers Numbers
+
+    fn At(self, column usize, row usize) f64 {
+        if column >= self.Columns || row >= self.Rows { panic("no such place in the table") }
+        self.Numbers[column * self.Rows + row]
+    }
+
+    fn Set(&self, column usize, row usize, value f64) void {
+        if column >= self.Columns || row >= self.Rows { panic("no such place in the table") }
+        self.Numbers[column * self.Rows + row] = value
+    }
+
+    /// The position of a column.
+    fn Find(self, name String) Option<usize> {
+        for column in 0..self.Columns {
+            if field(self.Names, column) == name return .Some(column)
+        }
+        .None
+    }
+
+    /// The numbers of a column. A name that is not there panics.
+    fn Column(self, name String) Numbers {
+        const at = self.Find(name) else { panic("no column with this name in the table") }
+        var out = Zeros(self.Rows)
+        for row in 0..self.Rows { out[row] = self.At(at, row) }
+        out
+    }
+
+    /// The table as a CSV file. Each number has as many digits as reading the same one again needs.
+    fn Text(self) String {
+        var out = text.NewBuilder()
+        var start u64 = 0
+        while start < text.ByteLen(self.Notes) {
+            const end = text.FindFrom(self.Notes, "\n", start) else { text.ByteLen(self.Notes) }
+            const line = text.Slice(self.Notes, start, end) else { break }
+            discard out.Write(f"# ${line}\n")
+            start = end + 1
+        }
+        discard out.Write(f"${self.Names}\n")
+        for row in 0..self.Rows {
+            for column in 0..self.Columns {
+                if column > 0 { discard out.Write(",") }
+                const value = self.At(column, row)
+                if value == value { discard out.Write(Short(value)) }
+            }
+            discard out.Write("\n")
+        }
+        const words = out.Finish() else { return "" }
+        words
+    }
+}
+
+/// Makes a table of zeros. The names have commas between them, and so tell how many columns there are.
+fn NewTable(names String, rows usize) Table {
+    const columns = fields(names)
+    Table { Names = text.Copy(names) Notes = "" Columns = columns Rows = rows Numbers = Zeros(columns * rows) }
+}
+
+/// Reads a CSV file of numbers. It is empty when a row has too few or too many fields, or a field that is not a number.
+fn ReadTable(words String) Option<Table> {
+    var names = ""
+    var notes = ""
+    var rows usize = 0
+    var start u64 = 0
+    const length = text.ByteLen(words)
+    // The first pass counts the rows.
+    while start < length {
+        const end = lineEnd(words, start)
+        const line = lineOf(words, start, end)
+        if text.StartsWith(line, "#") {
+            if names == "" { notes = notes + text.Trim(rest(line, 1)) + "\n" }
+        } else {
+            if !text.IsEmpty(line) {
+                if names == "" { names = text.Copy(line) } else { rows += 1 }
+            }
+        }
+        start = end + 1
+    }
+    if names == "" return .None
+    var table = NewTable(names, rows)
+    table.Notes = notes
+    var row usize = 0
+    var seen = false
+    start = 0
+    while start < length {
+        const end = lineEnd(words, start)
+        const line = lineOf(words, start, end)
+        start = end + 1
+        if text.IsEmpty(line) || text.StartsWith(line, "#") continue
+        if !seen {
+            seen = true
+            continue
+        }
+        if fields(line) != table.Columns return .None
+        var from u64 = 0
+        for column in 0..table.Columns {
+            const to = text.FindFrom(line, ",", from) else { text.ByteLen(line) }
+            const piece = text.Trim(lineOf(line, from, to))
+            from = to + 1
+            if piece == "" || piece == "NaN" {
+                table.Set(column, row, FromBits(0x7FF8000000000000))
+                continue
+            }
+            const value = Parse(piece) else { return .None }
+            table.Set(column, row, value)
+        }
+        row += 1
+    }
+    .Some(table)
+}
+
+fn lineEnd(words String, start u64) u64 {
+    const end = text.FindFrom(words, "\n", start) else { return text.ByteLen(words) }
+    end
+}
+
+// The bytes from start to end, without the carriage return that Windows leaves.
+fn lineOf(words String, start u64, end u64) String {
+    var last = end
+    if last > start && byteOf(words, last - 1) == 13 { last -= 1 }
+    const line = text.Slice(words, start, last) else { return "" }
+    line
+}
+
+fn rest(words String, from u64) String {
+    const out = text.Slice(words, from, text.ByteLen(words)) else { return "" }
+    out
+}
+
+fn fields(line String) usize {
+    var count usize = 1
+    for at in 0..text.ByteLen(line) {
+        if byteOf(line, at) == 44 { count += 1 }
+    }
+    count
+}
+
+fn field(line String, which usize) String {
+    var from u64 = 0
+    for turn in 0..which {
+        const comma = text.FindFrom(line, ",", from) else { return "" }
+        from = comma + 1
+    }
+    const to = text.FindFrom(line, ",", from) else { text.ByteLen(line) }
+    text.Trim(lineOf(line, from, to))
+}

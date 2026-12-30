@@ -1,0 +1,36 @@
+package strata.science
+
+import std.text
+
+fn falling(step f64) Record {
+    var record = NewRecord("falling", "1.0")
+    record.Set("step_s", step)
+    record.Tell("place", "Pisa")
+    var heights = Zeros(100)
+    var height = 55.0
+    var speed = 0.0
+    for i in 0..len(heights) {
+        speed += 9.81 * step
+        height -= speed * step
+        heights[i] = height
+    }
+    record.Prove("heights", heights)
+    record.Give("last_height_m", height)
+    record
+}
+
+test "a record is read and compared" {
+    const first = falling(0.01)
+    const read = ReadRecord(first.Text()) else { return }
+    expect(Differences(read, falling(0.01)) == "")
+    const other = Differences(read, falling(0.02))
+    expect(text.StartsWith(other, "- setting step_s 0.01\n- result heights sha256:"))
+    expect(text.Contains(other, "+ setting step_s 0.02\n"))
+}
+
+test "a record that someone changed is refused" {
+    const words = falling(0.01).Text()
+    expect(ReadRecord(words).IsSome())
+    expect(ReadRecord(text.Replace(words, "Pisa", "Rome")).IsNone())
+    expect(ReadRecord("nothing").IsNone())
+}

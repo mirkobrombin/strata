@@ -1,0 +1,90 @@
+package strata.science
+
+import std.text
+
+/// What a calculation used and what it gave, as lines of text. Someone else runs the calculation again, makes a record of it
+/// and compares the two.
+struct Record {
+    lines String
+
+    /// A setting of the calculation, with all its digits.
+    fn Set(&self, name String, value f64) void {
+        self.add("setting", name, Short(value))
+    }
+
+    /// A setting that is a text.
+    fn Tell(&self, name String, value String) void {
+        self.add("setting", name, value)
+    }
+
+    /// A file that the calculation read: its fingerprint and where it comes from.
+    fn Input(&self, name String, fingerprint String, source String) void {
+        self.add("input", name, fingerprint + " " + source)
+    }
+
+    /// A number that came out.
+    fn Give(&self, name String, value f64) void {
+        self.add("result", name, Short(value))
+    }
+
+    /// The fingerprint of a list of numbers that came out.
+    fn Prove(&self, name String, values [f64]) void {
+        var print = NewFingerprint()
+        print.AddNumbers(values)
+        self.Mark(name, print)
+    }
+
+    /// The fingerprint of something that came out in parts.
+    fn Mark(&self, name String, print Fingerprint) void {
+        self.add("result", name, "sha256:" + print.Text())
+    }
+
+    /// The whole record. The last line is the fingerprint of those before it.
+    fn Text(self) String {
+        self.lines + f"record sha256:${fingerprintOf(self.lines)}\n"
+    }
+
+    fn add(&self, kind String, name String, value String) void {
+        self.lines = self.lines + f"${kind} ${text.Replace(name, " ", "_")} ${text.Replace(value, "\n", " ")}\n"
+    }
+}
+
+/// Starts a record with the program that makes it.
+fn NewRecord(program String, version String) Record {
+    Record { lines = f"strata.science record 1\nprogram ${program} ${version}\n" }
+}
+
+/// Reads a record. It is empty when the text is another thing, or when a line changed after the record was written.
+fn ReadRecord(words String) Option<Record> {
+    if !text.StartsWith(words, "strata.science record 1\n") return .None
+    const end = text.Find(words, "\nrecord sha256:") else { return .None }
+    const lines = text.Slice(words, 0, end + 1) else { return .None }
+    const last = text.Slice(words, end + 1, text.ByteLen(words)) else { return .None }
+    if text.Trim(last) != f"record sha256:${fingerprintOf(lines)}" return .None
+    .Some(Record { lines = lines })
+}
+
+/// Tells how two records differ, one line each: `-` before what only the first has and `+` before what only the second has.
+/// An empty text means that settings, inputs and results are the same to the last bit.
+fn Differences(first Record, second Record) String {
+    without(first.lines, second.lines, "- ") + without(second.lines, first.lines, "+ ")
+}
+
+fn without(lines String, other String, mark String) String {
+    var out = ""
+    var start u64 = 0
+    const searched = "\n" + other
+    while start < text.ByteLen(lines) {
+        const end = text.FindFrom(lines, "\n", start) else { return out }
+        const line = text.Slice(lines, start, end + 1) else { return out }
+        if !text.Contains(searched, "\n" + line) { out = out + mark + line }
+        start = end + 1
+    }
+    out
+}
+
+fn fingerprintOf(words String) String {
+    var print = NewFingerprint()
+    print.AddText(words)
+    print.Text()
+}

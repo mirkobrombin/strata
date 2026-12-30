@@ -1,0 +1,98 @@
+package strata.science
+
+import science.math
+
+/// Base units. They hold nothing: only the compiler reads them.
+struct Metre {}
+struct Second {}
+struct Kilogram {}
+struct Kelvin {}
+struct Ampere {}
+struct Mole {}
+struct Candela {}
+/// A number without a unit.
+struct One {}
+
+/// The unit A over the unit B, for example `Per<Metre, Second>`.
+struct Per<A, B> {}
+
+/// The unit A times the unit B.
+struct Times<A, B> {}
+
+/// A number with a unit. The compiler refuses to add or compare quantities of different units, or to pass one for the
+/// other. While the program runs it is one f64.
+struct Quantity<U> {
+    /// The number, in the unit U.
+    Value f64
+
+    fn Plus(self, other Quantity<U>) Quantity<U> {
+        Quantity<U> { Value = self.Value + other.Value }
+    }
+
+    fn Minus(self, other Quantity<U>) Quantity<U> {
+        Quantity<U> { Value = self.Value - other.Value }
+    }
+
+    /// This quantity `by` times.
+    fn Scaled(self, by f64) Quantity<U> {
+        Quantity<U> { Value = self.Value * by }
+    }
+
+    /// How many times the other quantity fits in this one.
+    fn Ratio(self, other Quantity<U>) f64 {
+        self.Value / other.Value
+    }
+
+    fn Above(self, other Quantity<U>) bool {
+        self.Value > other.Value
+    }
+}
+
+/// Gives a unit to a number, as in `Of<Per<Metre, Second>>(200.0)`.
+fn Of<U>(value f64) Quantity<U> {
+    Quantity<U> { Value = value }
+}
+
+fn Metres(value f64) Quantity<Metre> { Of<Metre>(value) }
+
+fn Kilometres(value f64) Quantity<Metre> { Of<Metre>(value * 1000.0) }
+
+fn Seconds(value f64) Quantity<Second> { Of<Second>(value) }
+
+fn Minutes(value f64) Quantity<Second> { Of<Second>(value * 60.0) }
+
+fn Hours(value f64) Quantity<Second> { Of<Second>(value * 3600.0) }
+
+fn Days(value f64) Quantity<Second> { Of<Second>(value * 86400.0) }
+
+fn Kilograms(value f64) Quantity<Kilogram> { Of<Kilogram>(value) }
+
+/// Divides: metres over seconds give metres per second.
+fn Over<A, B>(top Quantity<A>, bottom Quantity<B>) Quantity<Per<A, B>> {
+    Quantity<Per<A, B>> { Value = top.Value / bottom.Value }
+}
+
+/// Multiplies: metres by metres give square metres.
+fn Product<A, B>(left Quantity<A>, right Quantity<B>) Quantity<Times<A, B>> {
+    Quantity<Times<A, B>> { Value = left.Value * right.Value }
+}
+
+/// Multiplies a rate by what it is counted in: metres per second for some seconds give metres.
+fn Along<A, B>(rate Quantity<Per<A, B>>, span Quantity<B>) Quantity<A> {
+    Quantity<A> { Value = rate.Value * span.Value }
+}
+
+/// Divides by a rate: metres at some metres per second take seconds.
+fn Taking<A, B>(whole Quantity<A>, rate Quantity<Per<A, B>>) Quantity<B> {
+    Quantity<B> { Value = whole.Value / rate.Value }
+}
+
+/// The square root of a unit times itself.
+fn Side<A>(square Quantity<Times<A, A>>) Quantity<A> {
+    Quantity<A> { Value = math.Sqrt(square.Value) }
+}
+
+/// Reads an acceleration times a length as the square of a speed, which is the same unit.
+fn Squared<A, B>(value Quantity<Times<Per<Per<A, B>, B>, A>>) Quantity<Times<Per<A, B>, Per<A, B>>> {
+    Quantity<Times<Per<A, B>, Per<A, B>>> { Value = value.Value }
+}

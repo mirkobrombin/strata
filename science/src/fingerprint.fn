@@ -28,6 +28,11 @@ struct Fingerprint {
         for value in values { self.AddByte(value) }
     }
 
+    /// Adds the bytes of a text.
+    fn AddText(&self, words String) void {
+        for at in 0..text.ByteLen(words) { self.AddByte(lowByte(byteOf(words, at))) }
+    }
+
     /// Adds the bits of a number, the lowest byte first. Every NaN counts as the same one.
     fn AddNumber(&self, value f64) void {
         var bits u64 = if value != value { 0x7FF8000000000000 } else { Bits(value) }

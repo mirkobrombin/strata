@@ -60,3 +60,13 @@ fn Real(count usize) f64 {
     const result = f64.From(count) else { panic("a count is too large for a number") }
     result
 }
+
+/// The largest whole number that is not above the value.
+fn Floor(value f64) f64 {
+    const size = -value if value < 0.0 else value
+    // From here on every number is whole, and a NaN stays one.
+    if !(size < 4503599627370496.0) return value
+    const near = (size + 4503599627370496.0) - 4503599627370496.0
+    const whole = -near if value < 0.0 else near
+    whole - 1.0 if whole > value else whole
+}
