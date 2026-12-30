@@ -1,0 +1,5 @@
+format foundation.lock/v1
+root strata.orbit 0.6.0
+target linux
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+edge strata.orbit science.math

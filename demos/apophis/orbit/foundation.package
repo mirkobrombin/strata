@@ -1,0 +1,7 @@
+format foundation.package/v1
+name strata.orbit
+version 0.6.0
+language 2
+source src
+test_source tests
+dependency science.math ^0.1.0 registry foundation

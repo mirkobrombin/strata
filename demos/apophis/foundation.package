@@ -1,0 +1,6 @@
+format foundation.package/v1
+name strata.apophis
+version 0.6.0
+language 2
+source src
+dependency strata.orbit 0.6.0 path orbit

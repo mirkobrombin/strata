@@ -1,0 +1,49 @@
+package strata.apophis
+
+import strata.orbit
+
+/// Prints the paths next to which a file of JPL Horizons can be laid.
+fn track(until f64, every f64) void {
+    const heavens = orbit.NewHeavens(until, 0.000000001)
+    const effects = orbit.AsMeasured()
+    var body = orbit.Apophis(3600.0 if until > 0.0 else -3600.0, 0.000000001)
+    print(f"steps ${heavens.Steps}")
+    var next = 0.0
+    while body.Time != until {
+        heavens.Fly(&body, effects, until)
+        const back = until < 0.0
+        while next >= body.Time if back else next <= body.Time {
+            const earth = heavens.PlaceAt(3, next)
+            const sun = heavens.PlaceAt(0, next)
+            const moon = heavens.PlaceAt(4, next)
+            print(f"${next} ${body.Last.PlaceAt(0, next)} ${body.Last.PlaceAt(1, next)} ${body.Last.PlaceAt(2, next)} ${earth.X} ${earth.Y} ${earth.Z} ${sun.X} ${sun.Y} ${sun.Z} ${moon.X} ${moon.Y} ${moon.Z}")
+            next += -every if back else every
+        }
+    }
+    print(f"steps of the asteroid ${body.Steps}")
+}
+
+/// Prints every closest approach to the Earth below 0.1 au up to a year.
+fn passes(years f64) void {
+    const until = 86400.0 * 365.25 * years
+    const heavens = orbit.NewHeavens(until, 0.000000001)
+    var body = orbit.Apophis(3600.0, 0.000000001)
+    while body.Time != until {
+        heavens.Fly(&body, orbit.AsMeasured(), until)
+        match heavens.Closest(body, 3) {
+            Some(found): {
+                if found.Distance < 14959787.07 { print(f"${2459215.5 + found.Time / 86400.0} ${found.Time} ${found.Distance} ${found.Speed} ${found.Place.X} ${found.Place.Y} ${found.Place.Z}") }
+            }
+            None: {}
+        }
+    }
+}
+
+fn main(args [String]) i32 {
+    if len(args) > 0 && args[0] == "passes" {
+        passes(80.0)
+        return 0
+    }
+    track(86400.0 * 3040.0, 86400.0)
+    0
+}
