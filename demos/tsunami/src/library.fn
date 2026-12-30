@@ -135,3 +135,39 @@ fn countOf(value i32) usize {
     const result = usize.From(value) else { panic("a count below zero") }
     result
 }
+
+/// Changes the levels of a buoy, one for each minute, by the phase correction of METHOD.md. `minutes` is the size of a cell and `step` the seconds of a
+/// step. Returns false when a table cannot be read.
+extern c fn Correct(levels *f64, count usize, latitude f64, longitude f64, fault *const u8, speeds *const u8, minutes i32, step f64) bool as tsunami_correct {
+    // SAFETY: The caller gives as many levels as it says, and two texts with a zero at the end.
+    unsafe {
+        const table = science.ReadTable(science.CopyText(fault)) else { return false }
+        const rupture = NewRupture($table) else { return false }
+        const slowness = science.ReadTable(science.CopyText(speeds)) else { return false }
+        const center = CenterOf(rupture)
+        const way = GreatCircle(center.North, center.East, latitude, longitude)
+        const moved = Yielding(science.CopyNumbers(levels, count), way, slowness, science.Real(countOf(minutes)) / 60.0, step)
+        for i in 0..count { *(levels + i) = moved[i] }
+        return true
+    }
+}
+
+/// Compares a computed series with a record and writes 11 numbers: arrival, crest and height of the record, the same of the computed series, the error in
+/// metres and relative, the relative error of three hours, the delay, and the relative error after it. Returns false when there is no first wave.
+extern c fn Measure(computed *const f64, record *const f64, count usize, out *f64) bool as tsunami_measure {
+    // SAFETY: The caller gives as many levels as it says and has room for 11 numbers.
+    unsafe {
+        const found = Compare(science.CopyNumbers(computed, count), science.CopyNumbers(record, count)) else { return false }
+        const numbers = [found.Record.Arrival, found.Record.Crest, found.Record.Height, found.Computed.Arrival, found.Computed.Crest, found.Computed.Height, found.Error, found.Relative, found.ThreeHours, found.Delay, found.Shape]
+        for i in 0..len(numbers) { *(out + i) = numbers[i] }
+        return true
+    }
+}
+
+/// The SHA-256 of a list of numbers, as text that the caller gives back with `free`.
+extern c fn Print(numbers *const f64, count usize) *u8 as tsunami_print {
+    var print1 = science.NewFingerprint()
+    // SAFETY: The caller gives as many numbers as it says.
+    unsafe { print1.AddNumbers(science.CopyNumbers(numbers, count)) }
+    science.GiveText(print1.Text())
+}

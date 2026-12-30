@@ -1,0 +1,28 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+// A wave of one crest that arrives at a minute, over a small swell.
+fn wave(minute f64, height f64) science.Numbers {
+    var out = science.Zeros(400)
+    for i in 0..len(out) {
+        const x = (science.Real(i) - minute - 20.0) / 10.0
+        out[i] = height * math.Exp(-x * x) - height * 0.6 * math.Exp(-(x - 2.0) * (x - 2.0))
+    }
+    out
+}
+
+test "a late and lower wave is measured as that" {
+    var record = wave(100.0, 1.0)
+    record[90] = nan
+    const found = Compare(wave(94.0, 0.8), record) else { panic("no wave") }
+    print(f"${found.Record.Arrival} ${found.Computed.Arrival} ${found.Computed.Height / found.Record.Height} ${found.Delay} ${found.Shape}")
+    expect(found.Computed.Arrival - found.Record.Arrival == -6.0 && found.Delay == 6.0)
+    expect(math.Hypot(found.Computed.Height / found.Record.Height - 0.8, 0.0) < 0.001)
+    expect(math.Hypot(found.Shape - 0.2, 0.0) < 0.001 && found.Relative > 0.5)
+}
+
+test "a series without a wave has no comparison" {
+    expect(match Compare(science.Zeros(400), wave(100.0, 1.0)) { Some(_): false None: true })
+}
