@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tries strata.science, strata.science.files and strata.orbit as a program gets them from the registry.
 
-It copies the packages into a registry in build/packages, writes a project for the program in each README with the dependencies that the
+It puts the packages into a registry in build/packages, writes a project for the program in each README with the dependencies that the
 README names, runs it and compares what it prints with the text below it. Needs foundationc in the path.
 usage: tools/packages [--write] [BACKEND]...      --write puts the printed texts into the READMEs"""
 import pathlib
@@ -24,14 +24,11 @@ def run(*command, folder=root):
 
 
 def publish(name, folder):
-    """Copies the files of a package that git knows, with its neighbours taken from the registry."""
+    """Takes the files of a package that the registry takes, with its neighbours from the registry."""
     version = re.search(r"^version (\S+)", (root / folder / "foundation.package").read_text(), re.M).group(1)
     target = work / "registry" / name / version
-    for path in run("git", "ls-files", "--cached", "--others", "--exclude-standard", folder).split("\n"):
-        inside = path[len(folder) + 1:]
-        if path and not inside.endswith("foundation.lock") and not (name == "strata.science" and inside.startswith("files/")):
-            (target / inside).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(root / path, target / inside)
+    target.parent.mkdir(parents=True)
+    run("foundationc", "package", "snapshot", folder, "-o", target)
     manifest = target / "foundation.package"
     manifest.write_text(re.sub(r"^(dependency \S+) (\S+) path \S+$", r"\1 ^\2 registry foundation", manifest.read_text(), flags=re.M))
 
