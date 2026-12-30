@@ -13,14 +13,15 @@ const program = await Program.load(gl)
 const words = {}
 // The two events. `?event=2010` in the address opens the second one.
 const events = {
-  2011: { folder: 'data/', title: 'Tsunami of 11 March 2011', place: 'Japan', near: 1020, view: { north: 20, east: 180 }, first: '21418' },
-  2010: { folder: 'data/2010/', title: 'Tsunami of 27 February 2010', place: 'Chile', near: 660, view: { north: -12, east: -118 }, first: '32412' },
+  2011: { folder: 'data/', title: 'Tsunami of 11 March 2011', place: 'Japan', quake: '0:30', near: 1020, view: { north: 20, east: 180 }, first: '21418' },
+  2010: { folder: 'data/2010/', title: 'Tsunami of 27 February 2010', place: 'Chile', quake: '1:00', near: 660, view: { north: -12, east: -118 }, first: '32412' },
 }
 const year = new URLSearchParams(location.search).get('event') === '2010' ? '2010' : '2011', event = events[year]
 document.title = $('title').textContent = event.title
 $('event').value = year; $('event').onchange = () => { location.search = $('event').value === '2011' ? '' : '?event=2010' }
 for (const part of document.querySelectorAll('[data-event]')) part.hidden = part.dataset.event !== year
 for (const link of document.querySelectorAll('.data')) link.href = event.folder + link.getAttribute('href').split('/').pop()
+$('quake').textContent = event.quake
 for (const name of document.querySelectorAll('.place')) name.textContent = event.place
 await Promise.all(['fault', 'stations', 'levels', 'records', 'fingerprints.json', 'run.json'].map(async name => { words[name] = await text(`${event.folder}${name.includes('.') ? name : name + '.csv'}`) }))
 words.speeds = await text('data/speeds.csv')
@@ -122,7 +123,7 @@ function chart() {
   $('drawing').innerHTML = program.words('draw', `Buoy ${buoy.name}`, `computed, ${facts.cells} arc-minutes`, live ? `this browser, ${live.grid.minutes} arc-minutes` : '', buoy.record.slice(0, count), buoy.computed.slice(0, count), second || null, count, from, to, wide, high, night.matches ? 1 : 0)
   scale = { from, to, wide, left: 68, right: wide - 20 }
   $('where').textContent = `${Math.abs(buoy.latitude).toFixed(2)}\u00b0 ${buoy.latitude < 0 ? 'S' : 'N'}, ${Math.abs(buoy.longitude).toFixed(2)}\u00b0 ${buoy.longitude < 0 ? 'W' : 'E'}`
-  $('early').hidden = from > 0 || year !== '2011'
+  $('early').hidden = from > 0
   numbers(); mark()
 }
 
