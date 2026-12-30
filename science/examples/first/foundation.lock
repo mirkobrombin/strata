@@ -3,7 +3,7 @@ root science.example 0.7.0
 target linux
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.science 0.7.0 sha256:d638e20d02a01d8cfad1eef3318936c2ad5accdcbfa7159b3f8a517c4a30815f path ../..
-package strata.science.files 0.7.0 sha256:8d9c1e9aef1dd7137f8b531383ea3fe2167c43e9e123b8c363c4dc7e8fc5f15a path ../../files
+package strata.science.files 0.7.0 sha256:5cc6227c16279144f2eda5c9d5029815ac3a8012d7e7093a0dc23b54fd1f0015 path ../../files
 edge science.example science.math
 edge science.example strata.science
 edge science.example strata.science.files
