@@ -55,6 +55,33 @@ Sources of the difference:
 
 Most of the 153 m comes from the calculated paths of the planets. The effect of the 327 missing asteroids on them is not measured.
 
+## Apophis until 2089
+
+`proof cloud 10000 2027` flies 10,000 orbits from 1 January 2021 to 31 December 2089. The first is solution 220 of JPL, the others are
+drawn from its covariance of eight values: six for the orbit, A1 and A2 (JPL SBDB). The normal deviates come from MRG32k3a (L'Ecuyer
+1999) with the seed 2027 and the method of Box and Muller. `tools/cloud.py` compares the closest places with the JPL list of close
+approaches below 0.5 au, result in `demos/apophis/results/cloud.csv`.
+
+Check of the drawn orbits (`proof orbits 40000 2027`, `tools/spread.py`): deviations 0.998 to 1.005 times those of the covariance,
+correlations within 0.006.
+
+| Closest place | Median | 99.73% of the orbits | JPL list, 3 sigma |
+| --- | --- | --- | --- |
+| 13 April 2029 | 38,011.348 km | 38,007.967 to 38,014.557 km | 38,008.181 to 38,014.737 km |
+| 27 March 2036 | 46.332 million km | 46.204 to 46.455 | 46.212 to 46.461 |
+| 24 August 2044 | 12.006 million km | 11.801 to 12.200 | 11.814 to 12.211 |
+| 20 April 2051 | 6.215 million km | 5.979 to 6.456 | 5.970 to 6.444 |
+| 16 September 2066 | 10.358 million km | 9.515 to 11.265 | 9.518 to 11.264 |
+| 7 April 2087 | 14.315 million km | 13.904 to 14.558 | 14.006 to 14.647 |
+
+In the 23 approaches of the list from 2028 to 2088, the deviation is 0.989 to 1.025 times that of the list and the median lies 0.1
+deviations from its value. The pass of 2029 turns 1 km of uncertainty into 41,000 km in 2036 and 289,000 km in 2066.
+
+The closest place of any of the orbits after 2029 is 5.94 million km, in 2051. In 2068 no orbit has a closest place below one
+astronomical unit. NASA excludes an impact for at least 100 years (March 2021).
+
+Limits: every orbit meets the same planets, whose positions have no uncertainty in the calculation.
+
 ## 2012 TC4 and Florence, 2017
 
 Start on 1 January 2013 with `tools/states.py`, flight with `proof blind FILE 2458119.5`, comparison with `tools/blind.py`. The model

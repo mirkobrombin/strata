@@ -11,7 +11,6 @@ import numpy as np
 
 AU = 149597870.7
 rows = {}
-least = {}
 for row in csv.DictReader(open(sys.argv[1])):
     orbit, date, km = int(float(row["orbit"])), float(row["date"]), float(row["km"])
     rows.setdefault(orbit, []).append((date, km))
@@ -32,6 +31,7 @@ for line in json.load(open(sys.argv[2]))["data"]:
     print(",".join([line[3][:11], str(len(km)), *(f"{v:.{digits}f}" for v in (found[orbits[0]], b, km.std(), a, c, km.min(), middle, low, high))]))
 for year, start in ((2036, 2464693.5), (2068, 2476380.5)):
     km = np.array([min([v for d, v in rows[o] if start <= d < start + 366] or [np.inf]) for o in orbits])
-    print(f"# closest place of any orbit in {year}: {km.min():.0f} km")
+    least = f"{km.min():.0f} km" if np.isfinite(km.min()) else "none below 1 au"
+    print(f"# closest place of any orbit in {year}: {least}")
 after = np.array([min([v for d, v in rows[o] if d > 2462300] or [np.inf]) for o in orbits])
 print(f"# closest place of any orbit from May 2029 to December 2089: {after.min():.0f} km")
