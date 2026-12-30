@@ -1,0 +1,85 @@
+package tsunami.run
+
+import std.fs
+import std.time
+import strata.science
+import strata.tsunami
+
+fn load(path String) science.Table {
+    const words = fs.ReadTextSync(path, 4000000) else { panic(f"cannot read ${path}") }
+    const table = science.ReadTable(words) else { panic(f"cannot understand ${path}") }
+    table
+}
+
+fn save(path String, words String) void {
+    match fs.WriteTextAtomic(path, words, 64000000) {
+        Ok: {}
+        Err(_): print(f"cannot write ${path}")
+    }
+}
+
+fn number(words String) usize {
+    const value = science.Parse(words) else { panic(f"${words} is not a number") }
+    var n usize = 0
+    while science.Real(n) < value { n += 1 }
+    n
+}
+
+fn seconds(since time.MonotonicInstant) f64 {
+    const passed = time.MonotonicNow().Since(since) else { return 0.0 }
+    science.Real(whole(passed.Nanoseconds() / 1000000)) / 1000.0
+}
+
+// Computes the tsunami of 11 March 2011 over the Pacific and writes the level at each buoy, one row for each minute.
+// Arguments: the file of heights, the folder with the other data, arc-minutes of a cell, hours, whether slopes that move
+// sideways count (1 or 0), the output.
+fn main(args [String]) i32 {
+    if len(args) != 6 {
+        print("use: run HEIGHTS DATA MINUTES HOURS SLOPES OUTPUT")
+        return 2
+    }
+    const bytes = fs.ReadArraySync(args[0], 40000000) else { panic("cannot read the heights") }
+    const stations = load(f"${args[1]}/stations.csv")
+    const rupture = tsunami.NewRupture(load(f"${args[1]}/fault.csv")) else { panic("the rupture has no such columns") }
+    const region = tsunami.Pacific(number(args[2]))
+    const minutes = number(args[3]) * 60
+    const relief = tsunami.WholeRelief()
+    const step = tsunami.StepFor(region, relief, bytes)
+    var sea = tsunami.NewOcean(region, relief, bytes, step, 0.025, 0, region.Rows, 2)
+    var clock = time.MonotonicNow()
+    const rising = tsunami.Raise(sea, region, 0, rupture, args[4] == "1")
+    print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step, rupture in ${rising.Steps} steps, ${science.FixedText(seconds(clock), 1)} s for the ground")
+    var names = "minute"
+    for row in 0..stations.Rows { names = names + "," + science.FixedText(stations.At(0, row), 0) }
+    var table = science.NewTable(names, minutes + 1)
+    clock = time.MonotonicNow()
+
+    var turns = 0
+    var passed = 0.0
+    while passed < 60.0 - step * 0.5 {
+        passed += step
+        turns += 1
+    }
+    for minute in 0..minutes {
+        for turn in 0..turns {
+            sea.Shake(rising)
+            sea.AdvanceAll()
+        }
+        table.Set(0, minute + 1, science.Real(minute + 1))
+        for row in 0..stations.Rows {
+            table.Set(row + 1, minute + 1, sea.LevelAt(region, 0, stations.At(1, row), stations.At(2, row)))
+        }
+    }
+    const took = seconds(clock)
+    print(f"${science.FixedText(took, 1)} s for ${sea.Turn} steps, ${science.FixedText(science.Real(region.Columns * region.Rows * minutes) * f64.From(turns) / took / 1000000.0, 0)} million cells a second")
+    var print1 = science.NewFingerprint()
+    print1.AddNumbers(table.Numbers)
+    print(f"levels at the buoys sha256:${print1.Text()}, volume ${science.ShortestText(sea.Volume() / 1.0e9)} km3")
+    save(args[5], table.Text())
+    0
+}
+
+fn whole(value i64) usize {
+    const result = usize.From(value) else { return 0 }
+    result
+}

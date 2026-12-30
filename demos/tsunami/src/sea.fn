@@ -30,8 +30,10 @@ struct Sea {
     Step f64
     /// Whether the east side continues in the west side.
     Round bool
-    /// Whether water leaves over the four sides of the grid, or meets a wall there.
-    Open bool
+    /// Whether water leaves over the west and east sides of the grid, or meets a wall there.
+    OpenSides bool
+    /// The same for the south and north sides.
+    OpenEnds bool
     /// Whether the first and the last row lie on the sides of the grid, and not next to other rows.
     AtSouth bool
     AtNorth bool
@@ -88,7 +90,8 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         Wide = wide
         Step = step
         Round = false
-        Open = false
+        OpenSides = false
+        OpenEnds = false
         AtSouth = true
         AtNorth = true
         Turn = 0
@@ -175,12 +178,12 @@ methods Sea {
                 self.DragEast[at] = self.Step * self.PullMiddle[line] * drag(east, manning)
                 self.DragNorth[at] = self.Step * self.PullSide[line] * drag(north, manning)
             }
-            if !self.Round && !self.Open {
+            if !self.Round && !self.OpenSides {
                 self.SillEast[line * self.Wide] = Wall
                 self.SillEast[line * self.Wide + self.Columns] = Wall
             }
         }
-        if !self.Open {
+        if !self.OpenEnds {
             for column in 0..self.Wide {
                 if self.AtSouth { self.SillNorth[(self.Margin - 1) * self.Wide + column] = Wall }
                 if self.AtNorth { self.SillNorth[(self.Margin + self.Rows - 1) * self.Wide + column] = Wall }

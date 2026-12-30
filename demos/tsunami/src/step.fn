@@ -7,6 +7,25 @@ import strata.science
 // Duinmeijer, "A staggered conservative scheme for every Froude number in rapidly varied shallow water flows",
 // International Journal for Numerical Methods in Fluids 43, 1329 to 1354, 2003, with levels and speeds half a step apart.
 
+// Far ahead of a wave the speeds fall without end, down to numbers that processors handle very slowly. The square of a speed
+// below this, 1e-30 metres per second, counts as zero.
+const still f64 = 1.0e-60
+
+// Speeds are made in strips of this many cells, in a table that nothing else can point to. So the compiler can make several
+// of them at once.
+const strip usize = 128
+
+// The length of (u, v), at most 0.1 % too large. It only sets the drag of the ground, whose roughness is known far worse,
+// and the compiler can compute several at once.
+fn size(u f64, v f64) f64 {
+    const a f64 = u if u > 0.0 else -u
+    const b f64 = v if v > 0.0 else -v
+    const more f64 = a if a > b else b
+    const less f64 = b if a > b else a
+    const near = 0.96 * more + 0.4 * less + 1.0e-30
+    0.5 * (near + (u * u + v * v) / near)
+}
+
 // One row of every list that a row of speeds reads.
 struct Line {
     level *const f64
@@ -17,6 +36,23 @@ struct Line {
     flowNorth *const f64
     sill *const f64
     drag *const f64
+}
+
+// The same row from `by` cells further on.
+fn after(at Line, by usize) Line {
+    // SAFETY: The caller stays inside the row.
+    unsafe {
+        return Line {
+            level = at.level + by
+            ground = at.ground + by
+            east = at.east + by
+            north = at.north + by
+            flowEast = at.flowEast + by
+            flowNorth = at.flowNorth + by
+            sill = at.sill + by
+            drag = at.drag + by
+        }
+    }
 }
 
 // The numbers that a whole row shares.
@@ -73,24 +109,39 @@ fn eastSpeeds(row Row, at Line, next *f64) void {
     const wide = row.wide
     // SAFETY: As in flows. The rows before and after exist, and so do the columns at both sides.
     unsafe {
-        var i usize = 1
-        while i <= row.count {
-            const u = *(at.east + i)
-            const left = *(at.level + i)
-            const right = *(at.level + i + 1)
-            const depth = 0.5 * ((left - *(at.ground + i)) + (right - *(at.ground + i + 1)))
-            const west = 0.5 * (*(at.flowEast + i - 1) + *(at.flowEast + i))
-            const east = 0.5 * (*(at.flowEast + i) + *(at.flowEast + i + 1))
-            const south = 0.5 * (*(at.flowNorth + i - wide) + *(at.flowNorth + i + 1 - wide))
-            const north = 0.5 * (*(at.flowNorth + i) + *(at.flowNorth + i + 1))
-            const along = (west if west > 0.0 else 0.0) * (u - *(at.east + i - 1)) + (east if east < 0.0 else 0.0) * (*(at.east + i + 1) - u)
-            const across = row.bySouth * (south if south > 0.0 else 0.0) * (u - *(at.east + i - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(at.east + i + wide) - u)
-            const v = 0.25 * ((*(at.north + i) + *(at.north + i + 1)) + (*(at.north + i - wide) + *(at.north + i + 1 - wide)))
-            const speed = math.Sqrt(u * u + v * v)
-            const free = (u - row.pull * (right - left) - row.step * ((row.byWidth * along + across) / depth - (row.turn + row.bend * u) * v)) / (1.0 + *(at.drag + i) * speed)
-            const top f64 = left if left > right else right
-            *(next + i) = free if top - *(at.sill + i) > dry else 0.0
-            i += 1
+        var first usize = 1
+        while first <= row.count {
+            const rest = row.count + 1 - first
+            const many = rest if rest < strip else strip
+            var made [128]f64 = [0.0; 128]
+            const out = addressOf(made[0])
+            const here = after(at, first)
+            var k usize = 0
+            while k < many {
+                const u = *(here.east + k)
+                const left = *(here.level + k)
+                const right = *(here.level + k + 1)
+                const depth = 0.5 * ((left - *(here.ground + k)) + (right - *(here.ground + k + 1)))
+                const west = 0.5 * (*(here.flowEast + k - 1) + *(here.flowEast + k))
+                const east = 0.5 * (*(here.flowEast + k) + *(here.flowEast + k + 1))
+                const south = 0.5 * (*(here.flowNorth + k - wide) + *(here.flowNorth + k + 1 - wide))
+                const north = 0.5 * (*(here.flowNorth + k) + *(here.flowNorth + k + 1))
+                const along = (west if west > 0.0 else 0.0) * (u - *(here.east + k - 1)) + (east if east < 0.0 else 0.0) * (*(here.east + k + 1) - u)
+                const across = row.bySouth * (south if south > 0.0 else 0.0) * (u - *(here.east + k - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(here.east + k + wide) - u)
+                const v = 0.25 * ((*(here.north + k) + *(here.north + k + 1)) + (*(here.north + k - wide) + *(here.north + k + 1 - wide)))
+                const speed = size(u, v)
+                const free = (u - row.pull * (right - left) - row.step * ((row.byWidth * along + across) / depth - (row.turn + row.bend * u) * v)) / (1.0 + *(here.drag + k) * speed)
+                const top f64 = left if left > right else right
+                const kept f64 = free if free * free > still else 0.0
+                *(out + k) = kept if top - *(here.sill + k) > dry else 0.0
+                k += 1
+            }
+            k = 0
+            while k < many {
+                *(next + first + k) = *(out + k)
+                k += 1
+            }
+            first += many
         }
     }
 }
@@ -99,24 +150,39 @@ fn northSpeeds(row Row, at Line, next *f64) void {
     const wide = row.wide
     // SAFETY: As in eastSpeeds.
     unsafe {
-        var i usize = 1
-        while i <= row.count {
-            const v = *(at.north + i)
-            const low = *(at.level + i)
-            const high = *(at.level + i + wide)
-            const depth = 0.5 * ((low - *(at.ground + i)) + (high - *(at.ground + i + wide)))
-            const south = 0.5 * (*(at.flowNorth + i - wide) + *(at.flowNorth + i))
-            const north = 0.5 * (*(at.flowNorth + i) + *(at.flowNorth + i + wide))
-            const west = 0.5 * (*(at.flowEast + i - 1) + *(at.flowEast + i - 1 + wide))
-            const east = 0.5 * (*(at.flowEast + i) + *(at.flowEast + i + wide))
-            const along = row.bySouth * (south if south > 0.0 else 0.0) * (v - *(at.north + i - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(at.north + i + wide) - v)
-            const across = (west if west > 0.0 else 0.0) * (v - *(at.north + i - 1)) + (east if east < 0.0 else 0.0) * (*(at.north + i + 1) - v)
-            const u = 0.25 * ((*(at.east + i) + *(at.east + i - 1)) + (*(at.east + i + wide) + *(at.east + i - 1 + wide)))
-            const speed = math.Sqrt(u * u + v * v)
-            const free = (v - row.pull * (high - low) - row.step * ((along + row.byWidth * across) / depth + (row.turn + row.bend * u) * u)) / (1.0 + *(at.drag + i) * speed)
-            const top f64 = low if low > high else high
-            *(next + i) = free if top - *(at.sill + i) > dry else 0.0
-            i += 1
+        var first usize = 1
+        while first <= row.count {
+            const rest = row.count + 1 - first
+            const many = rest if rest < strip else strip
+            var made [128]f64 = [0.0; 128]
+            const out = addressOf(made[0])
+            const here = after(at, first)
+            var k usize = 0
+            while k < many {
+                const v = *(here.north + k)
+                const low = *(here.level + k)
+                const high = *(here.level + k + wide)
+                const depth = 0.5 * ((low - *(here.ground + k)) + (high - *(here.ground + k + wide)))
+                const south = 0.5 * (*(here.flowNorth + k - wide) + *(here.flowNorth + k))
+                const north = 0.5 * (*(here.flowNorth + k) + *(here.flowNorth + k + wide))
+                const west = 0.5 * (*(here.flowEast + k - 1) + *(here.flowEast + k - 1 + wide))
+                const east = 0.5 * (*(here.flowEast + k) + *(here.flowEast + k + wide))
+                const along = row.bySouth * (south if south > 0.0 else 0.0) * (v - *(here.north + k - wide)) + row.byNorth * (north if north < 0.0 else 0.0) * (*(here.north + k + wide) - v)
+                const across = (west if west > 0.0 else 0.0) * (v - *(here.north + k - 1)) + (east if east < 0.0 else 0.0) * (*(here.north + k + 1) - v)
+                const u = 0.25 * ((*(here.east + k) + *(here.east + k - 1)) + (*(here.east + k + wide) + *(here.east + k - 1 + wide)))
+                const speed = size(u, v)
+                const free = (v - row.pull * (high - low) - row.step * ((along + row.byWidth * across) / depth + (row.turn + row.bend * u) * u)) / (1.0 + *(here.drag + k) * speed)
+                const top f64 = low if low > high else high
+                const kept f64 = free if free * free > still else 0.0
+                *(out + k) = kept if top - *(here.sill + k) > dry else 0.0
+                k += 1
+            }
+            k = 0
+            while k < many {
+                *(next + first + k) = *(out + k)
+                k += 1
+            }
+            first += many
         }
     }
 }
@@ -171,7 +237,7 @@ methods Sea {
                     self.NextEast[at] = self.NextEast[at + count]
                     self.NextEast[at + count + 1] = self.NextEast[at + 1]
                 }
-                if self.Open {
+                if self.OpenSides {
                     self.NextEast[at] = -self.leaving(at + 1)
                     self.NextEast[at + count] = self.leaving(at + count)
                 }
@@ -212,7 +278,7 @@ methods Sea {
         const north = self.North.Items
         self.North.Items = self.NextNorth.Items
         self.NextNorth.Items = north
-        if self.Open { self.openEnds() }
+        if self.OpenEnds { self.openEnds() }
         self.Turn += 1
     }
 

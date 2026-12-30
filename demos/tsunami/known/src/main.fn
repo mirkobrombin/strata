@@ -1,0 +1,167 @@
+package tsunami.known
+
+import science.math
+import std.fs
+import strata.science
+import strata.tsunami
+
+// Compares the solver with two cases that the U.S. National Tsunami Hazard Mitigation Program uses to accept models.
+
+fn load(path String) science.Table {
+    const words = fs.ReadTextSync(path, 1000000) else { panic(f"cannot read ${path}") }
+    const table = science.ReadTable(words) else { panic(f"cannot understand ${path}") }
+    table
+}
+
+// The level of a solitary wave of this height, both over the depth, at a distance from its crest.
+fn hump(height f64, x f64) f64 {
+    const s = 1.0 / math.Cosh(math.Sqrt(0.75 * height) * x)
+    height * s * s
+}
+
+// A solitary wave runs up a beach. The depth is one metre, and the shoreline is at x = 0.
+fn beach(width f64) void {
+    const slope = 19.85
+    const height = 0.0185
+    const measured = load("data/beach.csv")
+    const west = -4.0
+    const cells = 74.0 / width
+    var columns usize = 0
+    while science.Real(columns) < cells { columns += 1 }
+    var sea = tsunami.NewSea(columns, 1, 2, width, width, width * 0.2)
+    const crest = slope + 2.178272210300876 / math.Sqrt(0.75 * height)
+    for line in 0..sea.Rows + 4 {
+        for column in 0..sea.Wide {
+            const at = line * sea.Wide + column
+            const x = west + (science.Real(column) - 0.5) * width
+            const ground f64 = -1.0 if x > slope else -x / slope
+            sea.Floor[at] = ground
+            const level = hump(height, x - crest)
+            sea.Level[at] = ground if ground > 0.0 else level
+            // The speed is on the east face and half a step earlier. The wave goes to the west.
+            sea.East[at] = -math.Sqrt(tsunami.Gravity) * hump(height, x + width * 0.5 - crest)
+        }
+    }
+    sea.OpenSides = true
+    sea.SetFaces(false, 0.0)
+    var highest = 0.0
+    var when = 0.0
+    var row usize = 0
+    var sum = science.NewExactSum()
+    var part = science.NewExactSum()
+    var count usize = 0
+    const root = math.Sqrt(tsunami.Gravity)
+    const limit = 71.0
+    var time = 0.0
+    while time < limit {
+        sea.AdvanceAll()
+        const next = time + sea.Step * root
+        for column in 0..columns {
+            const at = sea.At(column, 0)
+            if sea.Level[at] - sea.Floor[at] > 0.001 && sea.Level[at] > highest && west + science.Real(column) * width < 3.0 {
+                highest = sea.Level[at]
+                when = next
+            }
+        }
+        while row < measured.Rows && measured.At(0, row) <= next {
+            const place = (measured.At(1, row) - west) / width
+            const column = whole(place)
+            const at = sea.At(column, 0)
+            const level = sea.Level[at]
+            if level - sea.Floor[at] > 0.0 {
+                const error = level - measured.At(2, row)
+                sum.Add(error * error)
+                count += 1
+            }
+            row += 1
+        }
+        time = next
+    }
+    const wrong = math.Sqrt(sum.Value() / science.Real(count)) / height
+    print(f"beach,cell ${science.ShortestText(width)},highest runup ${science.FixedText(highest, 5)} at ${science.FixedText(when, 1)},known 0.08828 at 55.2,difference ${science.FixedText((highest / 0.08828 - 1.0) * 100.0, 1)} %,against the laboratory: mean square error ${science.FixedText(wrong * 100.0, 1)} % of the wave in ${count} points")
+}
+
+// A solitary wave meets an island: a cone cut at the top, 7.2 m wide at the bottom and 2.2 m at the top, in water 32 cm deep.
+// Lengths are in metres, and the wave goes to the east.
+fn island(name String, height f64, width f64) void {
+    const depth = 0.32
+    const measured = load("data/island-runup.csv")
+    const highest = measured.Column(f"${name}_cm")
+    const angles = measured.Column("angle_deg")
+    const west = -5.0
+    const columns = whole(30.0 / width)
+    const rows = whole(27.6 / width)
+    const centre = 12.96
+    const middle = 13.8
+    const speed = math.Sqrt(tsunami.Gravity * depth * (1.0 + height))
+    // The crest starts half a wave away from the foot of the island.
+    const crest = centre - 3.6 - 2.178272210300876 / math.Sqrt(0.75 * height) * depth
+    var sea = tsunami.NewSea(columns, rows, 2, width, width, 0.45 * width / speed)
+    for line in 0..sea.Rows + 4 {
+        for column in 0..sea.Wide {
+            const at = line * sea.Wide + column
+            const x = west + (science.Real(column) - 0.5) * width
+            const y = (science.Real(line) - 1.5) * width
+            const far = math.Hypot(x - centre, y - middle)
+            var ground f64 = -depth
+            if far < 3.6 { ground = (3.6 - far) * 0.25 - depth }
+            if far < 1.1 { ground = 0.625 - depth }
+            sea.Floor[at] = ground
+            const level = depth * hump(height, (x - crest) / depth)
+            sea.Level[at] = ground if ground > level else level
+            const next = depth * hump(height, (x + width * 0.5 - crest) / depth)
+            sea.East[at] = speed * next / (depth + next)
+        }
+    }
+    sea.OpenSides = true
+    sea.SetFaces(false, 0.0)
+    var top = science.Zeros(len(sea.Level))
+    const steps = whole(18.0 / sea.Step)
+    for turn in 0..steps {
+        sea.AdvanceAll()
+        for at in 0..len(top) {
+            if sea.Level[at] - sea.Floor[at] > 0.0005 && sea.Level[at] > top[at] { top[at] = sea.Level[at] }
+        }
+    }
+    var sum = science.NewExactSum()
+    var size = science.NewExactSum()
+    print(f"island ${name},height ${science.ShortestText(height)},cell ${science.ShortestText(width)}\nangle,measured_cm,computed_cm")
+    for which in 0..len(angles) {
+        // The highest water that wet the slope near this ray. The angle 270 looks at the wave, 0 to the south.
+        const angle = angles[which] * 3.141592653589793 / 180.0
+        const east = math.Sin(angle)
+        const south = math.Cos(angle)
+        var best = 0.0
+        var far = 1.1
+        while far < 2.4 {
+            const column = whole((centre + east * far - west) / width)
+            const row = whole((middle - south * far) / width)
+            const at = sea.At(column, row)
+            if sea.Floor[at] > -0.02 && top[at] > best { best = top[at] }
+            far += width * 0.25
+        }
+        const error = best * 100.0 - highest[which]
+        sum.Add(error * error)
+        size.Add(highest[which] * highest[which])
+        print(f"${science.ShortestText(angles[which])},${science.FixedText(highest[which], 2)},${science.FixedText(best * 100.0, 2)}")
+    }
+    print(f"island ${name},cell ${science.ShortestText(width)},mean square error ${science.FixedText(math.Sqrt(sum.Value() / size.Value()) * 100.0, 1)} % of the runup")
+}
+
+fn whole(value f64) usize {
+    var n usize = 0
+    while science.Real(n) + 1.0 <= value { n += 1 }
+    n
+}
+
+fn main() i32 {
+    beach(0.1)
+    beach(0.05)
+    beach(0.025)
+    island("a", 0.045, 0.05)
+    island("a", 0.045, 0.025)
+    island("b", 0.091, 0.05)
+    island("b", 0.091, 0.025)
+    island("c", 0.181, 0.025)
+    0
+}

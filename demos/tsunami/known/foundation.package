@@ -1,0 +1,8 @@
+format foundation.package/v1
+name tsunami.known
+version 0.6.0
+language 1
+source src
+dependency strata.tsunami 0.6.0 path ..
+dependency strata.science 0.6.0 path ../../../science
+dependency science.math 0.1.0 path ../../../../science/math

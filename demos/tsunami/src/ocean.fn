@@ -1,0 +1,304 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// The part of the Earth that a calculation covers, cut into cells of equal angles.
+struct Region {
+    /// The longitude of the west side and the latitude of the south side, in degrees.
+    West f64
+    South f64
+    /// The side of a cell, in degrees.
+    Size f64
+    Columns usize
+    Rows usize
+}
+
+/// The Pacific, from the Gulf of Thailand to Chile and from Antarctica to the Bering Strait, with cells of `minutes`
+/// arc-minutes: 5, 10, 20 or 30.
+fn Pacific(minutes usize) Region {
+    Region {
+        West = 100.0
+        South = -76.0
+        Size = science.Real(minutes) / 60.0
+        Columns = 190 * 60 / minutes
+        Rows = 142 * 60 / minutes
+    }
+}
+
+/// Heights of the ground in metres, as whole numbers of 16 bits with the lower byte first, from the south-west corner to the
+/// east and then to the north.
+struct Relief {
+    West f64
+    South f64
+    /// Cells for each degree.
+    Fine usize
+    Columns usize
+    Rows usize
+}
+
+/// The file made from ETOPO 2022: the whole Earth with cells of 5 arc-minutes.
+fn WholeRelief() Relief {
+    Relief { West = 0.0 South = -90.0 Fine = 12 Columns = 4320 Rows = 2160 }
+}
+
+fn heightAt(relief Relief, bytes [u8], column usize, row usize) f64 {
+    const at = (row * relief.Columns + column) * 2
+    const value = i32.From(bytes[at]) + i32.From(bytes[at + 1]) * 256
+    f64.From(if value > 32767 { value - 65536 } else { value })
+}
+
+// The height of a cell of `share` by `share` cells of the file. It is sea when at least half of them are, and then it has the
+// mean of those alone.
+fn heightOf(relief Relief, bytes [u8], column usize, row usize, share usize) f64 {
+    var wet = 0.0
+    var wetCount = 0
+    var land = 0.0
+    var landCount = 0
+    for y in row..row + share {
+        for x in column..column + share {
+            const height = heightAt(relief, bytes, x % relief.Columns, y)
+            if height < 0.0 {
+                wet += height
+                wetCount += 1
+            } else {
+                land += height
+                landCount += 1
+            }
+        }
+    }
+    if wetCount >= landCount return wet / f64.From(wetCount)
+    land / f64.From(landCount)
+}
+
+/// The longest step for which waves on this region stay stable, times 0.8, cut so that a minute is a whole number of steps.
+fn StepFor(region Region, relief Relief, bytes [u8]) f64 {
+    const share = shareOf(region, relief)
+    const west = placeOf((region.West - relief.West) * science.Real(relief.Fine))
+    const south = placeOf((region.South - relief.South) * science.Real(relief.Fine))
+    var fastest = 0.0
+    for row in 0..region.Rows {
+        var deepest = 0.0
+        for column in 0..region.Columns {
+            const depth = -heightOf(relief, bytes, west + column * share, south + row * share, share)
+            if depth > deepest { deepest = depth }
+        }
+        const here = parallel((region.South + (science.Real(row) + 0.5) * region.Size) * degree, Flatness)
+        const x = 1.0 / (Radius * here.length * region.Size * degree)
+        const y = 1.0 / (here.meridian * region.Size * degree)
+        const rate = math.Sqrt(here.pull * deepest * (x * x + y * y))
+        if rate > fastest { fastest = rate }
+    }
+    var parts = 1.0
+    while 60.0 / parts > 0.8 / fastest { parts += 1.0 }
+    60.0 / parts
+}
+
+fn shareOf(region Region, relief Relief) usize {
+    placeOf(region.Size * science.Real(relief.Fine))
+}
+
+// The closest whole number, for values that are whole but for rounding.
+fn placeOf(value f64) usize {
+    var n usize = 0
+    var step usize = 65536
+    while step > 0 {
+        if science.Real(n + step) <= value + 0.5 { n += step }
+        step = step / 2
+    }
+    n
+}
+
+/// Makes the sea of some rows of a region, at rest. A coast is a wall at the shore, and water leaves over the four sides.
+fn NewOcean(region Region, relief Relief, bytes [u8], step f64, manning f64, first usize, rows usize, margin usize) Sea {
+    const share = shareOf(region, relief)
+    const west = placeOf((region.West - relief.West) * science.Real(relief.Fine))
+    const south = placeOf((region.South - relief.South) * science.Real(relief.Fine))
+    var sea = NewSea(region.Columns, rows, margin, 1.0, 1.0, step)
+    sea.Bend(region.South + science.Real(first) * region.Size, region.Size, Flatness)
+    sea.OpenSides = true
+    sea.OpenEnds = true
+    sea.AtSouth = first == 0
+    sea.AtNorth = first + rows == region.Rows
+    for line in 0..rows + margin * 2 {
+        for spot in 0..sea.Wide {
+            // The margin repeats the last cells at the sides of the region.
+            var column = spot
+            if column > region.Columns { column = region.Columns }
+            if column > 0 { column -= 1 }
+            var row = first + line
+            if row < margin { row = margin }
+            row -= margin
+            if row >= region.Rows { row = region.Rows - 1 }
+            const height = heightOf(relief, bytes, west + column * share, south + row * share, share)
+            sea.Floor[line * sea.Wide + spot] = height
+        }
+    }
+    sea.SetFaces(true, manning)
+    sea
+}
+
+/// How the ground rises under the sea during a rupture, for the rows of a sea.
+struct Rising {
+    /// The part of the grid that moves.
+    FirstLine usize
+    Lines usize
+    FirstColumn usize
+    Columns usize
+    /// Steps that the rupture lasts.
+    Steps usize
+    /// Metres for each step, line and column.
+    Shifts science.Numbers
+}
+
+/// Computes the rise of the ground in each step of a rupture. The area goes from longitude 132 to 156 and from latitude 27 to 49.
+/// With `slopes` the ground also counts as higher where a slope moves sideways, as in Y. Tanioka and K. Satake, Geophysical
+/// Research Letters 23, 861 to 864, 1996.
+fn Raise(sea Sea, region Region, first usize, rupture Rupture, slopes bool) Rising {
+    const lines = sea.Rows + sea.Margin * 2
+    var last = 0.0
+    for which in 0..rupture.Count() {
+        const patch = rupture.At(which)
+        const end = patch.Start + patch.Rise + patch.Fall
+        if end > last { last = end }
+    }
+    const steps = placeOf(last / sea.Step + 1.0)
+    const firstColumn = placeOf((132.0 - region.West) / region.Size) + 1
+    const columns = placeOf(24.0 / region.Size)
+    var firstLine usize = lines
+    var count usize = 0
+    for line in 1..lines - 1 {
+        const latitude = latitudeOf(sea, region, first, line)
+        if latitude > 27.0 && latitude < 49.0 {
+            if count == 0 { firstLine = line }
+            count += 1
+        }
+    }
+    var rising = Rising {
+        FirstLine = firstLine
+        Lines = count
+        FirstColumn = firstColumn
+        Columns = columns
+        Steps = steps
+        Shifts = science.Zeros(steps * count * columns)
+    }
+    // Close to a patch a cell takes the mean of points 2.5 arc-minutes apart.
+    const near = placeOf(region.Size * 24.0)
+    for which in 0..rupture.Count() {
+        const patch = rupture.At(which)
+        if patch.Slip == 0.0 continue
+        const ground = ready(patch)
+        for line in 0..count {
+            const at = firstLine + line
+            const latitude = latitudeOf(sea, region, first, at)
+            for column in 0..columns {
+                const spot = at * sea.Wide + firstColumn + column
+                if sea.Floor[spot] >= 0.0 continue
+                const longitude = region.West + (science.Real(firstColumn + column) - 0.5) * region.Size
+                const x = (longitude - patch.Longitude) * ground.latitudeCosine
+                const y = latitude - patch.Latitude
+                const points = near if x * x + y * y < 0.36 else 1
+                var move = Move3 { East = 0.0 North = 0.0 Up = 0.0 }
+                for i in 0..points {
+                    const south = latitude + ((science.Real(i) + 0.5) / science.Real(points) - 0.5) * region.Size
+                    const s = math.Sin(south * degree)
+                    const c = math.Cos(south * degree)
+                    for j in 0..points {
+                        const part = moved(ground, s, c, longitude + ((science.Real(j) + 0.5) / science.Real(points) - 0.5) * region.Size)
+                        move.East += part.East
+                        move.North += part.North
+                        move.Up += part.Up
+                    }
+                }
+                const all = science.Real(points * points)
+                var rise = move.Up / all
+                if slopes {
+                    const across = (slopeOf(sea, spot, spot + 1) - slopeOf(sea, spot, spot - 1)) * 0.5 * sea.ByWidth[at]
+                    const along = (slopeOf(sea, spot, spot + sea.Wide) - slopeOf(sea, spot, spot - sea.Wide)) * 0.5 * sea.ByHeight[at]
+                    rise -= move.East / all * across + move.North / all * along
+                }
+                var before = 0.0
+                for step in 0..steps {
+                    const now = Share(patch, science.Real(step + 1) * sea.Step)
+                    if now != before {
+                        const place = (step * count + line) * columns + column
+                        rising.Shifts[place] = rising.Shifts[place] + rise * (now - before)
+                        before = now
+                    }
+                }
+            }
+        }
+    }
+    rising
+}
+
+// The ground beside a cell. Land beside it counts as level, because the slope of a shore is not one of the sea floor.
+fn slopeOf(sea Sea, here usize, there usize) f64 {
+    const ground = sea.Floor[there]
+    ground if ground < 0.0 else sea.Floor[here]
+}
+
+fn latitudeOf(sea Sea, region Region, first usize, line usize) f64 {
+    region.South + (science.Real(first + line) - science.Real(sea.Margin) + 0.5) * region.Size
+}
+
+methods Sea {
+    /// Raises the ground and the water above it by what a rupture does in the step that comes next.
+    fn Shake(&self, rising Rising) void {
+        const turn = usizeOf(self.Turn)
+        if turn >= rising.Steps return
+        for line in 0..rising.Lines {
+            for column in 0..rising.Columns {
+                const rise = rising.Shifts[(turn * rising.Lines + line) * rising.Columns + column]
+                if rise != 0.0 {
+                    const at = (rising.FirstLine + line) * self.Wide + rising.FirstColumn + column
+                    self.Level[at] = self.Level[at] + rise
+                    self.Floor[at] = self.Floor[at] + rise
+                    self.lift(at, rise * 0.5)
+                }
+            }
+        }
+    }
+
+    // A face is as high as the mean of its two cells, so it rises by half as much as each.
+    fn lift(&self, at usize, half f64) void {
+        if self.SillEast[at] < Wall { self.SillEast[at] = self.SillEast[at] + half }
+        if self.SillEast[at - 1] < Wall { self.SillEast[at - 1] = self.SillEast[at - 1] + half }
+        if self.SillNorth[at] < Wall { self.SillNorth[at] = self.SillNorth[at] + half }
+        if self.SillNorth[at - self.Wide] < Wall { self.SillNorth[at - self.Wide] = self.SillNorth[at - self.Wide] + half }
+    }
+
+    /// The level at a place, between the four cells around it. Cells on land do not count.
+    fn LevelAt(self, region Region, first usize, latitude f64, longitude f64) f64 {
+        const east = longitude + 360.0 if longitude < region.West else longitude
+        const x = (east - region.West) / region.Size + 0.5
+        const y = (latitude - region.South) / region.Size - 0.5 - science.Real(first) + science.Real(self.Margin)
+        const column = floorOf(x)
+        const line = floorOf(y)
+        const u = x - science.Real(column)
+        const v = y - science.Real(line)
+        const at = line * self.Wide + column
+        const weights = [(1.0 - u) * (1.0 - v), u * (1.0 - v), (1.0 - u) * v, u * v]
+        const places = [at, at + 1, at + self.Wide, at + self.Wide + 1]
+        var sum = 0.0
+        var whole = 0.0
+        for i in 0..len(places) {
+            if self.Floor[places[i]] < 0.0 {
+                sum += weights[i] * self.Level[places[i]]
+                whole += weights[i]
+            }
+        }
+        sum / whole
+    }
+}
+
+fn floorOf(value f64) usize {
+    const near = placeOf(value)
+    if science.Real(near) > value return near - 1
+    near
+}
+
+fn usizeOf(value i64) usize {
+    const result = usize.From(value) else { panic("below zero") }
+    result
+}

@@ -24,6 +24,44 @@ struct Patch {
     Width f64
 }
 
+/// The patches of a rupture, from a table with the columns of data/fault.csv.
+struct Rupture {
+    Table science.Table
+    places [12]usize
+
+    fn Count(self) usize {
+        self.Table.Rows
+    }
+
+    fn At(self, which usize) Patch {
+        Patch {
+            Latitude = self.Table.At(self.places[0], which)
+            Longitude = self.Table.At(self.places[1], which)
+            Depth = self.Table.At(self.places[2], which)
+            Slip = self.Table.At(self.places[3], which)
+            Rake = self.Table.At(self.places[4], which)
+            Strike = self.Table.At(self.places[5], which)
+            Dip = self.Table.At(self.places[6], which)
+            Start = self.Table.At(self.places[7], which)
+            Rise = self.Table.At(self.places[8], which)
+            Fall = self.Table.At(self.places[9], which)
+            Length = self.Table.At(self.places[10], which)
+            Width = self.Table.At(self.places[11], which)
+        }
+    }
+}
+
+/// Takes the table of a rupture. It is empty when a column is missing.
+fn NewRupture($table science.Table) Option<Rupture> {
+    const names = ["latitude", "longitude", "depth_m", "slip_m", "rake_deg", "strike_deg", "dip_deg", "start_s", "rise_s", "fall_s", "length_m", "width_m"]
+    var places [12]usize = [0; 12]
+    for i in 0..len(names) {
+        const at = table.Find(names[i]) else { return .None }
+        places[i] = at
+    }
+    .Some(Rupture { Table = $table places = places })
+}
+
 /// How far a point of the ground moved, in metres.
 struct Move3 {
     East f64
@@ -89,14 +127,14 @@ fn moved(at Ready, latitudeSine f64, latitudeCosine f64, longitude f64) Move3 {
 }
 
 /// How far the ground moves at a point after the whole rupture.
-fn Ground(patches [Patch], latitude f64, longitude f64) Move3 {
+fn Ground(rupture Rupture, latitude f64, longitude f64) Move3 {
     var east = science.NewExactSum()
     var north = science.NewExactSum()
     var up = science.NewExactSum()
     const s = math.Sin(latitude * degree)
     const c = math.Cos(latitude * degree)
-    for patch in patches {
-        const part = moved(ready(patch), s, c, longitude)
+    for which in 0..rupture.Count() {
+        const part = moved(ready(rupture.At(which)), s, c, longitude)
         east.Add(part.East)
         north.Add(part.North)
         up.Add(part.Up)
