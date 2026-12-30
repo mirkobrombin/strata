@@ -244,6 +244,18 @@ export function browser(gl, shaders, memory, photos = [], fonts = ['400 FONT san
       const at = lay(size, size); if (!at) return 0; floats(out, 7).set([...at, size, size, 0, 0, size]); return 1
     },
     js_wipe() { if (paper) { paper.x = paper.y = 1; paper.high = 0 } },
+    /* Takes a net of numbers for Globe: 0 values as floats, 1 heights as 16-bit whole numbers. The first row is the southernmost. */
+    js_net(which, at, w, h) {
+      const n = which ? 'heightMap' : 'fieldMap', whole = which === 1, old = images[given.get(n)]; let texture = old && old.w === w && old.h === h && old.texture
+      gl.activeTexture(gl.TEXTURE15)
+      if (!texture) {
+        texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture); gl.texStorage2D(gl.TEXTURE_2D, 1, whole ? gl.R16F : gl.R32F, w, h)
+        for (const what of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, what, whole ? gl.LINEAR : gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        if (old) { gl.deleteTexture(old.texture); Object.assign(old, { texture, w, h }) } else given.set(n, images.push({ texture, kind: gl.TEXTURE_2D, w, h }) - 1)
+      } else gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.FLOAT, whole ? Float32Array.from(new Int16Array(memory().buffer, at, w * h)) : floats(at, w * h))
+    },
     /* Draws quads over the finished picture, in the order of the list. */
     js_paper(at, count, w, h) {
       if (!paper) open()

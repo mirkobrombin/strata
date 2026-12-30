@@ -47,6 +47,7 @@ int32_t js_sign(const uint8_t *path, int32_t size, float *out) {
 void js_levels(int32_t mesh, const float *slim, int32_t full) { (void)mesh; (void)slim; (void)full; }
 void js_slim(int32_t mesh, float *to) { (void)mesh; (void)to; }
 void js_wipe(void) {}
+void js_net(int32_t which, const void *at, int32_t w, int32_t h) { (void)which; (void)at; (void)w; (void)h; }
 void js_paper(const float *from, int32_t count, int32_t w, int32_t h) { (void)from; (void)count; (void)w; (void)h; }
 
 /* Room for the tables, empty at first. */
