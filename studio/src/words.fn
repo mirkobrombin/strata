@@ -139,11 +139,10 @@ fn put(&p web.Paper, x f64, y f64, font i32, size f64, w Words, color web.Tone) 
 
 /// How wide the first letters of some words are.
 fn span(&p web.Paper, font i32, size f64, w Words, many usize) f64 {
-    const clear = web.Hex(0, 0.0)
     var wide = 0.0
     var i usize = 0
     while i < w.Count && i < many {
-        wide += web.Glyph(&p, -1000.0, -1000.0, font, size, w.Codes[i], clear)
+        wide += web.Room(&p, font, size, w.Codes[i])
         i += 1
     }
     wide

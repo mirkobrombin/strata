@@ -82,16 +82,27 @@ fn Unclip(&p Paper) void {
 
 fn item(&p Paper, box [4]f64, ink Tone, under Tone, kind [4]f64, extra [4]f64) void {
     if p.Count >= 20000 return
-    const row = [box[0], box[1], box[2], box[3], ink.R, ink.G, ink.B, ink.A, under.R, under.G, under.B, under.A, kind[0], kind[1], kind[2], kind[3], extra[0], extra[1], extra[2], extra[3],
-        p.Low[0], p.Low[1], p.High[0], p.High[1]]
-    const at = p.Count * 24
-    var k usize = 0
-    while k < 24 {
-        // SAFETY: The host owns room for 20000 items of 24 numbers.
-        unsafe { *(p.Items + at + k) = Narrow(row[k]) }
-        k += 1
+    // SAFETY: The host owns room for 20000 items of 24 numbers.
+    unsafe {
+        const to = p.Items + p.Count * 24
+        four(to, box)
+        four(to + 4, [ink.R, ink.G, ink.B, ink.A])
+        four(to + 8, [under.R, under.G, under.B, under.A])
+        four(to + 12, kind)
+        four(to + 16, extra)
+        four(to + 20, [p.Low[0], p.Low[1], p.High[0], p.High[1]])
     }
     p.Count += 1
+}
+
+fn four(to *f32, v [4]f64) void {
+    // SAFETY: The caller has room for four numbers.
+    unsafe {
+        *to = Narrow(v[0])
+        *(to + 1) = Narrow(v[1])
+        *(to + 2) = Narrow(v[2])
+        *(to + 3) = Narrow(v[3])
+    }
 }
 
 /// The nearest whole pixel, in units.
@@ -281,6 +292,13 @@ fn Glyph(&p Paper, x f64, y f64, font i32, size f64, code i32, color Tone) f64 {
         item(&p, [left, top, Widen(has[2]), Widen(has[3])], color, color, [1.0, 0.0, 0.0, 0.0], [Widen(has[0]), Widen(has[1]), 0.0, 0.0])
     }
     Widen(has[6]) / p.Scale
+}
+
+/// How far the pen moves on after a letter, without drawing it.
+fn Room(&p Paper, font i32, size f64, code i32) f64 {
+    const pixels = math.Whole(math.Floor(size * p.Scale + 0.5))
+    const i = letter(&p, font, pixels, code, noPath())
+    Widen(p.Letters[i].Has[6]) / p.Scale
 }
 
 /// Draws a sign in a square. The number has to stay the same for the same path. See js_sign in the host.

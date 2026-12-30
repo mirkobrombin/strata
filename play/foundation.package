@@ -10,4 +10,5 @@ dependency strata.math 0.7.0 path ../math
 dependency strata.render 0.7.0 path ../render
 dependency strata.runtime 0.7.0 path ../runtime
 dependency strata.screen 0.7.0 path ../screen
+dependency strata.ui 0.7.0 path ../ui
 dependency sinty.collections ^0.1.2 registry foundation

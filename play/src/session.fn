@@ -10,6 +10,7 @@ import strata.math
 import strata.render
 import strata.runtime
 import strata.screen
+import strata.ui as kit
 
 /// How long ago a node ran, for the editor.
 struct heat implements collections.Cloner<heat> {
@@ -45,6 +46,7 @@ struct Session {
     /// The world waits while the scene is edited.
     Still bool = false
     Menu Menu = Menu {}
+    board Board
     /// The player chose to leave the game.
     Leaving bool = false
     /// The menu was open when the frame began, so its keys are not for the game.
@@ -90,19 +92,21 @@ struct Session {
             return
         }
         self.Menu.age += app.Seconds
-        if app.Pressed(game.Key.W) || app.Pressed(game.Key.Up) { self.Menu.Move(-1) }
-        if app.Pressed(game.Key.S) || app.Pressed(game.Key.Down) { self.Menu.Move(1) }
+        self.board.Begin(self.Menu, app.Full())
+        if app.Pressed(game.Key.W) || app.Pressed(game.Key.Up) { self.board.Walk(kit.Way.Up) }
+        if app.Pressed(game.Key.S) || app.Pressed(game.Key.Down) { self.board.Walk(kit.Way.Down) }
         const hand = Reach(app)
         lean(&app, self.Menu.age)
-        const under = rowAt(app, self.Menu, hand.X, hand.Y)
+        const at = app.Canvas.Under(hand.X, hand.Y)
         app.Canvas.Flat()
         const moved = hand.X != self.handX || hand.Y != self.handY
         self.handX = hand.X
         self.handY = hand.Y
-        if under >= 0 && (moved || hand.Press) { self.Menu.Row = under }
-        var order = Order.None
+        if moved || hand.Press { self.board.Point(at[0], at[1], hand.Press) }
+        if app.Pressed(game.Key.Enter) || app.Pressed(game.Key.Space) { self.board.Walk(kit.Way.Choose) }
+        self.Menu = self.board.Menu()
+        var order = self.board.Order()
         if back { order = self.Menu.Back() }
-        if app.Pressed(game.Key.Enter) || app.Pressed(game.Key.Space) || under >= 0 && hand.Press { order = self.Menu.Choose() }
         match order {
             Again: { self.Restart() }
             Paint: { self.coat() }
@@ -655,7 +659,7 @@ fn Begin(folder String) Result<Session, String> {
         filmed = found
     }
     director.Shots = collections.CloneVec(shots)
-    var made = Session { Director = director Machine = machine Project = project source = text.Copy(source) saved = text.Copy(source) Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = scene sceneFile = written freshScene = true Shots = shots shotsFile = filmed Paints = paints freshPaints = true Shapes = shapes models = models }
+    var made = Session { Director = director Machine = machine Project = project source = text.Copy(source) saved = text.Copy(source) Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = scene sceneFile = written freshScene = true Shots = shots shotsFile = filmed Paints = paints freshPaints = true Shapes = shapes models = models board = NewBoard() }
     made.fire("event.start", graph.NoValues())
     if made.Project.Menu {
         made.Menu.Show()

@@ -1,10 +1,13 @@
 package strata.play
 
+import std.format
+import foundation.ui
 import strata.game
 import strata.math
 import strata.render
 import strata.runtime
 import strata.screen
+import strata.ui as kit
 
 fn Accent() screen.Color { screen.Color { R = 0.96 G = 0.38 B = 0.06 } }
 
@@ -118,13 +121,86 @@ fn lean(&app game.App, age f64) void {
     app.Canvas.Tilt(120.0, 540.0, 0.44 + 0.70 * (1.0 - settled), 1500.0)
 }
 
-/// The row of the panel under the pointer, or -1. The panel must lean already.
-fn rowAt(app game.App, menu Menu, x f64, y f64) i32 {
-    const at = app.Canvas.Under(x, y)
-    if at[0] < 110.0 || at[0] > 760.0 || at[1] < lineTop() { return -1 }
-    const row = math.Whole(math.Floor((at[1] - lineTop()) / lineHigh()))
-    row if row < menu.Rows() else -1
+/// The rows of the menu as components, so that the pointer, the arrows and Enter work as in any other menu.
+struct Sheet {
+    Menu Menu
+    Full bool = false
+    /// The pointer moved or the arrows did, so the row that they are on is chosen.
+    points bool = false
+    steps bool = false
+    order Order = Order.None
 }
+
+fn rows(&sheet Sheet, &page ui.Screen) void {
+    const garage = sheet.Menu.Garage
+    var row = 0
+    while row < sheet.Menu.Rows() {
+        page.Key(("coat " if garage else "row ") + format.I32(row))
+        page.Own(ui.Area { X = 110.0 Y = near(lineTop() + lineHigh() * f64.From(row)) Width = 650.0 Height = near(lineHigh()) })
+        if page.Button(rowName(sheet.Menu, row, sheet.Full)) {
+            sheet.Menu.Row = row
+            sheet.order = sheet.Menu.Choose()
+            return
+        }
+        const touch = page.Touched()
+        if sheet.points && touch.Over || sheet.steps && touch.Keyboard { sheet.Menu.Row = row }
+        row += 1
+    }
+}
+
+fn near(value f64) f32 {
+    const found = f32.From(value) else { return 0.0 }
+    found
+}
+
+/// The menu while somebody uses it.
+struct Board {
+    session ui.Session<Sheet>
+
+    /// Finds the rows. The panel has places of its own, so nothing is measured.
+    fn frame(self) ui.Frame {
+        self.session.Arrange(1000.0, 1080.0, fn(words String, style ui.TextStyle) f32 {
+            discard words
+            style.Size
+        })
+    }
+
+    /// Takes the menu as it is now.
+    fn Begin(&self, menu Menu, full bool) void {
+        self.session.State.Menu = menu
+        self.session.State.Full = full
+        self.session.State.order = Order.None
+        self.session.Refresh()
+    }
+
+    /// The pointer is at a place of the panel.
+    fn Point(&self, x f64, y f64, press bool) void {
+        discard self.session.PointerMove(self.frame(), near(x), near(y))
+        self.session.State.points = true
+        self.session.Refresh()
+        self.session.State.points = false
+        if !press return
+        self.session.PointerDown(self.frame(), near(x), near(y))
+        discard self.session.PointerUp(self.frame(), near(x), near(y))
+    }
+
+    /// Moves the choice and starts again at the other end, or presses it.
+    fn Walk(&self, way kit.Way) void {
+        const menu = self.session.State.Menu
+        discard self.session.Focus(rowName(menu, menu.Row, self.session.State.Full))
+        self.session.State.steps = true
+        const now = self.frame()
+        discard kit.Walk<Sheet>(&self.session, now, way)
+        self.session.Refresh()
+        self.session.State.steps = false
+    }
+
+    fn Menu(self) Menu { self.session.State.Menu }
+
+    fn Order(self) Order { self.session.State.order }
+}
+
+fn NewBoard() Board { Board { session = ui.NewSession<Sheet>(Sheet { Menu = Menu {} }, true, rows) } }
 
 fn rowName(menu Menu, row i32, full bool) String {
     if menu.Garage { return "Back" if row == coatCount() else coatName(row) }

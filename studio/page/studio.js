@@ -132,6 +132,9 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
   const keys = event => app.held(event.shiftKey ? 1 : 0, event.ctrlKey || event.metaKey ? 1 : 0, event.altKey ? 1 : 0)
   const flying = { KeyW: 0, KeyS: 1, KeyA: 2, KeyD: 3, KeyE: 4, KeyQ: 5, ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3 }
   const acts = { Delete: 12, Backspace: 12, KeyF: 17, KeyQ: 18, KeyW: 19, KeyE: 20, KeyR: 21, KeyP: 22, Space: 23, KeyG: 24 }
+  /* The panels take a key that goes down (0) or up (1), or letters that somebody writes (2). */
+  const strike = (kind, words) => { for (const letter of words) app.letter(letter.codePointAt(0)); return app.strike(kind) === 1 }
+  const nameOf = event => (event.ctrlKey ? 'Control+' : '') + (event.altKey ? 'Alt+' : '') + (event.metaKey ? 'Meta+' : '') + (event.shiftKey ? 'Shift+' : '') + event.key
   let looking = false
   view.addEventListener('pointerdown', event => { if (event.button === 2) looking = true })
   view.addEventListener('pointerup', event => { if (event.button === 2) looking = false })
@@ -145,12 +148,13 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
       return
     }
     if (app.tell(3) === 2) { if (event.code === 'Escape') { if (filming) stopFilm(false); else app.key(2) } return }
+    if (event.key === 'Unidentified' || event.isComposing) return
     if (app.tell(2)) {
-      const plain = { Enter: 1, Tab: 1, Escape: 2, Backspace: 3, ArrowLeft: 5, ArrowRight: 6 }[event.key]
-      if (event.key === 'Unidentified' || event.isComposing) return
-      if (plain) { event.preventDefault(); app.key(plain) } else if ([...event.key].length === 1 && !command) { event.preventDefault(); app.letter(event.key.codePointAt(0)) }
+      if ([...event.key].length === 1 && !command) { event.preventDefault(); strike(2, event.key) } else if (strike(0, nameOf(event))) event.preventDefault()
       return
     }
+    /* Tab goes from part to part of the panels. The one with the line around it takes its keys, and the picture the others. */
+    if ((event.key === 'Tab' || event.key === 'Escape' || app.tell(19)) && strike(0, nameOf(event))) { event.preventDefault(); return }
     if (command) {
       const which = { KeyZ: event.shiftKey ? 11 : 10, KeyY: 11, KeyD: 13, KeyG: event.shiftKey ? 15 : 14, KeyA: 16 }[event.code]
       if (which) { event.preventDefault(); app.key(which) }
@@ -162,12 +166,16 @@ export async function studio({ browser, shaders, program, picture, font, get, sc
     if ((looking || event.code.startsWith('Arrow')) && event.code in flying) { event.preventDefault(); app.fly(flying[event.code], 1); return }
     if (acts[event.code] && !event.repeat) { event.preventDefault(); app.key(acts[event.code]) }
   })
-  addEventListener('keyup', event => { keys(event); if (event.code in flying) { down.delete(event.code); app.fly(flying[event.code], 0); if (playing()) steer() } })
+  addEventListener('keyup', event => {
+    keys(event)
+    if (app.tell(19)) strike(1, nameOf(event))
+    if (event.code in flying) { down.delete(event.code); app.fly(flying[event.code], 0); if (playing()) steer() }
+  })
   addEventListener('blur', () => { down.clear(); looking = false; for (let i = 0; i < 6; i++) app.fly(i, 0); way.x = way.y = 0; app.move(0, 0, 0, 0, 0); app.press(1, 0, 0); app.press(2, 0, 0) })
   const steer = () => { const on = (...codes) => codes.some(code => down.has(code)) ? 1 : 0; way.x = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'); way.y = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'); app.move(way.x, way.y, 0, 0, 0) }
   typed?.addEventListener('beforeinput', event => {
     event.preventDefault(); wake()
-    if (event.inputType === 'deleteContentBackward') app.key(3); else if (event.inputType === 'insertLineBreak') { app.key(1); typed.blur() } else for (const letter of event.data ?? '') app.letter(letter.codePointAt(0))
+    if (event.inputType === 'deleteContentBackward') strike(0, 'Backspace'); else if (event.inputType === 'insertLineBreak') { strike(0, 'Enter'); typed.blur() } else if (event.data) strike(2, event.data)
   })
   document.addEventListener('pointerlockchange', () => { caught = now(); if (!locked() && playing() && !app.tell(8)) { down.clear(); steer(); if (!scene) app.key(2) } })
 

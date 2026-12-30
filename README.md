@@ -306,6 +306,10 @@ tools/web demos/menu build/menu
 python3 -m http.server -d build/menu
 ```
 
+A game can also draw its menu by itself, on a sign that leans with the scene or with pictures. `screen.Own` gives the next
+component a place, and `screen.Touched` says whether the pointer or the keyboard is on it, so the game draws only how it looks. The
+menu of `strata.play` and the panels of the studio work like this.
+
 ## Strata Studio
 
 ```sh
@@ -335,9 +339,14 @@ compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a b
 `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS. `strata.science`,
 `strata.science.files` and `strata.orbit` need no graphics card.
 
+Foundation 1.7.4 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. `strata.ui`, `strata.play` and the studio need
+Foundation 1.8. Games are built on Linux, and `tools/windows demos/player build/play.exe` builds one for Windows. The scripts in
+`tools` also use Zig as C compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a browser with WebGL 2.
+`strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS.
+
 ## Current limits
 
-- `strata.ui` needs Foundation 1.8. The canvas of `strata.screen` has the letters of Latin scripts only, and screen readers do not
+- The canvas of `strata.screen` has the letters of Latin scripts only, and screen readers do not
   read a menu that a game draws.
 - `strata.game` has one map, the alpine valley, with up to eight cars and 95 lamps in a frame.
 - Lamps do not cast shadows, and solids collide only when the scene or `World.Fence` says so.

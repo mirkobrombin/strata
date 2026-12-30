@@ -8,10 +8,11 @@ import strata.graph
 import strata.math
 import strata.render
 import strata.runtime
+import strata.ui as kit
 
 fn opened(source String) Session {
     const machine = Prepare(source) else problem { panic(problem) }
-    var made = Session { Director = NewDirector(Project {}) Machine = machine Project = Project {} source = source + "" saved = source + "" Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = Scene { Things = collections.NewVec<Thing>() } sceneFile = "" Shots = collections.NewVec<Shot>() shotsFile = "" Paints = collections.NewVec<Paint>() Shapes = collections.NewVec<Shape>() models = collections.NewVec<render.Model>() }
+    var made = Session { Director = NewDirector(Project {}) Machine = machine Project = Project {} source = source + "" saved = source + "" Breaks = collections.NewVec<i32>() heats = collections.NewVec<heat>() Scene = Scene { Things = collections.NewVec<Thing>() } sceneFile = "" Shots = collections.NewVec<Shot>() shotsFile = "" Paints = collections.NewVec<Paint>() Shapes = collections.NewVec<Shape>() models = collections.NewVec<render.Model>() board = NewBoard() }
     const filmed = fs.ReadTextSync("../projects/valley/shots.txt", 65536) else { panic("the shots are missing") }
     const shots = DecodeShots(filmed) else reason { panic(reason) }
     made.Director.Shots = shots
@@ -391,6 +392,39 @@ test "the menu changes the paint, goes back and starts the drive" {
         _: false
     }
     expect(driven && !menu.Open && !menu.First)
+}
+
+test "the pointer and the arrows go through the rows of the menu" {
+    var menu = Menu {}
+    menu.Show()
+    var board = NewBoard()
+    board.Begin(menu, false)
+    board.Walk(kit.Way.Up)
+    expect(board.Menu().Row == 4)
+    board.Walk(kit.Way.Down)
+    board.Walk(kit.Way.Down)
+    expect(board.Menu().Row == 1)
+    board.Point(200.0, lineTop() + lineHigh() * 2.5, false)
+    expect(board.Menu().Row == 2)
+    // Beside the rows nothing changes.
+    board.Point(900.0, lineTop() + lineHigh() * 3.5, true)
+    expect(board.Menu().Row == 2 && board.Menu().Open)
+    board.Point(200.0, lineTop() + lineHigh() * 1.5, true)
+    expect(board.Menu().Garage && board.Menu().Row == 0)
+    board.Walk(kit.Way.Up)
+    expect(board.Menu().Row == coatCount())
+    board.Walk(kit.Way.Up)
+    board.Walk(kit.Way.Choose)
+    const painted = match board.Order() {
+        Paint: true
+        _: false
+    }
+    expect(painted && board.Menu().Coat == coatCount() - 1)
+    board.Point(200.0, lineTop() + lineHigh() * (f64.From(coatCount()) + 0.5), true)
+    expect(!board.Menu().Garage && board.Menu().Row == 1)
+    board.Walk(kit.Way.Up)
+    board.Walk(kit.Way.Choose)
+    expect(!board.Menu().Open)
 }
 
 test "an open menu holds the world still" {

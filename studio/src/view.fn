@@ -107,12 +107,24 @@ fn present(&st Studio, &s web.Scene) void {
         i += 1
     }
     if st.Reel != 0 { unreel(&st, &s) }
-    var shape i32 = 0
-    while shape < shapeCount() {
-        i = 0
-        while i < st.Shown.Count {
-            if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 1 && st.Shown.Things[i].Shape == shape { stand(&st, &s, i) }
-            i += 1
+    // The things with the same shape stand next to each other. Each one says which comes after it, and 400 ends the row.
+    var first [16]usize = [400; 16]
+    var after [400]usize = [400; 400]
+    i = st.Shown.Count
+    while i > 0 {
+        i -= 1
+        const slot = usize.From(st.Shown.Things[i].Shape) else { 16 }
+        if st.Seen[i] == 1 && st.Shown.Things[i].Kind == 1 && slot < 16 {
+            after[i] = first[slot]
+            first[slot] = i
+        }
+    }
+    var shape usize = 0
+    while shape < 16 {
+        i = first[shape]
+        while i < 400 {
+            stand(&st, &s, i)
+            i = after[i]
         }
         shape += 1
     }

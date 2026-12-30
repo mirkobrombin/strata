@@ -18,6 +18,7 @@ extern c fn Together(st *studio.Studio, l *studio.Line, m *blocks.Model, s *web.
         studio.Wheel(st, 0.0)
         studio.Pinch(st, s, 0.0, 0.0, 0.0)
         studio.Letter(st, 0)
+        discard studio.Strike(st, 0)
         studio.Held(st, 0, 0, 0)
         studio.Fly(st, 0, 0)
         studio.Key(st, 0)

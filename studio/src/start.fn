@@ -1,5 +1,6 @@
 package strata.studio
 
+import std.text
 import strata.math
 import strata.web
 
@@ -15,6 +16,7 @@ extern c fn Start(st *Studio, s *web.Scene, t *web.Stage, c *web.Clay, size i32)
             measures(&*s)
         }
         (*st).Clay = c
+        board(st, s)
         moulds(&*st, &*c)
         web.Sort(&*s)
         ready(&*st)
@@ -57,7 +59,10 @@ extern c fn Size(st *Studio, w f64, h f64, scale f64, share f64) void as studio_
 
 extern c fn Hand(st *Studio, x f64, y f64) void as studio_hand {
     // SAFETY: The host owns the tables for the whole program.
-    unsafe { hand(&*st, x, y) }
+    unsafe {
+        hand(&*st, x, y)
+        handMoves(st)
+    }
 }
 
 fn hand(&st Studio, x f64, y f64) void {
@@ -65,6 +70,7 @@ fn hand(&st Studio, x f64, y f64) void {
     st.Kit.MoveY = st.Kit.MoveY + y - st.Kit.Y
     st.Kit.X = x
     st.Kit.Y = y
+    if math.Magnitude(x - st.Kit.FromX) + math.Magnitude(y - st.Kit.FromY) > 4.0 && st.Kit.Held != 0 { st.Kit.Dragged = true }
 }
 
 /// The hand comes to a place without a way from the last one.
@@ -76,20 +82,28 @@ extern c fn Land(st *Studio, x f64, y f64, touch_ i32) void as studio_land {
         (*st).Kit.MoveX = 0.0
         (*st).Kit.MoveY = 0.0
         (*st).Kit.Touch = touch_ == 1
+        handMoves(st)
     }
 }
 
 /// Buttons: 0 left or a finger, 1 middle and 2 right.
 extern c fn Press(st *Studio, which i32, down i32, twice i32) void as studio_press {
     // SAFETY: The host owns the tables for the whole program.
-    unsafe { press(&*st, which, down == 1, twice == 1) }
+    unsafe {
+        if which == 0 {
+            // A second press on the same place counts until the hand goes down again.
+            if down == 1 { (*st).Kit.Twice = twice == 1 }
+            if down == 1 && !handDown(st) return
+            if down == 0 { handUp(st) }
+        }
+        press(&*st, which, down == 1)
+    }
 }
 
-fn press(&st Studio, which i32, down bool, twice bool) void {
+fn press(&st Studio, which i32, down bool) void {
     if which == 0 {
         if down { st.Kit.Press = true } else { st.Kit.Release = true }
         st.Kit.Down = down
-        if twice { st.Kit.Twice = true }
         return
     }
     const x = st.Kit.X
@@ -120,14 +134,33 @@ extern c fn Pinch(st *Studio, s *web.Scene, dx f64, dy f64, closer f64) void as 
     }
 }
 
+/// Adds a letter to the text that Strike takes.
 extern c fn Letter(st *Studio, code i32) void as studio_letter {
     // SAFETY: The host owns the tables for the whole program.
     unsafe {
         const at = (*st).Kit.TypedCount
-        if at < 32 && code >= 32 {
+        if at < 256 && code > 0 {
             (*st).Kit.Typed[at] = code
             (*st).Kit.TypedCount = at + 1
         }
+    }
+}
+
+/// Takes the letters as the name of a key that goes down (0) or up (1), or as a text that somebody writes (2). Returns one when the
+/// panels used it.
+extern c fn Strike(st *Studio, kind i32) i32 as studio_strike {
+    var made = text.NewBuilder()
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        var i usize = 0
+        while i < (*st).Kit.TypedCount {
+            const code = u64.From((*st).Kit.Typed[i]) else { return 0 }
+            discard made.WriteCodePoint(code)
+            i += 1
+        }
+        (*st).Kit.TypedCount = 0
+        const words = made.Finish() else { return 0 }
+        return 1 if (*st).Mode == 0 && keyed(st, kind, words) else 0
     }
 }
 
@@ -151,18 +184,19 @@ extern c fn Fly(st *Studio, which i32, down i32) void as studio_fly {
 /// Keys that do something at once. See the page for their numbers.
 extern c fn Key(st *Studio, which i32) void as studio_key {
     // SAFETY: The host owns the tables for the whole program.
-    unsafe { key(&*st, which) }
+    unsafe {
+        if which < 3 && (*st).Kit.Focus != 0 {
+            unwrite(st, which == 1)
+            return
+        }
+        key(&*st, which)
+    }
 }
 
 fn key(&st Studio, which i32) void {
-    if which == 1 { st.Kit.Enter = true }
     if which == 2 {
-        st.Kit.Escape = true
-        if st.Mode != 0 && st.Alone == 0 { stop(&st) } else { if st.Kit.Focus == 0 && st.Kit.Popup == 0 { choose(&st, 0, false) } }
+        if st.Mode != 0 && st.Alone == 0 { stop(&st) } else { if st.Kit.Popup == 0 { choose(&st, 0, false) } else { st.Kit.Popup = 0 } }
     }
-    if which == 3 { st.Kit.Back = true }
-    if which == 5 { st.Kit.Left = true }
-    if which == 6 { st.Kit.Right = true }
     if st.Mode != 0 || st.Kit.Focus != 0 return
     if which == 10 { travel(&st, -1) }
     if which == 11 { travel(&st, 1) }
@@ -211,10 +245,16 @@ extern c fn Move(st *Studio, x f64, y f64, turn f64, lift f64, jump i32) void as
 
 extern c fn Frame(st *Studio, s *web.Scene, t *web.Stage, seconds f64) void as studio_frame {
     // SAFETY: The host owns the tables for the whole program.
-    unsafe { frame(&*st, &*s, &*t, seconds) }
+    unsafe {
+        scene(&*st, &*s, &*t, seconds)
+        redraw(st)
+        web.Print(&*t, &(*st).Kit.Paper)
+        finish(&(*st).Kit)
+        settle(&*st)
+    }
 }
 
-fn frame(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
+fn scene(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
     st.Kit.Seconds = seconds
     st.Kit.Clock = st.Kit.Clock + seconds
     layout(&st)
@@ -230,7 +270,6 @@ fn frame(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
     }
     t.OutX = math.Whole(math.Floor(st.View[0] * scale + 0.5))
     t.OutY = math.Whole(math.Floor(st.View[1] * scale + 0.5))
-    begin(&st.Kit)
     web.Blank(&st.Kit.Paper, pixelsW, pixelsH, scale)
     if st.Rolling || st.Mode == 2 { run(&st, seconds) }
     if st.Mode == 1 {
@@ -241,7 +280,6 @@ fn frame(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
         present(&st, &s)
         actor(&st, &s)
         web.Show(&t, &s)
-        hud(&st)
     } else {
         drive(&st, &s)
         look(&st)
@@ -249,11 +287,7 @@ fn frame(&st Studio, &s web.Scene, &t web.Stage, seconds f64) void {
         landed(&st, &s)
         present(&st, &s)
         web.Show(&t, &s)
-        if st.Mode == 0 { desk(&st, &s) }
     }
-    web.Print(&t, &st.Kit.Paper)
-    finish(&st.Kit)
-    settle(&st)
 }
 
 /// The right button looks around, the middle one moves the picture.
@@ -317,8 +351,8 @@ extern c fn Wish(st *Studio) i32 as studio_wish {
 
 /// 0 the version of the project, 1 the pointer to show, 2 whether a text is typed, 3 what runs, 4 how many things there are, 5 how many
 /// are marked, 6 the last one that was marked, 7 steps that undo has, 8 whether the player has won, 9 what they took, 10 falls, 11 to 13
-/// where they are, 14 the time of the film, 15 its moments, 16 whether there is smoke, 17 whether the film runs
-/// and 18 how long the game has run.
+/// where they are, 14 the time of the film, 15 its moments, 16 whether there is smoke, 17 whether the film runs,
+/// 18 how long the game has run and 19 whether the keyboard is on a part of the panels.
 extern c fn Tell(st *Studio, what i32) f64 as studio_tell {
     // SAFETY: The host owns the tables for the whole program.
     unsafe { return tell(&*st, what) }
@@ -349,6 +383,7 @@ fn tell(&st Studio, what i32) f64 {
         }
     }
     if what == 18 return st.Play.Clock
+    if what == 19 return 1.0 if st.Kit.Ring else 0.0
     if what == 17 return 1.0 if st.Rolling else 0.0
     0.0
 }

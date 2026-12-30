@@ -1,5 +1,6 @@
 package strata.studio
 
+import foundation.ui
 import strata.math
 import strata.web
 
@@ -801,7 +802,7 @@ fn block(&st Studio, &s web.Scene, which i32, body web.Rigid, at math.Vec3, size
 }
 
 /// What the player sees over the picture.
-fn hud(&st Studio) void {
+fn hud(&st Studio, &screen ui.Screen) void {
     const w = st.Kit.Wide
     const h = st.Kit.High
     const total = st.Play.Total
@@ -831,12 +832,12 @@ fn hud(&st Studio) void {
             join(&time, say(" seconds"))
             const wide = span(&st.Kit.Paper, 0, 16.0, time, 40)
             discard put(&st.Kit.Paper, (w - wide) * 0.5, y + size * 1.4 + 6.0, 0, 16.0, time, grey(8))
-            if button(&st.Kit, 80001, w * 0.5 - 70.0, y + size * 1.4 + 34.0, 140.0, 38.0, "Play again", 7, 1, false) { startPlay(&st) }
+            if button(&st.Kit, &screen, 80001, w * 0.5 - 70.0, y + size * 1.4 + 34.0, 140.0, 38.0, "Play again", 7, 1, false) { startPlay(&st) }
         }
     }
     if st.Doc.Behind == 0 && !won { web.Fill(&st.Kit.Paper, w * 0.5 - 2.0, h * 0.5 - 2.0, 4.0, 4.0, 2.0, web.Faint(grey(8), 0.8)) }
     if st.Alone == 0 && st.Kit.Touch {
-        if button(&st.Kit, 80002, w - 56.0, 20.0, 40.0, 38.0, "", 47, 0, false) { stop(&st) }
+        if button(&st.Kit, &screen, 80002, w - 56.0, 20.0, 40.0, 38.0, "", 47, 0, false) { stop(&st) }
     }
     if st.Alone == 0 && !st.Kit.Touch && age < 3.6 { discard write(&st.Kit, 24.0, h - 20.0, 12.5, "W A S D and the mouse, Space jumps, Esc goes back", web.Faint(grey(8), 0.8)) }
     if st.Kit.Touch && !won {

@@ -6,4 +6,6 @@ native_library c
 native_name studio
 source src
 dependency strata.math 0.7.0 path ../math
+dependency strata.ui 0.7.0 path ../ui
+dependency strata.ui.web 0.7.0 path ../ui/web
 dependency strata.web 0.7.0 path ../web

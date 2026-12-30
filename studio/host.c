@@ -86,6 +86,7 @@ EXPORT("press") void press(int which, int down, int twice) { studio_press(&studi
 EXPORT("wheel") void wheel(double by) { studio_wheel(&studio, by); }
 EXPORT("pinch") void pinch(double x, double y, double closer) { studio_pinch(&studio, &scene, x, y, closer); }
 EXPORT("letter") void letter(int code) { studio_letter(&studio, code); }
+EXPORT("strike") int strike(int kind) { return studio_strike(&studio, kind); }
 EXPORT("held") void held(int shift, int command, int alt) { studio_held(&studio, shift, command, alt); }
 EXPORT("fly") void fly(int which, int down) { studio_fly(&studio, which, down); }
 EXPORT("key") void key(int which) { studio_key(&studio, which); }

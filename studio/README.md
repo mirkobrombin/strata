@@ -5,7 +5,7 @@ materials and light, tell them what they do in the game, and play it at once. Th
 keys the scene becomes a film.
 
 It is part of [Strata](../README.md), my toolkit for 3D games. Its browser renderer, `strata.web`, draws everything in the window,
-the panels too. All of it is written in [Foundation](https://github.com/mirkobrombin/foundation-lang), a programming language I made.
+the panels too. Their buttons, fields and sliders are components of Foundation UI that the studio draws in its own way. All of it is written in [Foundation](https://github.com/mirkobrombin/foundation-lang), a programming language I made.
 
 To build it you need Linux with the Foundation SDK, Zig and Python. `tools/web`, a script in this repository, makes a folder with the
 page in it:
@@ -35,6 +35,7 @@ file that opens anywhere, and records the film as a video.
 | Ctrl Z, Ctrl Y | Undo, redo |
 | Ctrl D, Ctrl G | Copy, put in a group |
 | Ctrl S, Ctrl O | Save, open |
+| Tab, Shift Tab | Goes from part to part of the panels. Enter or Space presses the one with the line around it, and arrows move a slider or go up and down with a number |
 
 ## A film that is code
 
