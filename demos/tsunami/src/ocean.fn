@@ -141,7 +141,7 @@ fn NewOcean(region Region, relief Relief, bytes [u8], step f64, manning f64, flo
     const west = placeOf((region.West - relief.West) * science.Real(relief.Fine))
     const south = placeOf((region.South - relief.South) * science.Real(relief.Fine))
     var sea = NewSea(region.Columns, rows, margin, 1.0, 1.0, step)
-    sea.Bend(region.South + science.Real(first) * region.Size, region.Size, Flatness)
+    sea.Bend(region.South, first, region.Size, Flatness)
     sea.OpenSides = true
     sea.OpenEnds = true
     sea.AtSouth = first == 0
@@ -220,16 +220,19 @@ fn Raise(sea Sea, region Region, first usize, rupture Rupture, slopes bool) Risi
     // On cells smaller than 10 arc-minutes the ground farther than 2 degrees from a patch comes from between points of a lattice.
     const lattice = placeOf(larger(1.0 / 6.0 / region.Size, 1.0))
     const latticeWide = columns / lattice + 2
-    const latticeHigh = count / lattice + 2
+    // The lattice begins at the south side of the box, so every part of a grid has the same points.
+    const boxLine = placeOf((box.south - region.South) / region.Size) + sea.Margin
+    const skipped = first + firstLine - boxLine if count > 0 else 0
+    const latticeHigh = (skipped + count) / lattice + 2
     var knots = science.Zeros(latticeWide * latticeHigh * 3)
     for which in 0..rupture.Count() {
         const patch = rupture.At(which)
         if patch.Slip == 0.0 continue
         const ground = ready(patch)
         const longitude = patch.Longitude + 360.0 if patch.Longitude < region.West else patch.Longitude
-        if lattice > 1 {
+        if lattice > 1 && count > 0 {
             for y in 0..latticeHigh {
-                const latitude = latitudeOf(sea, region, first, firstLine) + science.Real(y * lattice) * region.Size
+                const latitude = region.South + (science.Real(boxLine + y * lattice) - science.Real(sea.Margin) + 0.5) * region.Size
                 const s = math.Sin(latitude * degree)
                 const c = math.Cos(latitude * degree)
                 for x in 0..latticeWide {
@@ -251,7 +254,7 @@ fn Raise(sea Sea, region Region, first usize, rupture Rupture, slopes bool) Risi
                 const x = (region.West + (science.Real(firstColumn + column) - 0.5) * region.Size - longitude) * ground.latitudeCosine
                 const y = latitude - patch.Latitude
                 const far = x * x + y * y
-                const move = if lattice > 1 && far > 4.0 { between(knots, latticeWide, column, line, lattice) } else { meanOf(ground, region, latitude, region.West + (science.Real(firstColumn + column) - 0.5) * region.Size, near if far < 0.36 else 1) }
+                const move = if lattice > 1 && far > 4.0 { between(knots, latticeWide, column, skipped + line, lattice) } else { meanOf(ground, region, latitude, region.West + (science.Real(firstColumn + column) - 0.5) * region.Size, near if far < 0.36 else 1) }
                 var rise = move.Up
                 if slopes && !land {
                     const across = (slopeOf(sea, spot, spot + 1) - slopeOf(sea, spot, spot - 1)) * 0.5 * sea.ByWidth[at]
@@ -309,32 +312,38 @@ fn slopeOf(sea Sea, here usize, there usize) f64 {
     ground if ground < 0.0 else sea.Floor[here]
 }
 
+fn below(line usize) usize { line - 1 if line > 0 else 0 }
+
+fn smallerOf(a usize, b usize) usize { a if a < b else b }
+
 fn latitudeOf(sea Sea, region Region, first usize, line usize) f64 {
     region.South + (science.Real(first + line) - science.Real(sea.Margin) + 0.5) * region.Size
 }
 
 methods Sea {
     /// Raises the ground and the water above it by what a rupture does in the step that comes next.
-    fn Shake(&self, rising Rising) void {
-        const turn = usizeOf(self.Turn) / rising.Steps
-        if turn >= rising.Slices return
-        for line in 0..rising.Lines {
-            for column in 0..rising.Columns {
-                const rise = rising.Shifts[(turn * rising.Lines + line) * rising.Columns + column]
+    fn Shake(&self) void {
+        const lines = self.Rise.Lines
+        const columns = self.Rise.Columns
+        const firstLine = self.Rise.FirstLine
+        const firstColumn = self.Rise.FirstColumn
+        const turn = usizeOf(self.Turn) / self.Rise.Steps
+        if lines == 0 || turn >= self.Rise.Slices return
+        for line in 0..lines {
+            for column in 0..columns {
+                const rise = self.Rise.Shifts[(turn * lines + line) * columns + column]
                 if rise != 0.0 {
-                    const at = (rising.FirstLine + line) * self.Wide + rising.FirstColumn + column
+                    const at = (firstLine + line) * self.Wide + firstColumn + column
                     self.Level[at] = self.Level[at] + rise
                     self.Floor[at] = self.Floor[at] + rise
                     if !self.Floods { self.lift(at, rise * 0.5) }
                 }
             }
         }
-        if self.Floods { self.newSills(rising) }
-    }
-
-    fn newSills(&self, rising Rising) void {
-        for line in rising.FirstLine - 1..rising.FirstLine + rising.Lines {
-            for column in rising.FirstColumn - 1..rising.FirstColumn + rising.Columns {
+        if !self.Floods return
+        // The first and the last line have no other line beyond them.
+        for line in below(firstLine)..smallerOf(firstLine + lines, self.Rows + self.Margin * 2 - 1) {
+            for column in firstColumn - 1..firstColumn + columns {
                 const at = line * self.Wide + column
                 if self.SillEast[at] < Wall { self.SillEast[at] = sill(self.Floor[at], self.Floor[at + 1], false) }
                 if self.SillNorth[at] < Wall { self.SillNorth[at] = sill(self.Floor[at], self.Floor[at + self.Wide], false) }
@@ -347,7 +356,7 @@ methods Sea {
         if self.SillEast[at] < Wall { self.SillEast[at] = self.SillEast[at] + half }
         if self.SillEast[at - 1] < Wall { self.SillEast[at - 1] = self.SillEast[at - 1] + half }
         if self.SillNorth[at] < Wall { self.SillNorth[at] = self.SillNorth[at] + half }
-        if self.SillNorth[at - self.Wide] < Wall { self.SillNorth[at - self.Wide] = self.SillNorth[at - self.Wide] + half }
+        if at >= self.Wide && self.SillNorth[at - self.Wide] < Wall { self.SillNorth[at - self.Wide] = self.SillNorth[at - self.Wide] + half }
     }
 
     /// The level at a place, between the four cells around it. Cells on land do not count.

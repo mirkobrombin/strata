@@ -48,6 +48,8 @@ struct Sea {
     Shoals bool
     /// Steps done.
     Turn i64
+    /// How the ground rises under this sea.
+    Rise Rising
     /// The height of the surface over the sea at rest, in metres.
     Level science.Numbers
     /// The height of the ground, in metres. It is below zero in the sea.
@@ -113,6 +115,7 @@ fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f
         Floods = false
         Shoals = false
         Turn = 0
+        Rise = Rising { FirstLine = 1 Lines = 0 FirstColumn = 1 Columns = 0 Slices = 0 Steps = 1 Shifts = science.Zeros(0) }
         Level = science.Zeros(size)
         Floor = science.Zeros(size)
         East = science.Zeros(size)
@@ -159,14 +162,14 @@ methods Sea {
         (row + self.Margin) * self.Wide + column + 1
     }
 
-    /// Puts the rows on the Earth. `south` is the latitude of the south side of row 0 and `size` the angle of a cell, both in
-    /// degrees. `flatness` is the square of the eccentricity: `Flatness`, or 0 for a sphere, which has the same gravity
+    /// Puts the rows on the Earth. `south` is the latitude of the south side of the grid and `size` the angle of a cell, both in
+    /// degrees. Row 0 of this sea is the row `first` of the grid. `flatness` is the square of the eccentricity: `Flatness`, or 0 for a sphere, which has the same gravity
     /// everywhere.
-    fn Bend(&self, south f64, size f64, flatness f64) void {
+    fn Bend(&self, south f64, first usize, size f64, flatness f64) void {
         const degree = pi / 180.0
         const angle = size * degree
         for line in 0..self.Rows + self.Margin * 2 {
-            const row = science.Real(line) - science.Real(self.Margin)
+            const row = science.Real(first + line) - science.Real(self.Margin)
             const middle = parallel((south + (row + 0.5) * size) * degree, flatness)
             const side = parallel((south + (row + 1.0) * size) * degree, flatness)
             self.ByWidth[line] = 1.0 / (Radius * middle.length * angle)

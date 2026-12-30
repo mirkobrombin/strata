@@ -253,7 +253,7 @@ methods Sea {
         self.North.Items = self.NextNorth.Items
         self.NextNorth.Items = north
         if self.OpenEnds { self.openEnds() }
-        if self.Fed { self.follow() }
+        if self.Fed { self.settle() }
         self.Turn += 1
     }
 
