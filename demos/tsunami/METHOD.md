@@ -78,6 +78,9 @@ The commit that adds this section freezes `src`, `run`, `data/speed4km.csv` and 
 3. `run` with the arguments of 2011: 5 arc-minutes, 26 hours, flood+near. The result goes into a commit.
 4. Records of the buoys, `tools/buoys.py` and `tools/compare.py` as for 2011. The tables are published as computed.
 
+Runs for 2010, 30 December 2026: the first one started at 10:54 and ended without a result when the computer restarted at 11:18. The second one started at
+11:24 from the beginning, with the same program and the same inputs. No records of the buoys had been downloaded.
+
 ## Accuracy of the parts
 
 - Displacement: table 2 of Okada (1985) to its last digit. Against the coarse displacement grid that the USGS publishes for the same rupture: 12 percent
