@@ -7,17 +7,38 @@ extern c fn allocate(size usize) *void as malloc
 extern c fn release(block *void) void as free
 
 @target(freestanding)
-extern c fn allocate(size usize) *void as malloc
+extern c fn allocate(size usize) * void as malloc
 
 @target(freestanding)
-extern c fn release(block *void) void as free
+extern c fn release(block * void) void as free
 
-/// A list of f64 in one block of memory, with a length that does not change. It works like an array: index it, take its
+/// A list of f64 in one block of memory that grows as needed. It works like an array: index it, take its
 /// length, lend it to a `[f64]` parameter. The block goes back when the list ends.
 @sequence(Items, Count)
 struct Numbers {
     Items *f64
     Count usize
+    room usize
+
+    /// Adds a number at the end.
+    fn Push(&self, value f64) void {
+        if self.Count == self.room {
+            // SAFETY: Every number moves into the new block before the old one goes back.
+            unsafe {
+                const room = self.room * 2 + 8
+                const block = allocate(room * 8)
+                if isNull(block) { panic("no memory for a list of numbers") }
+                const items = pointerCast<*f64>(block)
+                for i in 0..self.Count { *(items + i) = *(self.Items + i) }
+                release(pointerCast<*void>(self.Items))
+                self.Items = items
+                self.room = room
+            }
+        }
+        // SAFETY: The block has room past the last number.
+        unsafe { *(self.Items + self.Count) = value }
+        self.Count += 1
+    }
 
     fn drop(&self) void {
         // SAFETY: The block came from allocate and nobody else owns it.
@@ -37,7 +58,7 @@ fn Zeros(count usize) Numbers {
             *(items + i) = 0.0
             i += 1
         }
-        return Numbers { Items = items Count = count }
+        return Numbers { Items = items Count = count room = count + 1 }
     }
 }
 
