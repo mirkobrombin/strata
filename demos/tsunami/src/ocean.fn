@@ -37,9 +37,9 @@ struct Relief {
     Rows usize
 }
 
-/// The file made from ETOPO 2022: the whole Earth with cells of 5 arc-minutes.
-fn WholeRelief() Relief {
-    Relief { West = 0.0 South = -90.0 Fine = 12 Columns = 4320 Rows = 2160 }
+/// The file made from ETOPO 2022 with cells of 5 arc-minutes, for the region of `Pacific`.
+fn OceanRelief() Relief {
+    Relief { West = 100.0 South = -76.0 Fine = 12 Columns = 2280 Rows = 1704 }
 }
 
 /// The file with cells of 1 arc-minute for one region.

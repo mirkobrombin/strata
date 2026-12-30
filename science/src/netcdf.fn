@@ -126,7 +126,7 @@ struct NetCdf {
             // Until now an offset counted from the first number.
             const at = before + place(get64(self.offsets, which * 8))
             const offset = get64(out, at) + start
-            for i in 0..word { out[at + i] = low(offset >> shift(word - 1 - i)) }
+            for i in 0..word { out[at + i] = lowByte(offset >> shift(word - 1 - i)) }
         }
         for i in 0..len(self.data) { out.Push(self.data[i]) }
         out
@@ -155,11 +155,11 @@ fn NewNetCdf(title String) NetCdf {
 
 fn put32(&out Bytes, value u32) void {
     const four usize = 4
-    for i in 0..four { out.Push(low(u64.From(value) >> shift(four - 1 - i))) }
+    for i in 0..four { out.Push(lowByte(u64.From(value) >> shift(four - 1 - i))) }
 }
 
 fn put64(&out Bytes, value u64) void {
-    for i in 0..word { out.Push(low(value >> shift(word - 1 - i))) }
+    for i in 0..word { out.Push(lowByte(value >> shift(word - 1 - i))) }
 }
 
 // A text has its length before it and zeros after it, up to a multiple of four bytes.
@@ -168,7 +168,7 @@ fn putText(&out Bytes, words String) void {
     put32(&out, u32Of(place(size)))
     var at u64 = 0
     while at < size {
-        out.Push(low(byteOf(words, at)))
+        out.Push(lowByte(byteOf(words, at)))
         at += 1
     }
     while at % 4 != 0 {
@@ -197,11 +197,6 @@ fn get64(from Bytes, at usize) u64 {
 }
 
 fn shift(bytes usize) u64 { u64.From(bytes) * 8 }
-
-fn low(value u64) u8 {
-    const byte = u8.From(value & 255) else { return 0 }
-    byte
-}
 
 fn u32Of(count usize) u32 {
     const value = u32.From(count) else { panic("too large for a NetCDF file") }

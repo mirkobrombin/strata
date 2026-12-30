@@ -1,0 +1,76 @@
+package strata.science
+
+import std.text
+
+/// Copies bytes that belong to C, Python or a page. `from` has to point to `count` bytes.
+fn CopyBytes(from *const u8, count usize) Bytes {
+    var out = NewBytes()
+    // SAFETY: The caller gives as many bytes as it says.
+    unsafe {
+        for i in 0..count { out.Push(*(from + i)) }
+    }
+    out
+}
+
+/// Copies numbers that belong to C, Python or a page. `from` has to point to `count` numbers.
+fn CopyNumbers(from *const f64, count usize) Numbers {
+    var out = Zeros(count)
+    // SAFETY: The caller gives as many numbers as it says.
+    unsafe {
+        for i in 0..count { out[i] = *(from + i) }
+    }
+    out
+}
+
+/// Copies a text that belongs to C, Python or a page: UTF-8 with a zero at the end. A wrong byte becomes U+FFFD.
+fn CopyText(from *const u8) String {
+    var out = text.NewBuilder()
+    // SAFETY: The caller ends the text with a zero, and nothing after it is read.
+    unsafe {
+        var at usize = 0
+        while true {
+            const first = u64.From(*(from + at))
+            if first == 0 break
+            at += 1
+            const more usize = if first < 128 { 0 } else if first >= 194 && first < 224 { 1 } else if first >= 224 && first < 240 { 2 } else if first >= 240 && first < 245 { 3 } else { 4 }
+            if more == 4 {
+                discard out.WriteCodePoint(65533)
+                continue
+            }
+            var point = first if more == 0 else first & (127 >> (u64.From(more) + 1))
+            var good = true
+            for i in 0..more {
+                if !good continue
+                const next = u64.From(*(from + at))
+                if next >= 128 && next < 192 {
+                    point = point * 64 + next - 128
+                    at += 1
+                } else { good = false }
+            }
+            if !good { point = 65533 }
+            match out.WriteCodePoint(point) {
+                Ok(_): {}
+                Err(_): { discard out.WriteCodePoint(65533) }
+            }
+        }
+    }
+    const words = out.Finish() else { return "" }
+    words
+}
+
+/// Copies a text to a new block of the C library, with a zero at the end. The reader gives the block back with `free`.
+fn GiveText(words String) *u8 {
+    const size = text.ByteLen(words)
+    // SAFETY: The block has room for every byte and the zero.
+    unsafe {
+        const block = pointerCast<*u8>(allocate(place(size) + 1))
+        if isNull(block) { panic("no memory for a text") }
+        var at usize = 0
+        for i in 0..size {
+            *(block + at) = lowByte(byteOf(words, i))
+            at += 1
+        }
+        *(block + at) = 0
+        return block
+    }
+}

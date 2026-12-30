@@ -72,14 +72,14 @@ fn main(args [String]) i32 {
         passed += step
         turns += 1
     }
-    var edge = science.Zeros(basins[0].Packed())
+    const edge = science.Zeros(basins[0].Packed())
     for minute in 0..minutes {
         for turn in 0..turns {
             for i in 1..parts {
-                basins[i - 1].Give(true, &edge)
-                basins[i].Take(false, edge)
-                basins[i].Give(false, &edge)
-                basins[i - 1].Take(true, edge)
+                basins[i - 1].Give(true, edge.Items)
+                basins[i].Take(false, edge.Items)
+                basins[i].Give(false, edge.Items)
+                basins[i - 1].Take(true, edge.Items)
             }
             for i in 0..parts { basins[i].Advance() }
         }

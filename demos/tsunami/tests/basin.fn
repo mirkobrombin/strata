@@ -39,7 +39,7 @@ const rows String = "latitude,longitude,depth_m,slip_m,rake_deg,strike_deg,dip_d
 test "three parts of an ocean give the digits of the whole" {
     const table = science.ReadTable(rows) else { panic("no table") }
     const rupture = NewRupture($table) else { panic("no rupture") }
-    const heights = ground(4320, 2160, 0, 0, 5)
+    const heights = ground(2280, 1704, 6000, 840, 5)
     const close = Around(Pacific(60), rupture, 5)
     const west = placeOf(close.West) * 60
     const south = placeOf(close.South + 90.0) * 60
@@ -55,16 +55,16 @@ test "three parts of an ocean give the digits of the whole" {
     var first = NewBasin(plan, rupture, heights, near, 0, a)
     var second = NewBasin(plan, rupture, heights, near, a, b - a)
     var third = NewBasin(plan, rupture, heights, near, b, plan.Ocean.Rows - b)
-    var up = science.Zeros(first.Packed())
+    const up = science.Zeros(first.Packed())
     for turn in 0..60 {
-        first.Give(true, &up)
-        second.Take(false, up)
-        second.Give(false, &up)
-        first.Take(true, up)
-        second.Give(true, &up)
-        third.Take(false, up)
-        third.Give(false, &up)
-        second.Take(true, up)
+        first.Give(true, up.Items)
+        second.Take(false, up.Items)
+        second.Give(false, up.Items)
+        first.Take(true, up.Items)
+        second.Give(true, up.Items)
+        third.Take(false, up.Items)
+        third.Give(false, up.Items)
+        second.Take(true, up.Items)
         first.Advance()
         second.Advance()
         third.Advance()

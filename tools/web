@@ -18,6 +18,21 @@ bring() {
     for path in $(awk '$1 == "dependency" && $4 == "path" { print $5 }' "$root/$1/foundation.package"); do bring "$(realpath -m --relative-to="$root" "$root/$1/$path")"; done
 }
 bring web; bring "$game"
+# A package of the registry is fetched for this machine, and then the copies name its folder.
+if grep -Eqs '^dependency .* registry ' $(find "$work" -name foundation.package); then
+    (cd "$work/$game" && foundation package update . --compiler "$(command -v foundationc)") < /dev/null > "$work/log" 2>&1 || { cat "$work/log" >&2; exit 1; }
+    awk '$1 == "package" && $5 == "registry" { print $2, $3, $4 }' "$work/$game/foundation.lock" > "$work/fetched"
+    while read -r name version digest; do
+        mkdir -p "$work/registry"
+        cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/foundation/store/sha256/${digest#sha256:}" "$work/registry/$name"
+        chmod -R u+w "$work/registry/$name"
+    done < "$work/fetched"
+    for file in $(find "$work" -name foundation.package); do
+        while read -r name version digest; do
+            sed -i "s|^dependency ${name//./\\.} .* registry .*|dependency $name $version path $(realpath -m --relative-to="$(dirname "$file")" "$work/registry/$name")|" "$file"
+        done < "$work/fetched"
+    done
+fi
 # The locks are for Linux, so the copies get one for WebAssembly.
 find "$work" -name foundation.lock -delete
 # Zig is the C compiler and the archiver. It has its own name for the target.

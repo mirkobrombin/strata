@@ -1,0 +1,137 @@
+package strata.tsunami
+
+import strata.science
+
+extern c fn take(size usize) *void as malloc
+
+extern c fn giveBack(block *void) void as free
+
+/// One part of an ocean with the numbers that its neighbours get, for a page or for a program in another language.
+struct Part {
+    basin Basin
+    edge *f64
+}
+
+/// Makes a part of the ocean at rest. `heights` and `near` are the bytes of the two files with the heights, `fault` is the text of the table of the
+/// rupture. `minutes` is the size of a cell. `floods` lets water climb the land and `nested` adds the finer grid. Part `which` of `parts` begins at
+/// 0. Returns null when the table cannot be read.
+extern c fn Open(heights *const u8, heightsSize usize, near *const u8, nearSize usize, fault *const u8, minutes i32, floods bool, nested bool, which i32, parts i32) *void as tsunami_open {
+    // SAFETY: The caller gives as many bytes as it says, and gives the result back to Close.
+    unsafe {
+        const table = science.ReadTable(science.CopyText(fault)) else { return null<*void>() }
+        const rupture = NewRupture($table) else { return null<*void>() }
+        const whole = science.CopyBytes(heights, heightsSize)
+        const close = science.CopyBytes(near, nearSize)
+        const plan = NewPlan(rupture, countOf(minutes), whole, close, nested, floods)
+        const shares = Shares(plan, countOf(parts))
+        const first = placeOf(shares[countOf(which)])
+        const basin = NewBasin(plan, rupture, whole, close, first, placeOf(shares[countOf(which) + 1]) - first)
+        const edge = pointerCast<*f64>(take((basin.Packed() + 1) * 8))
+        const part = Part { basin = $basin edge = edge }
+        const at = pointerCast<*Part>(take(sizeOf<Part>()))
+        moveInto(at, $part)
+        return at
+    }
+}
+
+/// Ends a part and gives its memory back.
+extern c fn Close(at *void) void as tsunami_close {
+    // SAFETY: The caller gives what Open returned, once.
+    unsafe {
+        const part = moveFrom(pointerCast<*Part>(at))
+        giveBack(pointerCast<*void>(part.edge))
+        giveBack(at)
+    }
+}
+
+/// Tells a number about a part: 0 the seconds in a step, 1 its first row, 2 its rows, 3 its columns, 4 the numbers of an edge, 5 the
+/// columns of the finer grid or 0, 6 its rows in the whole region, 7 the steps of the finer grid in one of the ocean.
+extern c fn Tell(at *void, which i32) f64 as tsunami_tell {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        return match which {
+            0: (*part).basin.Plan.Step
+            1: science.Real((*part).basin.First)
+            2: science.Real((*part).basin.Outer.Rows)
+            3: science.Real((*part).basin.Outer.Columns)
+            4: science.Real((*part).basin.Packed())
+            5: science.Real((*part).basin.Plan.Close.Columns) if (*part).basin.Plan.Nested else 0.0
+            6: science.Real((*part).basin.Plan.Close.Rows) if (*part).basin.Plan.Nested else 0.0
+            _: science.Real((*part).basin.Plan.Turns)
+        }
+    }
+}
+
+/// Where the numbers for a neighbour are. Give fills them, and Take reads them.
+extern c fn Edge(at *void) *f64 as tsunami_edge {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { return (*pointerCast<*Part>(at)).edge }
+}
+
+/// Writes what the neighbour in the north, or in the south, needs before the next step.
+extern c fn Give(at *void, north bool) void as tsunami_give {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        (*part).basin.Give(north, (*part).edge)
+    }
+}
+
+/// Takes what the neighbour in the north, or in the south, wrote.
+extern c fn Take(at *void, north bool) void as tsunami_take {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        const edge = (*part).edge
+        (*part).basin.Take(north, edge)
+    }
+}
+
+/// One step of the part.
+extern c fn Advance(at *void) void as tsunami_advance {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { (*pointerCast<*Part>(at)).basin.Advance() }
+}
+
+/// Notes the highest level and the arrival in every cell at the end of a minute.
+extern c fn Watch(at *void, minute f64) void as tsunami_watch {
+    // SAFETY: The caller gives what Open returned.
+    unsafe { (*pointerCast<*Part>(at)).basin.Watch(minute) }
+}
+
+/// The level at a place in degrees. It is a NaN when another part has the place.
+extern c fn Level(at *void, latitude f64, longitude f64) f64 as tsunami_level {
+    // SAFETY: The caller gives what Open returned.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        return (*part).basin.LevelAt(latitude, longitude) if (*part).basin.Has(latitude, longitude) else nan
+    }
+}
+
+/// Writes one number for each cell of the part, row by row from the south: 0 the level, 1 the highest level so far, 2 the minute of the
+/// arrival. Land is a NaN.
+extern c fn Field(at *void, which i32, out *f32) void as tsunami_field {
+    // SAFETY: The caller gives what Open returned and has room for all cells.
+    unsafe {
+        const part = pointerCast<*Part>(at)
+        const columns = (*part).basin.Outer.Columns
+        for row in 0..(*part).basin.Outer.Rows {
+            const first = (*part).basin.Outer.At(0, row)
+            for column in 0..columns {
+                const spot = row * columns + column
+                const value = match which {
+                    0: (*part).basin.Outer.Level[first + column] if (*part).basin.Outer.Floor[first + column] < 0.0 else nan
+                    1: (*part).basin.Highest[spot]
+                    _: (*part).basin.Arrival[spot]
+                }
+                *(out + spot) = science.Single(value)
+            }
+        }
+    }
+}
+
+fn countOf(value i32) usize {
+    const result = usize.From(value) else { panic("a count below zero") }
+    result
+}
