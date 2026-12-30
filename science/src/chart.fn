@@ -77,7 +77,7 @@ struct Chart {
 
     /// Adds a line through points. A NaN interrupts it.
     fn Line(&self, name String, across [f64], upright [f64]) void {
-        const colour = self.next(name, false)
+        const colour = self.next(name, 0)
         var out = text.NewBuilder()
         discard out.Write(f"<path fill=\"none\" stroke=\"${colour}\" stroke-width=\"1.6\" stroke-linejoin=\"round\" d=\"")
         var open = false
@@ -97,7 +97,7 @@ struct Chart {
 
     /// Adds dots, for example those of a measure.
     fn Points(&self, name String, across [f64], upright [f64]) void {
-        const colour = self.next(name, true)
+        const colour = self.next(name, 1)
         var out = text.NewBuilder()
         for i in 0..len(across) {
             const x = self.across.at(across[i])
@@ -111,7 +111,7 @@ struct Chart {
 
     /// Adds the space between two lines, for example the lowest and the highest of many runs.
     fn Band(&self, name String, across [f64], low [f64], high [f64]) void {
-        const colour = self.next(name, true)
+        const colour = self.next(name, 2)
         var out = text.NewBuilder()
         discard out.Write(f"<path fill=\"${colour}\" fill-opacity=\"0.25\" d=\"")
         for i in 0..len(across) {
@@ -206,7 +206,7 @@ struct Chart {
     }
 
     // Puts a name in the legend and gives its colour.
-    fn next(&self, name String, full bool) String {
+    fn next(&self, name String, kind i32) String {
         const light = ["#0072b2", "#d55e00", "#cc79a7", "#e69f00", "#55555f"]
         const night = ["#56b4e9", "#f0803c", "#dd98be", "#f0b83c", "#b9b9c3"]
         var which usize = 0
@@ -221,10 +221,10 @@ struct Chart {
         }
         const x = FixedText(self.legendAt, 1)
         const y = FixedText(self.legendRow, 1)
-        const key = if full {
-            f"<rect x=\"${x}\" y=\"${FixedText(self.legendRow - 9.0, 1)}\" width=\"16\" height=\"9\" rx=\"2\" fill=\"${colour}\"/>"
-        } else {
-            f"<path stroke=\"${colour}\" stroke-width=\"2.4\" d=\"M${x} ${FixedText(self.legendRow - 4.0, 1)}h16\"/>"
+        const key = match kind {
+            0: f"<path stroke=\"${colour}\" stroke-width=\"2.4\" d=\"M${x} ${FixedText(self.legendRow - 4.0, 1)}h16\"/>"
+            1: f"<circle cx=\"${FixedText(self.legendAt + 8.0, 1)}\" cy=\"${FixedText(self.legendRow - 4.0, 1)}\" r=\"3.5\" fill=\"${colour}\"/>"
+            _: f"<rect x=\"${x}\" y=\"${FixedText(self.legendRow - 9.0, 1)}\" width=\"16\" height=\"9\" fill=\"${colour}\" fill-opacity=\"0.25\"/>"
         }
         self.legend = self.legend + f"${key}<text x=\"${x}\" y=\"${y}\" dx=\"22\" fill=\"${self.strong()}\">${escaped(name)}</text>\n"
         self.legendAt += long

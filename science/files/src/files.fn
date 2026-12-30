@@ -1,0 +1,46 @@
+package strata.science.files
+
+import std.bytes
+import std.fs
+import std.text
+import strata.science
+
+/// Writes bytes to a file and replaces what was there. Returns false when it cannot.
+fn Save(path String, values science.Bytes) bool {
+    const made = bytes.NewBuilder(u64.From(len(values)) + 1) else { return false }
+    var builder = made
+    for value in values {
+        builder.WriteByte(u64.From(value)) else { return false }
+    }
+    const content = builder.Finish() else { return false }
+    const opening = spawn fs.OpenFile(text.Copy(path), fs.FileMode.Truncate)
+    const file = $opening.wait() else { return false }
+    const writing = spawn fs.WriteFileChunk($file, $content)
+    const done = $writing.wait()
+    match done.Value {
+        Ok: true
+        Err(_): false
+    }
+}
+
+/// Reads all bytes of a file. It is empty when the file is missing or has more bytes than `most`.
+fn Load(path String, most u64) Option<science.Bytes> {
+    const found = fs.ReadArraySync(path, most) else { return .None }
+    var out = science.NewBytes()
+    for value in found { out.Push(value) }
+    return .Some($out)
+}
+
+/// Writes a text to a file: the whole text, or nothing when it returns false.
+fn SaveText(path String, words String) bool {
+    match fs.WriteTextAtomic(path, words, 1000000000) {
+        Ok: true
+        Err(_): false
+    }
+}
+
+/// Reads a UTF-8 file. It is empty when the file is missing or has more bytes than `most`.
+fn LoadText(path String, most u64) Option<String> {
+    const words = fs.ReadTextSync(path, most) else { return .None }
+    return .Some(words)
+}

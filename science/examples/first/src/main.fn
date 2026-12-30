@@ -1,15 +1,8 @@
 package science.example
 
 import science.math
-import std.fs
 import strata.science
-
-fn save(path String, words String) void {
-    match fs.WriteTextAtomic(path, words, 16000000) {
-        Ok: {}
-        Err(_): print(f"cannot write ${path}")
-    }
-}
+import strata.science.files
 
 // A stone falls with the drag of the air. The program compares its steps with the exact solution, and writes a table, a
 // chart and a record that anyone can recalculate.
@@ -52,9 +45,9 @@ fn main() i32 {
     record.Fingerprint("speed", found)
     record.Result("largest_error_m_s", worst)
 
-    save("fall.csv", table.Text())
-    save("fall.svg", chart.Svg())
-    save("fall.record", record.Text())
+    if !files.SaveText("fall.csv", table.Text()) { return 1 }
+    if !files.SaveText("fall.svg", chart.Svg()) { return 1 }
+    if !files.SaveText("fall.record", record.Text()) { return 1 }
     print(record.Text())
     0
 }

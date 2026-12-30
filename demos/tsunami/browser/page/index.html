@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tsunami of 11 March 2011</title>
+<meta name="description" content="The tsunami of 11 March 2011 computed over the Pacific and compared with deep-ocean buoys.">
+<link rel="stylesheet" href="page.css">
+<link rel="preload" href="coast.png" as="fetch" crossorigin>
+<header>
+  <h1>Tsunami of 11 March 2011</h1>
+  <p>Shallow water equations over the Pacific, from the USGS model of the rupture, compared with deep-ocean buoys of NOAA. The program is written with strata.science and runs in the browser. The earthquake and the tsunami killed almost 20,000 people.</p>
+</header>
+<main>
+  <section id="work" aria-label="Ocean and buoys">
+    <figure id="map">
+      <div id="tools">
+        <label>Show <select id="what"><option value="level">Level</option><option value="highest">Highest level</option><option value="arrival">Arrival</option></select></label>
+        <span id="closer"><button id="in" type="button" aria-label="Zoom in">+</button><button id="out" type="button" aria-label="Zoom out">&minus;</button><button id="home" type="button">Reset</button></span>
+      </div>
+      <div id="stage"><canvas id="globe" tabindex="0" aria-label="Globe with the level of the ocean. Arrow keys turn it, plus and minus zoom, 0 resets it."></canvas><div id="buoys"></div><p id="under" aria-live="off"></p></div>
+      <div id="clock"><button id="play" type="button">Play</button><input id="time" type="range" min="0" max="1560" step="1" value="0" aria-label="Time after the earthquake"><output id="now">0:00</output></div>
+    </figure>
+    <div id="side">
+      <div class="row"><label>Buoy <select id="buoy"></select></label><span id="where"></span><label><input id="span" type="checkbox"> 26 hours</label></div>
+      <div id="chart"><div id="drawing"></div><i id="line" hidden></i></div>
+      <p id="reading" aria-live="off"></p>
+      <table id="numbers"></table>
+      <div class="row files"><button id="svg" type="button">Chart (SVG)</button><button id="csv" type="button">Levels (CSV)</button></div>
+      <form id="settings">
+        <h2>Calculation</h2>
+        <label>Cells <select id="grid"></select></label>
+        <label>Hours <select id="hours"><option>6</option><option>12</option><option selected>26</option></select></label>
+        <label>Rupture to the north, km <input id="north" type="number" value="0" min="-400" max="400" step="10"></label>
+        <label>Rupture to the east, km <input id="east" type="number" value="0" min="-400" max="400" step="10"></label>
+        <label>Slip, times <input id="slip" type="number" value="1" min="0.1" max="3" step="0.1"></label>
+        <div class="row"><button id="run" type="submit">Calculate</button><button id="stop" type="button" disabled>Stop</button></div>
+        <progress id="progress" value="0" max="1" aria-label="Progress"></progress>
+        <p id="state" role="status"></p>
+      </form>
+      <div class="row files"><button id="record" type="button" disabled>Record</button><button id="netcdf" type="button" disabled>Highest level and arrival (NetCDF)</button></div>
+    </div>
+  </section>
+  <section id="text"></section>
+</main>
+<script type="module" src="page.js"></script>
+</html>

@@ -1,0 +1,8 @@
+format foundation.lock/v1
+root strata.science.files 0.6.0
+target linux
+package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
+package strata.science 0.6.0 sha256:3fd46caf2494d0dad23d720272993fb26e684aba545ef9a4f9d973d47a3e7357 path ..
+edge strata.science science.math
+edge strata.science.files science.math
+edge strata.science.files strata.science

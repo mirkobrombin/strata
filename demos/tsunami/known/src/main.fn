@@ -125,25 +125,27 @@ fn island(name String, height f64, width f64) void {
     }
     var sum = science.NewExactSum()
     var size = science.NewExactSum()
-    print(f"island ${name},height ${science.ShortestText(height)},cell ${science.ShortestText(width)}\nangle,measured_cm,computed_cm")
+    print(f"island ${name},height ${science.ShortestText(height)},cell ${science.ShortestText(width)}\nangle,measured_cm,wet_ground_cm,water_level_cm")
     for which in 0..len(angles) {
-        // The highest water that wet the slope near this ray. The angle 270 looks at the wave, 0 to the south.
+        // The highest ground that got wet along this ray, and the highest water near the shore. The angle 270 looks at the wave, 0 to the south.
         const angle = angles[which] * 3.141592653589793 / 180.0
         const east = math.Sin(angle)
         const south = math.Cos(angle)
         var best = 0.0
+        var water = 0.0
         var far = 1.1
         while far < 2.4 {
             const column = whole((centre + east * far - west) / width)
             const row = whole((middle - south * far) / width)
             const at = sea.At(column, row)
-            if sea.Floor[at] > -0.02 && top[at] > best { best = top[at] }
+            if top[at] > sea.Floor[at] && sea.Floor[at] > best { best = sea.Floor[at] }
+            if sea.Floor[at] > -0.02 && top[at] > water { water = top[at] }
             far += width * 0.25
         }
         const error = best * 100.0 - highest[which]
         sum.Add(error * error)
         size.Add(highest[which] * highest[which])
-        print(f"${science.ShortestText(angles[which])},${science.FixedText(highest[which], 2)},${science.FixedText(best * 100.0, 2)}")
+        print(f"${science.ShortestText(angles[which])},${science.FixedText(highest[which], 2)},${science.FixedText(best * 100.0, 2)},${science.FixedText(water * 100.0, 2)}")
     }
     print(f"island ${name},cell ${science.ShortestText(width)},mean square error ${science.FixedText(math.Sqrt(sum.Value() / size.Value()) * 100.0, 1)} % of the runup")
 }
@@ -155,10 +157,12 @@ fn whole(value f64) usize {
 }
 
 fn main() i32 {
-    beach(0.05)
-    beach(0.025)
-    island("a", 0.045, 0.025)
-    island("b", 0.091, 0.025)
-    island("c", 0.181, 0.025)
+    const cells = [0.05, 0.025]
+    for i in 0..len(cells) {
+        beach(cells[i])
+        island("a", 0.045, cells[i])
+        island("b", 0.091, cells[i])
+        island("c", 0.181, cells[i])
+    }
     0
 }

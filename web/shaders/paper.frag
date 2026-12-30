@@ -39,7 +39,7 @@ vec4 scale(float v, float which, float light) {
         else { a = vec3(0.60, 0.23, 0.05); b = vec3(0.95, 0.49, 0.13); d = vec3(1.0, 0.93, 0.72); }
     } else { a = vec3(0.24, 0.10, 0.42); b = vec3(0.86, 0.31, 0.27); d = vec3(0.99, 0.95, 0.62); }
     if (light > 0.5) { vec3 e = a; a = d; d = e * 0.75; }
-    return vec4(t < 0.5 ? mix(a, b, t * 2.0) : mix(b, d, t * 2.0 - 1.0), which < 1.5 ? smoothstep(0.0, 0.12, t) : smoothstep(0.0, 0.04, t));
+    return vec4(t < 0.5 ? mix(a, b, t * 2.0) : mix(b, d, t * 2.0 - 1.0), which < 1.5 ? smoothstep(0.0, 0.12, t) : which < 2.5 ? smoothstep(0.0, 0.04, t) : 1.0);
 }
 
 /* Where a place lies on a net of numbers, in cells. The net starts at the west and at the south, all in radians. */
@@ -91,7 +91,12 @@ vec4 earth(vec2 p, float r) {
         ivec2 size = textureSize(fieldMap, 0);
         vec2 found = value(cells(fieldAt, vec2(size), north, east), size, fieldAt.z > 6.283);
         vec4 paint = scale(found.x / fieldHow.y, fieldHow.x, fieldHow.z);
-        c = mix(c, paint.rgb, paint.a * smoothstep(0.4, 0.6, found.y));
+        float shown = heightHow.z > 0.5 ? smoothstep(0.0, 0.1, found.y) * (1.0 - land) : smoothstep(0.4, 0.6, found.y);
+        c = mix(c, paint.rgb, paint.a * shown);
+        if (heightHow.y > 0.0) {
+            float part = found.x / heightHow.y, gap = abs(part - round(part)), slant = length(vec2(dFdx(part), dFdy(part)));
+            c = mix(c, fieldHow.z > 0.5 ? vec3(0.1) : vec3(1), 0.6 * shown * clamp(1.1 - gap / max(slant, 1e-6), 0.0, 1.0) * smoothstep(0.4, 0.15, slant));
+        }
     }
     c = mix(c, ink_.rgb * 1.25, coast * 0.8);
     c = mix(c, vec3(1), net * under_.a);

@@ -84,12 +84,11 @@ fn NewBasin(plan Plan, rupture Rupture, heights [u8], near [u8], first usize, ro
         Fine = fine
         Turns = plan.Turns
     }
-    // A part without the finer grid keeps one row of five cells.
-    const none = Region { West = plan.Close.West South = plan.Close.South Size = plan.Close.Size Columns = 5 Rows = 1 }
     const empty = high == low
-    const region = none if empty else plan.Close
     const firstInside = zero if empty else (low - start) * fine
-    var inner = NewOcean(region, CloseRelief(plan.Close), near, plan.Step / science.Real(plan.Turns), plan.Manning, plan.Floods, firstInside, one if empty else (high - low) * fine, 2)
+    // A part without the finer grid keeps one row of five cells and does not read their heights.
+    const turn = plan.Step / science.Real(plan.Turns)
+    var inner = if empty { NewSea(5, one, 2, 1.0, 1.0, turn) } else { NewOcean(plan.Close, CloseRelief(plan.Close), near, turn, plan.Manning, plan.Floods, firstInside, (high - low) * fine, 2) }
     inner.OpenSides = false
     inner.OpenEnds = false
     inner.Fed = true
@@ -97,7 +96,7 @@ fn NewBasin(plan Plan, rupture Rupture, heights [u8], near [u8], first usize, ro
     const wide = Raise(outer, plan.Ocean, first, rupture, true)
     outer.Rise = $wide
     if !empty {
-        const close = Raise(inner, region, firstInside, rupture, true)
+        const close = Raise(inner, plan.Close, firstInside, rupture, true)
         inner.Rise = $close
     }
     Basin {

@@ -124,13 +124,21 @@ struct Net {
 /// A cell with this value or a lower one stays transparent.
 const NoValue f64 = -1.0e31
 
-/// How Field turns numbers into colors: blue below zero and orange above, or from zero up from purple to yellow.
+/// How Field turns numbers into colors: blue below zero and orange above, or from zero up from purple to yellow. Numbers near zero are transparent, except
+/// with Times, which has the colors of Upward.
 enum Colors {
     BothWays
     Upward
+    Times
 }
 
-fn colorsOf(colors Colors) f64 { 1.0 if colors == Colors.BothWays else 2.0 }
+fn colorsOf(colors Colors) f64 {
+    match colors {
+        BothWays: 1.0
+        Upward: 2.0
+        Times: 3.0
+    }
+}
 
 fn radians(net Net) [4]f64 { [net.West * 0.017453292519943295, net.South * 0.017453292519943295, net.Wide * 0.017453292519943295, net.High * 0.017453292519943295] }
 
@@ -143,13 +151,19 @@ fn Field(&p Paper, values *const f32, net Net, limit f64, colors Colors, light b
     unsafe { jsNet(0, pointerCast<*const void>(values), net.Columns, net.Rows) }
 }
 
+/// Leaves the land without numbers, up to its coast. Call it after Field.
+fn AtSea(&p Paper) void { p.HeightHow[2] = 1.0 }
+
+/// Draws a line over the numbers at each multiple of `every`, or none when that is 0.
+fn Contours(&p Paper, every f64) void { p.HeightHow[1] = every }
+
 /// Shows no numbers any more.
 fn NoField(&p Paper) void { p.FieldHow = [0.0, 1.0, 0.0, 0.0] }
 
 /// Gives every globe mountains and a sea floor from heights in meters. `strength` goes from 0 to 1.
 fn Relief(&p Paper, heights *const i16, net Net, strength f64) void {
     p.HeightAt = radians(net)
-    p.HeightHow = [strength, 0.0, 0.0, 0.0]
+    p.HeightHow[0] = strength
     // SAFETY: The caller gives as many heights as the net has cells, and the host copies them.
     unsafe { jsNet(1, pointerCast<*const void>(heights), net.Columns, net.Rows) }
 }

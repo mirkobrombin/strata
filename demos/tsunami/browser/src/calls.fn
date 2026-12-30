@@ -1,0 +1,27 @@
+package strata.tsunami.page
+
+import strata.tsunami
+
+// A build keeps the functions for C of its own package, and those of another package only when a function of this one names them. The host calls all of
+// these.
+extern c fn Keep(at *void, bytes *const u8, numbers *f64, singles *f32) void as tsunami_page_keep {
+    // SAFETY: Nobody calls this.
+    unsafe {
+        discard tsunami.Open(bytes, 0, bytes, 0, bytes, 0, false, false, 0, 0)
+        tsunami.Close(at)
+        discard tsunami.Tell(at, 0)
+        discard tsunami.Edge(at)
+        tsunami.Give(at, false)
+        tsunami.Take(at, false)
+        tsunami.Advance(at)
+        tsunami.Watch(at, 0.0)
+        discard tsunami.Level(at, 0.0, 0.0)
+        tsunami.Field(at, 0, singles)
+        discard tsunami.Correct(numbers, 0, 0.0, 0.0, bytes, bytes, 0, 0.0)
+        discard tsunami.Measure(numbers, numbers, 0, numbers)
+        discard tsunami.Print(numbers, 0)
+        discard tsunami.Draw(bytes, numbers, numbers, numbers, 0, 0.0, 0.0, 0.0, 0.0, false)
+        discard tsunami.Write(bytes, 0, bytes, 0, bytes, bytes, 0, false, false, numbers, 0)
+        discard tsunami.Export(0, singles, singles, numbers)
+    }
+}
