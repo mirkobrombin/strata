@@ -4,7 +4,7 @@ target linux
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.science 0.6.0 sha256:9b314a75b64fb0d5ba9d248ae0396966d5286aa91e1f0550164ca5b44088c26d path ../../../science
 package strata.science.files 0.6.0 sha256:2c560581c682a702e9e6b4ab6f745194fd87d6104b9b0e408ef9fcb9ab86c44d path ../../../science/files
-package strata.tsunami 0.6.0 sha256:1b8671f90719c7ecbdfd0b40dae3ab887811e508ebe24dfe010b34d92a9e6806 path ..
+package strata.tsunami 0.6.0 sha256:8b983c482d583598324eb022636a9cabfd304519ad515a9f912e6f7cdc976d5e path ..
 edge strata.science science.math
 edge strata.science.files science.math
 edge strata.science.files strata.science

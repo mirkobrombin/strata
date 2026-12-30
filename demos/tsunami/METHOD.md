@@ -68,9 +68,15 @@ All buoys with a record in the minutes of the first wave are in the tables. A ma
 
 ## Blind test
 
-1. Final model in one commit, with the fingerprint of its result.
-2. Download of the source and the buoy records of the tsunami of Chile of 27 February 2010.
-3. Same program, same values. The result is published as computed.
+The final model has cells of 5 arc-minutes, 1 arc-minute near the rupture, flooding and the phase correction. Its result for 2011 is in `results/tohoku.record`:
+levels at the buoys sha256:eef6a576bd7cce0f7c4eb4ad2488b4070906fe8f1bc2d63d4f56ca04b2bc2aa2.
+
+The commit that adds this section freezes `src`, `run`, `data/speed4km.csv` and `tools/compare.py`. After it, in this order:
+
+1. Finite fault of the USGS for the earthquake of Chile of 27 February 2010, 06:34:11 UTC: the product that the event page shows.
+2. Places of the buoys from the page of NOAA on the event, with `tools/places.py`, and heights of ETOPO 2022 around the rupture.
+3. `run` with the arguments of 2011: 5 arc-minutes, 26 hours, flood+near. The result goes into a commit.
+4. Records of the buoys, `tools/buoys.py` and `tools/compare.py` as for 2011. The tables are published as computed.
 
 ## Accuracy of the parts
 

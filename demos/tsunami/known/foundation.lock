@@ -3,7 +3,7 @@ root tsunami.known 0.6.0
 target linux
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.science 0.6.0 sha256:9b314a75b64fb0d5ba9d248ae0396966d5286aa91e1f0550164ca5b44088c26d path ../../../science
-package strata.tsunami 0.6.0 sha256:571fc11e9b5dae4c0a224919de2da335e88517c6b4fe46464acf79db7aae8779 path ..
+package strata.tsunami 0.6.0 sha256:8b983c482d583598324eb022636a9cabfd304519ad515a9f912e6f7cdc976d5e path ..
 edge strata.science science.math
 edge strata.tsunami science.math
 edge strata.tsunami strata.science

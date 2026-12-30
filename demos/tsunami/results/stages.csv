@@ -6,4 +6,6 @@ calculation,buoys,arrival_min,crest,error_first_wave,error_3h,error_after_delay
 10-none-corrected,33,-1.00,1.15,0.74,1.17,0.54
 10-flood-near-corrected,33,-2.00,1.12,0.68,0.86,0.53
 5-none,33,-7.00,1.07,1.07,1.35,0.56
+5-flood-near,33,-7.00,1.07,1.07,1.34,0.54
 5-none-corrected,33,-1.00,1.14,0.59,0.90,0.48
+5-flood-near-corrected,33,-1.00,1.11,0.59,0.80,0.48
