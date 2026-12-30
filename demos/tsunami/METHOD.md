@@ -100,6 +100,8 @@ The commit that adds this section freezes `src`, `run`, the table of Sandanbata 
 Runs for 2010, 30 December 2026: restarts of the computer ended the first two, which started at 10:54 and 11:23, before they wrote a result. The third one
 started at 11:29 from the beginning, with the same program and the same inputs. No records of the buoys had been downloaded.
 
+Result for 2010: `results/chile.record` and `results/chile-levels.csv`, levels at the buoys sha256:85c7ae38c2d6f71d57ad275ee1d0cee056de57625c149c0d244f8dc4fa092538.
+
 ## Accuracy of the parts
 
 - Displacement: table 2 of Okada (1985) to its last digit. Against the coarse displacement grid that the USGS publishes for the same rupture: 12 percent
