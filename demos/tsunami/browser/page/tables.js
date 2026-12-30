@@ -10,7 +10,7 @@ export const middle = values => { const sorted = values.slice().sort((a, b) => a
 export function results(element, buoys, choose) {
   const seen = buoys.map((buoy, i) => ({ buoy, i, found: buoy.measured })).filter(row => row.found).sort((a, b) => a.found.arrivalRecord - b.found.arrivalRecord)
   const cm = metres => (metres * 100).toFixed(1)
-  element.innerHTML = whole(['Buoy', 'Arrival measured, h:min', 'computed', 'First crest measured, cm', 'computed', 'Error', 'Error after the best shift'], seen.map(({ buoy, i, found }) =>
+  element.innerHTML = whole(['Buoy', 'Arrival measured, h:min', 'computed', 'First crest measured, cm', 'computed', 'Error', 'Error, shifted'], seen.map(({ buoy, i, found }) =>
     [`<button type="button" data-buoy="${i}">${buoy.name}</button>`, time(found.arrivalRecord), time(found.arrival), cm(found.heightRecord), cm(found.height), found.error.toFixed(2), found.shape.toFixed(2)]))
   element.onclick = event => { const which = event.target.dataset?.buoy; if (which !== undefined) choose(+which) }
   const of = pick => middle(seen.map(row => pick(row.found))), early = of(found => found.arrival - found.arrivalRecord)

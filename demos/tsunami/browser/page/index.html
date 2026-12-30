@@ -7,14 +7,15 @@
 <link rel="stylesheet" href="page.css">
 <link rel="preload" href="coast.png" as="fetch" crossorigin>
 <header>
-  <h1>Tsunami of 11 March 2011</h1>
+  <h1 id="title">Tsunami of 11 March 2011</h1>
   <p>Shallow water equations over the Pacific, from the USGS model of the rupture, compared with deep-ocean buoys of NOAA. The program is written with strata.science and runs in the browser. </p>
-  <p>The earthquake and the tsunami killed 19,787 people, and 2,549 are missing. <a href="https://www.fdma.go.jp/disaster/higashinihon/items/166.pdf">Fire and Disaster Management Agency of Japan, 1 March 2026</a>.</p>
+  <p data-event="2011">The earthquake and the tsunami killed 19,787 people, and 2,549 are missing. <a href="https://www.fdma.go.jp/disaster/higashinihon/items/166.pdf">Fire and Disaster Management Agency of Japan, 1 March 2026</a>.</p>
 </header>
 <main>
   <section id="work" aria-label="Ocean and buoys">
     <figure id="map">
       <div id="tools">
+        <label>Event <select id="event"><option value="2011">Japan, 2011</option><option value="2010">Chile, 2010</option></select></label>
         <label>Show <select id="what"><option value="level">Level</option><option value="highest">Highest level</option><option value="arrival">Arrival</option></select></label>
         <label id="both" hidden>of <select id="which"><option value="stored">stored</option><option value="browser" selected>this browser</option></select></label>
         <span id="closer"><button id="in" type="button" aria-label="Zoom in">+</button><button id="out" type="button" aria-label="Zoom out">&minus;</button><button id="home" type="button">Reset</button></span>
@@ -49,9 +50,13 @@
   <section id="text">
     <h2>Results</h2>
     <p id="medians"></p>
+    <p>First crest, ratio: computed over measured. Error: root mean square of the difference over that of the record, from 30 minutes before the arrival to 60 minutes after it. Shifted: after the shift in time that makes the error smallest.</p>
     <div class="wide"><table id="results"></table></div>
-    <p>Buoy 46413 has no record in the archive of NOAA for these hours. The first wave at 55013 is outside of its record, and at 55023 it is below four times the noise.</p>
-    <h3>Effect of each part of the model</h3>
+    <p data-event="2011">Buoy 46413 has no record in the archive of NOAA for these hours. The first wave at 55013 is outside of its record, and at 55023 it is below four times the noise.</p>
+    <h3>Both events</h3>
+    <p>The model was finished with the event of 2011. The event of 2010 was computed afterwards by the same program with the same values, and its buoy records were downloaded after the result was committed.</p>
+    <div class="wide"><table id="blind"></table></div>
+    <h3>Effect of each part of the model, 2011</h3>
     <div class="wide"><table id="stages"></table></div>
     <h3>GeoClaw with a USGS rupture of 2011</h3>
     <p>MacInnes, Gusman, LeVeque and Tanioka, 2013, table 2, simulation 2: GeoClaw with the USGS rupture of March 2011, 325 rectangles of 25 by 20 km. This model has the USGS rupture in its version of October 2018, 325 rectangles of 25 by 16.6 km. Error as in that table: 480 levels, one every 15 seconds, from just before the arrival.</p>
@@ -81,7 +86,7 @@
       <li>Digits: the same SHA-256 of the levels from the native program and from the browser.</li>
     </ul>
     <h3>Waves around a conical island</h3>
-    <p id="island-limit">Runup in the laboratory of the US Army Corps of Engineers. Limit of NOAA for the error: 20 percent (OAR PMEL-135, 2007). Other programs: NTHMP workshop, 2012, table 1-10.</p>
+    <p>Error of the runup at 24 places around the island. Limit of NOAA: 20 percent (OAR PMEL-135, 2007). Other programs: NTHMP workshop of 2011, table 1-10. NTHMP definition: highest wet ground, over the range of the measured runup. First definition, in use until 30 December 2026: water level at the shore, over the root mean square of the runup.</p>
     <div class="wide"><table id="island"></table></div>
     <h2>Limits</h2>
     <ul id="limits">
@@ -93,7 +98,7 @@
     <ul>
       <li><a href="https://github.com/mirkobrombin/strata/tree/main/demos/tsunami">Program, data and tables</a>, MIT or Apache 2.0 license.</li>
       <li><a href="https://github.com/mirkobrombin/strata/tree/main/science/guide">Guide of strata.science</a></li>
-      <li><a href="data/levels.csv">Computed levels at all buoys (CSV)</a>, <a href="data/tohoku.csv">records of NOAA (CSV)</a></li>
+      <li><a href="data/levels.csv">Computed levels at all buoys (CSV)</a>, <a href="data/records.csv">records of NOAA (CSV)</a></li>
     </ul>
   </section>
 </main>

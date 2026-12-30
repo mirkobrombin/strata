@@ -11,8 +11,18 @@ const clock = minutes => `${Math.floor(minutes / 60)}:${String(Math.floor(minute
 const gl = $('globe').getContext('webgl2', { antialias: false, alpha: false, depth: false })
 const program = await Program.load(gl)
 const words = {}
-await Promise.all(['fault', 'stations', 'speed4km', 'levels', 'tohoku', 'fingerprints.json', 'run.json'].map(async name => { words[name] = await text(`data/${name.includes('.') ? name : name + '.csv'}`) }))
-const places = table(words.stations), record = table(words.tohoku), known = table(words.levels), prints = JSON.parse(words['fingerprints.json']), facts = JSON.parse(words['run.json'])
+// The two events. `?event=2010` in the address opens the second one.
+const events = {
+  2011: { folder: 'data/', title: 'Tsunami of 11 March 2011', place: 'Japan', near: 1020, view: { north: 20, east: 180 }, first: '21418' },
+  2010: { folder: 'data/2010/', title: 'Tsunami of 27 February 2010', place: 'Chile', near: 960, view: { north: -12, east: -118 }, first: '32412' },
+}
+const year = new URLSearchParams(location.search).get('event') === '2010' ? '2010' : '2011', event = events[year]
+document.title = $('title').textContent = event.title
+$('event').value = year; $('event').onchange = () => { location.search = $('event').value === '2011' ? '' : '?event=2010' }
+for (const part of document.querySelectorAll('[data-event]')) part.hidden = part.dataset.event !== year
+await Promise.all(['fault', 'stations', 'levels', 'records', 'fingerprints.json', 'run.json'].map(async name => { words[name] = await text(`${event.folder}${name.includes('.') ? name : name + '.csv'}`) }))
+words.speed4km = await text('data/speed4km.csv')
+const places = table(words.stations), record = table(words.records), known = table(words.levels), prints = JSON.parse(words['fingerprints.json']), facts = JSON.parse(words['run.json'])
 const buoys = Array.from({ length: places.rows }, (_, i) => {
   const name = String(places.columns[0][i]), seen = record.columns[record.names.indexOf(name)], minutes = record.columns[0], zero = minutes.indexOf(0)
   return { name, latitude: places.columns[1][i], longitude: places.columns[2][i], record: seen.slice(zero, zero + 1561), computed: known.columns[known.names.indexOf(name)], live: null }
@@ -20,10 +30,10 @@ const buoys = Array.from({ length: places.rows }, (_, i) => {
 
 // ------------------------------------------------------------------ map
 // `stored` is the calculation that comes with the page and `live` the one of this browser. The globe shows one of them, `ocean`.
-const stored = new Stored('data/', facts)
-let live = null, ocean = stored, minute = facts.still, playing = false, what = 'level', chosen = buoys.findIndex(buoy => buoy.name === '21418'), shown = ''
+const stored = new Stored(event.folder, facts)
+let live = null, ocean = stored, minute = facts.still, playing = false, what = 'level', chosen = buoys.findIndex(buoy => buoy.name === event.first), shown = ''
 const kinds = ['level', 'highest', 'arrival']
-const globe = gl ? new Globe(program, $('globe'), { north: 20, east: 180 }) : null
+const globe = gl ? new Globe(program, $('globe'), event.view) : null
 if (!globe) $('stage').innerHTML = '<p>The globe needs WebGL2.</p>'
 
 // Puts the picture of this minute, or the map of the whole calculation, on the globe.
@@ -54,7 +64,7 @@ async function film() {
 }
 
 // How a calculation was made, in words.
-const cells = (minutes, close, floods) => `cells of ${minutes} arc-minutes${close ? `, ${close} near Japan` : ''}${floods ? ', flooding' : ''}`
+const cells = (minutes, close, floods) => `cells of ${minutes} arc-minutes${close ? `, ${close} near ${event.place}` : ''}${floods ? ', flooding' : ''}`
 const ofStored = cells(facts.cells, facts.close, facts.floods)
 const ofLive = () => `${cells(live.grid.minutes, live.grid.nested ? live.grid.minutes / 5 : 0, live.grid.floods)}${live.fault === words.fault ? '' : ', changed rupture'}`
 
@@ -149,12 +159,12 @@ addEventListener('pointerup', () => { $('chart').onpointermove = null })
 const grids = [
   { name: '20 arc-minutes', minutes: 20, nested: false, floods: false },
   { name: '10 arc-minutes', minutes: 10, nested: false, floods: false },
-  { name: '10 arc-minutes, 2 near Japan, flooding', minutes: 10, nested: true, floods: true },
+  { name: `10 arc-minutes, 2 near ${event.place}, flooding`, minutes: 10, nested: true, floods: true },
 ]
 grids.forEach((grid, i) => $('grid').append(new Option(grid.name, i)))
 const maps = {}
 const whole = () => maps.pacific ??= heights('pacific5.i16', 2280)
-const near = () => maps.japan ??= heights('japan1.i16', 1020)
+const near = () => maps.japan ??= heights(year === '2011' ? 'near.i16' : '2010/near.i16', event.near)
 const bytes = numbers => new Uint8Array(numbers.buffer)
 
 async function calculate() {
@@ -257,8 +267,9 @@ show()
 // ------------------------------------------------------------------ tables
 for (const buoy of buoys) buoy.measured ??= program.measure(buoy.computed, buoy.record)
 $('medians').textContent = results($('results'), buoys, which => { choose(which); $('buoy').scrollIntoView({ block: 'center' }) })
-const [stages, study, island] = await Promise.all(['stages', 'study', 'island'].map(name => text(`data/${name}.csv`)))
-listed($('stages'), stages, [['Model', row => { const [size, ...parts] = row.calculation.split('-'); return [`${size} arc-minutes`, ...parts.map(part => ({ none: '', flood: 'flooding', near: `${size / 5} near Japan`, corrected: 'delay' })[part])].filter(Boolean).join(', ') }], ['Arrival, min', 'arrival_min'], ['First crest, computed / measured', 'crest'], ['Error of the first wave', 'error_first_wave'], ['Error of three hours', 'error_3h'], ['Error after the best shift', 'error_after_delay']])
-listed($('study'), study, [['Buoy', 'buoy'], ['This model', 'error'], ['GeoClaw', 'geoclaw'], ['This model after the best shift', 'error_shifted'], ['GeoClaw after the best shift', 'geoclaw_shifted']])
+const [stages, study, island, both] = await Promise.all(['stages', 'study', 'island', 'events'].map(name => text(`data/${name}.csv`)))
+listed($('stages'), stages, [['Model', row => { const [size, ...parts] = row.calculation.split('-'); return [`${size} arc-minutes`, ...parts.map(part => ({ none: '', flood: 'flooding', near: `${size / 5} near the rupture`, corrected: 'delay' })[part])].filter(Boolean).join(', ') }], ['Arrival, min', 'arrival_min'], ['First crest, ratio', 'crest'], ['Error, first wave', 'error_first_wave'], ['Error, three hours', 'error_3h'], ['Error, shifted', 'error_after_delay']])
+listed($('blind'), both, [['Event', 'event'], ['Buoys', 'buoys'], ['Arrival, min', 'arrival_min'], ['First crest, ratio', 'crest'], ['Error, first wave', 'error_first_wave'], ['Error, three hours', 'error_3h'], ['Error, shifted', 'error_after_delay']])
+listed($('study'), study, [['Buoy', 'buoy'], ['This model', 'error'], ['GeoClaw', 'geoclaw'], ['This model, shifted', 'error_shifted'], ['GeoClaw, shifted', 'geoclaw_shifted']])
 listed($('island'), island, [['Program', 'program'], ['Wave 0.045 of the depth', 'a'], ['0.091', 'b'], ['0.181', 'c']])
 document.body.dataset.ready = 1

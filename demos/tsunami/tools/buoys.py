@@ -45,6 +45,7 @@ with open(f'{out}/records/{event}.csv','w') as f:
 with open(f'{out}/records/{event}-noise.csv','w') as f:
     f.write('# Root mean square of the level in the 12 hours before the earthquake, and minutes with a record. Only the comparison reads this.\nbuoy,noise_m,minutes\n')
     for s in stations: f.write('%s,%.4f,%d\n'%(s[0],s[4],s[5]))
+if os.path.exists(out+'/data/stations.csv'): sys.exit(print(len(stations)))
 with open(out+'/data/stations.csv','w') as f:
     f.write(f'# Where the buoys are, from {address}\n')
     if '55023' in table: f.write('# The page has the longitude 53.58 for 55023, in Madagascar. The National Data Buoy Center has the station at 153.5 east.\n')
