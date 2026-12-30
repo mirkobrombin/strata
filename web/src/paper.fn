@@ -134,6 +134,61 @@ fn Triangle(&p Paper, a [2]f64, b [2]f64, d [2]f64, color Tone) void {
     item(&p, [a[0] * k, a[1] * k, b[0] * k, b[1] * k], color, color, [9.0, 0.0, 0.0, 0.0], [d[0] * k, d[1] * k, 0.0, 0.0])
 }
 
+/// A shape with four corners, given in turn.
+fn Four(&p Paper, corners [8]f64, color Tone) void {
+    const k = p.Scale
+    item(&p, [corners[0] * k, corners[1] * k, corners[2] * k, corners[3] * k], color, color, [13.0, 0.0, 0.0, 0.0],
+        [corners[4] * k, corners[5] * k, corners[6] * k, corners[7] * k])
+}
+
+/// A box that can lean and lose its upper right corner.
+struct Plate {
+    X f64
+    Y f64
+    Wide f64
+    High f64
+    Round f64 = 0.0
+    /// The radius of the upper right corner.
+    Corner f64 = 0.0
+    /// The size of the cut of that corner.
+    Cut f64 = 0.0
+    /// How far it goes to the right for each unit of its height.
+    Lean f64 = 0.0
+
+    fn Draw(self, &p Paper, color Tone) void { self.put(&p, 14.0, [0.0, 0.0, 0.0], color) }
+
+    /// The line along its sides.
+    fn Frame(self, &p Paper, line f64, color Tone) void {
+        const k = p.Scale
+        self.put(&p, 15.0, [math.Most(1.0, line * k), 0.0, 0.0], color)
+    }
+
+    /// The part behind a line: the direction of the line, and how far it is from the middle.
+    fn Behind(self, &p Paper, way [2]f64, far f64, color Tone) void {
+        const k = p.Scale
+        self.put(&p, 16.0, [way[0], way[1], far * k], color)
+    }
+
+    /// A light that is strongest at a point and ends at a distance from it.
+    fn Glow(self, &p Paper, x f64, y f64, far f64, color Tone) void {
+        const k = p.Scale
+        self.put(&p, 17.0, [x * k, y * k, far * k], color)
+    }
+
+    /// A circle around a point that stays inside of the plate.
+    fn Wave(self, &p Paper, x f64, y f64, far f64, color Tone) void {
+        const k = p.Scale
+        self.put(&p, 18.0, [x * k, y * k, far * k], color)
+    }
+
+    fn put(self, &p Paper, kind f64, more [3]f64, color Tone) void {
+        const k = p.Scale
+        const box = sharp(&p, self.X, self.Y, self.Wide, self.High)
+        const corner = Tone { R = self.Corner * k G = 0.0 B = 0.0 A = 0.0 }
+        item(&p, box, color, corner, [kind, self.Round * k, self.Cut * k, self.Lean], [more[0], more[1], more[2], 0.0])
+    }
+}
+
 /// A soft dark patch under a box.
 fn Shadow(&p Paper, x f64, y f64, wide f64, high f64, round f64, soft f64, color Tone) void {
     const k = p.Scale

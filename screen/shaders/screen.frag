@@ -12,6 +12,15 @@ float rounded(vec2 p, vec4 box, float radius) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
+/* A box that leans by edge.w, with its upper right corner cut by edge.z or round by edge.y. The others are round by edge.x. */
+float plate(vec2 p, vec4 box, vec4 edge) {
+    vec2 middle = box.xy + box.zw * 0.5, q = vec2(p.x + edge.w * (p.y - middle.y), p.y), off = abs(q - middle) - box.zw * 0.5;
+    float gap = max(off.x / sqrt(1.0 + edge.w * edge.w), off.y), r = q.x > middle.x && q.y < middle.y ? edge.y : edge.x;
+    if (r > 0.0) { vec2 v = off + r; gap = max(gap, min(max(v.x, v.y), 0.0) + length(max(v, 0.0)) - r); }
+    if (edge.z > 0.0) gap = max(gap, (q.x - (box.x + box.z - edge.z) - (q.y - box.y)) * 0.70710678);
+    return gap;
+}
+
 void main() {
     Shape s = lists[push.list].shapes[id];
     if (at.x < s.clip.x || at.y < s.clip.y || at.x > s.clip.z || at.y > s.clip.w) discard;
@@ -46,6 +55,15 @@ void main() {
             d = max(d, way * (v.y * q.x - v.x * q.y) / max(length(v), 1e-6));
         }
         cover = clamp(0.5 + s.more.y - d, 0.0, 1.0);
+    } else if (kind > 5) {
+        /* A plate, its line, what lies behind a line through it, a light around a point and a wave from a point. */
+        vec2 middle = s.extra.xy + s.extra.zw * 0.5;
+        float d = plate(at, s.extra, s.edge);
+        cover = clamp(0.5 - d, 0.0, 1.0);
+        if (kind == 7) cover -= clamp(0.5 - d - s.more.y, 0.0, 1.0);
+        else if (kind == 8) cover *= clamp(dot(vec2(at.x + s.edge.w * (at.y - middle.y), at.y) - middle, vec2(cos(s.more.y), sin(s.more.y))) - s.more.z + 0.5, 0.0, 1.0);
+        else if (kind == 9) cover *= clamp(1.0 - distance(at, s.more.yz) / s.more.w, 0.0, 1.0);
+        else if (kind == 10) cover *= clamp(0.5 - distance(at, s.more.yz) + s.more.w, 0.0, 1.0);
     } else {
         vec2 uv = (at - s.area.xy) / s.area.zw;
         c *= vec4(textureLod(sampler2D(images[nonuniformEXT(uint(s.more.z + 0.5))], samplers[1]), uv, 0.0).rgb, 1);

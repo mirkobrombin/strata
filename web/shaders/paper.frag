@@ -118,6 +118,15 @@ vec4 earth(vec2 p, float r) {
     return vec4(c, clamp(root * r * 0.5 / a + 0.5, 0.0, 1.0));
 }
 
+/* A box that leans by kind_.w, with its upper right corner cut or round. The others are round by kind_.y. */
+float plateGap(vec2 p, vec2 middle, float corner) {
+    vec2 q = vec2(p.x + kind_.w * (p.y - middle.y), p.y), out_ = abs(q - middle) - box_.zw * 0.5;
+    float gap = max(out_.x / sqrt(1.0 + kind_.w * kind_.w), out_.y), r = q.x > middle.x && q.y < middle.y ? corner : kind_.y;
+    if (r > 0.0) { vec2 v = out_ + r; gap = max(gap, min(max(v.x, v.y), 0.0) + length(max(v, vec2(0))) - r); }
+    if (kind_.z > 0.0) gap = max(gap, (q.x - (box_.x + box_.z - kind_.z) - (q.y - box_.y)) * 0.70710678);
+    return gap;
+}
+
 void main() {
     if (at.x < clip_.x || at.y < clip_.y || at.x > clip_.z || at.y > clip_.w) discard;
     int k = int(kind_.x);
@@ -173,6 +182,25 @@ void main() {
         vec4 paint = scale(v, extra_.x, extra_.y);
         c = vec4(mix(under_.rgb, paint.rgb, paint.a), 1);
         cover = covers(boxGap(at, middle, box_.zw * 0.5, kind_.y));
+    }
+    if (k == 13) {
+        c = ink_;
+        vec2 p[4] = vec2[4](box_.xy, box_.zw, extra_.xy, extra_.zw), a = p[2] - p[0], b = p[3] - p[1];
+        float way = a.x * b.y - a.y * b.x < 0.0 ? -1.0 : 1.0, d = -1e6;
+        for (int i = 0; i < 4; i++) {
+            vec2 v = p[(i + 1) & 3] - p[i], q = at - p[i];
+            d = max(d, way * (v.y * q.x - v.x * q.y) / max(length(v), 1e-4));
+        }
+        cover = covers(d);
+    } else if (k > 13) {
+        c = ink_;
+        float d = plateGap(at, middle, under_.x);
+        cover = covers(d);
+        /* Its line, what lies behind a line through it, a light around a point and a wave from a point. */
+        if (k == 15) cover -= covers(d + extra_.x);
+        else if (k == 16) cover *= clamp(dot(vec2(at.x + kind_.w * (at.y - middle.y), at.y) - middle, extra_.xy) - extra_.z + 0.5, 0.0, 1.0);
+        else if (k == 17) cover *= clamp(1.0 - distance(at, extra_.xy) / extra_.z, 0.0, 1.0);
+        else if (k == 18) cover *= covers(distance(at, extra_.xy) - extra_.z);
     }
     float alpha = c.a * cover;
     result = vec4(c.rgb * alpha, alpha);
