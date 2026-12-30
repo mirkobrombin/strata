@@ -9,7 +9,8 @@ Tsunami of 11 March 2011, computed over the Pacific and compared with deep-ocean
 - Rupture: finite fault of the USGS, product usp000hvnu, "Preliminary, Version 1", 17 October 2018, inverted from seismic waves. 325 rectangles,
   each with its slip, start and duration. The rupture lasts 204 seconds.
 - Buoys: name, latitude and longitude, NOAA.
-- Phase speeds for the correction below: Sandanbata, Watada, Ho and Satake, 2021.
+- Phase speeds for the correction below: `data/speeds.csv`, computed by `tools/modes.py`. The results of 30 December 2026 have those of Sandanbata,
+  Watada, Ho and Satake, 2021.
 - Physical constants: WGS 84, Manning number 0.025.
 
 The records of the buoys are in `records`. Only `tools/compare.py` reads them. A test runs the program with the files above and no others.
@@ -31,11 +32,29 @@ of Geophysical Research 119, 4287 to 4310, 2014. Each frequency of the level at 
 slowness.
 
 - Way: great circle from the center of the slip to the buoy, ocean 4 km deep.
-- Slowness of the ocean: table of Sandanbata and others, Geophysical Journal International 226, 1975 to 1985, 2021.
+- Slowness of the ocean in the frozen model: table of Sandanbata and others, Geophysical Journal International 226, 1975 to 1985, 2021. The table has no
+  written license, so `tools/sandanbata.py` downloads it from the authors and checks its SHA-256.
+- Slowness of the ocean in the program: next section.
 - Slowness of the calculation: dispersion relation of the grid, at 100 places along the way.
 - The mean and the frequencies outside of the table or above the limit of the grid are removed. The last two hours fade out before the transform.
 
 The tables give each buoy with and without the correction.
+
+## Phase speeds
+
+`tools/modes.py` computes the tsunami modes of an elastic Earth with gravity under an ocean 4 km deep.
+
+- Equations: spheroidal oscillations, Alterman, Jarosch and Pekeris, 1959.
+- Earth: PREM, Dziewonski and Anderson, 1981, anisotropic, with elasticity that depends on the frequency. The deepest kilometre of the ocean takes the place of rock.
+- Sea water: UNESCO equation of state of 1980, salinity 35, 0 degrees Celsius.
+
+| Comparison with the tables of the authors | Largest difference in speed |
+|---|---|
+| Ocean of constant density, 107 orders from 2 to 5000 | 0.004 % |
+| Stratified ocean, table of the frozen model | 0.04 % |
+
+The second table has the density of Ho, Satake and Watada, 2017. A difference of 0.04 percent is 34 seconds after 17,000 km. The model was changed after the
+freeze, and the table of the medians has both: `5-flood-near-corrected` is the frozen model and `5-flood-near-modes` has these phase speeds.
 
 ## Runs
 
@@ -68,9 +87,40 @@ All buoys with a record in the minutes of the first wave are in the tables. A ma
 
 ## Blind test
 
-1. Final model in one commit, with the fingerprint of its result.
-2. Download of the source and the buoy records of the tsunami of Chile of 27 February 2010.
-3. Same program, same values. The result is published as computed.
+The final model has cells of 5 arc-minutes, 1 arc-minute near the rupture, flooding and the phase correction. Its result for 2011 is in `results/tohoku.record`:
+levels at the buoys sha256:eef6a576bd7cce0f7c4eb4ad2488b4070906fe8f1bc2d63d4f56ca04b2bc2aa2.
+
+The commit that adds this section freezes `src`, `run`, the table of Sandanbata and others and `tools/compare.py`. After it, in this order:
+
+1. Finite fault of the USGS for the earthquake of Chile of 27 February 2010, 06:34:11 UTC: the product that the event page shows.
+2. Places of the buoys from the page of NOAA on the event, with `tools/places.py`, and heights of ETOPO 2022 around the rupture.
+3. `run` with the arguments of 2011: 5 arc-minutes, 26 hours, flood+near. The result goes into a commit.
+4. Records of the buoys, `tools/buoys.py` and `tools/compare.py` as for 2011. The tables are published as computed.
+
+Runs for 2010, 30 December 2026: restarts of the computer ended the first two, which started at 10:54 and 11:23, before they wrote a result. The third one
+started at 11:29 from the beginning, with the same program and the same inputs. No records of the buoys had been downloaded.
+
+Result for 2010: `results/chile.record` and `results/chile-levels.csv`,
+levels at the buoys sha256:85c7ae38c2d6f71d57ad275ee1d0cee056de57625c149c0d244f8dc4fa092538.
+
+| Median of the buoys | 2011 | 2010 |
+|---|---|---|
+| Buoys | 33 | 27 |
+| Arrival, minutes after the record | -1 | -2 |
+| First crest, computed over recorded | 1.11 | 0.94 |
+| Error, first wave | 0.60 | 0.78 |
+| Error, three hours | 0.80 | 0.86 |
+| Error, first wave, after the best shift | 0.48 | 0.67 |
+
+Tables: `results/5-flood-near-corrected.csv` and `results/2010-5-flood-near-corrected.csv`. `2010-5-flood-near-modes.csv` has the phase speeds of
+`tools/modes.py`.
+
+- Not in the table of 2010: 21418, 46408, 52404 and 55023 have less than 45 minutes of record in the minutes of the first wave, and 46402 has no level above zero.
+- First wave below four times the noise: 46403, 46410, 51425, 55013 and 55015.
+- 16 of the 32 records of 2010 are those that the buoys sent by satellite, with one level every 15 minutes outside of an event.
+- At 52401, 52402, 52403, 52405 and 55015 the difference of arrival is 20 minutes, the limit of the search in the record.
+- `tools/buoys.py` and `tools/compare.py` changed after the records arrived: the first one reads the names of the files of 2010, and the second one
+  needs a level above zero for a first wave, because it failed at 46402. The tables of 2011 are the same as before.
 
 ## Accuracy of the parts
 

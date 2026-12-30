@@ -1,0 +1,18 @@
+#!/bin/bash
+# Puts the data of the page into FOLDER/data, and those of 2010 into FOLDER/data/2010. INPUTS has pacific5.i16, japan1.i16, chile1.i16 and etopo5.i16 from
+# tools/cut.py, tools/near.py and tools/etopo.py, and what `run` wrote as tohoku.csv and chile.csv. usage: tools/pagedata FOLDER INPUTS
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+data=$(realpath -m "$1")/data inputs=$(realpath "$2")
+commit=$(git -C "$here" log -1 --format=%H --grep='^Freeze the tsunami model')  # the program that computed what the page shows first
+rm -rf "$data"; mkdir -p "$data/2010"
+python3 -I "$here/tools/pack.py" "$data" "$inputs/pacific5.i16:2280:pacific5" "$inputs/japan1.i16:1020:near" "globe:$inputs/etopo5.i16"
+python3 -I "$here/tools/pack.py" "$data/2010" "$inputs/chile1.i16:660:near"
+cp "$here"/data/{fault,stations,speeds}.csv "$here"/results/{stages,study,island,events}.csv "$data"
+cp "$here"/data/2010/{fault,stations}.csv "$data/2010"
+event() {
+    cp "$here/records/$1.csv" "$2/records.csv"; cp "$here/browser/$3" "$2/fingerprints.json"; cp "$inputs/$1.csv.corrected" "$2/levels.csv"
+    python3 "$here/tools/pictures.py" "$inputs/$1.csv" "$commit" "$2"
+}
+event tohoku "$data" fingerprints.json
+event chile "$data/2010" fingerprints-2010.json

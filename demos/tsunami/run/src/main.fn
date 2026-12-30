@@ -38,12 +38,12 @@ fn seconds(since time.MonotonicInstant) f64 {
     science.Real(whole(passed.Nanoseconds() / 1000000)) / 1000.0
 }
 
-// Computes the tsunami of 11 March 2011 over the Pacific and writes the level at each buoy, one row for each minute.
-// Arguments: the heights of the Earth, those near the source, the folder with the other data, arc-minutes of a cell, hours, the
-// additions (none, flood, near, or flood+near), the output, and the parts the ocean is cut into.
+// Computes a tsunami over the Pacific and writes the level at each buoy, one row for each minute.
+// Arguments: the heights of the Earth, those near the source, the folder with the rupture and the buoys, the phase speeds, arc-minutes of a
+// cell, hours, the additions (none, flood, near, or flood+near), the output, and the parts the ocean is cut into.
 fn main(args [String]) i32 {
-    if len(args) < 7 {
-        print("use: run HEIGHTS NEAR DATA MINUTES HOURS ADDITIONS OUTPUT [PARTS]")
+    if len(args) < 8 {
+        print("use: run HEIGHTS NEAR DATA SPEEDS MINUTES HOURS ADDITIONS OUTPUT [PARTS]")
         return 2
     }
     const input = tsunami.Files {
@@ -54,15 +54,15 @@ fn main(args [String]) i32 {
     }
     const stations = read(input.Stations)
     const rupture = tsunami.NewRupture(read(input.Fault)) else { panic("the rupture has no such columns") }
-    const minutes = number(args[4]) * 60
-    const plan = tsunami.NewPlan(rupture, number(args[3]), input.Heights, input.Near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
+    const minutes = number(args[5]) * 60
+    const plan = tsunami.NewPlan(rupture, number(args[4]), input.Heights, input.Near, text.Contains(args[6], "near"), text.Contains(args[6], "flood"))
     const region = plan.Ocean
     const step = plan.Step
     print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step")
     if plan.Nested { print(f"near the source ${plan.Close.Columns} by ${plan.Close.Rows} cells, ${plan.Turns} steps in one") }
     var clock = time.MonotonicNow()
     const one usize = 1
-    const shares = tsunami.Shares(plan, number(args[7]) if len(args) > 7 else one)
+    const shares = tsunami.Shares(plan, number(args[8]) if len(args) > 8 else one)
     const parts = len(shares) - 1
     var basins = array.New<tsunami.Basin>()
     for i in 0..parts {
@@ -82,7 +82,7 @@ fn main(args [String]) i32 {
     }
     const edge = science.Zeros(basins[0].Packed())
     var field = science.Zeros(region.Columns * region.Rows)
-    const cell = number(args[3])
+    const cell = number(args[4])
     var pictures = tsunami.NewPictures(region, 20 / cell if cell < 20 else one)
     var maps = tsunami.NewPictures(region, 10 / cell if cell < 10 else one)
     for minute in 0..minutes {
@@ -119,13 +119,13 @@ fn main(args [String]) i32 {
         if kind == 0 { maps.Add(field) } else { maps.AddMinutes(field) }
     }
     for value in maps.Bytes { pictures.Bytes.Push(value) }
-    if !files.Save(f"${args[6]}.pictures", pictures.Bytes) { print("cannot write the pictures") }
+    if !files.Save(f"${args[7]}.pictures", pictures.Bytes) { print("cannot write the pictures") }
     const record = tsunami.Report(input, plan, table)
     print(record.Text())
-    save(f"${args[6]}.record", record.Text())
-    save(args[6], table.Text())
+    save(f"${args[7]}.record", record.Text())
+    save(args[7], table.Text())
     // The same levels as if the Earth yielded and the sea water were compressible. A finer grid only helps near the source, so the ocean counts.
-    const speeds = read(words(f"${args[2]}/speed4km.csv"))
+    const speeds = read(words(args[3]))
     const center = tsunami.CenterOf(rupture)
     for row in 0..stations.Rows {
         const way = tsunami.GreatCircle(center.North, center.East, stations.At(1, row), stations.At(2, row))
@@ -134,7 +134,7 @@ fn main(args [String]) i32 {
         const moved = tsunami.Yielding(level, way, speeds, region.Size, step)
         for minute in 0..table.Rows { table.Set(row + 1, minute, moved[minute]) }
     }
-    save(f"${args[6]}.corrected", table.Text())
+    save(f"${args[7]}.corrected", table.Text())
     0
 }
 

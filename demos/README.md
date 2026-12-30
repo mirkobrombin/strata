@@ -9,7 +9,7 @@
 | Room | `tools/web demos/room build/room` | A lit room in a browser, made with `strata.web` |
 | Blocks | `tools/web demos/blocks build/blocks` | Blocks that build figures and a car chase, the scene of the [Strata page](https://lang.foundation/strata/) |
 | One | `tools/web demos/one build/one` | An adventure through eight lands made of cubes, on a computer or a phone, made with `strata.actors` and `strata.web` |
-| Tsunami | See [tsunami](tsunami) | The tsunami of 11 March 2011 over the Pacific, computed on the desktop or in a browser and compared with the buoys of NOAA, made with `strata.science` and `strata.web` |
+| Tsunami | See [tsunami](tsunami) | The tsunamis of 11 March 2011 (Japan) and 27 February 2010 (Chile) over the Pacific, computed on the desktop or in a browser and compared with the buoys of NOAA, made with `strata.science` and `strata.web` |
 | Hold On | `tools/web demos/holdon build/holdon` | A film without words, drawn while you watch, made with `strata.web` |
 | Apophis | `tools/web demos/apophis build/apophis` | The flight of the asteroid from 2021 to its pass of 13 April 2029, calculated in the browser with `strata.orbit` |
 | Eclipse | `tools/web demos/eclipse build/eclipse` | The total solar eclipse of 2 August 2027: the band, the shadow and the times for any place, with `strata.orbit` |

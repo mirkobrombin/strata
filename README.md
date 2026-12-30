@@ -241,8 +241,8 @@ function frame(now) {
 `strata.science` is for calculations whose results other people check. A program gives units to its numbers, reads tables, draws charts and
 writes a record with the SHA-256 of its inputs and results. The [guide](science/guide) has one page for each task.
 
-[demos/tsunami](demos/tsunami) computes the tsunami of 11 March 2011 over the Pacific, on the desktop and in a browser, and compares it with
-the buoys of NOAA. [demos/globe](demos/globe) draws a globe with numbers over it.
+[demos/tsunami](demos/tsunami) computes the tsunamis of 11 March 2011 and 27 February 2010 over the Pacific, on the desktop and in a browser,
+and compares them with the buoys of NOAA. [demos/globe](demos/globe) draws a globe with numbers over it.
 
 `strata.orbit` calculates the solar system from the positions of 1 January 2021. [demos/apophis](demos/apophis) is the pass of the asteroid Apophis on
 13 April 2029, and [demos/eclipse](demos/eclipse) the total solar eclipse of 2 August 2027 with its times for any place. The model, its accuracy and its limits
