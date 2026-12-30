@@ -1,0 +1,195 @@
+package strata.orbit
+
+import science.math as math
+
+// km^3/s^2, close to that of the Sun.
+const mass f64 = 132712440041.0
+
+const wide f64 = 150000000.0
+
+const half f64 = 3.141592653589793
+
+/// One body around a mass that stands still.
+fn around(time f64, at [f64], going [f64], &pull [f64]) void {
+    const two usize = 2
+    const r = math.Sqrt(at[0] * at[0] + at[1] * at[1] + at[two] * at[two])
+    const k = -mass / (r * r * r)
+    for i in 0..len(at) { pull[i] = at[i] * k }
+}
+
+/// Where the body is by the equation of Kepler. It starts at the place that is closest to the mass.
+fn kepler(long f64, time f64) Triple {
+    const mean = math.Sqrt(mass / (wide * wide * wide)) * time
+    var e = mean
+    for turn in 0..60 {
+        const c = math.SinCos(e)
+        e -= (e - long * c.Sine - mean) / (1.0 - long * c.Cosine)
+    }
+    const c = math.SinCos(e)
+    Triple { X = wide * (c.Cosine - long) Y = wide * math.Sqrt(1.0 - long * long) * c.Sine Z = 0.0 }
+}
+
+fn started(long f64, step f64, exact f64) Motion {
+    const near = wide * (1.0 - long)
+    const speed = math.Sqrt(mass * (1.0 + long) / near)
+    NewMotion([near, 0.0, 0.0], [0.0, speed, 0.0], step, exact)
+}
+
+fn away(body Motion, long f64) f64 {
+    const known = kepler(long, body.Time)
+    const two usize = 2
+    Length(Triple { X = body.Place[0] - known.X Y = body.Place[1] - known.Y Z = body.Place[two] - known.Z })
+}
+
+fn period() f64 { 2.0 * half * math.Sqrt(wide * wide * wide / mass) }
+
+test "two bodies follow the equation of Kepler" {
+    for long in [0.0, 0.2, 0.5, 0.9] {
+        var body = started(long, 3600.0, 0.000000001)
+        const until = whole(period() * 10.3)
+        while body.Time != until { body.Step(until, around) }
+        print(f"two bodies, eccentricity ${long}, 10.3 turns: ${away(body, long) * 1000.0} m after ${body.Steps} steps")
+        expect(away(body, long) < 0.01)
+    }
+}
+
+test "the error of a step falls with its sixteenth power" {
+    // A method of order 15 leaves an error with the power 16 in one step. On a circle every place is alike, so nothing else
+    // changes with the step. Below a sixth of a turn the error is smaller than the last bit of the place.
+    var before = 0.0
+    var part = 3.0
+    while part <= 5.0 {
+        var body = started(0.0, whole(period() / part), 1000.0)
+        body.Step(1.0e12, around)
+        const now = away(body, 0.0)
+        print(f"a step of 1/${part} of a turn: ${now} km")
+        if before > 0.0 {
+            const order = math.Log(before / now) / math.Log(part / (part - 1.0))
+            print(f"power ${order}")
+            expect(order > 15.8 && order < 16.6)
+        }
+        before = now
+        part += 1.0
+    }
+}
+
+/// Energy, momentum and turning momentum of the 27 bodies.
+fn balance(at Start) [7]f64 {
+    const m = masses()
+    var sums [7]f64 = [0.0; 7]
+    const one usize = 1
+    const two usize = 2
+    const three usize = 3
+    for i in 0..len(m) {
+        const p = Triple { X = at.Bodies[i * 6] Y = at.Bodies[i * 6 + 1] Z = at.Bodies[i * 6 + 2] }
+        const v = Triple { X = at.Bodies[i * 6 + 3] Y = at.Bodies[i * 6 + 4] Z = at.Bodies[i * 6 + 5] }
+        const turn = Cross(p, v)
+        sums[0] += 0.5 * m[i] * Dot(v, v)
+        sums[one] += m[i] * v.X
+        sums[two] += m[i] * v.Y
+        sums[three] += m[i] * v.Z
+        sums[three + one] += m[i] * turn.X
+        sums[three + two] += m[i] * turn.Y
+        sums[three + three] += m[i] * turn.Z
+        for k in 0..i {
+            const q = Triple { X = at.Bodies[k * 6] Y = at.Bodies[k * 6 + 1] Z = at.Bodies[k * 6 + 2] }
+            sums[0] -= m[i] * m[k] / Length(minus(p, q))
+        }
+    }
+    sums
+}
+
+test "the bodies of the sky keep energy, momentum and turning momentum" {
+    const laws = Laws { Relativity = false SunShape = false EarthShape = false MoonShape = false Tide = false }
+    const until = 86400.0 * 3000.0
+    const heavens = NewHeavens(Usual(), laws, until, 0.000000001)
+    const before = balance(Usual())
+    const after = balance(heavens.StateAt(until))
+    const names [7]String = ["energy", "momentum x", "momentum y", "momentum z", "turning x", "turning y", "turning z"]
+    for i in 0..len(before) {
+        const change = (after[i] - before[i]) / before[i]
+        print(f"${names[i]}: ${before[i]}, changed by ${change} of it")
+        if i == 0 || i > 3 { expect(size(change) < 0.00000000000001) }
+    }
+}
+
+/// The Sun alone at rest, with its first term of relativity.
+fn curved(time f64, at [f64], going [f64], &pull [f64]) void {
+    var sky = Sky {}
+    sky.Mass = [0.0; 27]
+    sky.Mass[0] = mass
+    const two usize = 2
+    const place = Triple { X = at[0] Y = at[1] Z = at[two] }
+    const speed = Triple { X = going[0] Y = going[1] Z = going[two] }
+    const r = Length(place)
+    const sum = plus(times(place, -mass / (r * r * r)), schwarzschild(sky, place, speed))
+    pull[0] = sum.X
+    pull[1] = sum.Y
+    pull[two] = sum.Z
+}
+
+test "relativity turns the orbit of Mercury as Einstein found" {
+    const large = 57909050.0
+    const long = 0.20563
+    const near = large * (1.0 - long)
+    var body = NewMotion([near, 0.0, 0.0], [0.0, math.Sqrt(mass * (1.0 + long) / near), 0.0], 3600.0, 0.000000001)
+    // Every closest place to the Sun is where the distance stops to fall.
+    var count = 0.0
+    var angle = 0.0
+    while count < 40.0 {
+        body.Step(1.0e12, curved)
+        var low = body.Last.Time
+        var high = body.Time
+        if body.Steps > 1 && falling(body, low) && !falling(body, high) {
+            for turn in 0..60 {
+                const middle = (low + high) * 0.5
+                if falling(body, middle) { low = middle } else { high = middle }
+            }
+            const at = body.PlaceAt(low)
+            angle = math.Atan2(at.Y, at.X)
+            count += 1.0
+        }
+    }
+    const each = angle / count
+    const known = 6.0 * half * mass / (lightSpeed * lightSpeed * large * (1.0 - long * long))
+    print(f"perihelion: ${each} radians for each turn, Einstein ${known}")
+    print(f"in a century: ${each * 206264.806 * 36525.0 / 87.9691} seconds of arc")
+    expect(size(each / known - 1.0) < 0.0001)
+}
+
+fn falling(body Motion, time f64) bool {
+    const one usize = 1
+    const two usize = 2
+    body.Last.PlaceAt(0, time) * body.Last.SpeedAt(0, time) + body.Last.PlaceAt(one, time) * body.Last.SpeedAt(one, time) + body.Last.PlaceAt(two, time) * body.Last.SpeedAt(two, time) < 0.0
+}
+
+const planet f64 = 398600.435
+
+/// A satellite of an Earth with a bulge, whose pole is the third axis.
+fn low(time f64, at [f64], going [f64], &pull [f64]) void {
+    const two usize = 2
+    const place = Triple { X = at[0] Y = at[1] Z = at[two] }
+    const r = Length(place)
+    const sum = plus(times(place, -planet / (r * r * r)), bulge(planet, earthFlattening, earthRadius, Triple { X = 0.0 Y = 0.0 Z = 1.0 }, place))
+    pull[0] = sum.X
+    pull[1] = sum.Y
+    pull[two] = sum.Z
+}
+
+test "the bulge of the Earth turns the plane of a satellite" {
+    const r = 42164.0
+    const speed = math.Sqrt(planet / r)
+    const tilt = math.SinCos(1.0)
+    var body = NewMotion([r, 0.0, 0.0], [0.0, speed * tilt.Cosine, speed * tilt.Sine], 60.0, 0.000000001)
+    const until = whole(2.0 * half * r / speed * 200.0)
+    while body.Time != until { body.Step(until, low) }
+    const state = body.State()
+    const one usize = 1
+    const two usize = 2
+    const turn = Cross(Triple { X = state[0] Y = state[one] Z = state[two] }, Triple { X = state[3] Y = state[4] Z = state[5] })
+    const node = math.Atan2(turn.X, -turn.Y)
+    const near = earthRadius / r
+    const known = -1.5 * earthFlattening * near * near * tilt.Cosine * speed / r * until
+    print(f"node after 200 turns: ${node} radians, first order of the theory ${known}")
+    expect(size(node / known - 1.0) < 0.002)
+}

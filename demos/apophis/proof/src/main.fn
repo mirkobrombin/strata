@@ -243,6 +243,43 @@ fn blind(path String, until f64) i32 {
     }
 }
 
+/// The closest approach of 2029 from a later date, with the sky and Apophis either from JPL on that date or calculated
+/// from 1 January 2021 until then. It shows whether a difference comes from the planets or from Apophis itself.
+fn cross(path String) i32 {
+    match read(path) {
+        Some(begin): {
+            const start = begin.Sky.Time
+            const first = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, start, usual)
+            const mine = first.StateAt(start)
+            var body = apophis(usual)
+            while body.Time != start { first.Fly(&body, orbit.AsMeasured(), start) }
+            const flown = body.State()
+            const gap = orbit.Triple { X = flown[0] - begin.Apophis[0] Y = flown[1] - begin.Apophis[1] Z = flown[2] - begin.Apophis[2] }
+            const drift = orbit.Triple { X = flown[3] - begin.Apophis[3] Y = flown[4] - begin.Apophis[4] Z = flown[5] - begin.Apophis[5] }
+            const home = orbit.Triple { X = mine.Bodies[18] - begin.Sky.Bodies[18] Y = mine.Bodies[19] - begin.Sky.Bodies[19] Z = mine.Bodies[20] - begin.Sky.Bodies[20] }
+            print(f"${path}: on that date Apophis is ${orbit.Length(gap) * 1000.0} m and ${orbit.Length(drift) * 1000000.0} mm/s away from Horizons, the Earth ${orbit.Length(home) * 1000.0} m")
+            print("sky,apophis,km")
+            const second = orbit.NewHeavens(begin.Sky, orbit.Laws {}, after, usual)
+            const third = orbit.NewHeavens(mine, orbit.Laws {}, after, usual)
+            one("JPL,JPL", second, start, begin.Apophis)
+            one("JPL,calculated", second, start, flown)
+            one("calculated,JPL", third, start, begin.Apophis)
+            one("calculated,calculated", third, start, flown)
+            // The last digit that Horizons writes.
+            var rounded = begin.Apophis
+            for i in 0..len(rounded) { rounded[i] = rounded[i] * 1.000000000000001 }
+            one("JPL,JPL with the last digit changed", second, start, rounded)
+            0
+        }
+        None: 1
+    }
+}
+
+fn one(name String, heavens orbit.Heavens, start f64, state [6]f64) void {
+    var body = orbit.NewBody(start, state, 3600.0, usual)
+    print(f"${name},${approach(heavens, orbit.AsMeasured(), &body).Distance}")
+}
+
 /// Flies to April 2029 from the places in a file.
 fn from(path String) i32 {
     match read(path) {
@@ -274,6 +311,7 @@ fn main(args [String]) i32 {
         const until = parse.F64(args[2]) else { return 1 }
         return blind(args[1], until)
     }
+    if what == "cross" && len(args) > 1 { return cross(args[1]) }
     if what == "from" && len(args) > 1 { return from(args[1]) }
     0
 }
