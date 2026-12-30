@@ -11,6 +11,7 @@
 | One | `tools/web demos/one build/one` | An adventure through eight lands made of cubes, on a computer or a phone, made with `strata.actors` and `strata.web` |
 | Tsunami | See [tsunami](tsunami) | The tsunamis of 11 March 2011 (Japan) and 27 February 2010 (Chile) over the Pacific, computed on the desktop or in a browser and compared with the buoys of NOAA, made with `strata.science` and `strata.web` |
 | Menu | `tools/web demos/menu build/menu` | A menu over a tower that turns, with three styles, made with `strata.ui` and `strata.web`. Needs Foundation 1.8 |
+| Carousel | `tools/web demos/carousel build/carousel` | Seven cards of components drawn as solids, with six effects, made with `strata.ui.space` and `strata.web`. Needs Foundation 1.8 |
 | Panel | `tools/panel` | Draws a panel of `strata.ui` with Vulkan, without a window, and writes `dark.png` and `light.png` in `build`. Needs FFmpeg, Inter and Foundation 1.8 |
 | Hold On | `tools/web demos/holdon build/holdon` | A film without words, drawn while you watch, made with `strata.web` |
 | Apophis | `tools/web demos/apophis build/apophis` | The flight of the asteroid from 2021 to its pass of 13 April 2029, calculated in the browser with `strata.orbit` |
@@ -39,6 +40,7 @@ W A S D or the arrows drive or walk, and Escape quits, except in Player. A contr
 | Apophis, Eclipse | A drag or the arrows turn, the wheel, two fingers or + and - zoom, 0 resets the view |
 | One | The mouse looks, a click strikes, Space jumps, E talks, R opens the vortex, 1 to 4 change the form |
 | Menu | Tab or a gamepad goes through the menu, Enter presses, Escape opens it again. A number can be pulled to the side |
+| Carousel | A click presses a control, a drag turns the ring, Tab goes through the controls of the front card, the arrows change card or value |
 | Valley road | Space follows the road, T time trial, E endurance, C last gate, L load, R free drive |
 | Relay | W, Up or Space jump, R restart |
 | Vault | Space stuns the sentry, L last checkpoint, R restart |

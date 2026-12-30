@@ -1,0 +1,71 @@
+package strata.carousel.faces
+
+import foundation.ui
+import strata.ui.space
+
+fn session(card i32) ui.Session<Face> { ui.NewSession<Face>(Face { Card = card }, false, Draw) }
+
+/// The places of the components that somebody can use.
+fn usable(frame ui.Frame) i32 {
+    var many = 0
+    for place in frame.Places { if place.Active { many += 1 } }
+    many
+}
+
+/// The place of a component that somebody can use, counted from 0.
+fn number(frame ui.Frame, wanted i32) ui.Place {
+    var left = wanted
+    for place in frame.Places {
+        if place.Active {
+            if left == 0 { return place }
+            left -= 1
+        }
+    }
+    panic("no component")
+}
+
+/// The text that a screen reader gets, with the values.
+fn told(menu ui.Session<Face>, frame ui.Frame) String {
+    var words = ""
+    for reading in menu.Read(frame) { words = words + reading.Name + "=" + reading.Value + ";" }
+    words
+}
+
+test "the components of every card stay inside it" {
+    var card = 0
+    while card < 7 {
+        const frame = space.Arrange<Face>(session(card), 200.0, 283.0)
+        expect(frame.Content <= 283.0)
+        expect(usable(frame) > 0)
+        for place in frame.Places {
+            if place.Active {
+                expect(place.X >= 0.0)
+                expect(place.X + place.Width <= 200.5)
+            }
+        }
+        card += 1
+    }
+}
+
+test "a card stays inside with its longest answer" {
+    const menu = ui.NewSession<Face>(Face { Card = 6 Said = 2 }, false, Draw)
+    expect(space.Arrange<Face>(menu, 200.0, 283.0).Content <= 283.0)
+}
+
+test "a press changes what a card says" {
+    var menu = session(3)
+    const frame = space.Arrange<Face>(menu, 200.0, 283.0)
+    const before = told(menu, frame)
+    const more = number(frame, 1)
+    menu.PointerDown(frame, more.X + 5.0, more.Y + 5.0)
+    menu.PointerUp(frame, more.X + 5.0, more.Y + 5.0)
+    expect(told(menu, space.Arrange<Face>(menu, 200.0, 283.0)) != before)
+}
+
+test "the four looks have their own colors" {
+    var theme = 1
+    while theme < 4 {
+        expect(LookOf(theme).Accent != LookOf(theme - 1).Accent)
+        theme += 1
+    }
+}

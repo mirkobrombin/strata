@@ -1,0 +1,198 @@
+package strata.carousel
+
+import std.array
+import foundation.ui
+import strata.actors
+import strata.math
+import strata.ui.space
+import strata.web
+
+/// What a piece takes its color from: a part of the look, a color of its own or the component that it belongs to.
+fn surface() i32 { 0 }
+
+fn raised() i32 { 1 }
+
+fn ink() i32 { 2 }
+
+fn accent() i32 { 3 }
+
+fn painted() i32 { 4 }
+
+/// How large a pixel of a component is on a card, and the size of a card in pixels.
+fn pixel() f64 { 0.012 }
+
+fn cardWide() f64 { 200.0 }
+
+fn cardHigh() f64 { 3.4 / pixel() }
+
+/// The room around the components of a card, in pixels.
+fn edge() f64 { 12.0 }
+
+/// A color of a page as light.
+fn lightOf(color ui.Color) math.Vec3 { v(level(color.Red), level(color.Green), level(color.Blue)) }
+
+fn level(part u8) f64 {
+    const share = f64.From(i32.From(part)) / 255.0
+    share * share
+}
+
+fn shade(hex i32) math.Vec3 { lightOf(ui.Rgb(hex)) }
+
+/// What makes pieces: how they look and how they move on their card.
+struct Pen {
+    Role i32 = 0
+    Own math.Vec3 = math.Vec3 { X = 1.0 Y = 1.0 Z = 1.0 }
+    Act i32 = 0
+    Arg f64 = 0.0
+    Deep f64 = 0.05
+}
+
+fn piece(&bits actors.List<Bit>, card i32, p Pen, x f64, y f64, z f64, halfX f64, halfY f64) void {
+    const many = math.Whole(web.Count(bits.Len()))
+    const still = web.Still()
+    bits.Push(Bit {
+        Element = 0 Shape = -1 Cell = many Home = v(x, y, z) Half = v(halfX, halfY, p.Deep) Role = p.Role Tint = p.Own Act = p.Act Arg = p.Arg
+        Flat = false Seed = (many + card * 1000) * 7 + 5 Was = still
+    })
+}
+
+/// The body of a card, with its corner cut, and what stands on it above the components.
+fn furnish(&bits actors.List<Bit>, card i32) void {
+    for part in space.Ground(cardWide(), cardHigh(), 34.0, 16.7, 8.0, ui.Rgb(0xffffff)) {
+        const many = math.Whole(web.Count(bits.Len()))
+        const still = web.Still()
+        bits.Push(Bit {
+            Element = 0 Shape = -1 Cell = many Home = placeOf(part, 0.0) Half = halfOf(part) Role = surface() Tint = v(1.0, 1.0, 1.0) Flat = true
+            Seed = (many + card * 1000) * 7 + 5 Was = still
+        })
+    }
+    if card == 0 { cover(&bits, card) }
+    if card == 1 { dial(&bits, card) }
+    if card == 2 { typed(&bits, card) }
+    if card == 3 { cup(&bits, card) }
+    if card == 4 { name(&bits, card) }
+    if card == 5 { sun(&bits, card) }
+}
+
+/// Where a piece of a frame is on a card whose components begin `top` pixels under its upper end.
+fn placeOf(part space.Part, top f64) math.Vec3 {
+    v((part.X - cardWide() * 0.5) * pixel(), 3.4 - (part.Y + top) * pixel(), 0.05 + (part.Back + part.Deep * 0.5) * pixel())
+}
+
+fn halfOf(part space.Part) math.Vec3 { v(part.HalfX * pixel(), part.HalfY * pixel(), math.Most(part.Deep * 0.5 * pixel(), 0.012)) }
+
+fn cover(&bits actors.List<Bit>, card i32) void {
+    // The cover: a sun over mountains.
+    var row = 0
+    while row < 8 {
+        var column = 0
+        while column < 10 {
+            const x = f64.From(column) - 4.5
+            const y = f64.From(row) - 3.5
+            const hill = 1.4 * math.Sine(x * 0.9 + 0.6) - 0.6
+            const far = math.Root((x - 1.0) * (x - 1.0) + (y - 1.2) * (y - 1.2))
+            var color = shade(0x3a1c71)
+            if y > 0.0 { color = shade(0x7b2d8b) }
+            if far < 2.2 { color = shade(0xffb03a) }
+            if y < hill { color = shade(0x141033) }
+            if y < hill - 1.2 { color = shade(0xe0206e) }
+            const p = Pen { Role = painted() Own = color }
+            piece(&bits, card, p, x * 0.18, 2.42 + y * 0.18, 0.09 + (0.05 if far < 2.2 && y >= hill else 0.0), 0.09, 0.09)
+            column += 1
+        }
+        row += 1
+    }
+    // The bars dance while the song plays.
+    var i = 0
+    while i < 14 {
+        piece(&bits, card, Pen { Role = painted() Own = shade(0xffffff) Act = 1 Arg = f64.From(i) Deep = 0.03 }, f64.From(i) * 0.12 - 0.78, 1.86, 0.2, 0.035, 0.12)
+        i += 1
+    }
+}
+
+/// A ring that fills with the light, and the bulb in it.
+fn dial(&bits actors.List<Bit>, card i32) void {
+    var i = 0
+    while i < 32 {
+        const turn = 6.2831853 * (f64.From(i) + 0.5) / 32.0
+        const p = Pen { Act = 4 Arg = (f64.From(i) + 0.5) / 32.0 Deep = 0.09 }
+        piece(&bits, card, p, -0.74 * math.Sine(turn), 2.32 - 0.74 * math.Cosine(turn), 0.12, 0.058, 0.058)
+        i += 1
+    }
+    var row = 0
+    while row < 7 {
+        var column = 0
+        while column < 7 {
+            const x = f64.From(column) - 3.0
+            const y = f64.From(row) - 3.0
+            const far = x * x + y * y
+            if far < 10.5 { piece(&bits, card, Pen { Act = 5 Deep = 0.06 }, x * 0.13, 2.32 + y * 0.13, 0.12 + 0.012 * (10.5 - far), 0.065, 0.065) }
+            column += 1
+        }
+        row += 1
+    }
+}
+
+/// Four lights, one for each number of the code.
+fn typed(&bits actors.List<Bit>, card i32) void {
+    var i = 0
+    while i < 4 {
+        var part = 0
+        while part < 4 {
+            const x = f64.From(i) * 0.42 - 0.63 + 0.06 * f64.From(part % 2 * 2 - 1)
+            piece(&bits, card, Pen { Act = 10 Arg = f64.From(i) }, x, 2.74 + 0.06 * f64.From(part / 2 * 2 - 1), 0.10, 0.06, 0.06)
+            part += 1
+        }
+        i += 1
+    }
+}
+
+fn cup(&bits actors.List<Bit>, card i32) void {
+    var layer = 0
+    while layer < 8 {
+        var column = 0
+        while column < 9 {
+            const x = f64.From(column) - 4.0
+            const y = f64.From(layer)
+            const deep = math.Root(math.Most(0.0, 20.0 - x * x)) * 0.055
+            var color = shade(0xf4f1ea)
+            if layer == 3 || layer == 4 { color = shade(0xd9005c) }
+            if layer == 7 { color = shade(0x5a2c14) }
+            piece(&bits, card, Pen { Role = painted() Own = color Deep = 0.06 }, x * 0.115 - 0.1, 1.86 + y * 0.115, 0.06 + deep, 0.0575, 0.0575)
+            column += 1
+        }
+        layer += 1
+    }
+    const handle = [[5.0, 2.0], [6.0, 2.0], [6.6, 3.0], [6.6, 4.0], [6.0, 5.0], [5.0, 5.0]]
+    for at in handle { piece(&bits, card, Pen { Role = painted() Own = shade(0xf4f1ea) Deep = 0.06 }, at[0] * 0.115 - 0.1, 1.86 + at[1] * 0.115, 0.12, 0.0575, 0.0575) }
+    const steam = [[-1.0, 8.6], [-1.4, 9.5], [-0.8, 10.3], [1.2, 8.9], [0.8, 9.8], [1.4, 10.6]]
+    for at in steam { piece(&bits, card, Pen { Role = painted() Own = shade(0xffffff) Act = 11 Arg = at[1] Deep = 0.03 }, at[0] * 0.115 - 0.1, 1.82 + at[1] * 0.105, 0.2, 0.03, 0.05) }
+}
+
+/// The name of the game, in letters of the package that are as large as its blocks.
+fn name(&bits actors.List<Bit>, card i32) void {
+    var parts = array.New<space.Part>()
+    space.Write(&parts, "ONE", (cardWide() - f64.From(space.Width("ONE", 74.0))) * 0.5, 66.0, 74.0, 0.0, 14.0, ui.Rgb(0xffffff))
+    for part in parts {
+        const at = placeOf(part, 0.0)
+        const half = halfOf(part)
+        piece(&bits, card, Pen { Role = accent() Deep = half.Z }, at.X, at.Y, at.Z, half.X, half.Y)
+    }
+}
+
+fn sun(&bits actors.List<Bit>, card i32) void {
+    var row = 0
+    while row < 9 {
+        var column = 0
+        while column < 9 {
+            const x = f64.From(column) - 4.0
+            const y = f64.From(row) - 4.0
+            const far = x * x + y * y
+            if far < 17.0 {
+                piece(&bits, card, Pen { Role = painted() Own = shade(0xffa51f) Act = 14 Arg = far Deep = 0.05 }, x * 0.075 + 0.42, 2.86 + y * 0.075, 0.08 + 0.009 * (17.0 - far), 0.0375, 0.0375)
+            }
+            column += 1
+        }
+        row += 1
+    }
+}

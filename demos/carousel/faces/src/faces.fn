@@ -1,0 +1,115 @@
+package strata.carousel.faces
+
+import std.format
+import foundation.ui
+import strata.ui as kit
+
+/// What one card shows. Every card has its own.
+struct Face {
+    Card i32
+    Theme i32 = 0
+    Playing bool = true
+    Song i32 = 34
+    Light i32 = 70
+    Lamp bool = true
+    Typed i32 = 1
+    Many i32 = 2
+    Day usize = 1
+    Said i32 = 0
+}
+
+/// The colors of the four looks.
+fn LookOf(theme i32) ui.Look {
+    if theme == 1 return ui.Look { Accent = ui.Rgb(0xff4d97) OnAccent = ui.Rgb(0x1d0713) Surface = ui.Rgb(0x1d181f) Text = ui.Rgb(0xfdf4f8) Line = ui.Rgb(0x4a3d50) Radius = 0 Cut = 0 Slant = false }
+    if theme == 2 return ui.Look { Accent = ui.Rgb(0x16181d) OnAccent = ui.Rgb(0xffffff) Surface = ui.Rgb(0xfafafa) Text = ui.Rgb(0x16181d) Line = ui.Rgb(0xc9ccd3) Radius = 0 Cut = 0 Slant = false }
+    if theme == 3 return ui.Look { Accent = ui.Rgb(0xff7a1a) OnAccent = ui.Rgb(0x1c0d02) Surface = ui.Rgb(0x2a1a4d) Text = ui.Rgb(0xfff1dd) Line = ui.Rgb(0x4b3283) Radius = 0 Cut = 0 Slant = false }
+    ui.Look { Accent = ui.Rgb(0xd9005c) OnAccent = ui.Rgb(0xffffff) Surface = ui.Rgb(0xffffff) Text = ui.Rgb(0x241e25) Line = ui.Rgb(0xf0cfdf) Radius = 0 Cut = 0 Slant = false }
+}
+
+/// A block that fills its place in a grid. `name` is what a screen reader says.
+fn press(&screen ui.Screen, label String, name String, main bool, deep i32) bool {
+    const kind = kit.Kind.Main if main else kit.Kind.Plain
+    const block = kit.Block { Label = "" + label Name = "" + name Kind = kind Deep = deep Height = 36 Pad = 6 }
+    block.Draw(&screen)
+}
+
+/// Draws the components of the card.
+fn Draw(&f Face, &screen ui.Screen) void {
+    screen.Look = LookOf(f.Theme)
+    if f.Card == 0 { music(&f, &screen) }
+    if f.Card == 1 { lamp(&f, &screen) }
+    if f.Card == 2 { code(&f, &screen) }
+    if f.Card == 3 { shop(&f, &screen) }
+    if f.Card == 4 { game(&f, &screen) }
+    if f.Card == 5 { weather(&f, &screen) }
+    if f.Card == 6 { chat(&f, &screen) }
+}
+
+fn music(&f Face, &screen ui.Screen) void {
+    discard screen.Slider("Night run", &f.Song, 0, 100)
+    screen.Grid(3)
+    if press(&screen, "<", "Song before", false, 6) { f.Song = 0 }
+    if press(&screen, "||" if f.Playing else ">", "Pause" if f.Playing else "Play", true, 9) { f.Playing = !f.Playing }
+    if press(&screen, ">", "Next song", false, 6) { f.Song = 0 }
+    screen.End()
+}
+
+fn lamp(&f Face, &screen ui.Screen) void {
+    discard screen.Slider("Light", &f.Light, 0, 100)
+    discard screen.Switch("Power", &f.Lamp)
+}
+
+fn code(&f Face, &screen ui.Screen) void {
+    screen.Grid(3)
+    for name in ["7", "8", "9", "4", "5", "6", "1", "2", "3"] {
+        if press(&screen, name, "", false, 6) { f.Typed = f.Typed % 4 + 1 }
+    }
+    screen.End()
+}
+
+fn shop(&f Face, &screen ui.Screen) void {
+    screen.Grid(3)
+    screen.Title(format.I32(f.Many))
+    if press(&screen, "-", "One less", false, 6) && f.Many > 1 { f.Many -= 1 }
+    if press(&screen, "+", "One more", false, 6) && f.Many < 9 { f.Many += 1 }
+    screen.End()
+    screen.Grid(1)
+    discard press(&screen, "Buy now", "", true, 8)
+    screen.End()
+}
+
+/// The same components as the menu of a game: deep blocks.
+fn game(&f Face, &screen ui.Screen) void {
+    screen.Grid(1)
+    if press(&screen, "Play", "", true, 13) { f.Song = f.Song % 100 + 11 }
+    discard press(&screen, "Load", "", false, 13)
+    screen.Progress("Life", f.Song)
+    screen.End()
+}
+
+fn weather(&f Face, &screen ui.Screen) void {
+    const warm = [14, 18, 16, 23, 20]
+    screen.Title("Rome " + format.I32(warm[f.Day]))
+    discard screen.Bars("Day", ["M", "T", "W", "T", "F"], warm, &f.Day)
+}
+
+fn chat(&f Face, &screen ui.Screen) void {
+    said(&screen, "Coffee?", false)
+    said(&screen, "Yes, when?", true)
+    said(&screen, "At 9:30", false)
+    if f.Said > 0 { said(&screen, "Fine" if f.Said == 1 else "Not today", true) }
+    screen.Grid(2)
+    if press(&screen, "Fine", "", true, 7) { f.Said = 0 if f.Said == 1 else 1 }
+    if press(&screen, "No", "Not today", false, 7) { f.Said = 0 if f.Said == 2 else 2 }
+    screen.End()
+}
+
+/// A message is a panel with a thickness.
+fn said(&screen ui.Screen, words String, mine bool) void {
+    const look = screen.LookNow()
+    const fill = look.Accent if mine else look.Line
+    const paint = ui.Paint { Fill = fill Ink = look.OnAccent if mine else look.Text Edge = fill Radius = 0 Cut = 0 Pad = 8 Height = 0 Gap = 0 }
+    screen.Holder("", kit.Carve(paint, 5))
+    screen.Text(words)
+    screen.End()
+}

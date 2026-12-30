@@ -1,0 +1,180 @@
+package strata.carousel
+
+import foundation.ui
+import strata.actors
+import strata.carousel.faces
+import strata.math
+import strata.web
+
+/// The color that a piece takes from a look, as light.
+fn colorOf(l ui.Look, role i32) math.Vec3 {
+    if role == 1 return lightOf(l.Line)
+    if role == 2 return lightOf(l.Text)
+    if role == 3 return lightOf(l.Accent)
+    lightOf(l.Surface)
+}
+
+/// The air, the water and the evening around the cards.
+fn air(&s web.Scene) void {
+    s.Fine = 1
+    s.Lens = lens()
+    s.Power = 1.0
+    s.Outside = 1
+    s.Reach = 26.0
+    s.Air = v(0.10, 0.08, 0.14)
+    s.Shafts = 0.0
+    s.Contrast = 0.10
+    s.Clear = true
+    s.Sun = v(-0.62, 0.36, 0.70)
+    s.Sunlight = 2.6
+    s.Exposure = -4.6
+    s.Vivid = 0.18
+    s.Shade = v(0.004, -0.002, 0.014)
+    s.Glare = v(0.03, 0.01, -0.01)
+    var i usize = 0
+    while i < 16 {
+        s.Sizes[i * 4] = 0.5
+        i += 1
+    }
+}
+
+/// What a piece shows now: how it moved on its card, how large it is, which part of the look it takes and how it shines.
+struct Shown {
+    Move math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Size math.Vec3 = math.Vec3 { X = 1.0 Y = 1.0 Z = 1.0 }
+    Role i32
+    Glow f64 = 0.0
+}
+
+/// What stands beside the components follows their values: bars dance, a dial fills and lights go on.
+fn alive(f faces.Face, clock f64, b Bit) Shown {
+    var s = Shown { Role = b.Role }
+    if b.Act == 0 return s
+    if b.Act == 1 {
+        const beat = 0.5 + 0.5 * math.Sine(clock * 7.0 + b.Arg * 1.9) * math.Cosine(clock * 3.1 + b.Arg * 0.7)
+        s.Size.Y = 0.25 + 1.1 * beat if f.Playing else 0.25
+    }
+    if b.Act == 4 {
+        const lit = b.Arg <= f64.From(f.Light) * 0.01 && f.Lamp
+        s.Role = accent() if lit else raised()
+        s.Glow = 0.9 if lit else 0.0
+        s.Move.Z = 0.03 if lit else 0.0
+    }
+    if b.Act == 5 {
+        s.Role = accent() if f.Lamp else raised()
+        s.Glow = (0.3 + 0.016 * f64.From(f.Light)) * (0.94 + 0.06 * math.Sine(clock * 2.0)) if f.Lamp else 0.0
+    }
+    if b.Act == 10 {
+        const typed = b.Arg < f64.From(f.Typed)
+        s.Role = accent() if typed else raised()
+        s.Glow = 0.8 if typed else 0.0
+        s.Move.Z = 0.06 if typed else 0.0
+    }
+    if b.Act == 11 {
+        s.Move = v(0.04 * math.Sine(clock * 1.6 + b.Arg * 2.0), 0.05 * math.Sine(clock * 1.1 + b.Arg), 0.0)
+        s.Glow = 0.15
+    }
+    if b.Act == 14 { s.Glow = 0.7 + 0.25 * math.Sine(clock * 1.7 - b.Arg * 0.3) }
+    s
+}
+
+fn stretched(m web.Rigid, by math.Vec3) web.Rigid { web.Rigid { A = math.Scale(m.A, by.X) B = math.Scale(m.B, by.Y) C = math.Scale(m.C, by.Z) T = m.T } }
+
+/// How a ripple of the card moves and lights a place.
+fn ripple(w Ripple, at math.Vec3) f64 {
+    if w.Age > 3.0 return 0.0
+    const x = at.X - w.X
+    const y = at.Y - w.Y
+    const far = math.Root(x * x + y * y)
+    const front_ = w.Age * 2.4
+    const gap = far - front_
+    w.Strong * math.Exponential(-gap * gap * 7.0) * math.Exponential(-w.Age * 0.9)
+}
+
+fn draw(&r Room, &sides actors.List<Side>, &s web.Scene) void {
+    web.Renew(&s)
+    s.Clock = r.Clock
+    s.Torch = 0.0
+    s.Eye = eyeAt(&r)
+    s.Frame = wayOf(&r)
+    s.TorchAt = s.Eye
+    s.TorchWay = s.Frame.Ahead
+    const now = faces.LookOf(r.Theme)
+    const old = faces.LookOf(r.Old)
+    // A soft light beside the eye, one in the color of the look behind the card, and the flash of a blast.
+    web.Shine(&s, v(1.6, 4.4, ringWide() + 3.4), v(3.2, 2.9, 2.8), 9.0)
+    web.Shine(&s, v(-1.2, 1.2, ringWide() - 1.4), math.Scale(math.Between(lightOf(old.Accent), lightOf(now.Accent), math.Smooth(0.0, 1.2, r.ThemeAge)), 7.0), 6.0)
+    if r.Flash > 0.02 { web.Shine(&s, r.FlashAt, math.Scale(v(1.0, 0.55, 0.2), 26.0 * r.Flash), 6.0) }
+    const stands = middles(&r)
+    const meshes = [r.Panel, r.Cube, r.Ball]
+    // All pieces of one shape follow each other, so the graphics card draws them at once.
+    var pass = 0
+    while pass < 3 {
+        var card usize = 0
+        while card < sides.Len() {
+            // SAFETY: The parts of a card live as long as the program.
+            unsafe {
+                const bits = sides[card].Bits
+                const face = (*sides[card].Menu).State
+                const swell = r.Ripples[card]
+                var i usize = 0
+                while i < (*bits).Len() {
+                    const b = (*bits)[i]
+                    const melted = b.State > 1 && b.Effect == 1 && !(b.State == 3 && b.Age > homeLong() * 0.7)
+                    const kind = 2 if melted else (0 if b.Flat else 1)
+                    if kind == pass { one(&r, &*bits, i, face, swell, &s, stands[card], now, old, meshes[web.Place(f64.From(kind))]) }
+                    i += 1
+                }
+            }
+            card += 1
+        }
+        pass += 1
+    }
+}
+
+fn one(&r Room, &bits actors.List<Bit>, i usize, face faces.Face, w Ripple, &s web.Scene, m web.Rigid, now ui.Look, old ui.Look, mesh i32) void {
+    const b = bits[i]
+    const shown = alive(face, r.Clock, b)
+    const swing = ripple(w, b.Home)
+    var home = math.Add(b.Home, shown.Move)
+    home.Z += 0.42 * swing
+    var frame = web.Join(m, web.Moved(home))
+    if swing > 0.02 { frame = web.Join(frame, web.Turned(swing * 0.5 * (w.Y - b.Home.Y), swing * 0.5 * (b.Home.X - w.X), 0.0)) }
+    var grown = v(1.0, 1.0, 1.0)
+    if b.State == 2 || b.State == 3 {
+        var share = 0.0
+        if b.State == 3 {
+            // Home with a little swing past it.
+            const t = math.Least(1.0, b.Age / homeLong()) - 1.0
+            share = 1.0 + 2.2 * t * t * t + 1.2 * t * t
+        }
+        const rest = 1.0 - share
+        var at = math.Between(b.At, frame.T, share)
+        if b.State == 3 { at.Y += 0.5 * math.Sine(3.14159265 * math.Clamp(share, 0.0, 1.0)) }
+        const turned = web.Turned(b.Turn.X * rest, b.Turn.Y * rest, b.Turn.Z * rest)
+        const flat_ = web.Rigid { A = m.A B = m.B C = m.C T = v(0.0, 0.0, 0.0) }
+        frame = web.Join(flat_, turned)
+        // Drops hang straight down, however the card stands.
+        if b.Effect == 1 && b.State == 2 { frame = web.Still() }
+        frame.T = at
+        grown = math.Between(b.Grown, v(1.0, 1.0, 1.0), math.Clamp(share, 0.0, 1.0))
+    }
+    const size = v(2.0 * b.Half.X * math.Most(shown.Size.X, 0.02) * grown.X, 2.0 * b.Half.Y * math.Most(shown.Size.Y, 0.02) * grown.Y, 2.0 * b.Half.Z * grown.Z)
+    const full = stretched(frame, size)
+    var tint = b.Tint
+    if b.Role != painted() {
+        // A new look flows over the card from its foot.
+        const share = math.Smooth(0.0, 0.35, r.ThemeAge - 0.22 * b.Home.Y - 0.10 * web.Hash(b.Seed, 61))
+        tint = math.Between(colorOf(old, shown.Role), colorOf(now, shown.Role), share)
+    }
+    var glow = math.Scale(tint, shown.Glow + 1.6 * swing)
+    if b.State == 2 && b.Effect == 0 { glow = math.Add(glow, math.Scale(v(1.0, 0.35, 0.08), 1.4 * math.Exponential(-b.Age * 3.4))) }
+    if b.State == 2 && b.Effect == 5 { glow = math.Add(glow, math.Scale(tint, 0.35)) }
+    const wet = b.Effect == 1 && b.State > 1
+    web.Stand(&s, web.Solid {
+        Mesh = mesh Material = -1 Now = full Before = full if b.Fresh else b.Was Tint = tint Glow = glow
+        Rough = 0.22 if wet else (0.45 if b.Flat else 0.6) Coat = 1.0 if wet else 0.35 Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0
+    })
+    bits[i].Was = full
+    bits[i].Fresh = false
+}

@@ -20,6 +20,8 @@ member ui_space ui/space library
 member ui_web ui/web library
 member blocks demos/blocks
 member blocks_edit demos/blocks/edit
+member carousel demos/carousel
+member carousel_faces demos/carousel/faces library
 member headless demos/headless
 member holdon demos/holdon
 member holdon_edit demos/holdon/edit

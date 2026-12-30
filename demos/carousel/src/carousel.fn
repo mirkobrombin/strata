@@ -1,0 +1,756 @@
+package strata.carousel
+
+import std.format
+import std.text
+import foundation.ui
+import strata.actors
+import strata.carousel.faces
+import strata.math
+import strata.ui.space
+import strata.web
+
+/// One piece of a card. It knows its place there, and flies on its own while an effect holds it. Pieces of a component keep the
+/// numbers that `space.Parts` gives them, so the same one goes on after the component is drawn again.
+struct Bit {
+    Element i32
+    Shape i32
+    Cell i32
+    Home math.Vec3
+    Half math.Vec3
+    Role i32
+    Tint math.Vec3
+    Act i32 = 0
+    Arg f64 = 0.0
+    Flat bool
+    Seed i32
+    /// 0 rests, 1 waits for its turn, 2 flies and 3 goes home.
+    State i32 = 0
+    Effect i32 = 0
+    Age f64 = 0.0
+    Delay f64 = 0.0
+    Stay f64 = 0.0
+    At math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Speed math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Turn math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Spin math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Grown math.Vec3 = math.Vec3 { X = 1.0 Y = 1.0 Z = 1.0 }
+    Was web.Rigid
+    Fresh bool = true
+}
+
+struct Ripple {
+    Age f64 = 9.0
+    X f64 = 0.0
+    Y f64 = 0.0
+    Strong f64 = 0.0
+}
+
+/// A card: its components, their last frame and all its pieces. The first `Fixed` pieces are no components.
+struct Side {
+    Menu *ui.Session<faces.Face>
+    Frame *ui.Frame
+    Bits *actors.List<Bit>
+    Fixed usize
+    /// Where the components begin, in pixels under the upper end of the card.
+    Top f64 = 0.0
+    /// Time that did not fill a millisecond yet.
+    Rest f64 = 0.0
+}
+
+struct Room {
+    Panel i32
+    Cube i32
+    Ball i32
+    Clock f64 = 0.0
+    /// Where the ring stands and where it goes, in cards.
+    Turn f64 = 0.0
+    Goal f64 = 0.0
+    Held bool = false
+    /// The pointer from -1 to 1, as it is and as the card follows it.
+    X f64 = 0.0
+    Y f64 = 0.0
+    LeanX f64 = 0.0
+    LeanY f64 = 0.0
+    Aspect f64 = 1.0
+    Effect i32 = 0
+    Theme i32 = 0
+    Old i32 = 0
+    ThemeAge f64 = 9.0
+    Ripples [7]Ripple
+    Flash f64 = 0.0
+    FlashAt math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    /// Cards that had no effect for a while show one by themselves until somebody touches.
+    Alone bool = true
+    Idle f64 = 0.0
+}
+
+struct Hall {
+    Room *Room
+    Sides *actors.List<Side>
+    /// What the keyboard reached, for people who do not see it.
+    Words String = ""
+}
+
+extern c fn take(size usize) *void as malloc
+
+fn lasting<T>($value T) *T {
+    // SAFETY: The place is as large as the value, and nobody frees it.
+    unsafe {
+        const at = pointerCast<*T>(take(sizeOf<T>()))
+        moveInto(at, $value)
+        return at
+    }
+}
+
+fn v(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+fn cards() i32 { 7 }
+
+fn ringWide() f64 { 4.5 }
+
+/// Builds the cards. The host keeps what comes back and gives it to every other function.
+extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay) *void as carousel_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Open(&*t)
+        web.Matte(&*t)
+        web.Cards(&*t, &*c)
+        web.Cube(&*c, 0.5, 0.006, web.Paint(1.0, 1.0, 1.0, 1))
+        const panel = web.Bake(&*c)
+        web.Cube(&*c, 0.5, 0.06, web.Paint(1.0, 1.0, 1.0, 1))
+        const cube = web.Bake(&*c)
+        web.Ball(&*c, 0, web.Paint(1.0, 1.0, 1.0, 1), v(0.0, 0.0, 0.0), 0.62, 0.0)
+        web.Sculpt(&*c, v(-0.8, -0.8, -0.8), v(0.8, 0.8, 0.8), 0.16)
+        const ball = web.Bake(&*c)
+        air(&*s)
+        var sides = actors.NewList<Side>()
+        var card = 0
+        while card < cards() {
+            sides.Push(newSide(card))
+            card += 1
+        }
+        const room = Room { Panel = panel Cube = cube Ball = ball Ripples = [Ripple {}; 7] }
+        return pointerCast<*void>(lasting(Hall { Room = lasting($room) Sides = lasting($sides) }))
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as carousel_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+/// Chooses what a touch does: 0 blows up, 1 melts, 2 breaks like glass, 3 waves, 4 blows away and 5 gathers.
+extern c fn Choose(hall *void, effect i32) void as carousel_choose {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const r = (*pointerCast<*Hall>(hall)).Room
+        (*r).Effect = effect
+        (*r).Alone = false
+    }
+}
+
+extern c fn Dress(hall *void, theme i32) void as carousel_dress {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        if theme == (*r).Theme return
+        (*r).Old = (*r).Theme
+        (*r).Theme = theme
+        (*r).ThemeAge = 0.0
+        const sides = (*h).Sides
+        var i usize = 0
+        while i < (*sides).Len() {
+            const menu = (*sides)[i].Menu
+            (*menu).State.Theme = theme
+            (*menu).Refresh()
+            fill(&(*sides)[i])
+            i += 1
+        }
+    }
+}
+
+/// Stops what moves by itself, for people who asked their system for less movement.
+extern c fn Calm(hall *void) void as carousel_calm {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        (*r).Alone = false
+        const sides = (*h).Sides
+        var i usize = 0
+        while i < (*sides).Len() {
+            const menu = (*sides)[i].Menu
+            (*menu).SetMotion(false)
+            i += 1
+        }
+    }
+}
+
+/// Turns the ring by some cards. While a finger holds it, the ring stays where the finger leaves it.
+extern c fn Turn(hall *void, by f64, held i32) void as carousel_turn {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const side = sideOf(h, front(&*r))
+        (*side.Menu).Leave()
+        discard (*side.Menu).PointerLeave()
+        (*r).Goal += by
+        (*r).Held = held == 1
+        (*r).Alone = false
+        (*r).Idle = 0.0
+        if held == 0 { (*r).Goal = math.Floor((*r).Goal + 0.5) }
+    }
+}
+
+/// The pointer is at a place from -1 to 1, with nothing pressed, or outside of the picture. Returns 1 over a component.
+extern c fn Point(hall *void, x f64, y f64) i32 as carousel_point {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const side = sideOf(h, front(&*r))
+        const inside = math.Magnitude(x) <= 1.0 && math.Magnitude(y) <= 1.0
+        (*r).X = x if inside else 0.0
+        (*r).Y = y if inside else 0.0
+        const spot = hit(&*r, x, y)
+        if spot.Card != front(&*r) {
+            discard (*side.Menu).PointerLeave()
+            return 0
+        }
+        const px = across(spot.At)
+        const py = under(side, spot.At)
+        discard (*side.Menu).PointerMove(*side.Frame, px, py)
+        return 1 if (*side.Frame).At(px, py).IsSome() else 0
+    }
+}
+
+/// Presses at a place from -1 to 1. Returns 0 beside the cards, 1 on a card at the side, 2 on the one in front, 3 on a component of it
+/// and 4 when that follows the pointer.
+extern c fn Down(hall *void, x f64, y f64) i32 as carousel_down {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        (*r).Alone = false
+        (*r).Idle = 0.0
+        const spot = hit(&*r, x, y)
+        if spot.Card < 0 return 0
+        if spot.Card != front(&*r) return 1
+        const side = sideOf(h, spot.Card)
+        const px = across(spot.At)
+        const py = under(side, spot.At)
+        const found = (*side.Frame).At(px, py) else { return 2 }
+        discard found
+        (*side.Menu).PointerDown(*side.Frame, px, py)
+        fill(&(*(*h).Sides)[web.Place(f64.From(spot.Card))])
+        return 4 if (*side.Menu).Holds() else 3
+    }
+}
+
+/// Moves what follows the pointer since `Down` returned 4.
+extern c fn Pull(hall *void, x f64, y f64) void as carousel_pull {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const card = front(&*r)
+        const side = sideOf(h, card)
+        const at = onCard(&*r, card, x, y) else { return }
+        discard (*side.Menu).PointerMove(*side.Frame, across(at), under(side, at))
+        fill(&(*(*h).Sides)[web.Place(f64.From(card))])
+    }
+}
+
+/// Ends what `Down` began. `was` is what that returned, and 0 when the finger went on to turn the ring.
+extern c fn Up(hall *void, x f64, y f64, was i32) void as carousel_up {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const card = front(&*r)
+        const side = sideOf(h, card)
+        if was == 0 {
+            discard (*side.Menu).PointerUp(*side.Frame, -1.0, -1.0)
+            return
+        }
+        const spot = hit(&*r, x, y)
+        const effect = (*r).Effect + 0
+        if was == 1 && spot.Card >= 0 && spot.Card != card {
+            const far = f64.From(((spot.Card - card) % cards() + cards()) % cards())
+            (*r).Goal = math.Floor((*r).Goal + 0.5) + (far if far < 3.5 else far - 7.0)
+        }
+        if was == 2 { strike(&*r, side, card, -1, spot.At, effect) }
+        if was > 2 {
+            const at = onCard(&*r, card, x, y) else { v(0.0, 0.0, 0.0) }
+            const px = across(at)
+            const py = under(side, at)
+            const element = (*side.Frame).At(px, py) else { -1 }
+            const used = (*side.Menu).PointerUp(*side.Frame, px, py)
+            fill(&(*(*h).Sides)[web.Place(f64.From(card))])
+            if used && was == 3 { strike(&*r, side, card, element, at, effect) }
+        }
+    }
+}
+
+/// A key that goes down: 0 is Tab, 1 Tab with Shift, 2 to 5 the arrows to the left, right, up and down, 6 Enter and 7 Space. Returns 1
+/// when the card in front used it.
+extern c fn Key(hall *void, which i32) i32 as carousel_key {
+    const names = ["Tab", "Shift+Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " "]
+    if which < 0 || which > 7 return 0
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const card = front(&*r)
+        const side = sideOf(h, card)
+        (*r).Alone = false
+        const effect = (*r).Effect + 0
+        const used = (*side.Menu).KeyDown(*side.Frame, names[web.Place(f64.From(which))])
+        if which == 7 { discard (*side.Menu).KeyUp(" ") }
+        fill(&(*(*h).Sides)[web.Place(f64.From(card))])
+        (*h).Words = ""
+        for one in (*side.Menu).Read(*side.Frame) {
+            if one.Focused {
+                (*h).Words = spoken(one)
+                if used && which > 5 {
+                    const x = (f64.From(one.X + one.Width * 0.5) + edge() - cardWide() * 0.5) * pixel()
+                    const y = 3.4 - (f64.From(one.Y + one.Height * 0.5) + side.Top) * pixel()
+                    strike(&*r, side, card, one.Element, v(x, y, 0.0), effect)
+                }
+            }
+        }
+        return 1 if used else 0
+    }
+}
+
+/// What a screen reader says about the component that the keyboard reached.
+fn spoken(one ui.Reading) String {
+    var words = "" + one.Name
+    if one.High > one.Low { words = words + ", " + format.I32(one.Now) }
+    if one.On { words = words + ", on" }
+    words
+}
+
+/// The letters of these words, one after the other: the letter and how many bytes further the next one is. Zero after the last one.
+extern c fn Spell(hall *void, at i32) i32 as carousel_spell {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const from = u64.From(at) else { return 0 }
+        if from >= text.ByteLen((*h).Words) return 0
+        const code = web.CodeAt((*h).Words, from)
+        return code[0] + code[1] * 2097152
+    }
+}
+
+/// Uses the effect on the whole card in front.
+extern c fn Play(hall *void) void as carousel_play {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        const r = (*h).Room
+        const card = front(&*r)
+        const effect = (*r).Effect + 0
+        (*r).Alone = false
+        strike(&*r, sideOf(h, card), card, -1, v(-0.2, 1.8, 0.0), effect)
+    }
+}
+
+/// 0 is the card in front, 1 how many pieces there are and 2 how many of them are not at home.
+extern c fn Tell(hall *void, which i32) f64 as carousel_tell {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const h = pointerCast<*Hall>(hall)
+        if which == 0 return f64.From(front(&*(*h).Room))
+        var many = 0.0
+        var card = 0
+        while card < cards() {
+            const side = sideOf(h, card)
+            many += web.Count((*side.Bits).Len()) if which == 1 else f64.From(away(side))
+            card += 1
+        }
+        return many
+    }
+}
+
+/// How many pieces of a card are not at home.
+fn away(side Side) i32 {
+    var many = 0
+    var i usize = 0
+    // SAFETY: The pieces of a card live as long as the program.
+    unsafe {
+        while i < (*side.Bits).Len() {
+            if (*side.Bits)[i].State > 0 { many += 1 }
+            i += 1
+        }
+    }
+    many
+}
+
+extern c fn Frame(hall *void, s *web.Scene, t *web.Stage, seconds f64, w i32, h i32) void as carousel_frame {
+    // SAFETY: The host owns the tables for the whole program and gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Hall>(hall)
+        const r = (*g).Room
+        const sides = (*g).Sides
+        (*r).Aspect = f64.From(w) / f64.From(h)
+        step(&*r, &*sides, math.Least(seconds, 0.05))
+        draw(&*r, &*sides, &*s)
+        web.Show(&*t, &*s)
+    }
+}
+
+/// The card that stands in front.
+fn front(&r Room) i32 {
+    const at = math.Whole(math.Floor(r.Turn + 0.5))
+    (at % cards() + cards()) % cards()
+}
+
+/// Where a card stands. Its own ways go right, up and out of its front.
+fn stand(&r Room, card i32) web.Rigid {
+    const angle = math.Wrap((f64.From(card) - r.Turn) * 6.283185307179586 / f64.From(cards()))
+    // Cards beside the front one still look towards the eye. Those behind look away.
+    const share = angle * angle / 9.8696044
+    const faced = angle * (0.40 + 0.60 * share)
+    const near = math.Most(0.0, math.Cosine(angle))
+    const lift = 0.62 + 0.05 * math.Sine(r.Clock * 0.9 + f64.From(card) * 1.7)
+    const lean = web.Turned(-0.16 * r.LeanY * near, 0.30 * r.LeanX * near, 0.0)
+    web.Join(web.Moved(v(ringWide() * math.Sine(angle), lift + 1.7, ringWide() * math.Cosine(angle))), web.Join(web.TurnY(faced), web.Join(lean, web.Moved(v(0.0, -1.7, 0.0)))))
+}
+
+fn eyeAt(&r Room) math.Vec3 {
+    const far = math.Most(5.0, 3.35 / math.Most(r.Aspect, 0.3) + 0.55)
+    v(0.45 * r.LeanX, 2.25 + 0.3 * r.LeanY, ringWide() + math.Least(far, 9.0))
+}
+
+fn wayOf(&r Room) math.Axes { math.LookAlong(math.Subtract(v(0.0, 2.08, ringWide()), eyeAt(&r))) }
+
+fn lens() f64 { 2.05 }
+
+/// Where the way from the eye through a place of the picture meets a card.
+struct Spot {
+    Card i32 = -1
+    At math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+    Far f64 = 99.0
+}
+
+fn onCard(&r Room, card i32, x f64, y f64) Option<math.Vec3> {
+    const frame = wayOf(&r)
+    const eye = eyeAt(&r)
+    const way = math.Unit(math.Add(frame.Ahead, math.Add(math.Scale(frame.Side, x * r.Aspect / lens()), math.Scale(frame.Up, y / lens()))))
+    const m = stand(&r, card)
+    const slope = math.Dot(way, m.C)
+    if slope > -0.05 { return .None }
+    const face = math.Add(m.T, math.Scale(m.C, 0.12))
+    const far = math.Dot(math.Subtract(face, eye), m.C) / slope
+    if far <= 0.0 { return .None }
+    const there = math.Subtract(math.Add(eye, math.Scale(way, far)), m.T)
+    .Some(v(math.Dot(there, m.A), math.Dot(there, m.B), far))
+}
+
+/// The nearest card at a place of the picture.
+fn hit(&r Room, x f64, y f64) Spot {
+    var best = Spot {}
+    var card = 0
+    while card < cards() {
+        match onCard(&r, card, x, y) {
+            None: {}
+            Some(at): {
+                if at.Z < best.Far && math.Magnitude(at.X) < 1.25 && at.Y > -0.05 && at.Y < 3.45 { best = Spot { Card = card At = v(at.X, at.Y, 0.0) Far = at.Z } }
+            }
+        }
+        card += 1
+    }
+    best
+}
+
+/// A place on a card in the pixels of its components.
+fn across(at math.Vec3) f32 { web.Narrow(at.X / pixel() + cardWide() * 0.5 - edge()) }
+
+fn under(side Side, at math.Vec3) f32 { web.Narrow((3.4 - at.Y) / pixel() - side.Top) }
+
+fn sideOf(hall *Hall, card i32) Side {
+    // SAFETY: The hall and its cards live as long as the program.
+    unsafe { return (*(*hall).Sides)[web.Place(f64.From(card))] }
+}
+
+fn newSide(card i32) Side {
+    var menu = ui.NewSession<faces.Face>(faces.Face { Card = card }, false, faces.Draw)
+    menu.SetWayOut(true)
+    var bits = actors.NewList<Bit>()
+    furnish(&bits, card)
+    const fixed = bits.Len()
+    const frame = space.Arrange<faces.Face>(menu, web.Narrow(cardWide() - 2.0 * edge()), 283.0)
+    var side = Side { Menu = lasting($menu) Frame = lasting($frame) Bits = lasting($bits) Fixed = fixed }
+    fill(&side)
+    side
+}
+
+/// Arranges the components of a card and gives each piece its new place. A piece that is on its way goes on from there.
+fn fill(&side Side) void {
+    // SAFETY: The parts of a card live as long as the program, and nothing else uses them here.
+    unsafe {
+        const frame = space.Arrange<faces.Face>(*side.Menu, web.Narrow(cardWide() - 2.0 * edge()), 283.0)
+        side.Top = cardHigh() - edge() - f64.From(frame.Content)
+        const parts = space.Parts(frame)
+        const card = (*side.Menu).State.Card
+        const bits = side.Bits
+        var next = actors.NewList<Bit>()
+        var i usize = 0
+        while i < side.Fixed {
+            next.Push((*bits)[i])
+            i += 1
+        }
+        const many = (*bits).Len()
+        var from = side.Fixed
+        for part in parts {
+            if part.HalfX > 0.0 {
+                const still = web.Still()
+                var bit = Bit {
+                    Element = part.Element Shape = part.Shape Cell = part.Cell Home = v(0.0, 0.0, 0.0) Half = v(0.0, 0.0, 0.0) Role = painted() Tint = v(0.0, 0.0, 0.0) Flat = false
+                    Seed = ((part.Element * 131 + part.Shape) * 37 + part.Cell + card * 1000) * 7 + 5 Was = still
+                }
+                // The pieces come in nearly the same order as before.
+                var looked usize = 0
+                while looked < many - side.Fixed {
+                    if from >= many { from = side.Fixed }
+                    const old = (*bits)[from]
+                    from += 1
+                    looked += 1
+                    if old.Element == part.Element && old.Shape == part.Shape && old.Cell == part.Cell {
+                        bit = old
+                        looked = many
+                    }
+                }
+                bit.Home = placeOf(part, side.Top)
+                bit.Home.X += edge() * pixel()
+                bit.Half = halfOf(part)
+                bit.Tint = lightOf(part.Color)
+                next.Push(bit)
+            }
+        }
+        *side.Bits = next
+        *side.Frame = frame
+    }
+}
+
+/// Starts an effect on a whole card, or on one component when `element` is not below zero.
+fn strike(&r Room, side Side, card i32, element i32, spot math.Vec3, effect i32) void {
+    const which = web.Place(f64.From(card))
+    r.Ripples[which] = Ripple { Age = 0.0 X = spot.X Y = spot.Y Strong = 1.0 if effect == 3 else 0.35 }
+    if effect == 3 return
+    const m = stand(&r, card)
+    if effect == 0 {
+        r.Flash = 1.0
+        r.FlashAt = web.Apply(m, v(spot.X, spot.Y, 0.7))
+    }
+    // SAFETY: The pieces of a card live as long as the program.
+    unsafe {
+        const bits = side.Bits
+        var i usize = 0
+        while i < (*bits).Len() {
+            const b = (*bits)[i]
+            if b.State == 0 && (element < 0 || b.Element == element) {
+                const h = web.Hash(b.Seed, 3 + effect)
+                const j = web.Hash(b.Seed, 11 + effect)
+                const k = web.Hash(b.Seed, 23 + effect)
+                const gap = math.Subtract(b.Home, spot)
+                const far = math.Root(gap.X * gap.X + gap.Y * gap.Y)
+                var delay = 0.0
+                var stay = 2.0
+                var speed = v(0.0, 0.0, 0.0)
+                var spin = v(0.0, 0.0, 0.0)
+                if effect == 0 {
+                    const strong = (4.4 if element < 0 else 2.6) / (0.55 + far)
+                    delay = far * 0.045
+                    speed = v(gap.X * strong * (0.5 + h) + 1.2 * (j - 0.5), gap.Y * strong * (0.5 + j) + 1.6 + 1.4 * k, (0.8 + 2.4 * h) * strong * 0.42)
+                    spin = v(14.0 * (h - 0.5), 14.0 * (j - 0.5), 14.0 * (k - 0.5))
+                    stay = 2.3 + 0.5 * h
+                }
+                if effect == 1 {
+                    delay = far * 0.30 + 0.35 * h
+                    speed = v(0.10 * (h - 0.5), 0.0, 0.10 + 0.16 * j)
+                    stay = 4.4 - delay * 0.5
+                }
+                if effect == 2 {
+                    delay = far * 0.10
+                    speed = v(gap.X * 0.55 + 0.35 * (h - 0.5), gap.Y * 0.45 + 0.35 * (j - 0.5), 0.35 + 1.3 * k)
+                    spin = v(2.6 * (h - 0.5), 2.6 * (j - 0.5), 2.6 * (k - 0.5))
+                    stay = 2.7
+                }
+                if effect == 4 {
+                    delay = (1.2 + b.Home.X) * 0.42 + 0.30 * h
+                    speed = v(0.3, 0.2 * j, 0.3 * k)
+                    spin = v(5.0 * (h - 0.3), 6.0 * (j - 0.3), 5.0 * (k - 0.5))
+                    stay = 3.0
+                }
+                if effect == 5 {
+                    delay = 0.25 * h
+                    stay = 3.6
+                }
+                (*bits)[i].State = 1
+                (*bits)[i].Effect = effect
+                (*bits)[i].Age = 0.0
+                (*bits)[i].Delay = delay
+                (*bits)[i].Stay = stay
+                (*bits)[i].Speed = web.Aim(m, speed)
+                (*bits)[i].Spin = spin
+                (*bits)[i].Turn = v(0.0, 0.0, 0.0)
+            }
+            i += 1
+        }
+    }
+}
+
+fn homeLong() f64 { 1.15 }
+
+fn step(&r Room, &sides actors.List<Side>, dt f64) void {
+    r.Clock += dt
+    r.ThemeAge += dt
+    r.Idle += dt
+    r.Flash *= 1.0 - math.Ease(5.0, dt)
+    r.Turn += (r.Goal - r.Turn) * math.Ease(16.0 if r.Held else 5.5, dt)
+    r.LeanX += (r.X - r.LeanX) * math.Ease(5.0, dt)
+    r.LeanY += (r.Y - r.LeanY) * math.Ease(5.0, dt)
+    // Until somebody touches, the cards show what they can do.
+    if r.Alone && r.Idle > 5.4 {
+        r.Idle = 0.0
+        const turn = math.Whole(r.Clock / 5.4)
+        const card = front(&r)
+        const effects = [1, 0, 5, 2, 4, 3]
+        const at = web.Place(f64.From(turn % 6))
+        strike(&r, sides[web.Place(f64.From(card))], card, -1, v(-0.5 + web.Hash(turn, 5), 1.0 + 1.8 * web.Hash(turn, 6), 0.0), effects[at])
+    }
+    if r.Alone && r.Idle > 4.9 && math.Magnitude(r.Goal - r.Turn) < 0.01 && away(sides[web.Place(f64.From(front(&r)))]) == 0 && math.Floor(r.Clock / 10.8) != math.Floor((r.Clock - dt) / 10.8) { r.Goal += 1.0 }
+    var k usize = 0
+    while k < 7 {
+        r.Ripples[k].Age += dt
+        k += 1
+    }
+    const middle_ = middles(&r)
+    k = 0
+    while k < sides.Len() {
+        live(&sides[k], r.Clock, dt)
+        const bits = sides[k].Bits
+        // SAFETY: The pieces of a card live as long as the program.
+        unsafe { move(&r, &*bits, middle_[k], dt) }
+        k += 1
+    }
+}
+
+/// Lets the time of a card pass, and gives its pieces new places when that changes something.
+fn live(&side Side, clock f64, dt f64) void {
+    // SAFETY: The components of a card live as long as the program.
+    unsafe {
+        const menu = side.Menu
+        side.Rest += dt * 1000.0
+        const whole = math.Floor(side.Rest)
+        side.Rest -= whole
+        var stale = (*menu).Pause() >= 0 && (*menu).Advance(math.Whole(whole))
+        // The song goes on by one hundredth in less than a second.
+        const face = (*menu).State
+        if face.Card == 0 && face.Playing && math.Floor(clock / 0.8) != math.Floor((clock - dt) / 0.8) {
+            (*menu).State.Song = (face.Song + 1) % 101
+            (*menu).Refresh()
+            stale = true
+        }
+        if stale { fill(&side) }
+    }
+}
+
+/// Moves the pieces of a card that an effect holds.
+fn move(&r Room, &bits actors.List<Bit>, m web.Rigid, dt f64) void {
+    var i usize = 0
+    while i < bits.Len() {
+        if bits[i].State > 0 {
+            bits[i].Age += dt
+            const b = bits[i]
+            if b.State == 1 && b.Age >= b.Delay {
+                bits[i].State = 2
+                bits[i].Age = 0.0
+                bits[i].At = web.Apply(m, b.Home)
+            }
+            if b.State == 2 { fly(&r, &bits, i, m, dt) }
+            if b.State == 3 && b.Age > homeLong() {
+                bits[i].State = 0
+                bits[i].Grown = v(1.0, 1.0, 1.0)
+            }
+        }
+        i += 1
+    }
+}
+
+fn middles(&r Room) [7]web.Rigid { [stand(&r, 0), stand(&r, 1), stand(&r, 2), stand(&r, 3), stand(&r, 4), stand(&r, 5), stand(&r, 6)] }
+
+/// Moves one piece that is not at home.
+fn fly(&r Room, &bits actors.List<Bit>, i usize, m web.Rigid, dt f64) void {
+    const b = bits[i]
+    var at = b.At
+    var speed = b.Speed
+    var spin = b.Spin
+    var grown = b.Grown
+    const small = math.Most(b.Half.Y, 0.03)
+    if b.Effect == 0 {
+        speed.Y -= 7.5 * dt
+        at = math.Add(at, math.Scale(speed, dt))
+        if at.Y < 0.06 && speed.Y < 0.0 {
+            at.Y = 0.06
+            speed = v(speed.X * 0.55, -speed.Y * 0.36, speed.Z * 0.55)
+            spin = math.Scale(spin, 0.5)
+        }
+    }
+    if b.Effect == 1 {
+        // Thick drops: slow at first, then they pull long, then they lie on the water.
+        const soft = math.Ease(3.0, dt)
+        if at.Y > 0.07 {
+            speed.Y -= (0.5 + 2.6 * b.Age) * dt
+            const sway = 0.10 * math.Sine(b.Home.X * 9.0 + b.Age * 2.0)
+            speed.X += sway * dt
+            at = math.Add(at, math.Scale(speed, dt))
+            const long = math.Clamp(1.0 - speed.Y * 0.55, 1.0, 3.0)
+            grown = v(web.Mix(grown.X, 0.85, soft), web.Mix(grown.Y, long, soft), web.Mix(grown.Z, 1.5, soft))
+            if at.Y <= 0.07 {
+                at.Y = 0.07
+                const out = 0.5 + 0.9 * web.Hash(b.Seed, 41)
+                const turn = 6.2831853 * web.Hash(b.Seed, 42)
+                speed = v(out * math.Sine(turn), 0.0, out * math.Cosine(turn) + 0.3)
+            }
+        } else {
+            speed = math.Scale(speed, 1.0 - math.Ease(1.7, dt))
+            at = math.Add(at, math.Scale(speed, dt))
+            at.Y = 0.05 + 0.015 * math.Sine(r.Clock * 2.0 + at.X * 3.0)
+            grown = v(web.Mix(grown.X, 1.7, soft), web.Mix(grown.Y, 0.35, soft), web.Mix(grown.Z, 2.6, soft))
+        }
+    }
+    if b.Effect == 2 {
+        speed = math.Scale(speed, 1.0 - math.Ease(1.3, dt))
+        at = math.Add(at, math.Scale(speed, dt))
+    }
+    if b.Effect == 4 {
+        const wave = 1.6 * math.Sine(at.Y * 2.2 + r.Clock * 2.4)
+        const curl = web.Aim(m, v(3.4, 1.2 * math.Sine(at.X * 1.6 + r.Clock * 2.0) + 0.5, wave))
+        speed = math.Add(speed, math.Scale(math.Subtract(curl, speed), math.Ease(1.3, dt)))
+        at = math.Add(at, math.Scale(speed, dt))
+    }
+    if b.Effect == 5 {
+        const row = web.Hash(b.Seed, 51) * 2.0 - 1.0
+        const wide = math.Root(1.0 - row * row)
+        const round = 6.2831853 * web.Hash(b.Seed, 52) + r.Clock * (1.3 + 0.5 * row)
+        const size = 1.05 + 0.09 * math.Sine(r.Clock * 3.0 + row * 7.0)
+        const goal = web.Apply(m, v(size * wide * math.Sine(round), 1.75 + size * row, 0.75 + size * wide * math.Cosine(round)))
+        at = math.Between(at, goal, math.Ease(3.2, dt))
+        spin = v(1.0, 2.0, 0.0)
+    }
+    if at.Y < small * 0.3 { at.Y = small * 0.3 }
+    bits[i].At = at
+    bits[i].Speed = speed
+    bits[i].Spin = spin
+    bits[i].Grown = grown
+    bits[i].Turn = math.Add(b.Turn, math.Scale(spin, dt))
+    if b.Age > b.Stay + 0.16 * b.Home.Y {
+        bits[i].State = 3
+        bits[i].Age = 0.0
+    }
+}
