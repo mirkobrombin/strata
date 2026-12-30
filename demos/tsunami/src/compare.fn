@@ -38,7 +38,7 @@ fn sinceStart(count usize) i64 {
     result
 }
 
-/// Finds the first wave after the minute `start`. It is empty when half of the minutes have no level.
+/// Finds the first wave after the minute `start`. It is empty when half of the minutes have no level, or when none is above zero.
 fn FirstWave(series [f64], start i64, last i64) Option<Wave> {
     const end = start + 90 if start + 90 < last else last
     var top = -1.0e300
@@ -51,7 +51,7 @@ fn FirstWave(series [f64], start i64, last i64) Option<Wave> {
         if level > top { top = level }
         count += 1
     }
-    if count < 45 return .None
+    if count < 45 || top <= 0.0 return .None
     var crest = end
     var height = nan
     for minute in start..end {

@@ -25,4 +25,7 @@ test "a late and lower wave is measured as that" {
 
 test "a series without a wave has no comparison" {
     expect(match Compare(science.Zeros(400), wave(100.0, 1.0)) { Some(_): false None: true })
+    var low = science.Zeros(400)
+    for minute in 0..400 { low[minute] = -0.01 }
+    expect(match Compare(wave(100.0, 1.0), low) { Some(_): false None: true })
 }

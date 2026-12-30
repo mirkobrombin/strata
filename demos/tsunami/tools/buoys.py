@@ -20,7 +20,7 @@ for i,w in enumerate(words[:-4]):
         if 1000<d<9000 and abs(la)<=90 and abs(lo)<=180 and w not in place: place[w]=(d,la,lo)
 place['55023']=(4595.0,-14.8,153.58)  # the page has the longitude 53.58, in Madagascar. The data buoy center has the station at 153.5 east
 table={}; stations=[]
-for f in sorted(glob.glob(folder+'/dart*meter.txt')):
+for f in sorted(f for f in glob.glob(folder+'/*') if re.match(r'(?i)dart\d{5}',os.path.basename(f))):
     name=os.path.basename(f)[4:9]; bins={}; before=[]; text=open(f,errors='replace').read()
     if text.startswith('<'): print(name,'has no file at NOAA'); continue
     for l in text.splitlines():

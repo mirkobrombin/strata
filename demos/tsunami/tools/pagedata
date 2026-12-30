@@ -4,7 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 data=$(realpath -m "$1")/data inputs=$(realpath "$2")
-commit=$(git -C "$here" log -1 --format=%H -- src run/src)
+commit=$(git -C "$here" log -1 --format=%H --grep='^Freeze the tsunami model')  # the program that computed what the page shows first
 rm -rf "$data"; mkdir -p "$data/2010"
 python3 -I "$here/tools/pack.py" "$data" "$inputs/pacific5.i16:2280:pacific5" "$inputs/japan1.i16:1020:near" "globe:$inputs/etopo5.i16"
 python3 -I "$here/tools/pack.py" "$data/2010" "$inputs/chile1.i16:660:near"
