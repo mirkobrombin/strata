@@ -1,14 +1,14 @@
 package tsunami.run
 
 import std.array
-import std.fs
 import std.text
 import std.time
 import strata.science
+import strata.science.files
 import strata.tsunami
 
 fn words(path String) String {
-    const out = fs.ReadTextSync(path, 4000000) else { panic(f"cannot read ${path}") }
+    const out = files.LoadText(path, 4000000) else { panic(f"cannot read ${path}") }
     out
 }
 
@@ -18,17 +18,12 @@ fn read(lines String) science.Table {
 }
 
 fn bytes(path String) science.Bytes {
-    const found = fs.ReadArraySync(path, 40000000) else { panic(f"cannot read ${path}") }
-    var out = science.NewBytes()
-    for byte in found { out.Push(byte) }
+    const out = files.Load(path, 40000000) else { panic(f"cannot read ${path}") }
     out
 }
 
 fn save(path String, words String) void {
-    match fs.WriteTextAtomic(path, words, 64000000) {
-        Ok: {}
-        Err(_): print(f"cannot write ${path}")
-    }
+    if !files.SaveText(path, words) { print(f"cannot write ${path}") }
 }
 
 fn number(digits String) usize {
@@ -51,16 +46,16 @@ fn main(args [String]) i32 {
         print("use: run HEIGHTS NEAR DATA MINUTES HOURS ADDITIONS OUTPUT [PARTS]")
         return 2
     }
-    const files = tsunami.Files {
+    const input = tsunami.Files {
         Heights = bytes(args[0])
         Near = bytes(args[1])
         Fault = words(f"${args[2]}/fault.csv")
         Stations = words(f"${args[2]}/stations.csv")
     }
-    const stations = read(files.Stations)
-    const rupture = tsunami.NewRupture(read(files.Fault)) else { panic("the rupture has no such columns") }
+    const stations = read(input.Stations)
+    const rupture = tsunami.NewRupture(read(input.Fault)) else { panic("the rupture has no such columns") }
     const minutes = number(args[4]) * 60
-    const plan = tsunami.NewPlan(rupture, number(args[3]), files.Heights, files.Near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
+    const plan = tsunami.NewPlan(rupture, number(args[3]), input.Heights, input.Near, text.Contains(args[5], "near"), text.Contains(args[5], "flood"))
     const region = plan.Ocean
     const step = plan.Step
     print(f"${region.Columns} by ${region.Rows} cells, ${science.ShortestText(step)} s a step")
@@ -73,7 +68,7 @@ fn main(args [String]) i32 {
     for i in 0..parts {
         const first = number(science.FixedText(shares[i], 0))
         const end = number(science.FixedText(shares[i + 1], 0))
-        const basin = tsunami.NewBasin(plan, rupture, files.Heights, files.Near, first, end - first)
+        const basin = tsunami.NewBasin(plan, rupture, input.Heights, input.Near, first, end - first)
         basins.Push($basin)
     }
     print(f"${parts} parts, ${science.FixedText(seconds(clock), 1)} s for the ground")
@@ -86,6 +81,10 @@ fn main(args [String]) i32 {
         turns += 1
     }
     const edge = science.Zeros(basins[0].Packed())
+    var field = science.Zeros(region.Columns * region.Rows)
+    const cell = number(args[3])
+    var pictures = tsunami.NewPictures(region, 20 / cell if cell < 20 else one)
+    var maps = tsunami.NewPictures(region, 10 / cell if cell < 10 else one)
     for minute in 0..minutes {
         for turn in 0..turns {
             for i in 1..parts {
@@ -95,6 +94,11 @@ fn main(args [String]) i32 {
                 basins[i - 1].Take(true, edge.Items)
             }
             for i in 0..parts { basins[i].Advance() }
+        }
+        for i in 0..parts { basins[i].Watch(science.Real(minute + 1)) }
+        if minute % 4 == 3 {
+            for i in 0..parts { basins[i].Fill(&field) }
+            pictures.Add(field)
         }
         for row in 0..stations.Rows {
             const latitude = stations.At(1, row)
@@ -106,7 +110,17 @@ fn main(args [String]) i32 {
     }
     const took = seconds(clock)
     print(f"${science.FixedText(took, 1)} s for ${turns * minutes} steps, ${science.FixedText(science.Real(region.Columns * region.Rows * minutes * turns) / took / 1000000.0, 0)} million cells a second")
-    const record = tsunami.Report(files, plan, table)
+    // For the page: the levels every 4 minutes in cells of 20 arc-minutes, then the highest level and the arrival in cells of 10.
+    for kind in 0..2 {
+        for i in 0..parts {
+            const start = basins[i].First * region.Columns
+            for at in 0..basins[i].Outer.Rows * region.Columns { field[start + at] = basins[i].Highest[at] if kind == 0 else basins[i].Arrival[at] }
+        }
+        if kind == 0 { maps.Add(field) } else { maps.AddMinutes(field) }
+    }
+    for value in maps.Bytes { pictures.Bytes.Push(value) }
+    if !files.Save(f"${args[6]}.pictures", pictures.Bytes) { print("cannot write the pictures") }
+    const record = tsunami.Report(input, plan, table)
     print(record.Text())
     save(f"${args[6]}.record", record.Text())
     save(args[6], table.Text())

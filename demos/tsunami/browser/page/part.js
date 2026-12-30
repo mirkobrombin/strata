@@ -1,9 +1,12 @@
 // One part of the ocean in a worker. Neighbours send each other the rows at their common side before every step.
 // The first message has the program, the files, the settings and the ports to the neighbours.
-let stopped = false
-self.onmessage = event => { if (event.data.stop) stopped = true; else run(event.data).catch(error => postMessage({ error: String(error) })) }
+// `end` is the last minute. A part that is told to stop sets it a little later than its own minute, and the neighbours learn it with the rows, so
+// that all parts end together.
+let end = Infinity, now = 0, margin = 2
+self.onmessage = event => { if (event.data.stop) end = Math.min(end, now + margin); else run(event.data).catch(error => postMessage({ error: String(error) })) }
 
 async function run(work) {
+  end = work.length; margin = work.parts + 1
   const { exports: c } = await WebAssembly.instantiate(work.program, { env: new Proxy({}, { get: (_, name) => () => { throw new Error(`the program stopped at ${name}`) } }) })
   const lend = bytes => { const at = c.room(bytes.length + 1); new Uint8Array(c.memory.buffer).set(bytes, at); new Uint8Array(c.memory.buffer)[at + bytes.length] = 0; return at }
   const files = [work.heights, work.near, work.fault].map(lend)
@@ -15,7 +18,7 @@ async function run(work) {
   const sides = [1, 0].filter(north => work.ports[north]).map(north => {
     const side = { north, port: work.ports[north], came: [], spare: [], wake: null }
     // A block goes back and forth: full of numbers to the neighbour and empty to its owner.
-    side.port.onmessage = ({ data }) => { if (data.back) side.spare.push(data.back); else { side.came.push(data.rows); side.wake?.() } }
+    side.port.onmessage = ({ data }) => { if (data.back) side.spare.push(data.back); else { end = Math.min(end, data.end); side.came.push(data.rows); side.wake?.() } }
     return side
   })
   const view = which => {
@@ -25,13 +28,14 @@ async function run(work) {
   const breath = new MessageChannel()
   const breathe = () => new Promise(done => { breath.port1.onmessage = done; breath.port2.postMessage(0) })
   postMessage({ ready: { step, first, rows, columns, inner: [c.tell(at, 5), c.tell(at, 6)], turns: c.tell(at, 7) } })
-  for (let minute = 1; minute <= work.length && !stopped; minute++) {
+  for (let minute = 1; minute <= end; minute++) {
+    now = minute
     for (let turn = 0; turn < turns; turn++) {
       for (const side of sides) {
         c.give(at, side.north)
         const rowsOut = side.spare.pop() ?? new Float64Array(size)
         rowsOut.set(new Float64Array(c.memory.buffer, c.edge(at), size))
-        side.port.postMessage({ rows: rowsOut }, [rowsOut.buffer])
+        side.port.postMessage({ rows: rowsOut, end }, [rowsOut.buffer])
       }
       for (const side of sides) {
         while (!side.came.length) await new Promise(done => { side.wake = done })

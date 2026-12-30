@@ -1,0 +1,89 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// What a byte of a picture holds for land.
+const Land u8 = 128
+
+/// A level as one signed byte: 127 times the root of its share of 4 metres. The smallest step is a quarter of a millimetre.
+fn Short(level f64) u8 {
+    if level != level { return Land }
+    var size = math.Sqrt((-level if level < 0.0 else level) / 4.0) * 127.0
+    if size > 127.0 { size = 127.0 }
+    const whole = placeOf(size)
+    if level < 0.0 && whole > 0 { return shortByte(256 - whole) }
+    shortByte(whole)
+}
+
+/// Pictures of a calculation in cells `Share` times as wide as those of the ocean.
+struct Pictures {
+    Share usize
+    Columns usize
+    Rows usize
+    Bytes science.Bytes
+}
+
+fn NewPictures(ocean Region, share usize) Pictures {
+    Pictures { Share = share Columns = ocean.Columns / share Rows = ocean.Rows / share Bytes = science.NewBytes() }
+}
+
+methods Pictures {
+    /// Adds a picture of a field that has one number for each cell of the ocean. Land has no number, and a wide cell is sea when half of it is.
+    fn Add(&self, field science.Numbers) void {
+        const wide = self.Columns * self.Share
+        for row in 0..self.Rows {
+            for column in 0..self.Columns {
+                var sum = 0.0
+                var count usize = 0
+                for y in 0..self.Share {
+                    for x in 0..self.Share {
+                        const level = field[(row * self.Share + y) * wide + column * self.Share + x]
+                        if level == level {
+                            sum += level
+                            count += 1
+                        }
+                    }
+                }
+                const some = count * 2 >= self.Share * self.Share
+                self.Bytes.Push(Short(sum / science.Real(count)) if some else Land)
+            }
+        }
+    }
+
+    /// Adds the earliest minute in each cell as two bytes, the low one first. 65535 stands for no arrival.
+    fn AddMinutes(&self, field science.Numbers) void {
+        const wide = self.Columns * self.Share
+        for row in 0..self.Rows {
+            for column in 0..self.Columns {
+                var least usize = 65535
+                for y in 0..self.Share {
+                    for x in 0..self.Share {
+                        const minute = field[(row * self.Share + y) * wide + column * self.Share + x]
+                        if minute == minute && placeOf(minute) < least { least = placeOf(minute) }
+                    }
+                }
+                self.Bytes.Push(shortByte(least % 256))
+                self.Bytes.Push(shortByte(least / 256))
+            }
+        }
+    }
+}
+
+methods Basin {
+    /// Puts the level of each cell of this part into a field of the whole ocean, and nothing on land.
+    fn Fill(self, &field science.Numbers) void {
+        for row in 0..self.Outer.Rows {
+            const first = self.Outer.At(0, row)
+            const start = (self.First + row) * self.Outer.Columns
+            for column in 0..self.Outer.Columns {
+                field[start + column] = self.Outer.Level[first + column] if self.Outer.Floor[first + column] < 0.0 else nan
+            }
+        }
+    }
+}
+
+fn shortByte(value usize) u8 {
+    const result = u8.From(value) else { return Land }
+    result
+}

@@ -32,6 +32,8 @@ browser, and the desktop version has one for driving games.
 | `strata.runtime` | `runtime` | Vehicle and terrain simulation, collisions, physics, scenes and animation |
 | `strata.gpu` | `gpu` | Vulkan 1.3, window, keyboard, controllers and sound output |
 | `strata.math` | `math` | Vectors, angles, matrices and views |
+| `strata.science` | `science` | Calculations with 64-bit numbers: units, exact sums, tables, charts, NetCDF files and records that another computer can check |
+| `strata.science.files` | `science/files` | Reading and writing whole files |
 | `strata.catalog` | `catalog` | Records of asset files, each named after its content |
 
 ## Use
@@ -232,6 +234,14 @@ function frame(now) {
   fine.tick(now - last)
 }
 ```
+
+## Science
+
+`strata.science` is for calculations whose results other people check. A program gives units to its numbers, reads tables, draws charts and
+writes a record with the SHA-256 of its inputs and results. The [guide](science/guide) has one page for each task.
+
+[demos/tsunami](demos/tsunami) computes the tsunami of 11 March 2011 over the Pacific, on the desktop and in a browser, and compares it with
+the buoys of NOAA. [demos/globe](demos/globe) draws a globe with numbers over it.
 
 ## Strata Studio
 

@@ -9,7 +9,7 @@ export async function heights(name, wide) {
   return out
 }
 
-async function unpacked(path) {
+export async function unpacked(path) {
   const answer = await fetch(path)
   if (!answer.ok) throw new Error(`${path}: ${answer.status}`)
   // Some servers unpack the file on the way.

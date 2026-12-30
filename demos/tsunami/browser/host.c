@@ -31,8 +31,8 @@ EXPORT("correct") int correct(double *levels, size_t count, double latitude, dou
 EXPORT("measure") int measure(const double *computed, const double *record, size_t count, double *out) { return tsunami_measure(computed, record, count, out); }
 /* Texts and files that the page copies and gives back with free. */
 EXPORT("print") uint8_t *print(const double *numbers, size_t count) { return tsunami_print(numbers, count); }
-EXPORT("draw") uint8_t *draw(const uint8_t *title, const double *record, const double *computed, const double *second, size_t count, double from, double to, double wide, double high, int dark) {
-    return tsunami_draw(title, record, computed, second, count, from, to, wide, high, dark);
+EXPORT("draw") uint8_t *draw(const uint8_t *title, const uint8_t *name, const uint8_t *second_name, const double *record, const double *computed, const double *second, size_t count, double from, double to, double wide, double high, int dark) {
+    return tsunami_draw(title, name, second_name, record, computed, second, count, from, to, wide, high, dark);
 }
 EXPORT("record") uint8_t *record(const uint8_t *heights, size_t heightsSize, const uint8_t *near, size_t nearSize, const uint8_t *fault, const uint8_t *stations, int minutes, int floods, int nested, const double *levels, size_t count) {
     return tsunami_record(heights, heightsSize, near, nearSize, fault, stations, minutes, floods, nested, levels, count);
