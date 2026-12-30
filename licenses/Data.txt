@@ -17,9 +17,15 @@ Turning of the Earth: delta T, in demos/eclipse
 Rupture of 11 March 2011, in demos/tsunami/data/fault.csv
     U.S. Geological Survey, National Earthquake Information Center, finite fault of the event usp000hvnu, 17 October 2018. Public domain.
 
-Buoys and their records, in demos/tsunami/data/stations.csv and demos/tsunami/records
+Rupture of 27 February 2010, in demos/tsunami/data/2010/fault.csv
+    U.S. Geological Survey, National Earthquake Information Center, finite fault, product usp000h7rf, 17 October 2018. Public domain.
+    https://earthquake.usgs.gov/earthquakes/eventpage/official20100227063411530_30/finite-fault
+
+Buoys and their records, in demos/tsunami/data/stations.csv, demos/tsunami/data/2010/stations.csv and demos/tsunami/records
     National Oceanic and Atmospheric Administration (2005): Deep-Ocean Assessment and Reporting of Tsunamis (DART).
     NOAA National Centers for Environmental Information. https://doi.org/10.7289/V5F18WNS
+    2010: https://www.ncei.noaa.gov/products/natural-hazards/tsunamis-earthquakes-volcanoes/tsunamis/recent-significant-events/chile-feb-2010-dart-summary
+    Public domain.
 
 Sea floor, downloaded by demos/tsunami/tools/etopo.py
     NOAA National Centers for Environmental Information, 2022: ETOPO 2022 15 Arc-Second Global Relief Model.
@@ -29,8 +35,9 @@ Laboratory waves, in demos/tsunami/known/data
     Benchmark problems of NOAA, Pacific Marine Environmental Laboratory, https://nctr.pmel.noaa.gov/benchmark/
     Conical island: M. J. Briggs and others, 1995.
 
-Phase speeds, in demos/tsunami/data/speed4km.csv
-    O. Sandanbata, S. Watada, T.-C. Ho and K. Satake, Geophysical Journal International 226, 2021, table of the authors.
+Phase speeds, in demos/tsunami/data/speeds.csv
+    Computed by demos/tsunami/tools/modes.py, under the license of this repository. Earth model PREM: A. M. Dziewonski and D. L. Anderson, 1981.
+    Equation of state of sea water: UNESCO, 1980.
 
 Coasts, in web/globe/coast.png
     Natural Earth 5.1.2, 1:50m, https://www.naturalearthdata.com, public domain.
