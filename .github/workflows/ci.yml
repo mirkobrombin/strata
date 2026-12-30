@@ -77,7 +77,9 @@ jobs:
       - name: Compare the results of the pages
         run: |
           for page in apophis eclipse; do
-            tools/calculate "build/$page" | diff - <(tail -n 1 "demos/$page/page/record.txt")
+            tail -n 1 "demos/$page/page/record.txt" > "build/$page.expected"
+            tools/calculate "build/$page" > "build/$page.result"
+            diff "build/$page.expected" "build/$page.result"
           done
       - name: Build the Windows player
         run: |
