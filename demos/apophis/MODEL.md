@@ -52,3 +52,16 @@ had no part in choosing the effects.
 
 `results/tc4-blind.csv` and `results/florence-blind.csv`, one row for each approach below 0.1 au. Place and time are those
 of the calculation alone. The orbit solution of 2012 TC4 has a push of its own, with the same law as that of Apophis.
+
+### Comparison
+
+Fetched after commit 89c0482, with `tools/blind.py`.
+
+| Case | Calculated | Horizons | Difference | Time | Place at the same time |
+| --- | --- | --- | --- | --- | --- |
+| 2012 TC4, 12 October 2017 | 50,151.2612 km | 50,151.2199 km | +41 m | +0.007 s | 74 m |
+| 3122 Florence, 1 September 2017 | 7,066,521.1559 km | 7,066,521.1854 km | -30 m | -0.015 s | 161 m |
+
+The list of close approaches of JPL has other numbers than Horizons, from the same solutions: 50,151.110 km (3 sigma:
+50,151.010 to 50,151.210) and 7,066,521.179 km (7,066,520.449 to 7,066,521.908). For Florence the calculated distance is
+inside that range. For 2012 TC4 it is 51 m above it, and Horizons is 10 m above it.
