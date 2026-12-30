@@ -4,7 +4,7 @@ let stopped = false
 self.onmessage = event => { if (event.data.stop) stopped = true; else run(event.data).catch(error => postMessage({ error: String(error) })) }
 
 async function run(work) {
-  const { exports: c } = await WebAssembly.instantiate(work.program, { env: { fdn_hook_panic: () => {} } })
+  const { exports: c } = await WebAssembly.instantiate(work.program, { env: new Proxy({}, { get: (_, name) => () => { throw new Error(`the program stopped at ${name}`) } }) })
   const lend = bytes => { const at = c.room(bytes.length + 1); new Uint8Array(c.memory.buffer).set(bytes, at); new Uint8Array(c.memory.buffer)[at + bytes.length] = 0; return at }
   const files = [work.heights, work.near, work.fault].map(lend)
   const at = c.open(files[0], work.heights.length, files[1], work.near.length, files[2], work.minutes, work.floods, work.nested, work.which, work.parts)

@@ -1,0 +1,156 @@
+package strata.tsunami.page
+
+import strata.math
+import strata.science
+import strata.tsunami
+import strata.web
+
+/// What the globe shows. The host owns one, and zeros are a good start.
+@layout(c)
+struct View {
+    Ball web.Ball
+    Dark bool
+    /// 0 levels, 1 highest levels, 2 arrivals.
+    What i32
+    /// Rectangles of the rupture: latitude, longitude and metres of slip of each. The host has room for 400.
+    Patches *f64
+    PatchCount usize
+}
+
+fn ink(map View) i32 { 0xf2f2f5 if map.Dark else 0x1b1b1f }
+
+fn paperOf(map View) i32 { 0x101014 if map.Dark else 0xfdfdfc }
+
+fn colorsOf(map View) web.Colors {
+    match map.What {
+        0: web.Colors.BothWays
+        1: web.Colors.Upward
+        _: web.Colors.Times
+    }
+}
+
+fn water(map View) i32 { 0x1b222b if map.Dark else 0xdfe6ee }
+
+/// Gives the globe heights in metres: whole cells of `size` degrees from the south-west corner on.
+extern c fn Heights(paper *web.Paper, heights *const i16, west f64, south f64, size f64, columns i32, rows i32) void as tsunami_page_heights {
+    // SAFETY: The host owns the sheet and as many heights as it says.
+    unsafe { web.Relief(&*paper, heights, web.Net { West = west South = south Wide = size * f64.From(columns) High = size * f64.From(rows) Columns = columns Rows = rows }, 1.0) }
+}
+
+/// Shows numbers over the Pacific, with cells of `size` degrees. They are parts of the last colour: -1 to 1 for levels and 0 to 1 for the others.
+extern c fn Numbers(map *View, paper *web.Paper, values *const f32, size f64, columns i32, rows i32) void as tsunami_page_field {
+    // SAFETY: The host owns both tables and as many numbers as it says.
+    unsafe {
+        const colors = colorsOf(*map)
+        const net = web.Net { West = 100.0 South = -76.0 Wide = size * f64.From(columns) High = size * f64.From(rows) Columns = columns Rows = rows }
+        web.Field(&*paper, values, net, 1.0, colors, !(*map).Dark)
+        web.AtSea(&*paper)
+        // Arrivals have a line for every hour of 26.
+        web.Contours(&*paper, 1.0 / 26.0 if (*map).What == 2 else 0.0)
+    }
+}
+
+/// Shows no numbers.
+extern c fn Nothing(paper *web.Paper) void as tsunami_page_nothing {
+    // SAFETY: The host owns the sheet.
+    unsafe { web.NoField(&*paper) }
+}
+
+/// Reads the rectangles of a rupture from its table.
+extern c fn Rupture(map *View, fault *const u8) bool as tsunami_page_rupture {
+    // SAFETY: The caller gives a text with a zero at the end.
+    unsafe {
+        const table = science.ReadTable(science.CopyText(fault)) else { return false }
+        const rupture = tsunami.NewRupture($table) else { return false }
+        const room usize = 400
+        const count = rupture.Count() if rupture.Count() < room else room
+        for i in 0..count {
+            const patch = rupture.At(i)
+            const at = (*map).Patches + i * 3
+            *at = patch.Latitude
+            *(at + 1) = patch.Longitude
+            *(at + 2) = patch.Slip
+        }
+        (*map).PatchCount = count
+        return true
+    }
+}
+
+/// Draws the globe with a place in its middle. `radius` is in units of the page, and `scale` is how many pixels one has.
+extern c fn Frame(map *View, stage *web.Stage, paper *web.Paper, wide i32, high i32, scale f64, north f64, east f64, radius f64) void as tsunami_page_frame {
+    // SAFETY: The host owns the three tables.
+    unsafe {
+        const w = f64.From(wide) / scale
+        const h = f64.From(high) / scale
+        (*map).Ball = web.Facing(w * 0.5, (h - 58.0) * 0.5, radius, north, east)
+        web.Blank(&*paper, wide, high, scale)
+        draw(*map, &*paper, w, h)
+        web.Print(&*stage, &*paper)
+    }
+}
+
+fn draw(map View, &paper web.Paper, wide f64, high f64) void {
+    const ball = map.Ball
+    const strong = web.Hex(ink(map), 1.0)
+    web.Fill(&paper, 0.0, 0.0, wide, high, 0.0, web.Hex(paperOf(map), 1.0))
+    web.Globe(&paper, ball, math.Vector(0.0, 0.0, 0.0), web.Hex(0x5c5c63 if map.Dark else 0xb4b2ac, 1.0), web.Hex(water(map), 1.0), 0.12)
+    // The rupture: a dot for each rectangle, larger with more slip.
+    for i in 0..map.PatchCount {
+        // SAFETY: The host has room for every rectangle that Rupture counted.
+        unsafe {
+            const at = map.Patches + i * 3
+            const pin = web.Pinned(ball, *at, *(at + 1), 0.0)
+            const size = ball.Radius * 0.0016 * math.Root(*(at + 2) / 30.0)
+            if pin.Deep > 0.0 && size > 0.12 { web.Disc(&paper, pin.X, pin.Y, size, web.Hex(ink(map), 0.75)) }
+        }
+    }
+    legend(map, &paper, wide, high)
+}
+
+fn legend(map View, &paper web.Paper, wide f64, high f64) void {
+    const left = 14.0
+    const long = math.Least(wide - 28.0, 520.0)
+    const top = high - 36.0
+    web.Fill(&paper, 0.0, high - 58.0, wide, 58.0, 0.0, web.Hex(paperOf(map), 1.0))
+    const soft = web.Hex(0xa0a0ab if map.Dark else 0x5c5c66, 1.0)
+    const titles = ["Level over the sea at rest, cm", "Highest level over the sea at rest, cm", "First change of 1 cm, hours after the earthquake"]
+    discard web.Write(&paper, left, top - 7.0, 0, 13.0, titles[web.Place(f64.From(map.What))], soft)
+    web.ColorBar(&paper, left, top, long, 11.0, colorsOf(map), !map.Dark, web.Hex(water(map), 1.0))
+    const levels = [-100.0, -25.0, -5.0, 0.0, 5.0, 25.0, 100.0]
+    const heights = [0.0, 2.0, 10.0, 25.0, 50.0, 100.0, 200.0]
+    const hours = [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 26.0]
+    for i in 0..len(levels) {
+        const value = levels[i] if map.What == 0 else heights[i] if map.What == 1 else hours[i]
+        const share = if map.What == 0 { (rootOf(value / 100.0) + 1.0) * 0.5 } else if map.What == 1 { rootOf(value / 200.0) } else { value / 26.0 }
+        const words = science.FixedText(value, 0)
+        const size = web.Measure(&paper, 0, 12.0, words)
+        var x = left + long * share - size * 0.5
+        if x < left { x = left }
+        if x + size > left + long { x = left + long - size }
+        discard web.Write(&paper, x, top + 25.0, 0, 12.0, words, soft)
+    }
+}
+
+fn rootOf(value f64) f64 { -math.Root(-value) if value < 0.0 else math.Root(value) }
+
+/// Where a place is on the page: x, y, and more than zero on the side of the viewer.
+extern c fn Pin(map *View, north f64, east f64, out *f64) void as tsunami_page_pin {
+    // SAFETY: The caller has room for three numbers.
+    unsafe {
+        const pin = web.Pinned((*map).Ball, north, east, 0.0)
+        *out = pin.X
+        *(out + 1) = pin.Y
+        *(out + 2) = pin.Deep
+    }
+}
+
+/// The place under a point of the page in degrees north and east. Returns false beside the globe.
+extern c fn Under(map *View, x f64, y f64, out *f64) bool as tsunami_page_under {
+    // SAFETY: The caller has room for two numbers.
+    unsafe {
+        const place = web.Under((*map).Ball, x, y) else { return false }
+        *out = place[0]
+        *(out + 1) = place[1]
+        return true
+    }
+}

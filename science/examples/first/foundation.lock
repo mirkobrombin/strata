@@ -2,7 +2,11 @@ format foundation.lock/v1
 root science.example 0.6.0
 target linux
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
-package strata.science 0.6.0 sha256:98dd1b592a3211d1ee8570d8667bce107c2fb9ebd2bd022ddbd7ea6184dfa19e path ../..
+package strata.science 0.6.0 sha256:8a56fb7b5aeafc53f8d28dd91e5bdd2756ea548f8649d16afc7613912e867d1a path ../..
+package strata.science.files 0.6.0 sha256:2c560581c682a702e9e6b4ab6f745194fd87d6104b9b0e408ef9fcb9ab86c44d path ../../files
 edge science.example science.math
 edge science.example strata.science
+edge science.example strata.science.files
 edge strata.science science.math
+edge strata.science.files science.math
+edge strata.science.files strata.science

@@ -2,7 +2,7 @@
 // compares every level at the buoys with those that the native program wrote. Exit code 1 when one bit differs.
 import { readFileSync } from 'node:fs'
 const [program, heights, near, data, levels, minutes, additions, parts] = process.argv.slice(2)
-const { instance: { exports: c } } = await WebAssembly.instantiate(readFileSync(program), { env: { fdn_hook_panic: () => { throw new Error('the program stopped') } } })
+const { instance: { exports: c } } = await WebAssembly.instantiate(readFileSync(program), { env: new Proxy({}, { get: (_, name) => () => { throw new Error(`the program stopped at ${name}`) } }) })
 const lend = bytes => { const at = c.room(bytes.length + 1); new Uint8Array(c.memory.buffer).set(bytes, at); new Uint8Array(c.memory.buffer)[at + bytes.length] = 0; return at }
 const files = [heights, near, `${data}/fault.csv`].map(name => readFileSync(name))
 const at = files.map(lend)

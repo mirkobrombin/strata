@@ -5,8 +5,8 @@ native c apophis - sha256:295054cda33233c1b764038ad08810327013acb5ca116e2fe61671
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
 package strata.orbit 0.6.0 sha256:dcaac1245a5ddcec567cc6fd4cf064efef8d8a5c676da5862aabf42078e67185 path ../../orbit
-package strata.science 0.6.0 sha256:98dd1b592a3211d1ee8570d8667bce107c2fb9ebd2bd022ddbd7ea6184dfa19e path ../../science
-package strata.web 0.6.0 sha256:34dd9791b7a502d154685a132e68cba7ca38abbb6c37c1e48854b625e336e1ee path ../../web
+package strata.science 0.6.0 sha256:8a56fb7b5aeafc53f8d28dd91e5bdd2756ea548f8649d16afc7613912e867d1a path ../../science
+package strata.web 0.6.0 sha256:6c5d70d63eb88607af986b6f439f13a606f048e7a1a212b72e6075477bf0dc4f path ../../web
 edge strata.apophis science.math
 edge strata.apophis strata.math
 edge strata.apophis strata.orbit

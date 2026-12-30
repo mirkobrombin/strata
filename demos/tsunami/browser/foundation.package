@@ -1,0 +1,12 @@
+format foundation.package/v1
+name strata.tsunami.page
+version 0.6.0
+language 1
+native_library c
+native_name tsunami_page
+source src
+dependency strata.math 0.6.0 path ../../../math
+dependency strata.science 0.6.0 path ../../../science
+dependency strata.tsunami 0.6.0 path ..
+dependency strata.web 0.6.0 path ../../../web
+dependency science.math ^0.1.0 registry foundation

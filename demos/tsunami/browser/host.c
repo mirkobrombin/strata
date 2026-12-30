@@ -1,6 +1,13 @@
 /* The functions that a page calls. The state of each part stays with the program. */
 #include "memory.c"
 #include "tsunami.h"
+#include "tsunami_page.h"
+
+static tsunami_page_View view;
+static tsunami_page_Stage stage;
+static tsunami_page_Paper paper;
+static float items[480000];
+static double patches[1200];
 
 #define EXPORT(name) __attribute__((export_name(name)))
 
@@ -31,3 +38,13 @@ EXPORT("record") uint8_t *record(const uint8_t *heights, size_t heightsSize, con
     return tsunami_record(heights, heightsSize, near, nearSize, fault, stations, minutes, floods, nested, levels, count);
 }
 EXPORT("netcdf") uint8_t *netcdf(int minutes, const float *highest, const float *arrival, double *size) { return tsunami_netcdf(minutes, highest, arrival, size); }
+
+/* The globe. */
+EXPORT("look") void look(int what, int dark) { paper.Items = items; view.Patches = patches; view.What = what; view.Dark = dark; }
+EXPORT("heights") void heights(const int16_t *at, double west, double south, double size, int columns, int rows) { tsunami_page_heights(&paper, at, west, south, size, columns, rows); }
+EXPORT("numbers") void numbers(const float *at, double size, int columns, int rows) { tsunami_page_field(&view, &paper, at, size, columns, rows); }
+EXPORT("nothing") void nothing(void) { tsunami_page_nothing(&paper); }
+EXPORT("rupture") int rupture(const uint8_t *fault) { return tsunami_page_rupture(&view, fault); }
+EXPORT("frame") void frame(int wide, int high, double scale, double north, double east, double radius) { tsunami_page_frame(&view, &stage, &paper, wide, high, scale, north, east, radius); }
+EXPORT("pin") void pin(double north, double east, double *out) { tsunami_page_pin(&view, north, east, out); }
+EXPORT("under") int under(double x, double y, double *out) { return tsunami_page_under(&view, x, y, out); }
