@@ -1,4 +1,4 @@
-package strata.apophis
+package strata.apophis.proof
 
 import std.fs
 import std.parse
@@ -145,14 +145,14 @@ fn numerics() void {
     const best = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, after, fine)
     var body = apophis(fine)
     const full = approach(best, orbit.AsMeasured(), &body)
-    print(f"finest,${full.Distance},${full.Time},steps ${best.Steps} ${body.Steps}")
+    print(f"finest,${full.Distance},${full.Time},steps ${best.Paths.Steps} ${body.Steps}")
     print("exactness,steps of the sky,steps of Apophis,km of the distance,seconds,km of the place")
     var exact = 0.00001
     for turn in 0..7 {
         const heavens = orbit.NewHeavens(orbit.Usual(), orbit.Laws {}, after, exact)
         var small = apophis(exact)
         const now = approach(heavens, orbit.AsMeasured(), &small)
-        row(f"${exact},${heavens.Steps},${small.Steps}", now, full)
+        row(f"${exact},${heavens.Paths.Steps},${small.Steps}", now, full)
         exact = exact / 10.0
     }
     const start = orbit.Usual()

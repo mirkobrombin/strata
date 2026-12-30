@@ -1,0 +1,116 @@
+package strata.orbit
+
+import std.array as array
+
+/// Paths that were calculated: the steps of the bodies, one after the other, with the polynomials between them.
+struct Course {
+    /// How many steps there are.
+    Steps usize
+    across usize
+    back bool
+    starts array.Array<f64>
+    sizes array.Array<f64>
+    // For each step ten rows of numbers, one for each term of the polynomials.
+    terms array.Array<f64>
+}
+
+// Place, speed, acceleration and seven powers.
+const rows usize = 10
+
+/// Paths of some bodies without steps so far. With `back` time runs to the past.
+fn NewCourse(bodies usize, back bool) Course {
+    Course {
+        Steps = 0
+        across = bodies * 3
+        back = back
+        starts = array.New<f64>()
+        sizes = array.New<f64>()
+        terms = array.New<f64>()
+    }
+}
+
+// Where in a step a time lies.
+struct spot {
+    row usize
+    way f64
+    part f64
+}
+
+methods Course {
+    /// Adds the last step of some bodies.
+    fn Add(&self, last Arc) void {
+        self.starts.Push(last.Time)
+        self.sizes.Push(last.Size)
+        // The weights of the integrals are put in here, so that a place later costs only one polynomial.
+        for k in 0..rows {
+            for i in 0..self.across {
+                var term = last.Terms[i * rows + k]
+                if k > 2 { term = term / number((k - one) * k) }
+                self.terms.Push(term)
+            }
+        }
+        self.Steps += 1
+    }
+
+    fn find(self, time f64) spot {
+        var low = theSun
+        var high = len(self.starts)
+        while high - low > 1 {
+            const middle = (low + high) / 2
+            const start = self.starts[middle]
+            const before = time > start if self.back else time < start
+            if before { high = middle } else { low = middle }
+        }
+        const way = time - self.starts[low]
+        spot { row = low * self.across * rows way = way part = way / self.sizes[low] }
+    }
+
+    /// Where a body is at a time, in km.
+    fn PlaceAt(self, body usize, time f64) Triple { self.placeAt(body, self.find(time)) }
+
+    /// How fast a body moves at a time, in km/s.
+    fn SpeedAt(self, body usize, time f64) Triple { self.speedAt(body, self.find(time)) }
+
+    fn placeAt(self, body usize, at spot) Triple {
+        const i = at.row + body * 3
+        Triple { X = self.place(i, at) Y = self.place(i + 1, at) Z = self.place(i + 2, at) }
+    }
+
+    fn speedAt(self, body usize, at spot) Triple {
+        const i = at.row + body * 3
+        Triple { X = self.speed(i, at) Y = self.speed(i + 1, at) Z = self.speed(i + 2, at) }
+    }
+
+    fn pullAt(self, body usize, at spot) Triple {
+        const i = at.row + body * 3
+        Triple { X = self.pull(i, at) Y = self.pull(i + 1, at) Z = self.pull(i + 2, at) }
+    }
+
+    fn place(self, i usize, at spot) f64 {
+        var far = 0.0
+        for back in 0..order {
+            const k = rows - 1 - back
+            far = far * at.part + self.terms[i + k * self.across]
+        }
+        const bent = 0.5 * self.terms[i + 2 * self.across] + at.part * far
+        self.terms[i] + at.way * (self.terms[i + self.across] + at.way * bent)
+    }
+
+    fn speed(self, i usize, at spot) f64 {
+        var fast = 0.0
+        for back in 0..order {
+            const k = rows - 1 - back
+            fast = fast * at.part + number(k) * self.terms[i + k * self.across]
+        }
+        self.terms[i + self.across] + at.way * (self.terms[i + 2 * self.across] + at.part * fast)
+    }
+
+    fn pull(self, i usize, at spot) f64 {
+        var pull = 0.0
+        for back in 0..order {
+            const k = rows - 1 - back
+            pull = (pull + number((k - one) * k) * self.terms[i + k * self.across]) * at.part
+        }
+        self.terms[i + 2 * self.across] + pull
+    }
+}

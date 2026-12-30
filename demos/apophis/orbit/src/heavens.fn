@@ -1,26 +1,17 @@
 package strata.orbit
 
-import std.array as array
 import science.math as math
 
 /// The paths of the Sun, the planets, the Moon, Pluto and sixteen asteroids from 1 January 2021 on, or back
 /// from it. They are calculated once, and any number of small bodies can then fly through them.
 struct Heavens {
-    /// The last second that is known, counted from the start.
+    /// The paths of the 27 bodies.
+    Paths Course
+    /// The last second that is known, counted from 1 January 2021.
     Until f64
-    /// How many steps were made.
-    Steps i64
-    back bool
-    starts array.Array<f64>
-    sizes array.Array<f64>
-    // For each step: nine rows of numbers, one for each term of the polynomials.
-    terms array.Array<f64>
+    laws Laws
+    motion Motion
 }
-
-const across usize = 81
-
-// Place, speed, acceleration and seven powers.
-const rows usize = 10
 
 /// Which effects act between the bodies of the sky.
 struct Laws {
@@ -96,8 +87,8 @@ fn near(sky Sky, laws Laws, time f64) Triple {
     sum
 }
 
-/// Calculates the paths from a start to a time in seconds, which can lie before it.
-fn NewHeavens(start Start, laws Laws, until f64, exact f64) Heavens {
+/// Bodies at a start, whose paths are not calculated yet. With `back` time runs to the past.
+fn Begin(start Start, laws Laws, exact f64, back bool) Heavens {
     var places [81]f64 = [0.0; 81]
     var speeds [81]f64 = [0.0; 81]
     for i in theSun..all {
@@ -106,60 +97,37 @@ fn NewHeavens(start Start, laws Laws, until f64, exact f64) Heavens {
             speeds[i * 3 + axis] = start.Bodies[i * 6 + 3 + axis]
         }
     }
-    var motion = NewMotion(places, speeds, 3600.0 if until > start.Time else -3600.0, exact)
+    var motion = NewMotion(places, speeds, -3600.0 if back else 3600.0, exact)
     motion.Time = start.Time
-    var begun = array.New<f64>()
-    var sizes = array.New<f64>()
-    var terms = array.New<f64>()
-    while motion.Time != until {
-        motion.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(laws) {
-            pullAll(laws, time, places, speeds, &pulls)
-        })
-        begun.Push(motion.Last.Time)
-        sizes.Push(motion.Last.Size)
-        // The weights of the integrals are put in here, so that a place later costs only one polynomial.
-        for k in theSun..rows {
-            for i in theSun..across {
-                var term = motion.Last.Terms[i * 10 + k]
-                if k > 2 { term = term / number((k - 1) * k) }
-                terms.Push(term)
-            }
-        }
-    }
-    Heavens { Until = until back = until < start.Time Steps = motion.Steps starts = begun sizes = sizes terms = terms }
+    Heavens { Paths = NewCourse(all, back) Until = start.Time laws = laws motion = motion }
+}
+
+/// Calculates the paths from a start to a time in seconds, which can lie before it.
+fn NewHeavens(start Start, laws Laws, until f64, exact f64) Heavens {
+    var heavens = Begin(start, laws, exact, until < start.Time)
+    while heavens.Until != until { heavens.Extend(until) }
+    heavens
 }
 
 methods Heavens {
-    // The step that holds a time.
-    fn find(self, time f64) usize {
-        var low = theSun
-        var high = len(self.starts)
-        while high - low > 1 {
-            const middle = (low + high) / 2
-            const start = self.starts[middle]
-            const before = time > start if self.back else time < start
-            if before { high = middle } else { low = middle }
-        }
-        low
+    /// Calculates one more step, which does not go past a time.
+    fn Extend(&self, until f64) void {
+        const laws = self.laws
+        self.motion.Step(until, fn(time f64, places [f64], speeds [f64], &pulls [f64]) void capture(laws) {
+            pullAll(laws, time, places, speeds, &pulls)
+        })
+        // The paths move out for a moment, since one part of a value cannot be edited while another is read.
+        var paths = replace self.Paths with NewCourse(all, false)
+        paths.Add(self.motion.Last)
+        self.Paths = paths
+        self.Until = self.motion.Time
     }
 
-    /// Where a body is at a time: 0 is the Sun, 3 the Earth, 4 the Moon.
-    fn PlaceAt(self, body usize, time f64) Triple {
-        const step = self.find(time)
-        const way = time - self.starts[step]
-        const h = way / self.sizes[step]
-        const row = step * across * 10 + body * 3
-        Triple { X = self.place(row, way, h) Y = self.place(row + 1, way, h) Z = self.place(row + 2, way, h) }
-    }
+    /// Where a body is at a time, in km: 0 is the Sun, 3 the Earth, 4 the Moon.
+    fn PlaceAt(self, body usize, time f64) Triple { self.Paths.PlaceAt(body, time) }
 
     /// How fast a body moves at a time, in km/s.
-    fn SpeedAt(self, body usize, time f64) Triple {
-        const step = self.find(time)
-        const way = time - self.starts[step]
-        const h = way / self.sizes[step]
-        const row = step * across * 10 + body * 3
-        Triple { X = self.speed(row, way, h) Y = self.speed(row + 1, way, h) Z = self.speed(row + 2, way, h) }
-    }
+    fn SpeedAt(self, body usize, time f64) Triple { self.Paths.SpeedAt(body, time) }
 
     /// Where all 27 bodies are at a time, for a new start.
     fn StateAt(self, time f64) Start {
@@ -173,46 +141,14 @@ methods Heavens {
         Start { Time = time Bodies = bodies }
     }
 
-    fn place(self, at usize, way f64, h f64) f64 {
-        var far = 0.0
-        for back in theSun..order {
-            const k = rows - 1 - back
-            far = far * h + self.terms[at + k * across]
-        }
-        self.terms[at] + way * (self.terms[at + across] + way * (0.5 * self.terms[at + 2 * across] + h * far))
-    }
-
-    fn speed(self, at usize, way f64, h f64) f64 {
-        var fast = 0.0
-        for back in theSun..order {
-            const k = rows - 1 - back
-            fast = fast * h + number(k) * self.terms[at + k * across]
-        }
-        self.terms[at + across] + way * (self.terms[at + 2 * across] + h * fast)
-    }
-
-    fn pull(self, at usize, h f64) f64 {
-        var pull = 0.0
-        for back in theSun..order {
-            const k = rows - 1 - back
-            pull = (pull + number((k - 1) * k) * self.terms[at + k * across]) * h
-        }
-        self.terms[at + 2 * across] + pull
-    }
-
     // All that a small body needs to know at a time.
     fn sky(self, time f64) Sky {
         var sky = Sky {}
-        const step = self.find(time)
-        const way = time - self.starts[step]
-        const h = way / self.sizes[step]
-        for i in theSun..all {
-            const row = step * across * 10 + i * 3
-            sky.Place[i] = Triple { X = self.place(row, way, h) Y = self.place(row + 1, way, h) Z = self.place(row + 2, way, h) }
-            if i < heavy {
-                sky.Speed[i] = Triple { X = self.speed(row, way, h) Y = self.speed(row + 1, way, h) Z = self.speed(row + 2, way, h) }
-                sky.Pull[i] = Triple { X = self.pull(row, h) Y = self.pull(row + 1, h) Z = self.pull(row + 2, h) }
-            }
+        const at = self.Paths.find(time)
+        for i in theSun..all { sky.Place[i] = self.Paths.placeAt(i, at) }
+        for i in theSun..heavy {
+            sky.Speed[i] = self.Paths.speedAt(i, at)
+            sky.Pull[i] = self.Paths.pullAt(i, at)
         }
         deepen(&sky)
         sky
