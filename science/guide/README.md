@@ -1,6 +1,8 @@
 # strata.science
 
-A Foundation package for calculations whose results go into a paper, a report or another program.
+A package for [Foundation](https://lang.foundation), a compiled programming language. It is for calculations whose results go into a paper, a report or
+another program: numbers with units, exact sums, tables, charts, and a record that another person can check on another computer. Python and C can call
+a calculation written with it.
 
 Install the [Foundation SDK](https://lang.foundation/getting-started/), then add both packages to the `foundation.package` of your project:
 

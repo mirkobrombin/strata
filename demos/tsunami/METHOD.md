@@ -77,6 +77,47 @@ All buoys with a record in the minutes of the first wave are in the tables. A ma
 - Displacement: table 2 of Okada (1985) to its last digit. Against the coarse displacement grid that the USGS publishes for the same rupture: 12 percent
   root mean square difference, 1.4 percent after a shift of all rectangles by 3.8 km. The rectangles stay at the centers stated in the source file.
 - Solitary wave on a beach, NOAA benchmark: runup 2.9 percent below the known solution with 40 cells per depth.
-- Solitary waves around a conical island, NOAA benchmark, Manning number 0.01: `results/laboratory.csv`.
+- Solitary waves around a conical island, NOAA benchmark, Manning number 0.01: see below.
 - Finer grid inside a coarser one: echo of 0.7 percent of the crest, volume conserved to 1e-12.
 - Phase correction: 5.6 percent root mean square difference from the example that Watada and others publish, 142 percent before the correction.
+
+## Conical island
+
+Benchmark problem 6 of the National Tsunami Hazard Mitigation Program (NTHMP): Briggs and others, 1995, waves of 0.045, 0.091 and 0.181 of the depth, 24 places
+around the island. The benchmark gives these heights as measured half a wave before the island. The records of its gauges 1 to 4 give 0.0445, 0.0874
+and 0.1792. Manning number 0.01, cells of 2.5 cm.
+
+Limit for the runup in the laboratory: 20 percent, Synolakis and others, OAR PMEL-135, 2007. The NTHMP workshop report of 2012 proposes 10 percent (table 1-6)
+and makes the wave of 0.045 optional.
+
+Two definitions of the error, both root mean squares of the difference at the 24 places:
+
+- First definition: water level at the shore, over the root mean square of the measured runup.
+- NTHMP, formula 1: highest ground that got wet, over the range of the measured runup. In use since 30 December 2026, because the limit and the errors of
+  the other programs have this definition. The change came after the first result for 0.045 was above 20 percent.
+
+| Program | 0.045 | 0.091 | 0.181 |
+|---|---|---|---|
+| Limit, OAR PMEL-135 | 20 % | 20 % | 20 % |
+| This model, NTHMP definition | 23.4 % | 17.5 % | 9.7 % |
+| Within the limit | no | yes | yes |
+| This model, first definition | 37.7 % | 18.1 % | 10.0 % |
+| Alaska | 17 % | 25 % | 8 % |
+| ATFM | 13 % | 22 % | 15 % |
+| BOSZ | 17 % | 13 % | 5 % |
+| FUNWAVE | 17 % | 16 % | 10 % |
+| GeoClaw | 24 % | 24 % | 17 % |
+| MOST | 14 % | 13 % | 11 % |
+| NEOWAVE | 24 % | 18 % | 11 % |
+| SELFE | 14 % | 11 % | 10 % |
+
+With cells of 5 cm the NTHMP definition gives 15.6, 22.7 and 15.2 percent. `results/laboratory.csv` has the runup at each place, and `tools/island.py` computes the errors from it.
+
+The rows from Alaska on are table 1-10 of the workshop report. Its text gives the wave of 0.091 as 0.096 in that table.
+
+## Other computations of the event of 2011
+
+`tools/study.py` gives the errors as in table 2 of MacInnes, Gusman, LeVeque and Tanioka, 2013: 480 levels, one every 15 seconds, over the same root for a flat sea.
+The start is 15 minutes before the arrival, because the study says "just before the tsunami arrived". The values for a flat sea are within 1 percent of the
+study. Its simulation 2 has the USGS rupture of March 2011 with rectangles of 25 by 20 km, and this one the version of October 2018 with
+rectangles of 25 by 16.6 km. `results/study.csv` has the numbers.

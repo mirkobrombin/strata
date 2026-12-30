@@ -5,7 +5,7 @@ native c tsunami_page - sha256:d0e52b4ef12d86d5b4d89cd8aad6ef8a35e592b97cc5bd5dd
 package science.math 0.1.0 sha256:737860f4460832f84845284dd0348bbea1cf3717692b79797bdc90a32a3469eb registry foundation
 package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../../math
 package strata.science 0.6.0 sha256:8a56fb7b5aeafc53f8d28dd91e5bdd2756ea548f8649d16afc7613912e867d1a path ../../../science
-package strata.tsunami 0.6.0 sha256:bdcaff4d1ed9cb923ea700283765956ebe3ea593fb0ca72b45d90323e22bd9db path ..
+package strata.tsunami 0.6.0 sha256:1b8671f90719c7ecbdfd0b40dae3ab887811e508ebe24dfe010b34d92a9e6806 path ..
 package strata.web 0.6.0 sha256:6c5d70d63eb88607af986b6f439f13a606f048e7a1a212b72e6075477bf0dc4f path ../../../web
 edge strata.science science.math
 edge strata.tsunami science.math

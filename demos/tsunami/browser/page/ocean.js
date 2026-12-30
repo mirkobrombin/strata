@@ -7,7 +7,7 @@ export const nothing = -1e31
 // A level as one byte: the signed square root, up to 4 metres. 1 stands for a quarter of a millimetre.
 const code = level => level !== level ? land : Math.max(-127, Math.min(127, Math.round(Math.sign(level) * 127 * Math.sqrt(Math.abs(level) / 4))))
 // The root of a level over 1 metre, as the globe wants it.
-const roots = new Float32Array(256).map((_, i) => { const q = (i << 24) >> 24; return q === land ? nothing : q / 127 * 2 })
+export const roots = new Float32Array(256).map((_, i) => { const q = (i << 24) >> 24; return q === land ? nothing : q / 127 * 2 })
 
 export class Ocean {
   // work: program, heights, near, fault, minutes, floods, nested, length and places. told: called with this object after each minute.
@@ -71,13 +71,9 @@ export class Ocean {
     return out
   }
 
-  // The levels at a minute between two pictures, as signed roots.
-  picture(minute) {
-    const at = Math.min(minute, this.minute) / this.every, low = Math.max(1, Math.min(Math.floor(at), this.frames.length - 1)), high = Math.min(low + 1, this.frames.length - 1)
-    const a = this.frames[low], b = this.frames[high] ?? a, share = at < 1 ? 0 : Math.min(1, at - low), out = this.mixed ??= new Float32Array(a.length), start = Math.min(1, at)
-    for (let i = 0; i < out.length; i++) out[i] = a[i] === land ? nothing : (roots[a[i] & 255] * (1 - share) + roots[b[i] & 255] * share) * start
-    return out
-  }
+  picture(minute) { return mixed(this, minute) }
+
+  has() { return this.frames.length > 0 }
 
   end() {
     this.seconds = (performance.now() - this.started) / 1000
@@ -89,6 +85,14 @@ export class Ocean {
   }
 
   stop() { for (const worker of this.workers) worker.terminate(); this.workers = [] }
+}
+
+// The levels at a minute between two pictures of a calculation, as signed roots.
+export function mixed(ocean, minute) {
+  const { frames } = ocean, at = Math.min(minute, ocean.minute) / ocean.every, low = Math.max(1, Math.min(Math.floor(at), frames.length - 1)), high = Math.min(low + 1, frames.length - 1)
+  const a = frames[low], b = frames[high] ?? a, share = at < 1 ? 0 : Math.min(1, at - low), out = ocean.mixed ??= new Float32Array(a.length), start = Math.min(1, at)
+  for (let i = 0; i < out.length; i++) out[i] = a[i] === land ? nothing : (roots[a[i] & 255] * (1 - share) + roots[b[i] & 255] * share) * start
+  return out
 }
 
 function joined(fields) {

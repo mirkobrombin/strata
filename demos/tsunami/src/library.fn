@@ -175,7 +175,7 @@ extern c fn Print(numbers *const f64, count usize) *u8 as tsunami_print {
 
 /// Draws the levels at one buoy as an SVG file: the record and two computed series, with one level for each minute from the earthquake on. `title` is a text.
 /// The last series can be null. The caller gives the text back with `free`.
-extern c fn Draw(title *const u8, record *const f64, computed *const f64, second *const f64, count usize, from f64, to f64, wide f64, high f64, dark bool) *u8 as tsunami_draw {
+extern c fn Draw(title *const u8, name *const u8, secondName *const u8, record *const f64, computed *const f64, second *const f64, count usize, from f64, to f64, wide f64, high f64, dark bool) *u8 as tsunami_draw {
     // SAFETY: The caller gives as many levels as it says.
     unsafe {
         const seen = science.CopyNumbers(record, count)
@@ -195,8 +195,8 @@ extern c fn Draw(title *const u8, record *const f64, computed *const f64, second
         chart.HorizontalAxis("time after the earthquake", "h", from, to)
         chart.VerticalAxis("level", "m", -most * 1.1, most * 1.1)
         chart.Line("measured, NOAA", hours, seen)
-        chart.Line("computed", hours, mine)
-        if len(other) > 0 { chart.Line("computed in this browser", hours, other) }
+        chart.Line(science.CopyText(name), hours, mine)
+        if len(other) > 0 { chart.Line(science.CopyText(secondName), hours, other) }
         return science.GiveText(chart.Svg())
     }
 }

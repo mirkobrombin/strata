@@ -5,4 +5,5 @@ language 1
 source src
 dependency strata.tsunami 0.6.0 path ..
 dependency strata.science 0.6.0 path ../../../science
+dependency strata.science.files 0.6.0 path ../../../science/files
 dependency science.math ^0.1.0 registry foundation
