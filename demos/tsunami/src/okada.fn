@@ -1,0 +1,98 @@
+package strata.tsunami
+
+import science.math
+
+// The numbers in this file are those of Y. Okada, "Surface deformation due to shear and tensile faults in a half-space",
+// Bulletin of the Seismological Society of America 75, 1135 to 1154, 1985, equations 25 to 30.
+
+const pi f64 = 3.141592653589793
+// Mu over lambda plus mu, for rock where both are equal.
+const softness f64 = 0.5
+
+/// A flat rectangle inside the Earth and how far its two sides slipped.
+struct Fault {
+    /// Metres along the strike.
+    Length f64
+    /// Metres down the dip.
+    Width f64
+    /// Metres from the surface to the lower edge.
+    Bottom f64
+    /// Sine and cosine of the angle between the rectangle and the surface.
+    DipSine f64
+    DipCosine f64
+    /// Metres of slip along the strike and up the dip.
+    Along f64
+    Up f64
+}
+
+/// How far a point of the surface moved, in metres.
+struct Shift {
+    /// Along the strike.
+    X f64
+    /// To the left of the strike.
+    Y f64
+    /// Up.
+    Z f64
+}
+
+// The parts of the shift that one corner of the rectangle gives, before the slip and the factor of 2 pi.
+struct Corner {
+    alongX f64
+    alongY f64
+    alongZ f64
+    upX f64
+    upY f64
+    upZ f64
+}
+
+fn corner(xi f64, eta f64, q f64, s f64, c f64) Corner {
+    const y = eta * c + q * s
+    const d = eta * s - q * c
+    const r = math.Sqrt(xi * xi + eta * eta + q * q)
+    const x = math.Sqrt(xi * xi + q * q)
+    // R + eta is zero on the line that goes on from an edge. Okada gives the limits to use there.
+    const edge = r + eta
+    const free = edge > r * 0.0000000001
+    const byEta f64 = 1.0 / edge if free else 0.0
+    const logEta f64 = if free { math.Log(edge) } else { -math.Log(r - eta) }
+    const side = r + xi
+    const byXi f64 = 1.0 / side if side > r * 0.0000000001 else 0.0
+    const turn f64 = if q == 0.0 { 0.0 } else { math.Atan(xi * eta / (q * r)) }
+    const i5 f64 = if xi == 0.0 {
+        0.0
+    } else {
+        softness * 2.0 / c * math.Atan((eta * (x + q * c) + x * (r + x) * s) / (xi * (r + x) * c))
+    }
+    const i4 = softness / c * (math.Log(r + d) - s * logEta)
+    const i3 = softness * (y / (c * (r + d)) - logEta) + s / c * i4
+    const i2 = -softness * logEta - i3
+    const i1 = -softness * xi / (c * (r + d)) - s / c * i5
+    Corner {
+        alongX = xi * q * byEta / r + turn + i1 * s
+        alongY = y * q * byEta / r + q * c * byEta + i2 * s
+        alongZ = d * q * byEta / r + q * s * byEta + i4 * s
+        upX = q / r - i3 * s * c
+        upY = y * q * byXi / r + c * turn - i1 * s * c
+        upZ = d * q * byXi / r + s * turn - i5 * s * c
+    }
+}
+
+/// Returns how the surface moves at a point `x` metres along the strike and `y` metres to its left, both from the point
+/// above the first lower corner of the rectangle. The dip must be below 90 degrees.
+fn Move(fault Fault, x f64, y f64) Shift {
+    const s = fault.DipSine
+    const c = fault.DipCosine
+    const p = y * c + fault.Bottom * s
+    const q = y * s - fault.Bottom * c
+    const a = corner(x, p, q, s, c)
+    const b = corner(x, p - fault.Width, q, s, c)
+    const e = corner(x - fault.Length, p, q, s, c)
+    const f = corner(x - fault.Length, p - fault.Width, q, s, c)
+    const along = -fault.Along / (2.0 * pi)
+    const up = -fault.Up / (2.0 * pi)
+    Shift {
+        X = along * (a.alongX - b.alongX - e.alongX + f.alongX) + up * (a.upX - b.upX - e.upX + f.upX)
+        Y = along * (a.alongY - b.alongY - e.alongY + f.alongY) + up * (a.upY - b.upY - e.upY + f.upY)
+        Z = along * (a.alongZ - b.alongZ - e.alongZ + f.alongZ) + up * (a.upZ - b.upZ - e.upZ + f.upZ)
+    }
+}

@@ -1,0 +1,156 @@
+package strata.science
+
+const limbCount usize = 68
+const limbMask i64 = 0xFFFFFFFF
+
+/// A sum without rounding. It keeps every bit of what it adds, and rounds once when `Value` reads it. So the result has the
+/// same digits in any order, and with the work split in any way.
+struct Sum {
+    // Limb n counts units of 2 ^ (32 n - 1074).
+    limbs [68]i64
+    // How many additions may leave carries behind.
+    pending i64
+    // True when something that was not finite came in.
+    broken bool
+
+    /// Adds a number.
+    fn Add(&self, value f64) void {
+        const bits = Bits(value)
+        const exponent = (bits >> 52) & 2047
+        if exponent == 2047 {
+            self.broken = true
+            return
+        }
+        const fraction = bits & 0xFFFFFFFFFFFFF
+        const whole u64 = if exponent == 0 { fraction } else { fraction | 0x10000000000000 }
+        const shift u64 = if exponent == 0 { 0 } else { exponent - 1 }
+        const turn = shift & 31
+        const at = place(shift >> 5)
+        const low = signed((whole & ((1 << (32 - turn)) - 1)) << turn)
+        const rest = whole >> (32 - turn)
+        const middle = signed(rest & 0xFFFFFFFF)
+        const high = signed(rest >> 32)
+        if (bits >> 63) == 0 {
+            self.limbs[at] = self.limbs[at] + low
+            self.limbs[at + 1] = self.limbs[at + 1] + middle
+            self.limbs[at + 2] = self.limbs[at + 2] + high
+        } else {
+            self.limbs[at] = self.limbs[at] - low
+            self.limbs[at + 1] = self.limbs[at + 1] - middle
+            self.limbs[at + 2] = self.limbs[at + 2] - high
+        }
+        self.pending += 1
+        if self.pending > 1000000000 { self.settle() }
+    }
+
+    /// Adds every number of a list.
+    fn AddAll(&self, values [f64]) void {
+        for value in values { self.Add(value) }
+    }
+
+    /// Adds another sum, for example the one of another thread.
+    fn Join(&self, other Sum) void {
+        self.settle()
+        var more = Sum { limbs = other.limbs pending = other.pending broken = other.broken }
+        more.settle()
+        for i in 0..limbCount { self.limbs[i] = self.limbs[i] + more.limbs[i] }
+        self.pending = 2
+        if other.broken { self.broken = true }
+    }
+
+    // Moves what does not fit 32 bits to the next limb. After it only the last limb can be below zero.
+    fn settle(&self) void {
+        var carry i64 = 0
+        var i usize = 0
+        while i + 1 < limbCount {
+            const now = self.limbs[i] + carry
+            self.limbs[i] = now & limbMask
+            carry = now >> 32
+            i += 1
+        }
+        self.limbs[i] = self.limbs[i] + carry
+        self.pending = 0
+    }
+
+    /// The f64 closest to the exact sum. A tie goes to the even one. It is a NaN after an infinity or a NaN came in.
+    fn Value(self) f64 {
+        if self.broken return FromBits(0x7FF8000000000000)
+        var settled = Sum { limbs = self.limbs pending = self.pending broken = self.broken }
+        settled.settle()
+        const negative = settled.limbs[limbCount - 1] < 0
+        if negative {
+            for i in 0..limbCount { settled.limbs[i] = -settled.limbs[i] }
+            settled.settle()
+        }
+        // The highest bit that is set.
+        var top i64 = -1
+        for i in 0..limbCount {
+            var rest = settled.limbs[i]
+            var bit = signed(u64.From(i)) * 32
+            while rest != 0 {
+                top = bit
+                rest = rest >> 1
+                bit += 1
+            }
+        }
+        if top < 0 return 0.0
+        const cut i64 = if top > 52 { top - 52 } else { 0 }
+        var kept i64 = 0
+        var at = top
+        while at >= cut {
+            kept = kept * 2 + settled.bit(at)
+            at -= 1
+        }
+        if cut > 0 && settled.bit(cut - 1) == 1 {
+            var tie = (kept & 1) == 0
+            at = cut - 2
+            while tie && at >= 0 {
+                if settled.bit(at) == 1 { tie = false }
+                at -= 1
+            }
+            if !tie { kept += 1 }
+        }
+        // The hidden bit of kept adds one to the exponent.
+        const packed = if cut > 0 { kept + cut * 0x10000000000000 } else { kept }
+        if packed >= 0x7FF0000000000000 return FromBits(0xFFF0000000000000 if negative else 0x7FF0000000000000)
+        const size = FromBits(unsigned(packed))
+        if negative { -size } else { size }
+    }
+
+    fn bit(self, at i64) i64 {
+        (self.limbs[place(unsigned(at >> 5))] >> (at & 31)) & 1
+    }
+}
+
+/// An empty sum.
+fn Exact() Sum {
+    Sum { limbs = [0; 68] pending = 0 broken = false }
+}
+
+/// The exact sum of a list, rounded once.
+fn Total(values [f64]) f64 {
+    var sum = Exact()
+    sum.AddAll(values)
+    sum.Value()
+}
+
+@target(hosted)
+fn place(value u64) usize {
+    usize.From(value)
+}
+
+@target(freestanding)
+fn place(value u64) usize {
+    const at = usize.From(value) else { panic("position out of range") }
+    at
+}
+
+fn signed(value u64) i64 {
+    const result = i64.From(value) else { panic("number out of range") }
+    result
+}
+
+fn unsigned(value i64) u64 {
+    const result = u64.From(value) else { panic("number out of range") }
+    result
+}

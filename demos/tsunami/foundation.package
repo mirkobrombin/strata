@@ -1,0 +1,10 @@
+format foundation.package/v1
+name strata.tsunami
+version 0.6.0
+language 1
+source src
+test_source tests
+native_library c
+native_name tsunami
+dependency strata.science 0.6.0 path ../../science
+dependency science.math 0.1.0 path ../../../science/math

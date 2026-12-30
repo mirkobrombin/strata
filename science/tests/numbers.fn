@@ -1,0 +1,54 @@
+package strata.science
+
+test "a sum keeps what rounding loses" {
+    expect(Total([1.0e100, 1.0, -1.0e100]) == 1.0)
+    expect(Total([0.1, 0.2, 0.3, -0.6]) == 2.7755575615628914e-17)
+    expect(Total([5.0e-324, 5.0e-324]) == 1.0e-323)
+    expect(Total([1.0, 1.1102230246251565e-16]) == 1.0)
+    expect(Total([1.0, 1.1102230246251565e-16, 5.0e-324]) == 1.0000000000000002)
+    expect(Total([-1.0, -1.1102230246251565e-16, -5.0e-324]) == -1.0000000000000002)
+    expect(Total([1.7976931348623157e308, 1.7976931348623157e308, -1.7976931348623157e308]) == 1.7976931348623157e308)
+}
+
+test "the order of a sum does not matter" {
+    var values = Zeros(20000)
+    var seed u64 = 88172645463325252
+    for i in 0..len(values) {
+        seed = seed ^ ((seed & 0x7FFFFFFFFFFFF) << 13)
+        seed = seed ^ (seed >> 7)
+        seed = seed ^ ((seed & 0x7FFFFFFFFFFF) << 17)
+        // Exponents from -100 to 100, both signs.
+        values[i] = FromBits((seed & 0x800FFFFFFFFFFFFF) | ((923 + (seed >> 52) % 200) << 52))
+    }
+    var forward = Exact()
+    var backward = Exact()
+    var halves = Exact()
+    var i = len(values)
+    while i > 0 {
+        i -= 1
+        backward.Add(values[i])
+        if i % 2 == 0 { halves.Add(values[i]) } else { forward.Add(values[i]) }
+    }
+    halves.Join(forward)
+    expect(Total(values) == backward.Value())
+    expect(Bits(Total(values)) == Bits(halves.Value()))
+}
+
+test "fingerprints are those of SHA-256" {
+    var nothing = NewFingerprint()
+    expect(nothing.Text() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    const letters [3]u8 = [97, 98, 99]
+    nothing.AddBytes(letters)
+    expect(nothing.Text() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    var long = NewFingerprint()
+    for i in 0..1000000 { long.AddByte(97) }
+    expect(long.Text() == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+}
+
+test "a fingerprint changes with one bit" {
+    var a = NewFingerprint()
+    a.AddNumbers([1.0, 2.0])
+    var b = NewFingerprint()
+    b.AddNumbers([1.0, 2.0000000000000004])
+    expect(a.Text() != b.Text())
+}

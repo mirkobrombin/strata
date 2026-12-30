@@ -1,0 +1,191 @@
+package strata.tsunami
+
+import science.math
+import strata.science
+
+/// Metres per second squared.
+const Gravity f64 = 9.80665
+/// The radius of a sphere with the volume of the Earth, in metres.
+const Radius f64 = 6371000.785
+/// How fast the Earth turns, in radians per second.
+const Turning f64 = 0.00007292115
+/// A face between two cells with a sill this high never opens.
+const Wall f64 = 1000000.0
+// Below this many metres of water a face is dry.
+const dry f64 = 0.000001
+
+/// Water on a grid of cells. The level is in the middle of a cell, the speeds are on its east and north faces. Around the
+/// cells there are `Margin` rows below and above, and one column on each side, that belong to a neighbour or to nobody.
+struct Sea {
+    /// Cells from west to east.
+    Columns usize
+    /// Cells from south to north, without the margin.
+    Rows usize
+    /// Rows of the margin on each side.
+    Margin usize
+    /// Numbers in one row of a list: the columns and the two at the sides.
+    Wide usize
+    /// Seconds in one step.
+    Step f64
+    /// Whether the east side continues in the west side.
+    Round bool
+    /// Whether water leaves over the four sides of the grid, or meets a wall there.
+    Open bool
+    /// Whether the first and the last row lie on the sides of the grid, and not next to other rows.
+    AtSouth bool
+    AtNorth bool
+    /// Steps done.
+    Turn i64
+    /// The height of the surface over the sea at rest, in metres.
+    Level science.Numbers
+    /// The height of the ground, in metres. It is below zero in the sea.
+    Floor science.Numbers
+    /// The speed to the east on the east face of a cell, in metres per second.
+    East science.Numbers
+    /// The speed to the north on the north face of a cell.
+    North science.Numbers
+    /// The speeds of the next step, while they are made.
+    NextEast science.Numbers
+    NextNorth science.Numbers
+    /// The water that crosses a metre of these faces, in square metres per second.
+    FlowEast science.Numbers
+    FlowNorth science.Numbers
+    /// The height that the water must exceed to cross these faces.
+    SillEast science.Numbers
+    SillNorth science.Numbers
+    /// Step times gravity times the square of the Manning number over the depth to the power of 4 / 3.
+    DragEast science.Numbers
+    DragNorth science.Numbers
+    /// For every row: one over the width of its cells, in metres.
+    ByWidth science.Numbers
+    /// For every row: the cosine of the latitude in the middle and at the north face.
+    Middle science.Numbers
+    Side science.Numbers
+    /// For every row: twice the turning of the Earth times the sine of the latitude, in the middle and at the north face.
+    TurnMiddle science.Numbers
+    TurnSide science.Numbers
+    /// The tangent of the latitude over the radius, in the same two places.
+    BendMiddle science.Numbers
+    BendSide science.Numbers
+    /// One over the height of the cells, in metres.
+    ByHeight f64
+}
+
+/// Makes a sea with ground at height zero, square metres for cells and no rotation. The caller sets the rest.
+fn NewSea(columns usize, rows usize, margin usize, width f64, height f64, step f64) Sea {
+    const wide = columns + 2
+    const lines = rows + margin * 2
+    const size = wide * lines
+    var sea = Sea {
+        Columns = columns
+        Rows = rows
+        Margin = margin
+        Wide = wide
+        Step = step
+        Round = false
+        Open = false
+        AtSouth = true
+        AtNorth = true
+        Turn = 0
+        Level = science.Zeros(size)
+        Floor = science.Zeros(size)
+        East = science.Zeros(size)
+        North = science.Zeros(size)
+        NextEast = science.Zeros(size)
+        NextNorth = science.Zeros(size)
+        FlowEast = science.Zeros(size)
+        FlowNorth = science.Zeros(size)
+        SillEast = science.Zeros(size)
+        SillNorth = science.Zeros(size)
+        DragEast = science.Zeros(size)
+        DragNorth = science.Zeros(size)
+        ByWidth = science.Zeros(lines)
+        Middle = science.Zeros(lines)
+        Side = science.Zeros(lines)
+        TurnMiddle = science.Zeros(lines)
+        TurnSide = science.Zeros(lines)
+        BendMiddle = science.Zeros(lines)
+        BendSide = science.Zeros(lines)
+        ByHeight = 1.0 / height
+    }
+    for line in 0..lines {
+        sea.ByWidth[line] = 1.0 / width
+        sea.Middle[line] = 1.0
+        sea.Side[line] = 1.0
+    }
+    sea
+}
+
+methods Sea {
+    /// The place of a cell in the lists.
+    fn At(self, column usize, row usize) usize {
+        (row + self.Margin) * self.Wide + column + 1
+    }
+
+    /// Puts the rows on a sphere. `south` is the latitude of the south side of row 0 and `size` the angle of a cell, both in
+    /// degrees.
+    fn Bend(&self, south f64, size f64) void {
+        const degree = pi / 180.0
+        const angle = size * degree
+        self.ByHeight = 1.0 / (Radius * angle)
+        for line in 0..self.Rows + self.Margin * 2 {
+            const row = science.Real(line) - science.Real(self.Margin)
+            const middle = (south + (row + 0.5) * size) * degree
+            const side = (south + (row + 1.0) * size) * degree
+            const cosine = math.Cos(middle)
+            const edge = math.Cos(side)
+            self.ByWidth[line] = 1.0 / (Radius * cosine * angle)
+            self.Middle[line] = cosine
+            self.Side[line] = edge
+            self.TurnMiddle[line] = 2.0 * Turning * math.Sin(middle)
+            self.TurnSide[line] = 2.0 * Turning * math.Sin(side)
+            self.BendMiddle[line] = math.Sin(middle) / cosine / Radius
+            self.BendSide[line] = math.Sin(side) / edge / Radius
+        }
+    }
+
+    /// Sets the faces from the ground. With `coast` the water stops where the ground is above sea level. Otherwise it can
+    /// climb, and a face is as high as the higher of its two cells. `manning` tells how rough the ground is.
+    fn SetFaces(&self, coast bool, manning f64) void {
+        const lines = self.Rows + self.Margin * 2
+        for line in 0..lines {
+            for column in 0..self.Wide {
+                const at = line * self.Wide + column
+                const here = self.Floor[at]
+                var east = Wall
+                var north = Wall
+                if column + 1 < self.Wide { east = sill(here, self.Floor[at + 1], coast) }
+                if line + 1 < lines { north = sill(here, self.Floor[at + self.Wide], coast) }
+                self.SillEast[at] = east
+                self.SillNorth[at] = north
+                self.DragEast[at] = self.Step * drag(east, manning)
+                self.DragNorth[at] = self.Step * drag(north, manning)
+            }
+            if !self.Round && !self.Open {
+                self.SillEast[line * self.Wide] = Wall
+                self.SillEast[line * self.Wide + self.Columns] = Wall
+            }
+        }
+        if !self.Open {
+            for column in 0..self.Wide {
+                if self.AtSouth { self.SillNorth[(self.Margin - 1) * self.Wide + column] = Wall }
+                if self.AtNorth { self.SillNorth[(self.Margin + self.Rows - 1) * self.Wide + column] = Wall }
+            }
+        }
+    }
+}
+
+fn larger(a f64, b f64) f64 { a if a > b else b }
+
+fn sill(a f64, b f64, coast bool) f64 {
+    if !coast return larger(a, b)
+    if a >= 0.0 || b >= 0.0 return Wall
+    (a + b) * 0.5
+}
+
+// The drag uses the depth at rest, and never less than 10 metres.
+fn drag(sill f64, manning f64) f64 {
+    if manning == 0.0 return 0.0
+    const depth = larger(-sill, 10.0)
+    Gravity * manning * manning / (depth * math.Cbrt(depth))
+}
