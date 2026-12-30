@@ -254,6 +254,31 @@ are in [orbit/MODEL.md](orbit/MODEL.md).
 
 `tools/results llvm c` repeats both calculations and compares every digit with the results in this repository.
 
+A page around the game may need the machine too. The fourth value and the options of `sharp` say what to do then: `many` frames make
+one measure, three frames longer than `fall` milliseconds halve the step at once, and `lost` is called when the lightest picture stays
+below thirty frames a second.
+
+```js
+const fine = sharp(steps, 1, show, 0, { many: 20, fall: 100, lost: () => showPicture() })
+```
+
+The browser needs seconds to compile all the programs of the renderer. `prepare` from `strata.js` compiles the ones that you name one
+after the other, while the page goes on. With `later` the others wait until the scene uses them:
+
+```js
+import { browser, prepare, cost } from './strata.js'
+
+const made = await prepare(gl, shaders, [['screen', 'light'], ['scene+SOLIDS', 'scene+SOLIDS']])
+const env = browser(gl, shaders, () => game.memory, [], [], { made, later: true })
+```
+
+`cost(gl, draw)` draws and gives the milliseconds until the graphics card had the picture ready. `demos/carousel` uses all of these.
+Its page shows a still picture first, puts the cards that move in its place when the machine is quick enough, and draws only while
+something changes.
+
+A scene with many small solids sends them to the graphics card in fewer steps when the host gives `Batch` more room, with 36 numbers for
+each solid, and sets `BatchRoom` to how many fit.
+
 ## Menus and panels
 
 `strata.ui` has the components for the menus of a game and the panels of an editor. It is made of Foundation UI, which is part

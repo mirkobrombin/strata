@@ -613,6 +613,7 @@ fn solids(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, way i32, grain 
     }
     const plain usize = 22 if way == 0 else (23 if way == 1 else 25)
     var now = plain
+    const most = s.BatchRoom if s.BatchRoom > 0 else 60
     wear(&t, &s, plain, view_, way == 0)
     windy(&t, &s)
     var i usize = 0
@@ -645,7 +646,7 @@ fn solids(&t Stage, &s Scene, seen math.Cone, view_ math.Matrix, way i32, grain 
                 var k = from
                 while k < i {
                     var n usize = 0
-                    while k < i && n < 60 {
+                    while k < i && n < most {
                         const at = k
                         k += 1
                         // SAFETY: The place lies before the end of this shape.
@@ -682,7 +683,7 @@ fn row_(&s Scene, c Solid, n usize) void {
         b.C.Y, b.T.Y, b.A.Z, b.B.Z, b.C.Z, b.T.Z, c.Tint.X, c.Tint.Y, c.Tint.Z, f64.From(c.Material), c.Glow.X, c.Glow.Y, c.Glow.Z, c.Metal, c.Rough, c.Coat, 0.0, 0.0]
     var k usize = 0
     while k < 36 {
-        // SAFETY: The host owns room for 2400 numbers, and sixty solids take 2160.
+        // SAFETY: The host owns room for BatchRoom solids, or for 2400 numbers, and sixty solids take 2160.
         unsafe { *(s.Batch + n * 36 + k) = Narrow(row[k]) }
         k += 1
     }

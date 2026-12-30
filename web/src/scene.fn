@@ -189,6 +189,8 @@ struct Scene {
     /// How much light the lamps leave in the air.
     Halo f64
     Batch *f32
+    /// How many solids go to the graphics card at once when `Batch` has 36 numbers for each. Zero is sixty. One light of Around serves all of them.
+    BatchRoom usize
     /// The air: its color with how thick it is for a meter, and how much of the torch it shows.
     Mist math.Vec3
     Thick f64
