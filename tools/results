@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Repeats the calculations of Apophis and of the eclipse of 2 August 2027 and compares every digit with the results in this repository.
+# usage: tools/results BACKEND...      example: tools/results llvm c
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build/results
+out=$PWD/build/results
+same() { # NAME BACKEND EXPECTED PROJECT ARGUMENT...
+  local name=$1 backend=$2 expected=$3 project=$4
+  shift 4
+  foundationc build "$project" --backend "$backend" -o "$out/$name-$backend.exe"
+  (cd "$project" && "$out/$name-$backend.exe" "$@") | tr -d '\r' > "$out/$name-$backend.txt"
+  # The last line of a printed file is empty.
+  diff -B "$expected" "$out/$name-$backend.txt"
+  echo "$name with $backend: same results"
+}
+for backend in "$@"; do
+  same apophis "$backend" demos/apophis/page/record.txt demos/apophis/proof record
+  same eclipse "$backend" demos/eclipse/results/eclipse-2027.csv demos/eclipse/proof eclipse 2027
+done

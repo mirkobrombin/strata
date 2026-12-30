@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Tries strata.science, strata.science.files and strata.orbit as a program gets them from the registry.
+
+It copies the packages into a registry in build/packages, writes a project for the program in each README with the dependencies that the
+README names, runs it and compares what it prints with the text below it. Needs foundationc in the path.
+usage: tools/packages [--write] [BACKEND]...      --write puts the printed texts into the READMEs"""
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+root = pathlib.Path(__file__).resolve().parent.parent
+work = root / "build/packages"
+packages = {"strata.science": "science", "strata.science.files": "science/files", "strata.orbit": "orbit"}
+block = re.compile(r"```text\n(dependency .*?)```.*?```foundation\n(package (\w+)\n.*?)```\n\n```text\n(.*?)```\n", re.S)
+
+
+def run(*command, folder=root):
+    done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"{' '.join(map(str, command))}\n{done.stdout}{done.stderr}")
+    return done.stdout
+
+
+def publish(name, folder):
+    """Copies the files of a package that git knows, with its neighbours taken from the registry."""
+    version = re.search(r"^version (\S+)", (root / folder / "foundation.package").read_text(), re.M).group(1)
+    target = work / "registry" / name / version
+    for path in run("git", "ls-files", "--cached", "--others", "--exclude-standard", folder).split("\n"):
+        inside = path[len(folder) + 1:]
+        if path and not inside.endswith("foundation.lock") and not (name == "strata.science" and inside.startswith("files/")):
+            (target / inside).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(root / path, target / inside)
+    manifest = target / "foundation.package"
+    manifest.write_text(re.sub(r"^(dependency \S+) (\S+) path \S+$", r"\1 ^\2 registry foundation", manifest.read_text(), flags=re.M))
+
+
+def borrow():
+    """Takes science.math, which has a repository of its own, from the packages that foundationc keeps."""
+    version, digest = re.search(r"^package science.math (\S+) sha256:(\S+)", (root / "orbit/foundation.lock").read_text(), re.M).groups()
+    store = pathlib.Path.home() / ".cache/foundation/store/sha256" / digest
+    if not store.exists():
+        run("foundation", "package", "prepare", "orbit")
+    shutil.copytree(store, work / "registry/science.math" / version)
+
+
+backends = [word for word in sys.argv[1:] if word != "--write"] or ["llvm"]
+shutil.rmtree(work, ignore_errors=True)
+for name, folder in packages.items():
+    publish(name, folder)
+borrow()
+for name, folder in packages.items():
+    page = root / folder / "README.md"
+    words = page.read_text()
+    found = block.search(words)
+    dependencies, program, project, expected = found.groups()
+    home = work / project
+    (home / "src").mkdir(parents=True)
+    (home / "src/main.fn").write_text(program)
+    (home / "foundation.package").write_text(f"format foundation.package/v1\nname {project}\nversion 1.0.0\nlanguage 1\nsource src\n{dependencies}")
+    registry = f"foundation={work / 'registry'}"
+    run("foundationc", "package", "resolve", ".", "--registry", registry, folder=home)
+    run("foundationc", "package", "fetch", ".", "--registry", registry, folder=home)
+    for backend in backends:
+        printed = run("foundationc", "run", ".", "--backend", backend, folder=home).replace("\r", "")
+        if "--write" in sys.argv:
+            page.write_text(words[:found.start(4)] + printed.rstrip("\n") + "\n" + words[found.end(4):])
+        elif printed.rstrip("\n") != expected.rstrip("\n"):
+            sys.exit(f"{folder}/README.md with {backend} prints\n{printed}")
+        print(f"{name} from the registry with {backend}: the program of the README works")

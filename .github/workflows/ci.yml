@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FOUNDATION_VERSION: "1.7.7"
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,19 +18,22 @@ concurrency:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: mirkobrombin/setup-foundation@b5c53478b1353a7138d07eb72bd785d2f309b5d3
+      - uses: mirkobrombin/setup-foundation@db0da62f6f1736dac2d40b9d7933f2c608da8cb6
         with:
-          foundation-version: "1.7.5"
+          foundation-version: ${{ env.FOUNDATION_VERSION }}
       - name: Install libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libsdl2-dev glslang-tools
       - name: Check packages
         run: |
-          for package in math catalog gpu runtime graph screen render game play web actors studio demos/nightrun demos/island demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit demos/holdon demos/holdon/edit demos/one; do
+          for package in math catalog gpu runtime graph screen render game play web actors studio science science/files orbit \
+            demos/nightrun demos/island demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit \
+            demos/holdon demos/holdon/edit demos/one demos/globe demos/apophis demos/apophis/proof demos/eclipse demos/eclipse/proof \
+            demos/tsunami demos/tsunami/browser demos/tsunami/known demos/tsunami/run science/examples/first; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
@@ -38,6 +44,10 @@ jobs:
             (cd "$package" && foundationc test . --backend c --native-link m)
           done
           (cd web && foundationc test . --backend c --native-link m --native tests/still.c)
+      - name: Run the programs of the scientific guide
+        run: python3 science/guide/check.py
+      - name: Try the scientific packages from a registry
+        run: tools/packages llvm c forge
       - name: Compile shaders
         run: tools/shaders build/shaders
       - name: Build the demos
@@ -60,6 +70,15 @@ jobs:
           tools/web studio build/studio
           tools/web demos/blocks/edit build/blocks-edit
           tools/web demos/holdon/edit build/holdon-edit
+          tools/web demos/globe build/globe
+          tools/web demos/tsunami/browser build/tsunami
+          tools/web demos/apophis build/apophis
+          tools/web demos/eclipse build/eclipse
+      - name: Compare the results of the pages
+        run: |
+          for page in apophis eclipse; do
+            tools/calculate "build/$page" | diff - <(tail -n 1 "demos/$page/page/record.txt")
+          done
       - name: Build the Windows player
         run: |
           curl -fsSLo build/sdl.zip https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip
@@ -78,6 +97,57 @@ jobs:
         with:
           name: play-windows
           path: build/play
+
+  science:
+    name: Science on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64
+            os: ubuntu-24.04
+            backends: llvm c forge
+          - name: Linux ARM64
+            os: ubuntu-24.04-arm
+            backends: llvm c forge
+          - name: macOS ARM64
+            os: macos-15
+            backends: llvm c
+          - name: Windows x86-64
+            os: windows-2025
+            backends: llvm c
+          - name: Windows ARM64
+            os: windows-11-arm
+            backends: llvm c
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      BACKENDS: ${{ matrix.backends }}
+    steps:
+      - name: Keep the line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: mirkobrombin/setup-foundation@db0da62f6f1736dac2d40b9d7933f2c608da8cb6
+        with:
+          foundation-version: ${{ env.FOUNDATION_VERSION }}
+      - name: Get the packages
+        run: |
+          for package in science science/files orbit demos/tsunami demos/apophis/proof demos/eclipse/proof; do
+            foundation package update "$package"
+          done
+      - name: Test
+        run: |
+          for package in science science/files orbit demos/tsunami; do
+            for backend in $BACKENDS; do
+              echo "== $package with $backend"
+              (cd "$package" && foundationc test . --backend "$backend")
+            done
+          done
+      - name: Compare the results
+        run: tools/results $BACKENDS
 
   windows:
     needs: linux
