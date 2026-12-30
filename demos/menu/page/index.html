@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A game menu with Strata UI</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101114; color: #f3f4f6; font: 16px system-ui; overflow: hidden }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none }
+  input { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px }
+  p { position: fixed; inset: 0; margin: auto; width: max-content; height: max-content }
+</style>
+<canvas id="view" tabindex="0" role="application" aria-label="A tower of blocks that turns, with a menu"></canvas>
+<input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1" aria-hidden="true">
+<p id="note" role="status">The light is being computed</p>
+<script type="module">
+import shaders from './shaders.js'
+import { browser } from './strata.js'
+
+const view = document.getElementById('view'), typed = document.getElementById('typed'), note = document.getElementById('note')
+const cursors = ['default', 'pointer', 'text', 'ew-resize']
+let game, last = 0, held = 0
+
+const say = (kind, words) => { for (const letter of words) game.letter(letter.codePointAt(0)); return game.take(kind) }
+const hand = (kind, x, y) => { view.style.cursor = cursors[game.hand(kind, x, y)] }
+const typing = () => { if (game.writes()) typed.focus({ preventScroll: true }); else if (document.activeElement === typed) view.focus({ preventScroll: true }) }
+const nameOf = event => (event.ctrlKey ? 'Control+' : '') + (event.metaKey ? 'Meta+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey && event.key.length > 1 ? 'Shift+' : '') + event.key
+
+try {
+  const gl = view.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' })
+  if (!gl) throw new Error('This page needs WebGL 2')
+  const env = { ...browser(gl, shaders, () => game.memory, [], ['500 FONT system-ui, sans-serif', '700 FONT system-ui, sans-serif', '500 FONT ui-monospace, monospace']) }
+  for (const name of ['sin', 'cos', 'tan', 'exp', 'atan2']) env[name] = Math[name]
+  game = (await WebAssembly.instantiate(await (await fetch('game.wasm')).arrayBuffer(), { env })).instance.exports
+  game.start()
+  while (!game.ready()) await new Promise(done => setTimeout(done))
+  const fit = () => { view.width = innerWidth * devicePixelRatio; view.height = innerHeight * devicePixelRatio; game.fit(view.width, view.height, 0.7) }
+  addEventListener('resize', fit)
+  fit()
+  note.remove()
+  listen()
+  requestAnimationFrame(frame)
+} catch (error) {
+  note.textContent = error.message
+}
+
+function frame(now) {
+  pad()
+  game.frame(Math.min(0.1, (now - last) / 1000), view.width, view.height, devicePixelRatio)
+  last = now
+  requestAnimationFrame(frame)
+}
+
+function listen() {
+  view.addEventListener('pointermove', event => hand(0, event.offsetX, event.offsetY))
+  view.addEventListener('pointerdown', event => { if (event.button) return; view.setPointerCapture(event.pointerId); hand(1, event.offsetX, event.offsetY); setTimeout(typing) })
+  view.addEventListener('pointerup', event => { hand(2, event.offsetX, event.offsetY); typing() })
+  view.addEventListener('pointerleave', () => hand(3, 0, 0))
+  view.addEventListener('wheel', event => hand(4, event.offsetX, event.deltaY), { passive: true })
+  addEventListener('keydown', event => {
+    if (event.isComposing) return
+    const letter = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && game.writes()
+    if (say(letter ? 2 : 0, letter ? event.key : nameOf(event))) event.preventDefault()
+    typing()
+  })
+  addEventListener('keyup', event => say(1, event.key))
+  // The keyboard of a phone gives texts and not keys.
+  typed.addEventListener('input', () => { if (typed.value) say(2, typed.value); typed.value = '' })
+}
+
+// The cross and the first two buttons of a gamepad.
+function pad() {
+  const buttons = navigator.getGamepads?.().find(Boolean)?.buttons
+  if (!buttons) return
+  let now = 0;
+  [12, 13, 14, 15, 0, 1].forEach((button, at) => { if (buttons[button]?.pressed) { now |= 1 << at; if (!(held >> at & 1)) game.step(at) } })
+  held = now
+}
+</script>
+</html>

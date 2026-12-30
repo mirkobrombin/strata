@@ -1,0 +1,139 @@
+package strata.ui.web
+
+import std.text
+import foundation.ui
+import strata.web
+
+/// Arranges the components of a session for a sheet of this size, in units of the sheet.
+fn Arrange<S>(session ui.Session<S>, paper *web.Paper, wide f64, high f64) ui.Frame {
+    session.Arrange(
+        web.Narrow(wide),
+        web.Narrow(high),
+        fn(words String, style ui.TextStyle) f32 capture(paper) {
+            // SAFETY: The host owns the sheet for the whole program, and nothing else uses it while the components are arranged.
+            unsafe { return web.Narrow(web.Measure(&*paper, fontOf(style), web.Widen(style.Size), words) + room(words, style)) }
+        }
+    )
+}
+
+/// Draws a frame on a sheet, with its upper left corner at a place.
+fn Draw(&p web.Paper, frame ui.Frame, x f64, y f64) void {
+    const low = p.Low
+    const high = p.High
+    for shape in frame.Shapes {
+        match shape {
+            Box(box): { drawBox(&p, box, x, y) }
+            Quad(quad): {
+                web.Four(&p, [x + web.Widen(quad.X1), y + web.Widen(quad.Y1), x + web.Widen(quad.X2), y + web.Widen(quad.Y2),
+                        x + web.Widen(quad.X3), y + web.Widen(quad.Y3), x + web.Widen(quad.X4), y + web.Widen(quad.Y4)], toneOf(quad.Color))
+            }
+            Words(words): { drawWords(&p, words, x, y) }
+            Clip(area): {
+                p.Low = low
+                p.High = high
+                within(&p, x + web.Widen(area.X), y + web.Widen(area.Y), web.Widen(area.Width), web.Widen(area.Height))
+            }
+            Unclip: {
+                p.Low = low
+                p.High = high
+            }
+        }
+    }
+    p.Low = low
+    p.High = high
+}
+
+/// The color of a component as one of a sheet.
+fn toneOf(color ui.Color) web.Tone {
+    web.Tone { R = share(color.Red) G = share(color.Green) B = share(color.Blue) A = share(color.Alpha) }
+}
+
+fn share(part u8) f64 { f64.From(i32.From(part)) / 255.0 }
+
+/// Font 0 is for text, 1 is strong and 2 has letters of one width.
+fn fontOf(style ui.TextStyle) i32 {
+    if style.Mono return 2
+    1 if style.Weight >= 600 else 0
+}
+
+/// The room between the letters of a text.
+fn room(words String, style ui.TextStyle) f64 {
+    if style.Spacing == 0.0 return 0.0
+    var letters = 0.0
+    var at u64 = 0
+    while at < text.ByteLen(words) {
+        const took = u64.From(web.CodeAt(words, at)[1]) else { return letters }
+        at += took
+        letters += 1.0
+    }
+    letters * web.Widen(style.Spacing)
+}
+
+/// Shows only what is in an area and in the one that was there.
+fn within(&p web.Paper, x f64, y f64, wide f64, high f64) void {
+    const low = p.Low
+    const far = p.High
+    web.Clip(&p, x, y, wide, high)
+    var k usize = 0
+    while k < 2 {
+        if p.Low[k] < low[k] { p.Low[k] = low[k] }
+        if p.High[k] > far[k] { p.High[k] = far[k] }
+        k += 1
+    }
+}
+
+fn drawBox(&p web.Paper, box ui.Box, x f64, y f64) void {
+    const plate = web.Plate {
+        X = x + web.Widen(box.X)
+        Y = y + web.Widen(box.Y)
+        Wide = web.Widen(box.Width)
+        High = web.Widen(box.Height)
+        Round = web.Widen(box.Radius)
+        Corner = web.Widen(box.Round)
+        Cut = web.Widen(box.Cut)
+        Lean = web.Widen(box.Lean)
+    }
+    const color = toneOf(box.Color)
+    if box.Ring > 0.0 {
+        plate.Frame(&p, web.Widen(box.Ring), color)
+        return
+    }
+    if color.A > 0.0 { plate.Draw(&p, color) }
+    if box.Sheen.Alpha > 0 && box.Wave == 0.0 {
+        plate.Behind(&p, [web.Widen(box.SheenX), web.Widen(box.SheenY)], web.Widen(box.SheenAt), toneOf(box.Sheen))
+    }
+    const lightX = x + web.Widen(box.LightX)
+    const lightY = y + web.Widen(box.LightY)
+    if box.Light > 0.0 { plate.Glow(&p, lightX, lightY, web.Widen(box.Light), web.Hex(0xffffff, 0.34)) }
+    if box.Wave > 0.0 { plate.Wave(&p, lightX, lightY, web.Widen(box.Wave), web.Faint(toneOf(box.Sheen), web.Widen(box.Strength))) }
+    if box.Cut > 0.0 && box.Fold.Alpha > 0 {
+        const left = plate.X + plate.Wide - plate.Cut
+        web.Triangle(&p, [left, plate.Y], [left, plate.Y + plate.Cut], [left + plate.Cut, plate.Y + plate.Cut], toneOf(box.Fold))
+    }
+}
+
+fn drawWords(&p web.Paper, words ui.Words, x f64, y f64) void {
+    const low = p.Low
+    const high = p.High
+    const size = web.Widen(words.Style.Size)
+    const left = x + web.Widen(words.X)
+    const top = y + web.Widen(words.Y)
+    if words.Clip { within(&p, left, top, web.Widen(words.Width), web.Widen(words.Height)) }
+    // The middle of the large letters is in the middle of the line.
+    const foot = top + web.Widen(words.Height) * 0.5 + size * 0.36
+    const color = toneOf(words.Color)
+    const font = fontOf(words.Style)
+    var pen = left - web.Widen(words.Shift)
+    if words.Style.Spacing == 0.0 { discard web.Write(&p, pen, foot, font, size, words.Text, color) } else {
+        var at u64 = 0
+        while at < text.ByteLen(words.Text) {
+            const code = web.CodeAt(words.Text, at)
+            const from = pen
+            pen = from + web.Glyph(&p, from, foot, font, size, code[0], color) + web.Widen(words.Style.Spacing)
+            const took = u64.From(code[1]) else { return }
+            at += took
+        }
+    }
+    p.Low = low
+    p.High = high
+}

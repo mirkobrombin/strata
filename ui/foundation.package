@@ -1,0 +1,6 @@
+format foundation.package/v1
+name strata.ui
+version 0.6.0
+language 1
+source src
+test_source tests

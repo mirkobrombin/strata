@@ -1,0 +1,14 @@
+#!/bin/bash
+# usage: tools/panel [FOLDER]: writes dark.png and light.png of demos/panel
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=${TMPDIR:-$PWD/build}
+out=${1:-build}
+mkdir -p "$work" "$out"
+tools/shaders "$work/shaders"
+foundationc build demos/panel --backend c --cc "$PWD/tools/cc" --native-link m -o "$work/panel"
+"$work/panel" "$work/shaders" "${STRATA_FONTS:-/usr/share/fonts/inter}" "$work/dark.rgba" "$work/light.rgba"
+for look in dark light; do
+    ffmpeg -y -v error -f rawvideo -pix_fmt rgba -s 560x640 -i "$work/$look.rgba" -frames:v 1 "$out/$look.png"
+    rm "$work/$look.rgba"
+done

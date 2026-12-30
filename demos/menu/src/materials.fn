@@ -1,0 +1,46 @@
+package strata.menu
+
+/// Paints one material, a rough stone, or its height and how rough it is when HEIGHT is defined.
+fn paintText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+float noise(vec2 p, vec2 period) {
+    vec2 i = floor(p), f = fract(p), a = mod(i, period), b = mod(i + 1.0, period);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+
+void main() {
+    float grain = noise(spot * 64.0, vec2(64.0)), cloud = noise(spot * 4.0, vec2(4.0));
+    result = vec4(vec3(0.62 + 0.05 * cloud), 1);
+#ifdef HEIGHT
+    result = vec4(0.5 + 0.06 * grain, 0.55 + 0.15 * cloud, 0, 1);
+#endif
+}
+")
+    }
+}
+
+/// Turns heights into slopes, how open each spot is, and roughness.
+fn cutText() *const u8 {
+    // SAFETY: The text lives as long as the program.
+    unsafe {
+        return cString("
+in vec2 spot;
+out vec4 result;
+
+float high(vec2 by) { return texture(firstMap, spot + by * pushP.x).r; }
+
+void main() {
+    vec2 slope = vec2(high(vec2(-1, 0)) - high(vec2(1, 0)), high(vec2(0, -1)) - high(vec2(0, 1)));
+    result = vec4(slope * 0.5 + 0.5, 1, texture(firstMap, spot).g);
+}
+")
+    }
+}

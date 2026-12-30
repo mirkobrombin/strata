@@ -1,0 +1,95 @@
+package strata.ui
+
+import foundation.ui
+
+/// What a block is for.
+enum Kind {
+    /// An action among others, in the color of the panel.
+    Plain
+    /// The action that most people want, in the accent.
+    Main
+    /// A color of its own, with white letters.
+    Own(ui.Color)
+}
+
+/// A button that is a block. A game changes its values, or keeps one in a component of its own and changes its paint.
+struct Block implements ui.Component {
+    Label String
+    Kind Kind = .Plain
+    Deep i32 = 5
+    Height i32 = 40
+    Pad i32 = 18
+    Effect ui.Effect = .Light
+    /// What a screen reader says in place of the label.
+    Name String = ""
+
+    /// Returns true when somebody pressed it.
+    fn Draw(self, &screen ui.Screen) bool { screen.Pressable(self.Label, self.Name, self.Paint(screen.LookNow())) }
+
+    /// The values of this block in a look.
+    fn Paint(self, look ui.Look) ui.Paint {
+        const fill = match self.Kind {
+            Plain: look.Line
+            Main: look.Accent
+            Own(color): color
+        }
+        const ink = match self.Kind {
+            Plain: look.Text
+            Main: look.OnAccent
+            Own(_): ui.Rgb(0xffffff)
+        }
+        const paint = ui.Paint {
+            Fill = fill
+            Ink = ink
+            Edge = fill
+            Radius = 0
+            Cut = 0
+            Pad = self.Pad
+            Height = self.Height
+            Effect = self.Effect
+        }
+        Carve(paint, self.Deep)
+    }
+}
+
+/// A panel that is a block. `Draw` opens it and `End` of the screen closes it.
+struct Slab {
+    Name String = ""
+    Deep i32 = 8
+    Pad i32 = 20
+    Gap i32 = 12
+
+    fn Draw(self, &screen ui.Screen) void { screen.Holder(self.Name, self.Paint(screen.LookNow())) }
+
+    fn Paint(self, look ui.Look) ui.Paint {
+        const paint = ui.Paint {
+            Fill = look.Surface
+            Ink = look.Text
+            Edge = look.Surface
+            Radius = 0
+            Cut = 0
+            Pad = self.Pad
+            Height = 0
+            Gap = self.Gap
+        }
+        Carve(paint, self.Deep)
+    }
+}
+
+/// Draws a plain block. Returns true when somebody pressed it.
+fn Button(&screen ui.Screen, label String) bool {
+    const block = Block { Label = "" + label }
+    block.Draw(&screen)
+}
+
+/// Draws a block in the accent. Returns true when somebody pressed it.
+fn MainButton(&screen ui.Screen, label String) bool {
+    const block = Block { Label = "" + label Kind = .Main }
+    block.Draw(&screen)
+}
+
+/// Opens a panel. `End` of the screen closes it.
+fn Panel(&screen ui.Screen, name String) void {
+    const slab = Slab { Name = "" + name }
+    slab.Draw(&screen)
+}

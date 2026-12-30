@@ -27,6 +27,9 @@ browser, and the desktop version has one for driving games.
 | `strata.web` | `web` | The renderer in a browser with WebGL 2: rooms with computed light, sculpted shapes, stains, a torch, smoke and collisions |
 | `strata.actors` | `actors` | Characters: walking, finding the way, guards that see and chase, shots, conversations and quest facts |
 | `strata.studio` | `studio` | An editor for games and films that runs in a browser, with its panels drawn by `strata.web` |
+| `strata.ui` | `ui` | Menus and panels for games: blocks, numbers, colors and lists, with keyboard, gamepad and touch |
+| `strata.ui.web` | `ui/web` | Draws `strata.ui` in a browser, over a picture of `strata.web` |
+| `strata.ui.screen` | `ui/screen` | Draws `strata.ui` in a window, on the canvas of `strata.screen` |
 | `strata.screen` | `screen` | Text, shapes, wires and pictures over the image |
 | `strata.graph` | `graph` | Typed gameplay graphs with a compiler and a debugger |
 | `strata.runtime` | `runtime` | Vehicle and terrain simulation, collisions, physics, scenes and animation |
@@ -250,6 +253,59 @@ are in [orbit/MODEL.md](orbit/MODEL.md).
 
 `tools/results llvm c` repeats both calculations and compares every digit with the results in this repository.
 
+## Menus and panels
+
+`strata.ui` has the components for the menus of a game and the panels of an editor. It is made of Foundation UI, which is part
+of the Foundation SDK, so a menu is a value of your own and a function that draws it:
+
+```foundation
+import foundation.ui
+import strata.ui as kit
+
+struct Settings {
+    Volume f64 = 0.8
+    Quality usize = 1
+    QualityOpen bool = false
+    Playing bool = false
+}
+
+fn draw(&state Settings, &screen ui.Screen) void {
+    screen.Look = kit.Looks().For(screen.Dark)
+    kit.Panel(&screen, "Settings")
+    const volume = kit.Amount { Label = "Volume" }
+    discard volume.Draw(&screen, &state.Volume)
+    const quality = kit.Chooser { Label = "Quality" }
+    discard quality.Draw(&screen, ["Low", "Medium", "High"], &state.Quality, &state.QualityOpen)
+    if kit.MainButton(&screen, "Play") { state.Playing = true }
+    screen.End()
+}
+```
+
+`Amount` is a number with a field and a slider, `Chooser` a list that opens, `Block` a button and `Slab` a panel. All the
+components of Foundation UI work beside them, such as `screen.Switch`, `screen.Field` and `ui.ColorField`.
+
+The game keeps a session, arranges it for the size of the menu and draws the frame over its picture. In a window:
+
+```foundation
+import strata.ui.screen as canvas
+
+var menu = ui.NewSession<Settings>(Settings {}, true, draw)
+const frame = canvas.Arrange<Settings>(menu, app.Canvas, 420, 640)
+canvas.Draw(&app.Canvas, frame, 40.0, 40.0)
+```
+
+In a browser, `strata.ui.web` has the same two functions for the `Paper` of `strata.web`. The session gets what the player does
+through `PointerDown`, `KeyDown` and the other functions of Foundation UI, and `kit.Walk` moves through the menu with the arrows
+or a gamepad.
+
+A game makes its own style from this one. `kit.Looks()` gives the colors, which it can change, and a component of its own can
+keep a `Block` and change its paint. `demos/menu` has a menu with three styles, one of them its own:
+
+```sh
+tools/web demos/menu build/menu
+python3 -m http.server -d build/menu
+```
+
 ## Strata Studio
 
 ```sh
@@ -281,6 +337,8 @@ compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a b
 
 ## Current limits
 
+- `strata.ui` needs Foundation 1.8. The canvas of `strata.screen` has the letters of Latin scripts only, and screen readers do not
+  read a menu that a game draws.
 - `strata.game` has one map, the alpine valley, with up to eight cars and 95 lamps in a frame.
 - Lamps do not cast shadows, and solids collide only when the scene or `World.Fence` says so.
 - An Intel Iris Xe laptop runs the projects at 57 to 60 frames per second in a 1920x1080 window. The scene

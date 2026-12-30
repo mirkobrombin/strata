@@ -1,0 +1,109 @@
+package strata.menu
+
+import foundation.ui
+import strata.ui as kit
+
+/// What the player can change, and what the menu remembers.
+struct Settings {
+    Open bool = true
+    Player String = "Ada"
+    /// Which of `styles` the menu has.
+    Style usize = 0
+    StyleOpen bool = false
+    /// Turns of the tower in a minute.
+    Speed f64 = 4.0
+    Light f64 = 2.6
+    View f64 = 1.6
+    Mist bool = true
+    Color ui.PickedColor
+}
+
+fn newSettings() Settings { Settings { Color = ui.PickColor(ui.Rgb(0xf47a20)) } }
+
+fn styles() [3]String { ["Strata", "Strata, light", "Night"] }
+
+/// The style of this game: the colors of Strata with some of its own.
+fn night() ui.Look {
+    const base = kit.Looks().Dark
+    var look = base
+    look.Accent = ui.Rgb(0x6fd3ff)
+    look.OnAccent = ui.Rgb(0x04141d)
+    look.Surface = ui.Rgb(0x101a2b)
+    look.Line = ui.Rgb(0x2c4468)
+    look.Cut = 12
+    look.Slant = true
+    look
+}
+
+fn lookOf(style usize) ui.Look {
+    if style == 1 return kit.Looks().Light
+    if style == 2 return night()
+    kit.Looks().Dark
+}
+
+/// A button of the night: a block of Strata UI without its sides, with a cut corner and a wave.
+struct Rune implements ui.Component {
+    base kit.Block
+    delegate base as ui.Component
+
+    fn Draw(self, &screen ui.Screen) bool {
+        var paint = self.base.Paint(screen.LookNow())
+        paint.Deep = 0
+        paint.Cut = 14
+        paint.Effect = .Wave
+        screen.Pressable(self.base.Label, "", paint)
+    }
+}
+
+fn button(&screen ui.Screen, style usize, label String, main bool) bool {
+    const kind = kit.Kind.Main if main else kit.Kind.Plain
+    const block = kit.Block { Label = "" + label Kind = kind }
+    if style != 2 { return screen.Add(block) }
+    const rune = Rune { base = block }
+    screen.Add(rune)
+}
+
+fn openPanel(&screen ui.Screen, style usize) void {
+    const slab = kit.Slab { Name = "Menu" }
+    if style != 2 {
+        slab.Draw(&screen)
+        return
+    }
+    var paint = slab.Paint(screen.LookNow())
+    paint.Deep = 0
+    paint.Cut = 28
+    screen.Holder("Menu", paint)
+}
+
+fn drawMenu(&state Settings, &screen ui.Screen) void {
+    const style = state.Style
+    screen.Look = lookOf(style)
+    if !state.Open {
+        screen.Line()
+        if button(&screen, style, "Menu", false) || screen.KeyPressed("Escape") { state.Open = true }
+        screen.End()
+        return
+    }
+    openPanel(&screen, style)
+    screen.Title("The tower")
+    if button(&screen, style, "Go on", true) { state.Open = false }
+    screen.Text("Player")
+    discard screen.Field("Player", "Your name", &state.Player)
+    const chooser = kit.Chooser { Label = "Style" }
+    discard chooser.Draw(&screen, styles(), &state.Style, &state.StyleOpen)
+    const speed = kit.Amount { Label = "Turns in a minute" High = 20.0 Step = 0.5 Digits = 1 }
+    discard speed.Draw(&screen, &state.Speed)
+    const light = kit.Amount { Label = "Light" Low = 0.5 High = 6.0 Step = 0.1 Digits = 1 }
+    discard light.Draw(&screen, &state.Light)
+    discard screen.Switch("Mist", &state.Mist)
+    const color = ui.ColorField { Label = "Color of the tower" Deep = 0 if style == 2 else 4 }
+    discard color.Draw(&screen, &state.Color)
+    screen.Tip("Every setting goes back to what it was at the start")
+    if button(&screen, style, "Reset", false) {
+        const name = "" + state.Player
+        state = newSettings()
+        state.Player = name
+        state.Style = style
+    }
+    screen.End()
+}

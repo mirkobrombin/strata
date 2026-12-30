@@ -1,0 +1,106 @@
+package strata.ui.screen
+
+import foundation.ui
+import strata.math
+import strata.screen
+
+/// Arranges the components of a session for an area of this size, in pixels of the canvas.
+fn Arrange<S>(session ui.Session<S>, canvas screen.Canvas, wide i32, high i32) ui.Frame {
+    const ruler = canvas.Ruler()
+    session.Arrange(
+        real(wide),
+        real(high),
+        fn(words String, style ui.TextStyle) f32 capture(ruler) { narrow(ruler.Measure(f64.From(style.Size), weightOf(style), words)) }
+    )
+}
+
+/// Draws a frame on a canvas, with its upper left corner at a place. The canvas has the letters of Latin scripts only, and no room
+/// between them.
+fn Draw(&canvas screen.Canvas, frame ui.Frame, x f64, y f64) void {
+    var before Option<screen.Rect> = .None
+    for shape in frame.Shapes {
+        match shape {
+            Box(box): { drawBox(&canvas, box, x, y) }
+            Quad(quad): {
+                canvas.Quad([x + f64.From(quad.X1), y + f64.From(quad.Y1), x + f64.From(quad.X2), y + f64.From(quad.Y2),
+                        x + f64.From(quad.X3), y + f64.From(quad.Y3), x + f64.From(quad.X4), y + f64.From(quad.Y4)], 0.0, colorOf(quad.Color))
+            }
+            Words(words): { drawWords(&canvas, words, x, y) }
+            Clip(area): {
+                restore(&canvas, before)
+                before = .Some(canvas.Clip(areaOf(area.X, area.Y, area.Width, area.Height, x, y)))
+            }
+            Unclip: {
+                restore(&canvas, before)
+                before = .None
+            }
+        }
+    }
+    restore(&canvas, before)
+}
+
+fn restore(&canvas screen.Canvas, before Option<screen.Rect>) void {
+    const area = before else { return }
+    canvas.Restore(area)
+}
+
+fn areaOf(left f32, top f32, wide f32, high f32, x f64, y f64) screen.Rect { screen.Area(x + f64.From(left), y + f64.From(top), f64.From(wide), f64.From(high)) }
+
+fn colorOf(color ui.Color) screen.Color {
+    screen.Color { R = share(color.Red) G = share(color.Green) B = share(color.Blue) A = share(color.Alpha) }
+}
+
+fn share(part u8) f64 { f64.From(i32.From(part)) / 255.0 }
+
+fn weightOf(style ui.TextStyle) screen.Weight { screen.Weight.Bold if style.Weight >= 600 else screen.Weight.Regular }
+
+/// The nearest number that is a whole number of parts of a pixel, 256 of them.
+fn narrow(value f64) f32 { real(math.Whole(math.Floor(value * 256.0 + 0.5))) / 256.0 }
+
+fn real(value i32) f32 {
+    const exact = f32.From(value) else { return 0.0 }
+    exact
+}
+
+fn drawBox(&canvas screen.Canvas, box ui.Box, x f64, y f64) void {
+    const plate = screen.Plate {
+        Area = areaOf(box.X, box.Y, box.Width, box.Height, x, y)
+        Round = f64.From(box.Radius)
+        Corner = f64.From(box.Round)
+        Cut = f64.From(box.Cut)
+        Lean = f64.From(box.Lean)
+    }
+    const color = colorOf(box.Color)
+    if box.Ring > 0.0 {
+        canvas.PlateFrame(plate, f64.From(box.Ring), color)
+        return
+    }
+    if color.A > 0.0 { canvas.Plate(plate, color) }
+    if box.Sheen.Alpha > 0 && box.Wave == 0.0 {
+        canvas.PlateBehind(plate, math.Angle(f64.From(box.SheenY), f64.From(box.SheenX)), f64.From(box.SheenAt), colorOf(box.Sheen))
+    }
+    const lightX = x + f64.From(box.LightX)
+    const lightY = y + f64.From(box.LightY)
+    if box.Light > 0.0 { canvas.PlateGlow(plate, lightX, lightY, f64.From(box.Light), screen.Gray(1.0).Fade(0.34)) }
+    if box.Wave > 0.0 { canvas.PlateWave(plate, lightX, lightY, f64.From(box.Wave), colorOf(box.Sheen).Fade(f64.From(box.Strength))) }
+    if box.Cut > 0.0 && box.Fold.Alpha > 0 {
+        const left = plate.Area.X + plate.Area.W - plate.Cut
+        const low = plate.Area.Y + plate.Cut
+        canvas.Quad([left, plate.Area.Y, left, low, left + plate.Cut, low, left + plate.Cut, low], 0.0, colorOf(box.Fold))
+    }
+}
+
+fn drawWords(&canvas screen.Canvas, words ui.Words, x f64, y f64) void {
+    const area = areaOf(words.X, words.Y, words.Width, words.Height, x, y)
+    const size = f64.From(words.Style.Size)
+    // The middle of the large letters is in the middle of the line.
+    const foot = area.Y + area.H * 0.5 + size * 0.36
+    const left = area.X - f64.From(words.Shift)
+    if words.Clip {
+        const before = canvas.Clip(area)
+        discard canvas.Text(left, foot, size, weightOf(words.Style), colorOf(words.Color), words.Text)
+        canvas.Restore(before)
+        return
+    }
+    discard canvas.Text(left, foot, size, weightOf(words.Style), colorOf(words.Color), words.Text)
+}

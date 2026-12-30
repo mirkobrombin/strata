@@ -1,0 +1,55 @@
+package strata.ui
+
+import foundation.ui
+
+/// The colors of Strata on a light ground and on a dark one. A game starts from them, and changes them with `With`.
+fn Looks() ui.Looks {
+    const light = ui.Look {
+        Accent = ui.Rgb(0xf47a20)
+        OnAccent = ui.Rgb(0x1c0d02)
+        Surface = ui.Rgb(0xe9ebef)
+        Text = ui.Rgb(0x141518)
+        Line = ui.Rgb(0xc3c7d0)
+        Radius = 2
+        Cut = 0
+        Slant = false
+    }
+    const dark = ui.Look {
+        Accent = ui.Rgb(0xf47a20)
+        OnAccent = ui.Rgb(0x1c0d02)
+        Surface = ui.Rgb(0x2b2e35)
+        Text = ui.Rgb(0xf3f4f6)
+        Line = ui.Rgb(0x4b505b)
+        Radius = 2
+        Cut = 0
+        Slant = false
+    }
+    ui.Looks { Light = light Dark = dark }
+}
+
+/// Gives a component the two sides of a block, `deep` pixels wide. Light comes from above, so the upper one is lighter and the
+/// right one darker than the front.
+fn Carve(paint ui.Paint, deep i32) ui.Paint {
+    var carved = paint
+    carved.Deep = deep
+    carved.Upper = .Some(Blend(paint.Fill, ui.Rgb(0xffffff), 42))
+    carved.Side = .Some(Blend(paint.Fill, ui.Rgb(0x000000), 40))
+    carved
+}
+
+/// A color between two others, with this many hundredths of the second one.
+fn Blend(from ui.Color, to ui.Color, share i32) ui.Color {
+    ui.Color {
+        Red = between(from.Red, to.Red, share)
+        Green = between(from.Green, to.Green, share)
+        Blue = between(from.Blue, to.Blue, share)
+        Alpha = between(from.Alpha, to.Alpha, share)
+    }
+}
+
+fn between(from u8, to u8, share i32) u8 {
+    const a = i32.From(from)
+    const b = i32.From(to)
+    const found = u8.From((a * (100 - share) + b * share + 50) / 100) else { return from }
+    found
+}

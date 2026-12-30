@@ -1,0 +1,31 @@
+package strata.ui
+
+import foundation.ui
+
+/// What a player does in a menu with the arrows or with a gamepad.
+enum Way {
+    Up
+    Down
+    Left
+    Right
+    Choose
+    Back
+}
+
+/// Moves through a menu: up and down go from one component to another, left and right change the one that has the keyboard, and
+/// Choose presses it. In an open list, up and down go from line to line. Returns true when the picture is another one.
+fn Walk<S>(&session ui.Session<S>, frame ui.Frame, way Way) bool {
+    var list = false
+    for one in session.Read(frame) { if one.Focused { list = one.Reads == .Command || one.Reads == .ListItem || one.Reads == .TreeItem } }
+    const key = match way {
+        Up: "ArrowUp" if list else "Shift+Tab"
+        Down: "ArrowDown" if list else "Tab"
+        Left: "ArrowLeft"
+        Right: "ArrowRight"
+        Choose: "Enter"
+        Back: "Escape"
+    }
+    const used = session.KeyDown(frame, key)
+    if way == .Choose { return session.KeyUp("Enter") || used }
+    used
+}

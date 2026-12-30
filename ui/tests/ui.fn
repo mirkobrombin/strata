@@ -1,0 +1,80 @@
+package strata.ui
+
+import foundation.ui
+
+struct options {
+    speed f64 = 1.5
+    class usize = 0
+    open bool = false
+    gone bool = false
+}
+
+fn draw(&now options, &screen ui.Screen) void {
+    screen.Look = Looks().For(screen.Dark)
+    Panel(&screen, "Options")
+    const speed = Amount { Label = "Speed" Low = 1.0 High = 2.0 Step = 0.25 }
+    discard speed.Draw(&screen, &now.speed)
+    const class = Chooser { Label = "Class" }
+    discard class.Draw(&screen, ["Street", "Rally"], &now.class, &now.open)
+    if MainButton(&screen, "Drive") { now.gone = true }
+    screen.End()
+}
+
+fn wide(words String, style ui.TextStyle) f32 {
+    discard words
+    style.Size * 4.0
+}
+
+fn step(&menu ui.Session<options>, way Way) void {
+    const frame = menu.Arrange(400.0, 600.0, wide)
+    discard Walk<options>(&menu, frame, way)
+}
+
+fn focused(menu ui.Session<options>) String {
+    const name = menu.Focused() else { return "" }
+    name
+}
+
+test "a block is lighter above and darker on the right" {
+    const block = Block { Label = "Drive" Kind = .Main }
+    const paint = block.Paint(Looks().Dark)
+    const upper = paint.Upper else { paint.Fill }
+    const side = paint.Side else { paint.Fill }
+    expect(paint.Deep == 5 && upper.Green > paint.Fill.Green && side.Green < paint.Fill.Green)
+}
+
+test "colors blend to both ends" {
+    const from = ui.Rgb(0x102030)
+    const to = ui.Rgb(0xf0e0d0)
+    expect(ui.ColorText(Blend(from, to, 0)) == "#102030" && ui.ColorText(Blend(from, to, 100)) == "#F0E0D0")
+}
+
+test "the field and the slider of an amount show the same value" {
+    var menu = ui.NewSession<options>(options {}, true, draw)
+    expect(menu.Type("Speed", "1.75") && menu.State.speed == 1.75)
+    step(&menu, .Down)
+    step(&menu, .Down)
+    step(&menu, .Right)
+    expect(menu.State.speed == 2.0)
+    step(&menu, .Left)
+    step(&menu, .Left)
+    expect(menu.State.speed == 1.5)
+}
+
+test "a gamepad goes through a menu and an open list" {
+    var menu = ui.NewSession<options>(options {}, true, draw)
+    for turn in [1, 2, 3] {
+        discard turn
+        step(&menu, .Down)
+    }
+    expect(focused(menu) == "Street")
+    step(&menu, .Choose)
+    expect(menu.State.open)
+    step(&menu, .Down)
+    step(&menu, .Choose)
+    expect(!menu.State.open && menu.State.class == 1)
+    step(&menu, .Down)
+    expect(focused(menu) == "Drive")
+    step(&menu, .Choose)
+    expect(menu.State.gone)
+}

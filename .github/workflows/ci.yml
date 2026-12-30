@@ -33,14 +33,15 @@ jobs:
           for package in math catalog gpu runtime graph screen render game play web actors studio science science/files orbit \
             demos/nightrun demos/island demos/player demos/valley demos/launch demos/headless demos/room demos/blocks demos/blocks/edit \
             demos/holdon demos/holdon/edit demos/one demos/globe demos/apophis demos/apophis/proof demos/eclipse demos/eclipse/proof \
-            demos/tsunami demos/tsunami/browser demos/tsunami/known demos/tsunami/run science/examples/first; do
+            demos/tsunami demos/tsunami/browser demos/tsunami/known demos/tsunami/run science/examples/first \
+            ui ui/screen ui/web demos/menu demos/panel; do
             foundation package update "$package" --compiler "$(command -v foundationc)"
             foundationc format --check "$package"
             foundationc package check "$package"
           done
       - name: Test
         run: |
-          for package in math gpu runtime graph screen render game play actors; do
+          for package in math gpu runtime graph screen render game play actors ui; do
             (cd "$package" && foundationc test . --backend c --native-link m)
           done
           (cd web && foundationc test . --backend c --native-link m --native tests/still.c)
@@ -67,6 +68,7 @@ jobs:
           tools/web demos/blocks build/blocks
           tools/web demos/holdon build/holdon
           tools/web demos/one build/one
+          tools/web demos/menu build/menu
           tools/web studio build/studio
           tools/web demos/blocks/edit build/blocks-edit
           tools/web demos/holdon/edit build/holdon-edit

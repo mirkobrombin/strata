@@ -1,0 +1,66 @@
+package strata.ui
+
+import foundation.ui
+
+/// A number with its label, a field and a slider. All three show the same value.
+struct Amount {
+    Label String
+    Low f64 = 0.0
+    High f64 = 1.0
+    Step f64 = 0.01
+    Digits i32 = 2
+
+    /// Returns true when somebody changed it.
+    fn Draw(self, &screen ui.Screen, &value f64) bool {
+        screen.Line()
+        screen.Text(self.Label)
+        const field = ui.Number {
+            Label = "" + self.Label
+            Low = self.Low
+            High = self.High
+            Step = self.Step
+            Digits = self.Digits
+        }
+        const wrote = field.Draw(&screen, &value)
+        screen.End()
+        // The slider goes from step to step, so both give the same numbers.
+        const steps = whole((self.High - self.Low) / self.Step)
+        const before = whole((value - self.Low) / self.Step)
+        var at = before
+        const slider = ui.Slider { Label = "" + self.Label Low = 0 High = steps }
+        const moved = slider.Draw(&screen, &at)
+        if moved { value = self.High if at == steps else self.Low + f64.From(at) * self.Step }
+        wrote || moved
+    }
+}
+
+/// One of a list that opens under a block.
+struct Chooser {
+    Label String
+
+    /// Returns true when somebody chose another one.
+    fn Draw(self, &screen ui.Screen, options [String], &chosen usize, &open bool) bool {
+        const now = "" + options[chosen] if chosen < len(options) else ""
+        screen.Line()
+        screen.Text(self.Label)
+        const button = Block { Label = "" + now Deep = 4 }
+        const picked = screen.MenuUnder(now, button.Paint(screen.LookNow()), options, &open)
+        screen.End()
+        const found = picked else { return false }
+        const other = found != chosen
+        chosen = found
+        other
+    }
+}
+
+/// The nearest whole number.
+fn whole(value f64) i32 {
+    var near = 0
+    var step = 1073741824
+    const wanted = value + 0.5
+    while step > 0 {
+        if f64.From(near) + f64.From(step) <= wanted { near += step }
+        step /= 2
+    }
+    near
+}

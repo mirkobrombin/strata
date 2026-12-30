@@ -1,0 +1,80 @@
+package strata.panel
+
+import foundation.ui
+import strata.gpu
+import strata.screen as sheet
+import strata.ui as kit
+import strata.ui.screen as canvas
+
+/// The values of a panel for a car.
+struct Car {
+    Grip f64 = 0.62
+    Wing f64 = 14.0
+    Lights bool = true
+    Paint ui.PickedColor
+    Class usize = 1
+    ClassOpen bool = false
+}
+
+fn draw(&car Car, &screen ui.Screen) void {
+    screen.Look = kit.Looks().For(screen.Dark)
+    screen.Row()
+    kit.Panel(&screen, "Car")
+    screen.Title("Night Run")
+    const grip = kit.Amount { Label = "Grip" }
+    discard grip.Draw(&screen, &car.Grip)
+    const wing = kit.Amount { Label = "Wing" High = 30.0 Step = 1.0 Digits = 0 }
+    discard wing.Draw(&screen, &car.Wing)
+    discard screen.Switch("Lights", &car.Lights)
+    const paint = ui.ColorField { Label = "Paint" Deep = 4 }
+    discard paint.Draw(&screen, &car.Paint)
+    const class = kit.Chooser { Label = "Class" }
+    discard class.Draw(&screen, ["Street", "Rally", "Track"], &car.Class, &car.ClassOpen)
+    screen.Progress("Fuel", 72)
+    discard kit.MainButton(&screen, "Drive")
+    discard kit.Button(&screen, "Back")
+    screen.End()
+    const cut = ui.Button { Label = "Cut" Tokens = ui.ButtonTokens { Cut = .Some(16) Effect = .Wave } }
+    discard cut.Draw(&screen)
+    screen.End()
+}
+
+/// Draws the panel on a dark and on a light ground without a window, and writes both pictures as rows of four bytes for each pixel.
+/// The arguments are the folder of the shaders, that of the fonts and the names of the two files.
+fn main(args [String]) i32 {
+    if len(args) != 4 {
+        print("usage: panel SHADERS FONTS DARK LIGHT")
+        return 2
+    }
+    const opened = gpu.Open(gpu.Options { Software = true }) else reason { return fail(reason) }
+    var device = opened
+    const made = sheet.NewCanvas(&device, args[0], args[1] + "/Inter-Medium.ttf", args[1] + "/Inter-Bold.ttf") else reason { return fail(reason) }
+    var paper = made
+    const picture = device.CreateBuffer(560 * 640 * 4, true)
+    for dark in [true, false] {
+        var car = ui.NewSession<Car>(Car { Paint = ui.PickColor(ui.Rgb(0x2f6fde)) }, dark, draw)
+        car.SetMotion(false)
+        var frame = canvas.Arrange<Car>(car, paper, 512, 592)
+        // The hand rests on the last button, and its wave is on the way.
+        for one in car.Read(frame) {
+            if one.Name == "Drive" { discard car.PointerMove(frame, one.X + 60.0, one.Y + 18.0) }
+        }
+        frame = canvas.Arrange<Car>(car, paper, 512, 592)
+        const target = device.CreateImage(gpu.ImageOptions { Format = gpu.Format.Rgba8 Width = 560 Height = 640 })
+        const slot = device.Begin()
+        paper.Begin(slot, 560, 640)
+        const ground = 0.09 if dark else 0.82
+        paper.Fill(sheet.Area(0.0, 0.0, 560.0, 640.0), sheet.Gray(ground), 0.0)
+        canvas.Draw(&paper, frame, 24.0, 24.0)
+        paper.Draw(&device, target, 560, 640)
+        const path = "" + args[2] if dark else "" + args[3]
+        if !device.Export(target, picture, path) { return fail("cannot write the picture") }
+    }
+    device.Close()
+    0
+}
+
+fn fail(reason String) i32 {
+    print(reason)
+    1
+}

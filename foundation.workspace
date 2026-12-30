@@ -14,6 +14,9 @@ member studio studio library
 member science science library
 member science_files science/files library
 member tsunami demos/tsunami library
+member ui ui library
+member ui_screen ui/screen library
+member ui_web ui/web library
 member blocks demos/blocks
 member blocks_edit demos/blocks/edit
 member headless demos/headless
@@ -22,7 +25,9 @@ member holdon_edit demos/holdon/edit
 member island demos/island
 member launch demos/launch
 member nightrun demos/nightrun
+member menu demos/menu
 member one demos/one
+member panel demos/panel
 member player demos/player
 member room demos/room
 member tsunami_known demos/tsunami/known
