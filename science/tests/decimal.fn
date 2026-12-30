@@ -39,6 +39,7 @@ test "a number is written with the digits it needs" {
     expect(ShortestText(0.00012) == "0.00012")
     expect(ShortestText(9.999999999999999e22) == "1e23")
     expect(ShortestText(1.7976931348623157e308) == "1.7976931348623157e308")
+    expect(ShortestText(2.2250738585072014e-308) == "2.2250738585072014e-308")
 }
 
 test "random numbers survive the way to a text and back" {
@@ -49,8 +50,10 @@ test "random numbers survive the way to a text and back" {
         seed = seed ^ ((seed & 0x7FFFFFFFFFFF) << 17)
         if ((seed >> 52) & 2047) != 2047 {
             const value = FromBits(seed)
-            const back = Parse(ShortestText(value)) else { return }
-            expect(Bits(back) == seed)
+            match Parse(ShortestText(value)) {
+                Some(back): { expect(Bits(back) == seed) }
+                None: { expect(false) }
+            }
         }
     }
 }

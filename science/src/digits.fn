@@ -1,0 +1,103 @@
+package strata.science
+
+import std.text
+
+const billion u64 = 1000000000
+
+/// The digits of a positive number. The number is written out exactly as a whole number and a power of ten, so the digits do
+/// not depend on the C library. After 28 digits or more a single 1 stands for all that follow, which is enough to round.
+fn allDigits(size f64) Digits {
+    const bits = Bits(size)
+    const raised = signed((bits >> 52) & 2047)
+    var part = bits & 4503599627370495
+    var power i64 = -1074
+    if raised > 0 {
+        part += 4503599627370496
+        power = raised - 1075
+    }
+    // Nine digits in each place, the lowest first. The longest number has 767 digits.
+    var places [90]u64 = [0; 90]
+    var count usize = 0
+    while part > 0 {
+        places[count] = part % billion
+        part = part / billion
+        count += 1
+    }
+    // A half to some power is a five to the same power, divided by a power of ten.
+    const ten i64 = power if power < 0 else 0
+    var left = -power if power < 0 else power
+    // Twelve at a time, because five to the twelfth is still below a billion, and so is what is carried.
+    while left > 0 {
+        const step i64 = 12 if left > 12 else left
+        const by = powerOf(5 if power < 0 else 2, step)
+        var carry u64 = 0
+        for i in 0..count {
+            const now = places[i] * by + carry
+            places[i] = now % billion
+            carry = now / billion
+        }
+        if carry > 0 {
+            places[count] = carry
+            count += 1
+        }
+        left -= step
+    }
+    var words = whole(signed(places[count - 1]))
+    var more = false
+    while count > 1 {
+        count -= 1
+        // Past 27 digits only one thing matters: whether anything follows.
+        if text.ByteLen(words) > 27 {
+            if places[count - 1] > 0 { more = true }
+            words = words + "000000000"
+        } else {
+            words = words + nine(places[count - 1])
+        }
+    }
+    const first = signed(text.ByteLen(words)) - 1 + ten
+    if more { words = words + "1" }
+    Digits { digits = trimmed(words) ten = first }
+}
+
+fn powerOf(base u64, times i64) u64 {
+    var power u64 = 1
+    for turn in 0..times { power = power * base }
+    power
+}
+
+// The first `count` digits, rounded to the closest, and to the even one in the middle.
+fn cutAt(digits String, count u64) String {
+    const next = byteOf(digits, count)
+    if next != 53 return rounded(digits, count)
+    var at = count + 1
+    var middle = true
+    while middle && at < text.ByteLen(digits) {
+        if byteOf(digits, at) != 48 { middle = false }
+        at += 1
+    }
+    if middle && byteOf(digits, count - 1) % 2 == 0 {
+        const kept = text.Slice(digits, 0, count) else { return "" }
+        return kept
+    }
+    rounded(digits, count)
+}
+
+fn nine(value u64) String {
+    var words = whole(signed(value))
+    while text.ByteLen(words) < 9 { words = "0" + words }
+    words
+}
+
+/// Writes a whole number. A browser has no library for it.
+fn whole(value i64) String {
+    if value == 0 return "0"
+    var left = value
+    var words = ""
+    while left != 0 {
+        const last = left % 10
+        words = digit(unsigned(-last if last < 0 else last)) + words
+        left = left / 10
+    }
+    if value < 0 { words = "-" + words }
+    words
+}

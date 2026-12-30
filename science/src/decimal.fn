@@ -208,22 +208,21 @@ fn ShortestText(value f64) String {
     const negative = value < 0.0
     const size = -value if negative else value
     if Bits(size) == 0x7FF0000000000000 return "-Infinity" if negative else "Infinity"
-    // Finds the power of ten of the first digit, then takes 17 digits and drops those that do not count.
-    var ten i64 = 0
-    const full = f"${size}"
-    const parts = digitsOf(full)
-    ten = parts.ten
-    var keep u64 = text.ByteLen(parts.digits)
+    // Finds the power of ten of the first digit, then drops the digits that do not count.
+    const parts = allDigits(size)
+    const all = text.ByteLen(parts.digits)
     var best = text.Copy(parts.digits)
-    var bestTen = ten
-    var count u64 = 1
-    while count < keep {
-        const cut = rounded(parts.digits, count)
+    var bestTen = parts.ten
+    // Every number with up to 15 digits comes out right from 15 digits without the zeros at the end. Only the very small
+    // numbers, which have fewer bits, need the search from the first digit on.
+    var count u64 = 15 if size >= 2.2250738585072014e-308 else 1
+    while count < all {
+        const cut = cutAt(parts.digits, count)
         const shift i64 = 1 if text.ByteLen(cut) > count else 0
-        const back = Parse(f"${cut}e${ten - signed(count) + 1}") else { break }
-        if Bits(back) == Bits(size) {
-            best = text.Copy(cut)
-            bestTen = ten + shift
+        // Seventeen digits are always enough.
+        if count == 17 || readsAs(f"${cut}e${whole(parts.ten - signed(count) + 1)}", size) {
+            best = cut
+            bestTen = parts.ten + shift
             break
         }
         count += 1
@@ -233,46 +232,15 @@ fn ShortestText(value f64) String {
     out
 }
 
+fn readsAs(words String, size f64) bool {
+    const back = Parse(words) else { return false }
+    Bits(back) == Bits(size)
+}
+
 struct Digits {
     digits String
     // The power of ten of the first digit.
     ten i64
-}
-
-// Takes the digits out of a printed number and drops zeros at both ends.
-fn digitsOf(words String) Digits {
-    var digits = ""
-    var ten i64 = 0
-    var point = false
-    var started = false
-    var before i64 = 0
-    var at u64 = 0
-    const length = text.ByteLen(words)
-    while at < length {
-        const byte = byteOf(words, at)
-        if byte == 101 || byte == 69 break
-        if byte == 46 { point = true } else {
-            if byte != 48 || started {
-                started = true
-                digits = digits + digit(byte - 48)
-                if !point { before += 1 }
-            } else {
-                if point { before -= 1 }
-            }
-        }
-        at += 1
-    }
-    if at < length {
-        at += 1
-        const down = byteOf(words, at) == 45
-        if down || byteOf(words, at) == 43 { at += 1 }
-        while at < length {
-            ten = ten * 10 + signed(byteOf(words, at)) - 48
-            at += 1
-        }
-        if down { ten = -ten }
-    }
-    Digits { digits = trimmed(digits) ten = ten + before - 1 }
 }
 
 fn trimmed(digits String) String {
@@ -315,9 +283,9 @@ fn plain(digits String, ten i64) String {
     }
     if ten < 0 && ten >= -5 return "0." + zeros(-ten - 1) + kept
     const first = text.Slice(kept, 0, 1) else { return "" }
-    if count == 1 return f"${first}e${ten}"
+    if count == 1 return f"${first}e${whole(ten)}"
     const rest = text.Slice(kept, 1, unsigned(count)) else { return "" }
-    f"${first}.${rest}e${ten}"
+    f"${first}.${rest}e${whole(ten)}"
 }
 
 fn zeros(count i64) String {
