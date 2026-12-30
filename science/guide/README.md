@@ -27,7 +27,7 @@ dependency strata.science.files ^0.6.0 registry foundation
 | Get the same digits on every system | `Fingerprint`, `science.math` | [digits.md](digits.md) |
 | Call a calculation from Python or C | `CopyNumbers`, `CopyText`, `GiveText` | [python.md](python.md) |
 
-[demos/tsunami](../../demos/tsunami) uses all of them: it computes the tsunami of 11 March 2011 over the Pacific.
+[demos/tsunami](../../demos/tsunami) uses all of them: it computes the tsunamis of 11 March 2011 and 27 February 2010 over the Pacific.
 
 ## Limits
 
