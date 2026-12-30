@@ -69,3 +69,16 @@ test "the four looks have their own colors" {
         theme += 1
     }
 }
+
+test "a song that came to its end begins again" {
+    var menu = session(0)
+    menu.State.Song = 100
+    menu.State.Playing = false
+    menu.Refresh()
+    const frame = space.Arrange<Face>(menu, 200.0, 283.0)
+    const play = number(frame, 2)
+    menu.PointerDown(frame, play.X + 5.0, play.Y + 5.0)
+    menu.PointerUp(frame, play.X + 5.0, play.Y + 5.0)
+    expect(menu.State.Playing)
+    expect(menu.State.Song == 0)
+}

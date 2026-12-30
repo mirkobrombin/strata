@@ -7,7 +7,7 @@ static carousel_Stage stage;
 static carousel_Clay clay;
 static carousel_Point points[60000];
 static uint32_t order[240000], cells[2000000];
-static float field[2000000], batch[2400];
+static float field[2000000], batch[4000 * 36];
 static carousel_Solid solids[8000];
 static int32_t boxes[131072];
 static void *hall;
@@ -21,6 +21,7 @@ EXPORT("start") void start(void) {
     clay.Cells = cells;
     scene.Cells = boxes;
     scene.Batch = batch;
+    scene.BatchRoom = 4000;
     scene.Solids = solids;
     scene.SolidRoom = 8000;
     hall = carousel_start(&scene, &stage, &clay);
@@ -38,4 +39,5 @@ EXPORT("key") int key(int which) { return carousel_key(hall, which); }
 EXPORT("spell") int spell(int at) { return carousel_spell(hall, at); }
 EXPORT("play") void play(void) { carousel_play(hall); }
 EXPORT("tell") double tell(int which) { return carousel_tell(hall, which); }
-EXPORT("frame") void frame(double seconds, int w, int h) { carousel_frame(hall, &scene, &stage, seconds, w, h); }
+EXPORT("step") int step(double aspect, double seconds) { return carousel_step(hall, aspect, seconds); }
+EXPORT("draw") void draw(void) { carousel_draw(hall, &scene, &stage); }

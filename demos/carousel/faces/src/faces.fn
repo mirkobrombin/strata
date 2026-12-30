@@ -49,7 +49,11 @@ fn music(&f Face, &screen ui.Screen) void {
     discard screen.Slider("Night run", &f.Song, 0, 100)
     screen.Grid(3)
     if press(&screen, "<", "Song before", false, 6) { f.Song = 0 }
-    if press(&screen, "||" if f.Playing else ">", "Pause" if f.Playing else "Play", true, 9) { f.Playing = !f.Playing }
+    if press(&screen, "||" if f.Playing else ">", "Pause" if f.Playing else "Play", true, 9) {
+        f.Playing = !f.Playing
+        // A song that came to its end begins again.
+        if f.Song >= 100 { f.Song = 0 }
+    }
     if press(&screen, ">", "Next song", false, 6) { f.Song = 0 }
     screen.End()
 }

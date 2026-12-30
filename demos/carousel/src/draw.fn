@@ -47,11 +47,11 @@ struct Shown {
 }
 
 /// What stands beside the components follows their values: bars dance, a dial fills and lights go on.
-fn alive(f faces.Face, clock f64, b Bit) Shown {
+fn alive(f faces.Face, clock f64, song f64, sway f64, b Bit) Shown {
     var s = Shown { Role = b.Role }
     if b.Act == 0 return s
     if b.Act == 1 {
-        const beat = 0.5 + 0.5 * math.Sine(clock * 7.0 + b.Arg * 1.9) * math.Cosine(clock * 3.1 + b.Arg * 0.7)
+        const beat = 0.5 + 0.5 * math.Sine(song * 7.0 + b.Arg * 1.9) * math.Cosine(song * 3.1 + b.Arg * 0.7)
         s.Size.Y = 0.25 + 1.1 * beat if f.Playing else 0.25
     }
     if b.Act == 4 {
@@ -62,7 +62,7 @@ fn alive(f faces.Face, clock f64, b Bit) Shown {
     }
     if b.Act == 5 {
         s.Role = accent() if f.Lamp else raised()
-        s.Glow = (0.3 + 0.016 * f64.From(f.Light)) * (0.94 + 0.06 * math.Sine(clock * 2.0)) if f.Lamp else 0.0
+        s.Glow = (0.3 + 0.016 * f64.From(f.Light)) * (0.94 + 0.06 * sway * math.Sine(clock * 2.0)) if f.Lamp else 0.0
     }
     if b.Act == 10 {
         const typed = b.Arg < f64.From(f.Typed)
@@ -71,10 +71,10 @@ fn alive(f faces.Face, clock f64, b Bit) Shown {
         s.Move.Z = 0.06 if typed else 0.0
     }
     if b.Act == 11 {
-        s.Move = v(0.04 * math.Sine(clock * 1.6 + b.Arg * 2.0), 0.05 * math.Sine(clock * 1.1 + b.Arg), 0.0)
+        s.Move = v(0.04 * sway * math.Sine(clock * 1.6 + b.Arg * 2.0), 0.05 * sway * math.Sine(clock * 1.1 + b.Arg), 0.0)
         s.Glow = 0.15
     }
-    if b.Act == 14 { s.Glow = 0.7 + 0.25 * math.Sine(clock * 1.7 - b.Arg * 0.3) }
+    if b.Act == 14 { s.Glow = 0.7 + 0.25 * sway * math.Sine(clock * 1.7 - b.Arg * 0.3) }
     s
 }
 
@@ -107,22 +107,33 @@ fn draw(&r Room, &sides actors.List<Side>, &s web.Scene) void {
     if r.Flash > 0.02 { web.Shine(&s, r.FlashAt, math.Scale(v(1.0, 0.55, 0.2), 26.0 * r.Flash), 6.0) }
     const stands = middles(&r)
     const meshes = [r.Panel, r.Cube, r.Ball]
+    var hidden = [false; 7]
+    var each = 0
+    while each < cards() {
+        hidden[web.Place(f64.From(each))] = covered(&r, &sides, each)
+        each += 1
+    }
     // All pieces of one shape follow each other, so the graphics card draws them at once.
     var pass = 0
     while pass < 3 {
         var card usize = 0
         while card < sides.Len() {
+            if hidden[card] {
+                card += 1
+                continue
+            }
             // SAFETY: The parts of a card live as long as the program.
             unsafe {
                 const bits = sides[card].Bits
                 const face = (*sides[card].Menu).State
                 const swell = r.Ripples[card]
+                const beat = sides[card].Beat
                 var i usize = 0
                 while i < (*bits).Len() {
                     const b = (*bits)[i]
                     const melted = b.State > 1 && b.Effect == 1 && !(b.State == 3 && b.Age > homeLong() * 0.7)
                     const kind = 2 if melted else (0 if b.Flat else 1)
-                    if kind == pass { one(&r, &*bits, i, face, swell, &s, stands[card], now, old, meshes[web.Place(f64.From(kind))]) }
+                    if kind == pass { one(&r, &*bits, i, face, beat, swell, &s, stands[card], now, old, meshes[web.Place(f64.From(kind))]) }
                     i += 1
                 }
             }
@@ -132,9 +143,9 @@ fn draw(&r Room, &sides actors.List<Side>, &s web.Scene) void {
     }
 }
 
-fn one(&r Room, &bits actors.List<Bit>, i usize, face faces.Face, w Ripple, &s web.Scene, m web.Rigid, now ui.Look, old ui.Look, mesh i32) void {
+fn one(&r Room, &bits actors.List<Bit>, i usize, face faces.Face, beat f64, w Ripple, &s web.Scene, m web.Rigid, now ui.Look, old ui.Look, mesh i32) void {
     const b = bits[i]
-    const shown = alive(face, r.Clock, b)
+    const shown = alive(face, r.Clock, beat, r.Sway, b)
     const swing = ripple(w, b.Home)
     var home = math.Add(b.Home, shown.Move)
     home.Z += 0.42 * swing
