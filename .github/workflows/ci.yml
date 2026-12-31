@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  FOUNDATION_VERSION: "1.7.9"
+  FOUNDATION_VERSION: "1.7.10"
 
 concurrency:
   group: ci-${{ github.ref }}
