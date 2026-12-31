@@ -4,5 +4,5 @@ version 0.7.0
 language 1
 source src
 test_source tests
-dependency strata.science 0.7.0 path ..
+dependency strata.science ^0.7.0 registry foundation
 dependency science.math ^0.1.0 registry foundation
