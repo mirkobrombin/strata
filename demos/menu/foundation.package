@@ -1,11 +1,11 @@
 format foundation.package/v1
 name strata.menu
-version 0.6.0
+version 0.8.0
 language 1
 native_library c
 native_name menu
 source src
-dependency strata.math 0.6.0 path ../../math
-dependency strata.ui 0.6.0 path ../../ui
-dependency strata.ui.web 0.6.0 path ../../ui/web
-dependency strata.web 0.6.0 path ../../web
+dependency strata.math 0.8.0 path ../../math
+dependency strata.ui 0.8.0 path ../../ui
+dependency strata.ui.web 0.8.0 path ../../ui/web
+dependency strata.web 0.8.0 path ../../web

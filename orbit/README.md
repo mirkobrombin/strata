@@ -4,8 +4,8 @@ Paths of the Sun, the planets, the Moon, Pluto and 16 asteroids from 1 January 2
 Moon on the Earth. For [Foundation](https://lang.foundation), on desktop systems and in WebAssembly.
 
 ```text
-dependency strata.orbit ^0.7.0 registry foundation
-dependency strata.science ^0.7.0 registry foundation
+dependency strata.orbit ^0.8.0 registry foundation
+dependency strata.science ^0.8.0 registry foundation
 ```
 
 ```foundation

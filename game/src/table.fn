@@ -18,7 +18,7 @@ struct Table<T> {
             if collections.IntAt(self.owners, middle) < entity { low = middle + 1 } else { high = middle }
         }
         if low < self.owners.Len() && collections.IntAt(self.owners, low) == entity { return low }
-        - 1
+        -1
     }
 
     fn Has(self, entity i32) bool { self.Row(entity) >= 0 }

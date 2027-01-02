@@ -1,8 +1,8 @@
 format foundation.package/v1
 name strata.ui.space
-version 0.6.0
+version 0.8.0
 language 1
 source src
 test_source tests
-dependency strata.ui 0.6.0 path ..
-dependency strata.web 0.6.0 path ../../web
+dependency strata.ui 0.8.0 path ..
+dependency strata.web 0.8.0 path ../../web

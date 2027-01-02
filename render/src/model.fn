@@ -216,7 +216,7 @@ fn corner(word String, field i32, count i32) i32 {
         }
         at += 1
     }
-    - 1
+    -1
 }
 
 fn readObj(source String, folder String) Result<Model, String> {

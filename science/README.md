@@ -4,7 +4,7 @@ Numbers with units, exact sums, random numbers, CSV tables, SVG charts, NetCDF f
 [Foundation](https://lang.foundation). It compiles for desktop systems and for WebAssembly.
 
 ```text
-dependency strata.science ^0.7.0 registry foundation
+dependency strata.science ^0.8.0 registry foundation
 ```
 
 ```foundation

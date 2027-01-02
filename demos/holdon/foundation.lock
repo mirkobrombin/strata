@@ -1,9 +1,9 @@
 format foundation.lock/v1
-root strata.holdon 0.7.0
+root strata.holdon 0.8.0
 target linux
 native c holdon - sha256:965e31c3139f726a671e762fa0485c748c038fa8821dc1ca5d9a6b8644e4b60e
-package strata.math 0.7.0 sha256:f26e6e80395d74ea8c766b3418c860e76d5981ab504393144db46c7fca96be8f path ../../math
-package strata.web 0.7.0 sha256:e837fc0e6b576d58fbba28f94a42b1657c0c407fc65e876731d023d5ca9420ed path ../../web
+package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../math
+package strata.web 0.8.0 sha256:8eae573ed5ded0b4204010ea838112e19dd77aed1bca664bccab3292a0255191 path ../../web
 edge strata.holdon strata.math
 edge strata.holdon strata.web
 edge strata.web strata.math

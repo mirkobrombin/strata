@@ -152,7 +152,7 @@ struct Program {
             if cell.Name == name { return cell.Index }
             i += 1
         }
-        - 1
+        -1
     }
 }
 
@@ -233,7 +233,7 @@ struct builder {
             if collections.At(self.parts, i).node.Id == id { return i }
             i += 1
         }
-        - 1
+        -1
     }
 
     /// Reads a literal into constants. Reports a problem when the text does not fit the type.

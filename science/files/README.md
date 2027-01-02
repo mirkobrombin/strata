@@ -3,8 +3,8 @@
 Reads and writes whole files on Linux, macOS and Windows, for programs that use `strata.science`.
 
 ```text
-dependency strata.science ^0.7.0 registry foundation
-dependency strata.science.files ^0.7.0 registry foundation
+dependency strata.science ^0.8.0 registry foundation
+dependency strata.science.files ^0.8.0 registry foundation
 ```
 
 ```foundation

@@ -1,7 +1,7 @@
 format foundation.package/v1
 name strata.apophis.proof
-version 0.7.0
+version 0.8.0
 language 2
 source src
-dependency strata.orbit 0.7.0 path ../../../orbit
-dependency strata.science 0.7.0 path ../../../science
+dependency strata.orbit 0.8.0 path ../../../orbit
+dependency strata.science 0.8.0 path ../../../science

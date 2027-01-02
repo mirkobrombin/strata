@@ -272,7 +272,7 @@ fn tabAt(app game.App, editor Editor, across f64) i32 {
         x += size + 8.0
         i += 1
     }
-    - 3
+    -3
 }
 
 fn tabName(editor Editor, index i32) String {

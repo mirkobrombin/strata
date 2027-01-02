@@ -1,12 +1,12 @@
 format foundation.package/v1
 name strata.carousel
-version 0.6.0
+version 0.8.0
 language 1
 native_library c
 native_name carousel
 source src
-dependency strata.actors 0.6.0 path ../../actors
-dependency strata.carousel.faces 0.6.0 path faces
-dependency strata.math 0.6.0 path ../../math
-dependency strata.ui.space 0.6.0 path ../../ui/space
-dependency strata.web 0.6.0 path ../../web
+dependency strata.actors 0.8.0 path ../../actors
+dependency strata.carousel.faces 0.8.0 path faces
+dependency strata.math 0.8.0 path ../../math
+dependency strata.ui.space 0.8.0 path ../../ui/space
+dependency strata.web 0.8.0 path ../../web

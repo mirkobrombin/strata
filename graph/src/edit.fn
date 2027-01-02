@@ -60,7 +60,7 @@ methods Document {
             if collections.At(self.Variables, i).Name == name { return i }
             i += 1
         }
-        - 1
+        -1
     }
 
     fn functionRow(self, name String) i32 {
@@ -69,7 +69,7 @@ methods Document {
             if collections.At(self.Functions, i).Name == name { return i }
             i += 1
         }
-        - 1
+        -1
     }
 
     /// Finds the first node of a type, or returns 0.

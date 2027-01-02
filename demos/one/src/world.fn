@@ -38,7 +38,7 @@ fn floorAt(land Land, at math.Vec3) f64 {
         if kindAt(land, x, y, z) > 0 { return f64.From(y + 1) }
         y -= 1
     }
-    - 50.0
+    -50.0
 }
 
 /// Puts what grows and what was built on the ground. The number goes from 0 to 11, so that the page stays awake in between.

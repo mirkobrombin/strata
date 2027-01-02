@@ -353,5 +353,5 @@ fn distance(edges collections.Vec<edge>, x f64, y f64) f64 {
         }
     )
     if winding != 0 { return rootReal(nearest) }
-    - rootReal(nearest)
+    -rootReal(nearest)
 }

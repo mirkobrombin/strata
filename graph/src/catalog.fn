@@ -103,7 +103,7 @@ struct Design implements collections.Cloner<Design> {
             if pin.Output == output && pin.Name == name { return i }
             i += 1
         }
-        - 1
+        -1
     }
 
     fn Has(self, kind PinKind, output bool) bool {

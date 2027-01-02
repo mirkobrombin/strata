@@ -479,7 +479,7 @@ fn listener(&g Now) i32 {
         if flat(p.At, g.Body.At) < 3.6 && math.Magnitude(p.At.Y - g.Body.At.Y) < 4.0 { return i }
         i += 1
     }
-    - 1
+    -1
 }
 
 /// What the talks have to know about the deeds.

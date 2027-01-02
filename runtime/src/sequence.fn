@@ -117,7 +117,7 @@ fn interpolation(kind String) i32 {
     if kind == "hold" { return 0 }
     if kind == "linear" { return 1 }
     if kind == "ease" { return 2 }
-    - 1
+    -1
 }
 
 fn sequence(source String) Result<Sequence, DocumentError> {

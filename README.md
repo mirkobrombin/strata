@@ -47,7 +47,7 @@ Install the [Foundation SDK](https://lang.foundation/getting-started/) and add t
 your project:
 
 ```text
-dependency strata.game ^0.7.0 registry foundation
+dependency strata.game ^0.8.0 registry foundation
 ```
 
 This is a complete game, a car on a mountain road:
@@ -83,7 +83,7 @@ The renderer reads compiled shaders and materials from the folders `shaders` and
 into the folder you start the game from:
 
 ```sh
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.7.0/strata-assets.tar.gz | tar -xz
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.8.0/strata-assets.tar.gz | tar -xz
 ```
 
 `STRATA_SHADERS`, `STRATA_DATA` and `STRATA_FONTS` select other folders. Text uses Inter Medium and Inter
@@ -357,7 +357,7 @@ builds the editor with one inside. [studio](studio) has the keys and the file fo
 
 ```sh
 mkdir -p build
-curl -L https://github.com/mirkobrombin/strata/releases/download/v0.7.0/strata-assets.tar.gz | tar -xz -C build
+curl -L https://github.com/mirkobrombin/strata/releases/download/v0.8.0/strata-assets.tar.gz | tar -xz -C build
 tools/game demos/nightrun
 ```
 
@@ -365,7 +365,7 @@ tools/game demos/nightrun
 
 ## Requirements
 
-Foundation 1.7.10 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
+Foundation 1.8.0 or newer, x86_64 Linux or Windows, SDL2 and a GPU with Vulkan 1.3. Games are built on Linux, and
 `tools/windows demos/player build/play.exe` builds one for Windows. The scripts in `tools` also use Zig as C
 compiler and `glslangValidator`. Pages need only Foundation, Zig, Python and a browser with WebGL 2.
 `strata.math`, `strata.catalog`, `strata.runtime` and `strata.graph` also pass the compiler checks for macOS. `strata.science`,

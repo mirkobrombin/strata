@@ -15,8 +15,8 @@ void main() {
     int k = int(kind.x);
     if (k == 2) { low = min(box.xy, box.zw) - kind.y - 1.0; high = max(box.xy, box.zw) + kind.y + 1.0; }
     else if (k == 9) { low = min(min(box.xy, box.zw), extra.xy) - 1.0; high = max(max(box.xy, box.zw), extra.xy) + 1.0; }
-    else if (k == 11) { low = min(min(box.xy, box.zw), min(extra.xy, extra.zw)); high = max(max(box.xy, box.zw), max(extra.xy, extra.zw)); }
-    else if (k > 11) { float out_ = abs(kind.w) * box.w * 0.5; low.x -= out_; high.x += out_; }
+    else if (k == 13) { low = min(min(box.xy, box.zw), min(extra.xy, extra.zw)); high = max(max(box.xy, box.zw), max(extra.xy, extra.zw)); }
+    else if (k > 13) { float out_ = abs(kind.w) * box.w * 0.5; low.x -= out_; high.x += out_; }
     else if (k == 3) { low -= kind.z; high += kind.z; }
     else if (k == 5) high.x += kind.y;
     else if (k == 6) low.y -= kind.y;

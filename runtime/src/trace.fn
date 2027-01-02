@@ -24,7 +24,7 @@ fn intersect(origin Vec3, ray Vec3, sphere Sphere) f64 {
     if -b - half > 0.0001 {
         return -b - half
     }
-    - b + half
+    -b + half
 }
 
 fn sky(ray Vec3) Vec3 {

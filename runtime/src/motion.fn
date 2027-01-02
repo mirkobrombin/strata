@@ -39,7 +39,7 @@ fn motionTrack(scene Composition, id u64, name String) i32 {
         }
         i = i + 1
     }
-    - 1
+    -1
 }
 
 fn sceneMotion(scene Composition, source String) Result<SceneMotion, DocumentError> {

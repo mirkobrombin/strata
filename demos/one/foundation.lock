@@ -1,10 +1,10 @@
 format foundation.lock/v1
-root strata.one 0.7.0
+root strata.one 0.8.0
 target linux
 native c one - sha256:13816bfb599b85890c73bae70ebde95f343888d23dc4d7808cd5be0a5f1fca93
-package strata.actors 0.7.0 sha256:848c4803509642cb993e80a9e27fa2e39261a4d45c3bb8c8e91b9644b4e265f0 path ../../actors
-package strata.math 0.7.0 sha256:f26e6e80395d74ea8c766b3418c860e76d5981ab504393144db46c7fca96be8f path ../../math
-package strata.web 0.7.0 sha256:e837fc0e6b576d58fbba28f94a42b1657c0c407fc65e876731d023d5ca9420ed path ../../web
+package strata.actors 0.8.0 sha256:d8d7efdb699757cb13376153d037b7bf311c2efd0428a8c000caba3987c0ea5b path ../../actors
+package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../math
+package strata.web 0.8.0 sha256:8eae573ed5ded0b4204010ea838112e19dd77aed1bca664bccab3292a0255191 path ../../web
 edge strata.actors strata.math
 edge strata.one strata.actors
 edge strata.one strata.math

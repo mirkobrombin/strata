@@ -727,7 +727,7 @@ fn nth(kind String, row i32) i32 {
         }
         index += 1
     }
-    - 1
+    -1
 }
 
 /// Finds where a line of sight meets the ground.

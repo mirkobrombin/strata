@@ -1,11 +1,11 @@
 format foundation.lock/v1
-root strata.menu 0.6.0
+root strata.menu 0.8.0
 target linux
 native c menu - sha256:8e302aed1971757dfe2ef7c3ae89a4f6d6f5ed8355667b7956fe042d3d4b9fc9
-package strata.math 0.6.0 sha256:56486ed91150e516d7b20b603036ef3be0ebceae65d864f0b96bef49c940a4bf path ../../math
-package strata.ui 0.6.0 sha256:b18cf5e1a4ec66a48be468bdf6d5384e49e38c2907811b97392a86113481964b path ../../ui
-package strata.ui.web 0.6.0 sha256:3223d856613fb96c50bc63cd533d692431e56a2e643d4ec8545b446ba6a2cd6a path ../../ui/web
-package strata.web 0.6.0 sha256:04a6f81df6b11e70ebc8dbad3c4e7af6d735bb85e21cfa4828ab175256b049b2 path ../../web
+package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../math
+package strata.ui 0.8.0 sha256:2ccfeec47d2b2fc09a77d434136b2c29d3788c5625d773b7e6051108e4e89b55 path ../../ui
+package strata.ui.web 0.8.0 sha256:ae969f3d4257c71987c0773e451addff965de3ddfc70cf00a1ef7b990d4825d1 path ../../ui/web
+package strata.web 0.8.0 sha256:8eae573ed5ded0b4204010ea838112e19dd77aed1bca664bccab3292a0255191 path ../../web
 edge strata.menu strata.math
 edge strata.menu strata.ui
 edge strata.menu strata.ui.web

@@ -1,11 +1,11 @@
 format foundation.package/v1
 name strata.blocks.edit
-version 0.7.0
+version 0.8.0
 language 1
 native_library c
 native_name edit
 source src
-dependency strata.blocks 0.7.0 path ..
-dependency strata.studio 0.7.0 path ../../../studio
-dependency strata.math 0.7.0 path ../../../math
-dependency strata.web 0.7.0 path ../../../web
+dependency strata.blocks 0.8.0 path ..
+dependency strata.studio 0.8.0 path ../../../studio
+dependency strata.math 0.8.0 path ../../../math
+dependency strata.web 0.8.0 path ../../../web
