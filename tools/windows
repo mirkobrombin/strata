@@ -10,7 +10,7 @@ runtime=$(dirname "$(dirname "$(readlink -f "$(command -v foundationc)")")")/run
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/$(dirname "$game")" "$work/obj" "$(dirname "$output")"
-for package in math catalog gpu runtime graph screen render game play; do cp -r "$root/$package" "$work/$package"; done
+for manifest in "$root"/*/foundation.package; do cp -r "$(dirname "$manifest")" "$work/"; done
 cp -r "$root/$game" "$work/$game"
 # The packages are the same on both systems; only the locks name their target.
 find "$work" -name foundation.lock -exec sed -i 's/^target linux$/target windows/' {} +
