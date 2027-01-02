@@ -6,4 +6,4 @@ native_library c
 native_name strata_web
 source src
 test_source tests
-dependency strata.math 0.8.0 path ../math
+dependency strata.math ^0.8.0 registry foundation

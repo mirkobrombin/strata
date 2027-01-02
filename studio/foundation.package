@@ -5,7 +5,7 @@ language 1
 native_library c
 native_name studio
 source src
-dependency strata.math 0.8.0 path ../math
-dependency strata.ui 0.8.0 path ../ui
-dependency strata.ui.web 0.8.0 path ../ui/web
-dependency strata.web 0.8.0 path ../web
+dependency strata.math ^0.8.0 registry foundation
+dependency strata.ui ^0.8.0 registry foundation
+dependency strata.ui.web ^0.8.0 registry foundation
+dependency strata.web ^0.8.0 registry foundation

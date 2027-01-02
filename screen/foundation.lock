@@ -1,9 +1,0 @@
-format foundation.lock/v1
-root strata.screen 0.8.0
-target linux
-package sinty.collections 0.1.3 sha256:dc49926da5e0321bfd2007a03ec1c0dadc7adeef35744664cbc4578cea7cfe19 registry foundation
-package strata.gpu 0.8.0 sha256:1decdced710857d2bb9b546cae82d409e87f5de4c19814445e7d13ba4b198766 path ../gpu
-package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../math
-edge strata.screen sinty.collections
-edge strata.screen strata.gpu
-edge strata.screen strata.math

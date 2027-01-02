@@ -3,4 +3,4 @@ name strata.ui.screen
 version 0.8.0
 language 1
 source src
-dependency strata.screen 0.8.0 path ../../screen
+dependency strata.screen ^0.8.0 registry foundation
