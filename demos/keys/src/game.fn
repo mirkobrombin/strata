@@ -1,0 +1,761 @@
+package strata.keys
+
+import std.text
+import foundation.ui
+import std.array
+import strata.keys.loop
+import strata.math
+import strata.ui as kit
+import strata.ui.web as sheet
+import strata.web
+
+extern c fn take(size usize) *void as malloc
+
+/// A light that rises from a key.
+struct Spark {
+    Key usize = 0
+    Age f64 = 9.0
+    Hard f64 = 0.0
+    Tint math.Vec3 = math.Vec3 { X = 0.0 Y = 0.0 Z = 0.0 }
+}
+
+/// The picture with its panel.
+struct Game {
+    Menu *ui.Session<Panel>
+    Frame *ui.Frame
+    Cube i32
+    Slab i32
+    Tile i32
+    Drum i32
+    Clock f64 = 0.0
+    /// The size of the window, in pixels of the sheet.
+    Wide f64 = 1280.0
+    High f64 = 720.0
+    Compact bool = false
+    Calm bool = false
+    /// How far each key is down.
+    Down [61]f64 = [0.0; 61]
+    Lit [61]f64 = [0.0; 61]
+    Tone [61]math.Vec3
+    Sparks [48]Spark
+    Next usize = 0
+    Glow [9]f64 = [0.0; 9]
+    /// How far the player turned the camera, and where it goes.
+    TurnX f64 = 0.0
+    TurnY f64 = 0.0
+    GoalX f64 = 0.0
+    GoalY f64 = 0.0
+    /// The first white key that a phone shows.
+    Scroll f64 = 7.0
+    Goal f64 = 7.0
+    Hard f64 = 0.0
+    U f64 = 0.0
+    V f64 = 0.0
+    /// A part that acts at once, for as long as it is held.
+    Quick i32 = -1
+    Grip kit.Grip = kit.Grip {}
+    Names array.Array<String>
+    Letters String = ""
+    Words String = ""
+}
+
+/// Keeps a value for the whole program.
+fn lasting<T>($value T) *T {
+    // SAFETY: The place is as large as the value, and nobody frees it.
+    unsafe {
+        const place = pointerCast<*T>(take(sizeOf<T>()))
+        moveInto(place, $value)
+        return place
+    }
+}
+
+fn apart(a f64, b f64) f64 { math.Magnitude(a - b) }
+
+fn v(x f64, y f64, z f64) math.Vec3 { math.Vector(x, y, z) }
+
+/// The keys of the piano, for counting.
+const Board usize = 61
+const White = 0.235
+const Side = 4.23
+
+extern c fn Start(s *web.Scene, t *web.Stage, c *web.Clay) *void as keys_start {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Open(&*t)
+        web.Matte(&*t)
+        web.Cards(&*t, &*c)
+        web.Cube(&*c, 0.5, 0.04, web.Paint(1.0, 1.0, 1.0, 1))
+        const cube = web.Bake(&*c)
+        // Large pieces have thin edges, because the edges grow with the piece.
+        web.Cube(&*c, 0.5, 0.003, web.Paint(1.0, 1.0, 1.0, 1))
+        const slab = web.Bake(&*c)
+        web.Cube(&*c, 0.5, 0.014, web.Paint(1.0, 1.0, 1.0, 1))
+        const tile = web.Bake(&*c)
+        web.Drum(&*c, 0, web.Paint(1.0, 1.0, 1.0, 1), v(0.0, -0.5, 0.0), v(0.0, 0.5, 0.0), 0.5, 0.07, 0.0)
+        web.Sculpt(&*c, v(-0.6, -0.6, -0.6), v(0.6, 0.6, 0.6), 0.035)
+        const drum = web.Bake(&*c)
+        air(&*s)
+        var menu = ui.NewSession<Panel>(NewPanel(), true, drawPanel)
+        const frame = menu.Arrange(1.0, 1.0, fn(words String, style ui.TextStyle) f32 {
+            discard words
+            style.Size
+        })
+        var names = array.New<String>()
+        for place in 0..Board {
+            discard place
+            names.Push("")
+        }
+        return pointerCast<*void>(lasting(Game {
+            Menu = lasting($menu) Frame = lasting($frame) Cube = cube Slab = slab Tile = tile Drum = drum Names = names Tone = [v(1.0, 0.1, 0.3); 61] Sparks = [Spark {}; 48]
+        }))
+    }
+}
+
+fn air(&s web.Scene) void {
+    s.Fine = 1
+    s.Lens = 2.5
+    s.Power = 1.0
+    s.Outside = 1
+    s.Reach = 26.0
+    s.Air = v(0.10, 0.07, 0.11)
+    s.Shafts = 0.0
+    s.Contrast = 0.10
+    s.Clear = true
+    s.Dull = true
+    s.Sun = v(-0.80, 0.56, 0.20)
+    s.Sunlight = 1.1
+    s.Exposure = -2.4
+    s.Vivid = 0.14
+    s.Shade = v(0.004, -0.001, 0.010)
+    s.Glare = v(0.03, 0.005, 0.0)
+    const spots usize = 16
+    for i in 0..spots { s.Sizes[i * 4] = 0.5 }
+}
+
+/// Returns one when the scene is ready.
+extern c fn Ready(s *web.Scene, c *web.Clay) i32 as keys_ready {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe {
+        web.Ship(&*s, &*c)
+        return 1
+    }
+}
+
+extern c fn Fit(t *web.Stage, w i32, h i32, share f64) void as keys_fit {
+    // SAFETY: The host owns the tables for the whole program.
+    unsafe { web.Fit(&*t, w, h, share) }
+}
+
+fn isBlack(key usize) bool {
+    match key % 12 {
+        1 | 3 | 6 | 8 | 10: true
+        _: false
+    }
+}
+
+/// The white keys before a key.
+fn whiteOf(key usize) f64 {
+    const before = match key % 12 {
+        0: 0.0
+        1 | 2: 1.0
+        3 | 4: 2.0
+        5: 3.0
+        6 | 7: 4.0
+        8 | 9: 5.0
+        _: 6.0
+    }
+    web.Count(key / 12) * 7.0 + before
+}
+
+/// The middle of a key. A black key lies over the line before its next white key.
+fn middleOf(key usize) f64 { -Side + White * (whiteOf(key) + (0.0 if isBlack(key) else 0.5)) }
+
+methods Game {
+    fn Long(self) f64 { 0.84 if self.Compact else 1.6 }
+
+    fn BlackLong(self) f64 { self.Long() * 0.62 }
+
+    /// The size of one step on the panel.
+    fn Unit(self) f64 { 0.00418 if self.Compact else 0.0075 }
+
+    fn PanelWide(self) f64 { 820.0 if self.Compact else 1220.0 }
+
+    fn PanelHigh(self) f64 { 200.0 if self.Compact else 392.0 }
+
+    /// The middle of what a phone shows.
+    fn Middle(self) f64 { -Side + White * (self.Scroll + 7.5) if self.Compact else 0.0 }
+
+    fn Lens(self) f64 {
+        const aspect = self.Wide / self.High
+        if self.Compact return math.Least(aspect * 4.0 / 1.765, 4.0 / 0.855)
+        math.Least(aspect * 7.0 / 4.82, 7.0 / 2.5)
+    }
+
+    /// A place on the panel, this far over it.
+    fn On(self, u f64, v_ f64, over f64) math.Vec3 {
+        const unit = self.Unit()
+        const up = (self.PanelHigh() - v_) * unit
+        const out = over * unit
+        v(self.Middle() + (u - self.PanelWide() * 0.5) * unit, 0.12 + up * 0.616 + out * 0.788, -0.10 - up * 0.788 + out * 0.616)
+    }
+
+    fn Eye(self) math.Vec3 {
+        const middle = self.Aim()
+        const far = 4.0 if self.Compact else 7.0
+        const high = 0.90 + self.TurnY
+        const round = self.TurnX
+        v(middle.X + far * math.Cosine(high) * math.Sine(round), middle.Y + far * math.Sine(high), middle.Z + far * math.Cosine(high) * math.Cosine(round))
+    }
+
+    fn Aim(self) math.Vec3 { v(self.Middle(), 0.10, -0.125) if self.Compact else v(0.0, 0.45, -0.30) }
+
+    /// Finds what lies under a place of the window: a key from 36, a part that acts at once, 1000 for the small keyboard, -2 for the
+    /// panel, or -1 for the room.
+    fn Find(&self, x f64, y f64) i32 {
+        const eye = self.Eye()
+        const frame = math.LookAlong(math.Subtract(self.Aim(), eye))
+        const lens = self.Lens()
+        const across = (2.0 * x / self.Wide - 1.0) * self.Wide / self.High / lens
+        const up = (1.0 - 2.0 * y / self.High) / lens
+        const way = math.Add(frame.Ahead, math.Add(math.Scale(frame.Side, across), math.Scale(frame.Up, up)))
+        if way.Y < -0.001 {
+            const over = math.Add(eye, math.Scale(way, (0.11 - eye.Y) / way.Y))
+            if over.Z >= 0.0 && over.Z <= self.BlackLong() {
+                for key in 0..Board {
+                    if isBlack(key) && apart(over.X, middleOf(key)) < 0.072 {
+                        self.Hard = math.Clamp(0.40 + 0.6 * over.Z / self.BlackLong(), 0.2, 1.0)
+                        return math.Whole(web.Count(key)) + First
+                    }
+                }
+            }
+            const on = math.Add(eye, math.Scale(way, -eye.Y / way.Y))
+            // Below the keys still is the nearest key, for thumbs at the edge of a phone.
+            if on.Z >= 0.0 && on.Z <= self.Long() + 0.3 && on.X > -Side && on.X < Side {
+                for key in 0..Board {
+                    if !isBlack(key) && apart(on.X, middleOf(key)) <= White * 0.5 {
+                        self.Hard = math.Clamp(0.35 + 0.65 * on.Z / self.Long(), 0.2, 1.0)
+                        return math.Whole(web.Count(key)) + First
+                    }
+                }
+            }
+        }
+        const corner = self.On(0.0, 0.0, 6.0)
+        const normal = v(0.0, 0.788, 0.616)
+        const falls = math.Dot(way, normal)
+        if falls > -0.001 return -1
+        const q = math.Subtract(math.Add(eye, math.Scale(way, math.Dot(math.Subtract(corner, eye), normal) / falls)), corner)
+        self.U = q.X / self.Unit()
+        self.V = (q.Y * -0.616 + q.Z * 0.788) / self.Unit()
+        if self.U < 0.0 || self.V < 0.0 || self.U > self.PanelWide() || self.V > self.PanelHigh() return -1
+        if self.Compact && self.V > 174.0 return 1000
+        -2
+    }
+
+    fn Box(self, &s web.Scene, mesh i32, place web.Rigid, tint math.Vec3, glow math.Vec3, rough f64, coat f64) void {
+        web.Stand(&s, web.Solid { Mesh = mesh Material = -1 Now = place Before = place Tint = tint Glow = glow Rough = rough Coat = coat Metal = -1.0 Marked = 0 Reach = 0.0 Quiet = 0 })
+    }
+
+    fn Block(self, &s web.Scene, at math.Vec3, half math.Vec3, tint math.Vec3, glow math.Vec3, rough f64) void {
+        self.Box(&s, self.Cube, web.Rigid { A = v(half.X * 2.0, 0.0, 0.0) B = v(0.0, half.Y * 2.0, 0.0) C = v(0.0, 0.0, half.Z * 2.0) T = at }, tint, glow, rough, 0.3)
+    }
+
+    /// A piece on the panel: its corner, its size, how far it stands out and where it starts.
+    fn Piece(self, &s web.Scene, mesh i32, x f64, y f64, wide f64, high f64, deep f64, from f64, tint math.Vec3, glow math.Vec3, rough f64) void {
+        const unit = self.Unit()
+        const place = web.Rigid {
+            A = v(wide * unit, 0.0, 0.0) B = math.Scale(v(0.0, 0.788, 0.616), deep * unit) C = math.Scale(v(0.0, -0.616, 0.788), high * unit)
+            T = self.On(x + wide * 0.5, y + high * 0.5, from + deep * 0.5)
+        }
+        self.Box(&s, mesh, place, tint, glow, rough, 0.0)
+    }
+}
+
+fn tintOf(color ui.Color) math.Vec3 { v(level(color.Red), level(color.Green), level(color.Blue)) }
+
+fn level(part u8) f64 {
+    const share = f64.From(i32.From(part)) / 255.0
+    share * share
+}
+
+fn none() math.Vec3 { v(0.0, 0.0, 0.0) }
+
+/// The size of the window and of the panel.
+extern c fn Size(room *void, wide f64, high f64, compact i32, calm i32) void as keys_size {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        (*g).Wide = wide
+        (*g).High = high
+        (*g).Calm = calm > 0
+        (*(*g).Menu).SetMotion(calm == 0)
+        if (*g).Compact != (compact > 0) {
+            (*g).Compact = compact > 0
+            (*(*g).Menu).State.Compact = compact > 0
+            (*(*g).Menu).Refresh()
+        }
+    }
+}
+
+/// One picture.
+extern c fn Frame(room *void, s *web.Scene, t *web.Stage, p *web.Paper, seconds f64, w i32, h i32) void as keys_frame {
+    // SAFETY: The host owns the tables for the whole program and gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const menu = (*g).Menu
+        move(&*g, (*menu).State, math.Least(seconds, 0.05))
+        const scale = f64.From(w) / (844.0 if (*g).Compact else 1285.0)
+        const wide = (*g).PanelWide()
+        const high = (*g).PanelHigh()
+        discard (*menu).Advance(math.Whole(seconds * 1000.0 + 0.5))
+        var frame = sheet.Arrange<Panel>(*menu, p, wide, high)
+        if (*menu).Follow(frame) { frame = sheet.Arrange<Panel>(*menu, p, wide, high) }
+        *(*g).Frame = frame
+        (*menu).State.Scroll = (*g).Scroll
+        show(&*g, (*menu).State, &*s)
+        web.Show(&*t, &*s)
+        const unit = (*g).Unit()
+        const right = v(unit, 0.0, 0.0)
+        web.Blank(&*p, math.Whole(wide * scale), math.Whole(high * scale), scale)
+        (*p).W = w
+        (*p).H = h
+        web.LayOn(&*p, &*s, (*g).On(0.0, 0.0, 7.0), right, v(0.0, -0.616 * unit, 0.788 * unit))
+        paintPanel(&*p, (*menu).State)
+        web.Print(&*t, &*p)
+        for black in 0..2 {
+            web.Blank(&*p, math.Whole(Side * 2.0 / unit * scale), math.Whole((*g).Long() / unit * scale), scale)
+            (*p).W = w
+            (*p).H = h
+            web.LayOn(&*p, &*s, v(-Side, 0.113 if black == 1 else 0.004, 0.0), right, v(0.0, 0.0, unit))
+            paintLetters(&*p, *g, (*menu).State.Letters, black == 1)
+            web.Print(&*t, &*p)
+        }
+    }
+}
+
+/// The letters of the computer keyboard on the keys, or the names of the notes C.
+fn paintLetters(&paper web.Paper, g Game, letters bool, black bool) void {
+    const unit = g.Unit()
+    for key in 0..Board {
+        if isBlack(key) != black continue
+        const mine = letters && g.Names[key] != ""
+        if !mine && key % 12 != 0 continue
+        const words = "" + g.Names[key] if mine else f"C${math.Whole(web.Count(key / 12)) + 2}"
+        const size = 13.0 if mine else 11.0
+        const wide = web.Measure(&paper, 1, size, words)
+        const foot = (g.BlackLong() if black else g.Long()) / unit - (12.0 if g.Compact else 16.0)
+        const color = web.Hex(0xe9e2e8, 1.0) if black else web.Hex(0x3b343d if mine else 0x857b86, 1.0)
+        discard web.Write(&paper, (middleOf(key) + Side) / unit - wide * 0.5, foot, 1, size, words, color)
+    }
+}
+
+/// Moves the keys, the lights and the camera.
+fn move(&g Game, p Panel, dt f64) void {
+    g.Clock += dt
+    for key in 0..Board {
+        const hard = p.Facts[40 + key]
+        const before = g.Lit[key]
+        if hard > 0.0 {
+            const tone = tintOf(lightOf(math.Whole(p.Facts[101 + key])))
+            if before <= 0.0 && !g.Calm {
+                g.Sparks[g.Next] = Spark { Key = key Age = 0.0 Hard = hard Tint = tone }
+                g.Next = (g.Next + 1) % 48
+            }
+            g.Tone[key] = tone
+        }
+        g.Lit[key] = hard
+        const goal = 1.0 if hard > 0.0 else 0.0
+        g.Down[key] += (goal - g.Down[key]) * (1.0 - math.Exponential(-dt * (46.0 if goal > 0.5 else 20.0)))
+    }
+    for place in 0..len(g.Sparks) { g.Sparks[place].Age += dt }
+    for bus in 0..len(g.Glow) {
+        const loud = math.Clamp(p.Facts[20 + bus] * 1.6, 0.0, 1.0)
+        const quick = 30.0 if loud > g.Glow[bus] else 5.0
+        g.Glow[bus] += (loud - g.Glow[bus]) * (1.0 - math.Exponential(-dt * quick))
+    }
+    const share = 1.0 - math.Exponential(-dt * 9.0)
+    g.TurnX += (g.GoalX - g.TurnX) * share
+    g.TurnY += (g.GoalY - g.TurnY) * share
+    g.Scroll += (g.Goal - g.Scroll) * (1.0 if g.Calm else 1.0 - math.Exponential(-dt * 16.0))
+}
+
+/// Puts the piano and the room into the picture.
+fn show(&g Game, p Panel, &s web.Scene) void {
+    web.Renew(&s)
+    s.Clock = g.Clock
+    s.Lens = g.Lens()
+    s.Torch = 0.0
+    s.Eye = g.Eye()
+    s.Frame = math.LookAlong(math.Subtract(g.Aim(), s.Eye))
+    s.TorchAt = s.Eye
+    s.TorchWay = s.Frame.Ahead
+    var music = 0.0
+    const tracks usize = 8
+    for bus in 0..tracks { music = math.Most(music, g.Glow[bus]) }
+    const drums = g.Glow[8]
+    const middle = g.Middle()
+    lights(&g, &s, middle, music, drums)
+    hall(g, &s, middle, music, drums)
+    body(g, &s)
+    for key in 0..Board { putKey(g, &s, key) }
+    for part in p.Rack.Parts { putPart(g, &s, part) }
+    for spark in g.Sparks {
+        if spark.Age > 1.1 continue
+        const rise = spark.Age * (1.5 - spark.Age * 0.5)
+        const fade = (1.0 - spark.Age / 1.1) * (0.35 + 0.65 * spark.Hard)
+        const at = v(middleOf(spark.Key), 0.16 + rise * 0.55, g.Long() * 0.55)
+        web.Streak(&s, at, v(0.0, 0.16 + rise * 0.22, 0.0), math.Scale(spark.Tint, 2.2), fade * 0.55, 0.055, 1)
+        web.Blow(&s, v(at.X, 0.12 + rise * 0.95, at.Z), math.Scale(math.Add(spark.Tint, v(0.3, 0.3, 0.3)), 2.0), fade * 0.8, 0.05, 1, 0.0)
+    }
+}
+
+fn lights(&g Game, &s web.Scene, middle f64, music f64, drums f64) void {
+    const rose = v(1.0, 0.05, 0.22)
+    web.Shine(&s, v(middle - 1.5, 3.4, 2.4), v(2.6, 2.3, 2.5), 9.0)
+    web.Shine(&s, v(middle + 2.4, 3.0, 0.8), v(1.5, 1.25, 1.45), 8.0)
+    web.Shine(&s, v(-4.6, 1.6, -4.2), math.Scale(rose, 2.5 + 7.0 * music), 7.0)
+    web.Shine(&s, v(4.6, 1.6, -4.2), math.Scale(rose, 2.5 + 7.0 * drums), 7.0)
+    web.Shine(&s, v(0.0, 1.9, -4.6), math.Scale(rose, 1.5 + 5.0 * music), 6.0)
+    var many = 0
+    for key in 0..Board {
+        if g.Down[key] < 0.1 || many >= 6 continue
+        web.Shine(&s, v(middleOf(key), 0.30, g.Long() * 0.6), math.Scale(g.Tone[key], 0.9 * g.Down[key]), 1.1)
+        many += 1
+    }
+}
+
+/// The floor, the wall and the bars of light.
+fn hall(g Game, &s web.Scene, middle f64, music f64, drums f64) void {
+    g.Block(&s, v(0.0, -2.6, -2.0), v(14.0, 0.1, 9.0), v(0.030, 0.024, 0.032), none(), 0.35)
+    g.Block(&s, v(0.0, 1.0, -6.4), v(14.0, 4.0, 0.1), v(0.045, 0.034, 0.046), none(), 0.8)
+    for bar in 0..11 {
+        const at = f64.From(bar) - 5.0
+        const near = 1.0 - math.Magnitude(at) / 7.0
+        const loud = (drums if bar % 2 == 0 else music) * near
+        const sway = 0.0 if g.Calm else 0.03 * math.Sine(g.Clock * 0.7 + at)
+        const glow = math.Scale(v(1.0, 0.045, 0.21), 0.30 + sway + 2.6 * loud)
+        g.Block(&s, v(at * 1.25, 0.6, -6.1), v(0.028, 2.6, 0.02), v(0.2, 0.03, 0.06), glow, 0.5)
+    }
+    discard middle
+}
+
+fn body(g Game, &s web.Scene) void {
+    const dark = v(0.030, 0.027, 0.034)
+    const long = g.Long()
+    g.Block(&s, v(0.0, -0.32, long * 0.5 - 0.05), v(Side + 0.30, 0.16, long * 0.5 + 0.25), dark, none(), 0.5)
+    g.Block(&s, v(0.0, -0.14, long + 0.10), v(Side + 0.30, 0.10, 0.07), dark, none(), 0.4)
+    for side in 0..2 {
+        const at = (Side + 0.155) * (1.0 if side == 1 else -1.0)
+        g.Block(&s, v(at, -0.02, long * 0.5 + 0.03), v(0.145, 0.16, long * 0.5 + 0.14), dark, none(), 0.35)
+    }
+    // A thin light between the keys and the panel.
+    g.Block(&s, v(0.0, 0.05, -0.045), v(Side + 0.02, 0.05, 0.035), v(0.02, 0.01, 0.015), none(), 0.6)
+    g.Block(&s, v(0.0, 0.105, -0.035), v(Side + 0.02, 0.008, 0.010), v(0.3, 0.05, 0.1), v(1.3, 0.06, 0.27), 0.5)
+    const wide = g.PanelWide()
+    const high = g.PanelHigh()
+    const reach = 3000.0 if g.Compact else 0.0
+    g.Piece(&s, g.Slab, -6.0 - reach, -7.0, wide + 12.0 + reach * 2.0, high + 9.0, 60.0, -60.0, v(0.034, 0.030, 0.038), none(), 0.62)
+    if g.Compact {
+        g.Piece(&s, g.Slab, 4.0, 42.0, 640.0, 131.0, 3.0, 0.0, v(0.014, 0.012, 0.016), none(), 0.5)
+    } else {
+        g.Piece(&s, g.Slab, 226.0, 14.0, 600.0, 214.0, 4.0, 0.0, v(0.010, 0.009, 0.012), none(), 0.25)
+    }
+}
+
+fn putKey(g Game, &s web.Scene, key usize) void {
+    const down = g.Down[key]
+    const black = isBlack(key)
+    const long = g.BlackLong() if black else g.Long()
+    const drop = down * (0.065 if black else 0.085) * (0.7 if g.Compact else 1.0)
+    const high = 0.20 if black else 0.22
+    const wide = 0.128 if black else White - 0.020
+    const top = 0.11 if black else 0.0
+    const place = web.Rigid {
+        A = v(wide, 0.0, 0.0) B = v(0.0, high, high * drop / long) C = v(0.0, -drop, long) T = v(middleOf(key), top - high * 0.5 - drop * 0.5, long * 0.5)
+    }
+    const tone = g.Tone[key]
+    const tint = v(0.010, 0.009, 0.011) if black else v(0.86, 0.81, 0.82)
+    const mixed = math.Between(tint, tone, down * (0.5 if black else 0.35))
+    g.Box(&s, g.Cube, place, mixed, math.Scale(tone, down * (0.35 if black else 0.22)), 0.55, 0.0)
+}
+
+/// The solid of a part of the panel. Its words are printed over it.
+fn putPart(g Game, &s web.Scene, part kit.Part) void {
+    const x = web.Widen(part.Area.X)
+    const y = web.Widen(part.Area.Y)
+    const wide = web.Widen(part.Area.Width)
+    const high = web.Widen(part.Area.Height)
+    const held = part.Touch.Held || part.Mark == g.Quick && g.Quick >= 0
+    const light = tintOf(part.Light)
+    const over = 1.35 if part.Touch.Over else 1.0
+    match part.Shape {
+        Knob: {
+            const radius = 17.0
+            const left = x + wide * 0.5 - radius
+            const top = y + 27.0 - radius
+            g.Piece(&s, g.Drum, left, top, radius * 2.0, radius * 2.0, 15.0, 0.0, math.Scale(v(0.075, 0.068, 0.082), over), none(), 0.35)
+            const a = (part.Share - 0.5) * 4.712
+            const unit = g.Unit()
+            const right = v(1.0, 0.0, 0.0)
+            const under = v(0.0, -0.616, 0.788)
+            const along = math.Subtract(math.Scale(right, math.Sine(a)), math.Scale(under, math.Cosine(a)))
+            const across = math.Add(math.Scale(right, math.Cosine(a)), math.Scale(under, math.Sine(a)))
+            const place = web.Rigid {
+                A = math.Scale(across, 3.2 * unit) B = math.Scale(v(0.0, 0.788, 0.616), 2.0 * unit) C = math.Scale(along, -9.0 * unit)
+                T = math.Add(g.On(x + wide * 0.5, y + 27.0, 15.5), math.Scale(along, 9.5 * unit))
+            }
+            g.Box(&s, g.Cube, place, v(0.8, 0.8, 0.8), math.Scale(light, 1.4), 0.5, 0.0)
+        }
+        Wheel: {
+            g.Piece(&s, g.Cube, x, y, wide, high, 2.0, 0.0, v(0.010, 0.009, 0.012), none(), 0.6)
+            g.Piece(&s, g.Cube, x + 5.0, y + 4.0, wide - 10.0, high - 8.0, 8.0, 0.0, math.Scale(v(0.06, 0.055, 0.066), over), none(), 0.45)
+            const room = high - 22.0
+            for rib in 0..6 {
+                const from = f64.From(rib) * room / 6.0 - part.Share * room
+                const at = from - math.Floor(from / room) * room
+                g.Piece(&s, g.Cube, x + 6.0, y + 9.0 + at, wide - 12.0, 3.0, 10.0, 0.0, v(0.085, 0.078, 0.092), none(), 0.5)
+            }
+            g.Piece(&s, g.Cube, x + 6.0, y + 7.0 + (1.0 - part.Share) * (high - 20.0), wide - 12.0, 5.0, 11.5, 0.0, v(0.6, 0.1, 0.2), math.Scale(light, 1.1), 0.5)
+        }
+        Round: {
+            const size = math.Least(wide, high) - 18.0
+            const left = x + (wide - size) * 0.5
+            const top = y + (high - size) * 0.5
+            const tint = math.Scale(light, 0.55) if part.On else math.Scale(v(0.070, 0.058, 0.072), over)
+            const glow = math.Scale(light, 0.50 if part.On else 0.0)
+            g.Piece(&s, g.Drum, left, top, size, size, 2.5 if held else 6.0, 0.0, tint, glow, 0.35)
+        }
+        Pad: {
+            const big = part.Mark >= MarkPad && part.Mark < MarkPad + 8
+            const tint = math.Scale(light, 0.6) if part.On else math.Scale(v(0.082, 0.074, 0.090) if big else v(0.062, 0.056, 0.068), over)
+            const glow = math.Scale(light, 0.45 if part.On else 0.0)
+            g.Piece(&s, g.Tile, x, y, wide, high, 2.5 if held else 6.0, 0.0, tint, glow, 0.45)
+        }
+        Fader: {}
+        Flat: {}
+        Meter: {}
+    }
+}
+
+/// What lies under a place of the window.
+extern c fn Find(room *void, x f64, y f64) i32 as keys_find {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const found = (*g).Find(x, y)
+        if found != -2 return found
+        const u = web.Narrow((*g).U)
+        const w = web.Narrow((*g).V)
+        for part in (*(*g).Menu).State.Rack.Parts {
+            const in_ = u >= part.Area.X && w >= part.Area.Y && u < part.Area.X + part.Area.Width && w < part.Area.Y + part.Area.Height
+            if in_ && part.Mark >= MarkPad return part.Mark
+        }
+        return -2
+    }
+}
+
+/// How hard the key of the last Find was touched.
+extern c fn Hard(room *void) f64 as keys_hard {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe { return (*pointerCast<*Game>(room)).Hard }
+}
+
+/// Holds a part that acts at once, or nothing with -1.
+extern c fn Hold(room *void, mark i32) void as keys_hold {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe { (*pointerCast<*Game>(room)).Quick = mark }
+}
+
+/// Turns the camera a little.
+extern c fn Lean(room *void, x f64, y f64) void as keys_lean {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        (*g).GoalX = math.Clamp(x, -0.45, 0.45)
+        (*g).GoalY = math.Clamp(y, -0.25, 0.30)
+    }
+}
+
+/// Shows other keys on a phone: to the place of the last Find, or by some white keys.
+extern c fn Slide(room *void, by f64, there i32) void as keys_slide {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const wanted = ((*g).U - 8.0) / 804.0 * 36.0 - 7.5 if there > 0 else (*g).Goal + by
+        (*g).Goal = math.Clamp(wanted, 0.0, 21.0)
+    }
+}
+
+/// The hand on the panel: 0 moves, 1 goes down, 2 goes up, 3 leaves.
+extern c fn Hand(room *void, kind i32, x f64, y f64) i32 as keys_hand {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const menu = (*g).Menu
+        const frame = (*g).Frame
+        discard (*g).Find(x, y)
+        const left = web.Narrow((*g).U)
+        const top = web.Narrow((*g).V)
+        if kind == 1 && kit.Grasp<Panel>(&(*g).Grip, &*menu, *frame, left, top) { return 3 }
+        if kind == 0 && (*g).Grip.Element != 0 {
+            discard kit.Twist<Panel>((*g).Grip, &*menu, left, top)
+            return 3
+        }
+        if kind == 2 && (*g).Grip.Element != 0 {
+            (*g).Grip.Element = 0
+            if (*menu).State.Bend != 0.5 {
+                (*menu).State.Bend = 0.5
+                (*menu).State.Ask(AskBend, 0.0, 0.0, 0.0)
+                (*menu).Refresh()
+            }
+            return 0
+        }
+        if kind == 0 { discard (*menu).PointerMove(*frame, left, top) }
+        if kind == 1 { (*menu).PointerDown(*frame, left, top) }
+        if kind == 2 { discard (*menu).PointerUp(*frame, left, top) }
+        if kind == 3 { discard (*menu).PointerLeave() }
+        return match (*menu).Cursor() {
+            Arrow: 0
+            Hand: 1
+            Text: 2
+            Sides: 3
+        }
+    }
+}
+
+/// Adds a letter to the text that Take and Name use.
+extern c fn Letter(room *void, code i32) void as keys_letter {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        var made = text.NewBuilder()
+        const wide = u64.From(code) else { return }
+        discard made.Write((*g).Letters)
+        discard made.WriteCodePoint(wide)
+        const words = made.Finish() else { return }
+        (*g).Letters = words
+    }
+}
+
+/// Takes the letters as the name of a key that goes down (0) or up (1). Returns one when the panel used it, and then prepares what a
+/// screen reader says.
+extern c fn Take(room *void, kind i32) i32 as keys_take {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const menu = (*g).Menu
+        const words = replace (*g).Letters with ""
+        const used = (*menu).KeyDown(*(*g).Frame, words) if kind == 0 else (*menu).KeyUp(words)
+        (*g).Words = ""
+        for one in (*menu).Read(*(*g).Frame) { if one.Focused { (*g).Words = spoken(one) } }
+        return 1 if used else 0
+    }
+}
+
+/// Takes the letters as the sign on a key of the piano.
+extern c fn Name(room *void, key i32) void as keys_name {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const words = replace (*g).Letters with ""
+        const place = usize.From(key - First) else { return }
+        if place < (*g).Names.Len() { (*g).Names[place] = words }
+    }
+}
+
+/// Whether the keyboard is on the panel.
+extern c fn Focus(room *void) i32 as keys_focus {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        for one in (*(*g).Menu).Read(*(*g).Frame) { if one.Focused return 1 }
+        return 0
+    }
+}
+
+/// What a screen reader says about the part that the keyboard reached.
+fn spoken(one ui.Reading) String {
+    var words = "" + one.Name
+    if one.Reads == .Slider { words = words + ", " + f"${one.Now}" }
+    if one.On { words = words + ", on" }
+    words
+}
+
+/// The letters of these words, one after the other: the letter and how many bytes further the next one is. Zero after the last one.
+extern c fn Spell(room *void, at i32) i32 as keys_spell {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const from = u64.From(at) else { return 0 }
+        if from >= text.ByteLen((*g).Words) return 0
+        const code = web.CodeAt((*g).Words, from)
+        return code[0] + code[1] * 2097152
+    }
+}
+
+/// Takes a report of the looper. With `whole` its settings count too, and not only what plays.
+extern c fn Heed(room *void, facts *f32, whole_ i32) void as keys_heed {
+    // SAFETY: The table has 200 numbers, and the host gives back what Start gave to it.
+    unsafe {
+        const g = pointerCast<*Game>(room)
+        const menu = (*g).Menu
+        var changed = false
+        const many usize = 200
+        for place in 0..many {
+            const value = web.Widen(*(facts + place))
+            const before = (*menu).State.Facts[place]
+            const counts = place == 0 || place >= 3 && place <= 10 || place == 15 || place == 17 || place >= 162 && place < 170
+            if counts && apart(before, value) > 0.001 { changed = true }
+            (*menu).State.Facts[place] = value
+        }
+        if whole_ > 0 && settle(&(*menu).State) { changed = true }
+        if changed { (*menu).Refresh() }
+    }
+}
+
+/// Takes over the settings of the report.
+fn settle(&p Panel) bool {
+    const track = web.Place(p.Facts[6])
+    const tempo = p.Facts[3]
+    const pattern = math.Whole(p.Facts[7])
+    const metronome = p.Facts[8] > 0.5
+    const bars = math.Whole(p.Facts[10])
+    const same = p.Song.Selected == track && apart(p.Song.Tempo, tempo) < 0.01 && p.Song.Pattern == pattern && p.Song.Metronome == metronome
+    && p.Song.Bars == bars && p.Song.Grid == p.Facts[9]
+    if same || track >= 8 return false
+    p.Song.Selected = track
+    p.Song.Tempo = tempo
+    p.Song.Pattern = pattern
+    p.Song.Metronome = metronome
+    p.Song.Bars = bars
+    p.Song.Grid = p.Facts[9]
+    true
+}
+
+/// Takes a song that the looper wrote.
+extern c fn Song(room *void, words *u8, many i32) i32 as keys_song {
+    // SAFETY: The table has this many bytes, and the host gives back what Start gave to it.
+    unsafe {
+        const menu = (*pointerCast<*Game>(room)).Menu
+        const bytes = copied(words, many)
+        const good = loop.Load(&(*menu).State.Song, bytes, true)
+        discard settle(&(*menu).State)
+        (*menu).Refresh()
+        return 1 if good else 0
+    }
+}
+
+/// Tells the panel what only the page knows.
+extern c fn Set(room *void, kind i32, value f64) void as keys_set {
+    // SAFETY: The host gives back what Start gave to it.
+    unsafe {
+        const menu = (*pointerCast<*Game>(room)).Menu
+        if kind == AskMidi { (*menu).State.Midi = math.Whole(value) }
+        if kind == AskFile { (*menu).State.File = value }
+        if kind == AskSong { (*menu).State.Place = math.Whole(value) }
+        if kind == AskOctave { (*menu).State.Octave = math.Whole(value) }
+        if kind == AskLetters { (*menu).State.Letters = value > 0.5 }
+        if kind == AskVolume { (*menu).State.Volume = value }
+        if kind == 99 { (*menu).State.Tab = math.Whole(value) }
+        (*menu).Refresh()
+    }
+}

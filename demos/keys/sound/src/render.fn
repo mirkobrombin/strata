@@ -1,0 +1,194 @@
+package strata.keys.sound
+
+import strata.math
+
+/// Turns every partial of a voice by one sample.
+fn turnAll(&voice Voice, many usize) void {
+    for place in 0..many {
+        const p = voice.Partials[place]
+        voice.Partials[place].C = p.C * p.TurnC - p.S * p.TurnS
+        voice.Partials[place].S = p.S * p.TurnC + p.C * p.TurnS
+    }
+}
+
+fn moved(&voice Voice, which usize, step f64) f64 {
+    var at = voice.Phase[which] + step
+    if at >= 1.0 { at -= 1.0 }
+    voice.Phase[which] = at
+    at
+}
+
+/// The factor of a filter for a pitch, without its own sine.
+fn tune(&filter Filter, waves Tables, pitch f64, peak f64, rate f64) void {
+    const at = math.Least(pitch / rate, 0.45) * 0.5
+    const low = read(waves.Sine, 0, at)
+    const side = read(waves.Sine, 0, at + 0.25)
+    filter.G = low / side
+    filter.K = peak
+    filter.H = 1.0 / (1.0 + filter.G * (filter.G + peak))
+}
+
+/// One sample of a voice. The right side is the same, except for the pad.
+fn sample(&voice Voice, waves Tables, rate f64, saw usize, &other f64) f64 {
+    var out = 0.0
+    const spot = voice.Spot
+    const noise = waves.Noise[spot]
+    const many = voice.Many
+    voice.Spot = (spot + 1) % 65536
+    match voice.Sound {
+        0: {
+            const c = voice.Partials[0].C
+            const u = 0.34 + voice.Partials[0].S
+            const w = 1.0 + u * u
+            out = u * c / (w * w) * 1.9 * voice.Drive
+            for place in 1..voice.Many { out += voice.Partials[place].C * voice.Drive }
+            out += voice.One.Low(noise * voice.Body)
+            turnAll(&voice, many)
+        }
+        1: {
+            const w = 1.0 - voice.Partials[0].S
+            out = voice.Partials[0].C / (w * w) * voice.Drive * 0.55
+            for place in 1..voice.Many { out += voice.Partials[place].C * voice.Drive }
+            out += voice.One.Low(noise * voice.Body)
+            turnAll(&voice, many)
+        }
+        2 | 3: {
+            for place in 0..voice.Many { out += voice.Partials[place].S }
+            out += voice.One.Middle(noise * voice.Body)
+            out *= voice.Drive * (0.62 if voice.Sound == 2 else 0.2)
+            turnAll(&voice, many)
+        }
+        4: {
+            const step = voice.Pitch * voice.Ratio / rate
+            const a = read(waves.Saw, saw, moved(&voice, 0, step * 1.0013))
+            const b = read(waves.Saw, saw, moved(&voice, 1, step * 0.9987017))
+            const c = read(waves.Saw, saw, moved(&voice, 2, step))
+            const under = step * 0.5 if voice.Pitch > 200.0 else step
+            const sub = read(waves.Sine, 0, moved(&voice, 3, under))
+            if spot % 16 == 0 {
+                const open = voice.Age * 0.9
+                const slow = 0.5 + 0.5 * read(waves.Sine, 0, voice.Age * 0.11 - math.Floor(voice.Age * 0.11))
+                const pitch = 380.0 + voice.Pitch * 1.1 + (900.0 + 900.0 * voice.Hard) * open / (1.0 + open) + 320.0 * slow
+                tune(&voice.One, waves, pitch, 1.1, rate)
+                tune(&voice.Two, waves, pitch, 1.1, rate)
+            }
+            const middle = c * 0.95 + sub * 0.35
+            out = voice.One.Low((a * 0.55 + b * 0.15 + middle) * 0.5) * voice.Drive
+            other = voice.Two.Low((b * 0.55 + a * 0.15 + middle) * 0.5) * voice.Drive
+        }
+        5: {
+            const late = math.Clamp((voice.Age - 0.35) * 2.5, 0.0, 1.0)
+            const sway = 1.0 + late * 0.0032 * read(waves.Sine, 0, voice.Age * 5.4 - math.Floor(voice.Age * 5.4))
+            const step = voice.Pitch * voice.Ratio * sway / rate
+            const at = moved(&voice, 0, step)
+            var half = at + 0.42
+            if half >= 1.0 { half -= 1.0 }
+            const two = read(waves.Saw, saw, moved(&voice, 1, step * 1.0023))
+            const one = read(waves.Saw, saw, at)
+            const pulse = one - read(waves.Saw, saw, half)
+            if spot % 8 == 0 {
+                const strike = 1.0 / (1.0 + voice.Age * 5.0)
+                tune(&voice.One, waves, 500.0 + voice.Pitch * 1.6 + (1400.0 + 4200.0 * voice.Hard) * strike, 0.62, rate)
+            }
+            out = voice.One.Low(one * 0.35 + two * 0.35 + pulse * 0.4) * voice.Drive * 0.6
+        }
+        6: {
+            const step = voice.Pitch * voice.Ratio / rate
+            const at = moved(&voice, 0, step)
+            const one = read(waves.Saw, saw, at)
+            if spot % 8 == 0 {
+                const strike = 1.0 / (1.0 + voice.Age * 11.0)
+                tune(&voice.One, waves, 130.0 + voice.Pitch * 1.3 + (500.0 + 2600.0 * voice.Hard) * strike * strike, 0.75, rate)
+            }
+            const low = voice.One.Low(one * 0.9)
+            const fade = 0.72 + 0.28 / (1.0 + voice.Age * 2.0)
+            const thick = bend((low + read(waves.Sine, 0, at) * 0.62) * 1.35) * voice.Drive * fade * 0.72
+            // The bend is not even, so the part that stands still is taken away.
+            out = thick - voice.Two.Low(thick)
+        }
+        7: {
+            for place in 0..voice.Many { out += voice.Partials[place].S }
+            out += voice.One.Middle(noise * voice.Body)
+            out *= voice.Drive
+            turnAll(&voice, many)
+        }
+        8: { out = drum(&voice, waves, rate, noise) }
+        _: {
+            for place in 0..voice.Many { out += voice.Partials[place].S }
+            turnAll(&voice, many)
+        }
+    }
+    voice.Body *= voice.BodyFall
+    if voice.Sound != Pad { other = out }
+    out
+}
+
+fn drum(&voice Voice, waves Tables, rate f64, noise f64) f64 {
+    var out = 0.0
+    match voice.Key {
+        0: {
+            const fast = math.Exponential(-voice.Age * 46.0)
+            const at = moved(&voice, 0, (47.0 + 130.0 * fast + 210.0 * fast * fast * fast) / rate)
+            const hit = math.Exponential(-voice.Age * 300.0)
+            out = bend(read(waves.Sine, 0, at) * voice.Body * 1.9) * 0.95 + voice.One.Low(noise * hit) * 0.5
+        }
+        1: {
+            for place in 0..voice.Many { out += voice.Partials[place].S }
+            const hiss = noise * voice.Body
+            out += voice.One.Middle(hiss) * 1.1 + (hiss - voice.Two.Low(hiss)) * 0.35
+        }
+        2: {
+            // Three hands that are not quite together, then the room.
+            const late = voice.Age * 90.0
+            const again = late - math.Floor(late) if late < 3.0 else 0.0
+            const hand = math.Exponential(-again * 4.0) if late < 3.0 else 0.75 * math.Exponential(-(late - 3.0) * 0.16)
+            const hiss = voice.One.Middle(noise) * 1.9
+            out = (hiss - voice.Two.Low(hiss)) * hand * 0.9
+        }
+        3 | 4 | 7: {
+            for place in 0..voice.Many { out += voice.Partials[place].S }
+            out = out * (1.0 + noise * 0.9)
+            const hiss = noise * voice.Body
+            const sharp = hiss - voice.One.Low(hiss)
+            out = (out + sharp) * 0.72
+        }
+        _: {
+            const base = 98.0 if voice.Key == 5 else 165.0
+            const fast = math.Exponential(-voice.Age * 22.0)
+            const at = moved(&voice, 0, base * (1.0 + 0.55 * fast) / rate)
+            out = bend(read(waves.Sine, 0, at) * voice.Body * 1.5) * 0.8 + voice.One.Low(noise * fast * fast) * 0.12
+        }
+    }
+    out * voice.Drive
+}
+
+/// Adds a voice to its bus for the samples of one block.
+fn Sound(&voice Voice, waves Tables, rate f64, now f64, samples usize, gain f64, &left [f64], &right [f64]) void {
+    const from = math.Most(voice.From - now, 0.0)
+    if from >= count(samples) return
+    const first = index(from)
+    const saw = sawFor(voice.Pitch * voice.Ratio * 1.004)
+    const step = 1.0 / rate
+    const end = index(math.Clamp(voice.Until - now, 0.0, count(samples))) if voice.Until >= 0.0 else samples
+    for place in first..samples {
+        if place >= end { voice.Level *= voice.Drop }
+        var size = 1.0
+        if voice.Rise < 1.0 {
+            voice.Rise = math.Least(voice.Rise + voice.RiseStep, 1.0)
+            size = voice.Rise * voice.Rise * (3.0 - 2.0 * voice.Rise)
+        }
+        size *= voice.Level * gain
+        var b = 0.0
+        const a = sample(&voice, waves, rate, saw, &b)
+        left[place] += a * size * voice.Left
+        right[place] += b * size * voice.Right
+        voice.Age += step
+    }
+    if voice.Level < 0.00001 { voice.Live = false }
+    // A note that has died away by itself needs its place no longer.
+    if voice.Sound < Organ && voice.Many > 0 || voice.Sound >= Mallet {
+        var most = voice.Body * voice.Body
+        for place in 0..voice.Many { most = math.Most(most, voice.Partials[place].C * voice.Partials[place].C + voice.Partials[place].S * voice.Partials[place].S) }
+        if most < 0.0000000001 && voice.Age > 0.05 { voice.Live = false }
+    }
+}

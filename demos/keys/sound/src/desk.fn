@@ -1,0 +1,436 @@
+package strata.keys.sound
+
+import std.array
+import strata.keys.loop
+import strata.math
+
+/// The largest number of samples made at once.
+const block usize = 128
+
+/// Voices that there is room for, and those that may sound before the oldest has to go.
+const room usize = 80
+const crowd = 64
+
+/// The bus of the patterns and of the metronome comes after those of the tracks.
+const beats usize = 8
+
+/// What the page may ask for. The numbers are also those of the page.
+const WishDown = 0
+const WishUp = 1
+const WishPedal = 2
+const WishPress = 3
+const WishPlay = 4
+const WishUndo = 5
+const WishRedo = 6
+const WishClear = 7
+const WishTrack = 8
+const WishTempo = 9
+const WishPattern = 10
+const WishMetronome = 11
+const WishBars = 12
+const WishGrid = 13
+const WishSound = 14
+const WishLevel = 15
+const WishMute = 16
+const WishSolo = 17
+const WishEffect = 18
+const WishDelete = 19
+const WishBend = 20
+const WishWheel = 21
+const WishVolume = 22
+const WishRest = 23
+const WishExample = 24
+const WishLag = 25
+const WishBounce = 26
+const WishDrumLevel = 27
+const WishStop = 28
+
+/// The looper and everything that makes it heard.
+struct Desk {
+    Rate f64
+    Song loop.Looper
+    Waves Tables
+    Voices array.Array<Voice>
+    Buses array.Array<Bus>
+    Strokes array.Array<Stroke>
+    Cues array.Array<Cue>
+    /// The next thing the example does, and the sample at which it began.
+    Cue usize = 0
+    Shown bool = false
+    Echoes Echo
+    Hall Room
+    Guard Limiter
+    Left array.Array<f64>
+    Right array.Array<f64>
+    EchoIn array.Array<f64>
+    RoomLeft array.Array<f64>
+    RoomRight array.Array<f64>
+    Bend f64 = 0.0
+    BendNow f64 = 0.0
+    Wheel f64 = 0.0
+    WheelNow f64 = 0.0
+    Sway f64 = 0.0
+    Volume f64 = 0.8
+    VolumeNow f64 = 0.8
+    DrumLevel f64 = 0.7
+    /// The sample at which a song that is written to a file ends, or zero.
+    End f64 = 0.0
+    Peak f64 = 0.0
+    /// How many voices sounded in the last block.
+    Busy i32 = 0
+}
+
+fn NewDesk(rate f64) Desk {
+    var voices = array.New<Voice>()
+    for _ in 0..room { voices.Push(newVoice()) }
+    var buses = array.New<Bus>()
+    for _ in 0..beats + 1 { buses.Push(newBus()) }
+    Desk {
+        Rate = rate
+        Song = loop.New(rate)
+        Waves = newTables(rate)
+        Voices = $voices
+        Buses = $buses
+        Strokes = strokes()
+        Cues = array.New<Cue>()
+        Echoes = newEcho()
+        Hall = newRoom(rate)
+        Guard = newLimiter()
+        Left = array.Dense<f64>(block, 0.0)
+        Right = array.Dense<f64>(block, 0.0)
+        EchoIn = array.Dense<f64>(block, 0.0)
+        RoomLeft = array.Dense<f64>(block, 0.0)
+        RoomRight = array.Dense<f64>(block, 0.0)
+    }
+}
+
+/// The level that makes each sound as loud as the others.
+fn levelOf(sound i32) f64 {
+    match sound {
+        0: 0.3
+        1: 0.56
+        2: 0.45
+        3: 0.33
+        4: 0.25
+        5: 0.21
+        6: 0.25
+        7: 0.34
+        8: 0.55
+        _: 0.5
+    }
+}
+
+methods Desk {
+    fn Do(&self, wish i32, a f64, b f64, c f64) void {
+        // Whoever uses the looper takes the example over.
+        match wish {
+            WishDown | WishUp | WishPedal | WishBend | WishWheel | WishVolume | WishLag | WishDrumLevel | WishTrack | WishSound | WishLevel | WishMute | WishSolo | WishEffect: {}
+            _: self.leave()
+        }
+        const which = index(math.Clamp(a, 0.0, 255.0))
+        const track = which % 8
+        const number = math.Whole(a)
+        match wish {
+            WishDown: self.Song.Down(which, math.Clamp(b, 0.02, 1.0), math.Whole(c))
+            WishUp: self.Song.Up(which, math.Whole(c))
+            WishPedal: self.Song.SetPedal(a > 0.5)
+            WishPress: self.Song.Press()
+            WishPlay: {
+                self.Song.Play()
+                if self.Song.State == .Stopped { self.hush(-1) }
+            }
+            WishStop: {
+                self.Song.Stop()
+                self.hush(-1)
+            }
+            WishUndo: self.Song.Undo()
+            WishRedo: self.Song.Redo()
+            WishClear: {
+                self.Song.Clear()
+                self.hush(-1)
+            }
+            WishTrack: self.Song.Select(track)
+            WishTempo: self.Song.SetTempo(a)
+            WishPattern: self.Song.SetPattern(number)
+            WishMetronome: { self.Song.Metronome = a > 0.5 }
+            WishBars: { self.Song.Bars = number }
+            WishGrid: { self.Song.Grid = a }
+            WishSound: {
+                self.Song.Table[track].Sound = math.Whole(math.Clamp(b, 0.0, 7.0))
+                self.Song.Version += 1
+            }
+            WishLevel: {
+                self.Song.Table[track].Level = math.Clamp(b, 0.0, 1.0)
+                self.Song.Version += 1
+            }
+            WishMute: {
+                self.Song.Table[track].Mute = b > 0.5
+                self.Song.Version += 1
+            }
+            WishSolo: {
+                self.Song.Table[track].Solo = b > 0.5
+                self.Song.Version += 1
+            }
+            WishEffect: {
+                self.Song.Table[track].Effects[index(math.Clamp(b, 0.0, 5.0))] = math.Clamp(c, 0.0, 1.0)
+                self.Song.Version += 1
+            }
+            WishDelete: {
+                self.Song.Delete(track)
+                self.hush(math.Whole(a))
+            }
+            WishBend: { self.Bend = math.Clamp(a, -1.0, 1.0) }
+            WishWheel: { self.Wheel = math.Clamp(a, 0.0, 1.0) }
+            WishVolume: { self.Volume = math.Clamp(a, 0.0, 1.0) }
+            WishRest: self.Song.Rest()
+            WishExample: {
+                if a > 0.5 { self.begin() } else {
+                    self.Song.Stop()
+                    self.hush(-1)
+                    self.leave()
+                }
+            }
+            WishLag: { self.Song.Lag = math.Clamp(a, 0.0, 0.3) }
+            WishBounce: self.bounce()
+            WishDrumLevel: { self.DrumLevel = math.Clamp(a, 0.0, 1.0) }
+            _: {}
+        }
+    }
+
+    /// Reads a kept song. Nothing changes when it is damaged.
+    fn Load(&self, words [u8]) bool {
+        self.leave()
+        self.Song.Rest()
+        const good = loop.Load(&self.Song, words)
+        if good { self.hush(-1) }
+        good
+    }
+
+    /// Lets go of the notes that the loop plays, of one track or of all.
+    fn hush(&self, track i32) void {
+        for place in 0..room {
+            const bus = i32.From(self.Voices[place].Bus) else { 0 }
+            if self.Voices[place].Live && self.Voices[place].Until > self.Song.Now && (track < 0 || track == bus) {
+                self.Voices[place].Until = self.Song.Now
+                if self.Voices[place].Sound == Drum { self.Voices[place].Drop = math.Least(self.Voices[place].Drop, fall(0.25, self.Rate)) }
+            }
+        }
+    }
+
+    fn leave(&self) void {
+        if !self.Shown return
+        self.Shown = false
+        self.Song.Rest()
+        self.Song.Again = false
+        self.Song.Bars = 0
+    }
+
+    /// Starts the example: a player who uses the looper as anybody would.
+    fn begin(&self) void {
+        self.Song.Rest()
+        self.Song.Clear()
+        self.hush(-1)
+        self.Song.SetPattern(-1)
+        self.Song.Metronome = false
+        self.Song.Grid = 0.0
+        self.Song.SetTempo(exampleTempo)
+        const mixes = [
+            [0.35, 0.25, 0.0, 0.5, 0.0, 0.3], [0.0, 0.0, 0.0, 0.5, 0.0, 0.25], [0.0, 0.2, 0.3, 0.55, 0.12, 0.18], [0.0, 0.0, 0.2, 0.5, 0.0, 0.25],
+            [0.0, 0.5, 0.0, 0.45, 0.0, 0.5], [0.0, 0.15, 0.12, 0.48, 0.3, 0.35], [0.0, 0.0, 0.15, 0.5, 0.0, 0.04], [0.0, 0.0, 0.0, 0.55, 0.38, 0.4]
+        ]
+        const loud = [0.8, 0.8, 0.5, 0.8, 0.5, 0.66, 0.85, 0.62]
+        for track in 0..loop.Tracks {
+            self.Song.Table[track].Sound = math.Whole(count(track))
+            self.Song.Table[track].Level = loud[track]
+            self.Song.Table[track].Mute = false
+            self.Song.Table[track].Solo = false
+            self.Song.Table[track].Effects = mixes[track]
+        }
+        self.Song.Select(0)
+        self.Cues = example()
+        self.Cue = 0
+        self.Shown = true
+    }
+
+    /// Plays the whole song as it was built, one more layer in each round, for a file. End tells when the last round is over.
+    fn bounce(&self) void {
+        const layers = math.Most(1.0, f64.From(self.Song.Layers))
+        const per = math.Floor((layers + 11.0) / 12.0)
+        const rounds = math.Floor((layers + per - 1.0) / per)
+        self.Song.Metronome = false
+        self.Song.Play()
+        for place in 0..self.Song.Many() {
+            const layer = f64.From(self.Song.Notes[place].Layer)
+            self.Song.Notes[place].Round = math.Floor((layer + per - 1.0) / per) - 2.0
+        }
+        self.End = self.Song.Sample((rounds + 1.0) * self.Song.Length)
+    }
+
+    /// The sample at which the example gets to a beat.
+    fn cued(self, beat f64) f64 { math.Floor(self.Song.Origin + beat * 60.0 * self.Rate / exampleTempo + 0.5) }
+
+    fn show(&self, samples usize) void {
+        const end = self.Song.Now + count(samples)
+        while self.Cue < len(self.Cues) {
+            const cue = self.Cues[self.Cue]
+            // Its first stroke sets the clock.
+            const at = self.cued(cue.At) if self.Cue > 0 else self.Song.Now
+            if at >= end return
+            const offset = math.Whole(math.Most(at - self.Song.Now, 0.0))
+            match cue.Kind {
+                CueUp: self.Song.Up(cue.Key, offset)
+                CueDown: self.Song.Down(cue.Key, cue.Hard, offset)
+                CueTrack: self.Song.Select(cue.Key)
+                CuePress: {
+                    if self.Cue == 0 {
+                        self.Song.Bars = 8
+                        self.Song.Again = true
+                    }
+                    self.Song.Press()
+                    if self.Cue == 0 { self.Song.SetPattern(0) }
+                }
+                _: {
+                    self.Song.Stop()
+                    self.hush(-1)
+                    self.Song.Bars = 0
+                    self.Shown = false
+                }
+            }
+            self.Cue += 1
+        }
+    }
+
+    fn start(&self, sound i32, key usize, hard f64, bus usize, from f64, until f64) void {
+        var free = room
+        var old = room
+        var live = 0
+        for place in 0..room {
+            if !self.Voices[place].Live {
+                free = place
+                continue
+            }
+            if !self.Voices[place].Gone {
+                live += 1
+                // The open hat ends when the closed one is struck.
+                const hat = sound == Drum && self.Voices[place].Sound == Drum && key == 3 && self.Voices[place].Key == 4
+                if self.Voices[place].Bus == bus && self.Voices[place].Sound == sound && self.Voices[place].Key == key || hat { self.Voices[place].Cut(0.05, self.Rate) } else if old == room || self.Voices[place].From < self.Voices[old].From { old = place }
+            }
+        }
+        if live >= crowd && old < room { self.Voices[old].Cut(0.012, self.Rate) }
+        if free == room { free = old if old < room else 0 }
+        self.Voices[free].Start(sound, key, hard, bus, from, until, self.Rate)
+    }
+
+    fn drums(&self, samples usize) void {
+        if self.Song.Pattern < 0 || !self.Song.Runs || self.Song.State == .Stopped return
+        const now = self.Song.Now
+        const end = now + count(samples)
+        const from = self.Song.Beat(now - 1.0)
+        // Loops of an odd number of bars start the pattern again with each round.
+        var base = math.Floor(from / 8.0) * 8.0
+        const long = self.Song.Length
+        if long > 0.0 && math.Floor(long / 4.0) * 4.0 != long { base = math.Floor(from / long) * long }
+        for place in 0..len(self.Strokes) {
+            const stroke = self.Strokes[place]
+            if stroke.Pattern == self.Song.Pattern {
+                var at = self.Song.Sample(base + stroke.At)
+                if at < now { at = self.Song.Sample(base + 8.0 + stroke.At) }
+                if at >= now && at < end { self.start(Drum, stroke.Pad, stroke.Hard, beats, at, -1.0) }
+            }
+        }
+    }
+
+    /// Makes the next samples. They lie in Left and Right afterwards.
+    fn Make(&self, samples usize) void {
+        const now = self.Song.Now
+        if self.Shown { self.show(samples) }
+        if self.End > 0.0 && self.Song.Runs && self.End < now + count(samples) {
+            self.Song.Stop()
+            self.hush(-1)
+        }
+        self.drums(samples)
+        self.Song.Advance(math.Whole(count(samples)))
+        for place in 0..len(self.Song.Events) {
+            const event = self.Song.Events[place]
+            const at = now + f64.From(event.At)
+            match event.Kind {
+                loop.Off: {
+                    for voice in 0..room {
+                        if self.Voices[voice].Live && self.Voices[voice].Until < 0.0 && self.Voices[voice].Bus == event.Track {
+                            const key = self.Voices[voice].Key
+                            const sound = self.Voices[voice].Sound
+                            if sound < Drum && key == event.Key { self.Voices[voice].Until = math.Most(at, self.Voices[voice].From + 1.0) }
+                        }
+                    }
+                }
+                loop.On: {
+                    if event.Key >= loop.Drums {
+                        self.start(Drum, (event.Key - loop.Drums) % 8, event.Hard, event.Track, at, -1.0)
+                    } else {
+                        self.start(self.Song.Table[event.Track].Sound, event.Key, event.Hard, event.Track, at, event.Until)
+                    }
+                }
+                _: self.start(Tick, event.Key, 1.0, beats, at, -1.0)
+            }
+        }
+        self.Song.Done()
+        const slow = count(samples) / self.Rate
+        self.BendNow += (self.Bend - self.BendNow) * math.Least(1.0, slow * 60.0)
+        self.WheelNow += (self.Wheel - self.WheelNow) * math.Least(1.0, slow * 30.0)
+        if math.Magnitude(self.BendNow) < 0.0001 { self.BendNow = 0.0 }
+        if self.WheelNow < 0.0001 { self.WheelNow = 0.0 }
+        self.Sway += slow * 5.6
+        self.Sway -= math.Floor(self.Sway)
+        const bent = math.Exponential(self.BendNow * 2.0 * 0.05776226504666211)
+        const swayed = math.Exponential(read(self.Waves.Sine, 0, self.Sway) * self.WheelNow * 0.45 * 0.05776226504666211)
+        self.Busy = 0
+        for place in 0..room {
+            if self.Voices[place].Live {
+                self.Busy += 1
+                const bus = self.Voices[place].Bus
+                const sound = self.Voices[place].Sound
+                if sound < Drum {
+                    var ratio = 1.0
+                    if bus == self.Song.Selected {
+                        ratio = bent
+                        if sound == Clav || sound >= Pad && sound <= Bass { ratio *= swayed }
+                    }
+                    self.Voices[place].Retune(ratio, self.Rate)
+                }
+                const level = levelOf(sound)
+                pour(&self.Voices[place], self.Waves, self.Rate, now, samples, level, &self.Buses[bus])
+                self.Buses[bus].Ring = self.Rate * 0.25
+            }
+        }
+        for place in 0..samples {
+            self.Left[place] = 0.0
+            self.Right[place] = 0.0
+            self.EchoIn[place] = 0.0
+            self.RoomLeft[place] = 0.0
+            self.RoomRight[place] = 0.0
+        }
+        for bus in 0..beats {
+            const track = self.Song.Table[bus]
+            var effects = track.Effects
+            var wheel = 0.0
+            if bus == self.Song.Selected {
+                wheel = self.WheelNow
+                if track.Sound <= Reeds || track.Sound == Mallet { effects[0] = math.Most(effects[0], wheel) }
+            }
+            // The middle of a level knob is its square, as the ear has it.
+            const level = track.Level * track.Level * 1.5625 if self.Song.Heard(bus) else 0.0
+            self.Buses[bus].Run(self.Waves, self.Rate, samples, effects, level, track.Sound == Organ, wheel, &self.Left, &self.Right, &self.EchoIn, &self.RoomLeft, &self.RoomRight)
+        }
+        const plain = [0.0, 0.0, 0.0, 0.5, 0.0, 0.07]
+        self.Buses[beats].Run(self.Waves, self.Rate, samples, plain, self.DrumLevel * self.DrumLevel * 2.0, false, 0.0, &self.Left, &self.Right, &self.EchoIn, &self.RoomLeft, &self.RoomRight)
+        self.Echoes.Run(self.Rate, samples, 0.75 * 60.0 / self.Song.Tempo, self.EchoIn, &self.Left, &self.Right, &self.RoomLeft, &self.RoomRight)
+        self.Hall.Run(self.Rate, samples, self.RoomLeft, self.RoomRight, &self.Left, &self.Right)
+        self.VolumeNow += (self.Volume - self.VolumeNow) * math.Least(1.0, slow * 30.0)
+        self.Guard.Run(self.Rate, samples, self.VolumeNow * self.VolumeNow * 1.5625, &self.Left, &self.Right)
+        var most = self.Peak * 0.95
+        for place in 0..samples { most = math.Most(most, math.Most(math.Magnitude(self.Left[place]), math.Magnitude(self.Right[place]))) }
+        self.Peak = most
+    }
+}
+
+fn pour(&voice Voice, waves Tables, rate f64, now f64, samples usize, level f64, &bus Bus) void { Sound(&voice, waves, rate, now, samples, level, &bus.Left, &bus.Right) }

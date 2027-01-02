@@ -1,0 +1,179 @@
+package strata.keys.sound
+
+import std.array
+import strata.math
+
+/// Steps of the short delay line that the chorus and the turning speaker read.
+const line usize = 2048
+
+/// What a track sends its sound through. Every value glides, so that no knob clicks.
+struct Bus {
+    Left array.Array<f64>
+    Right array.Array<f64>
+    /// Samples for which the effects still have something to say.
+    Ring f64 = 0.0
+    Level f64 = 0.0
+    Tremolo f64 = 0.0
+    Chorus f64 = 0.0
+    Drive f64 = 0.0
+    Tone f64 = 0.5
+    Echo f64 = 0.0
+    Room f64 = 0.0
+    TremoloAt f64 = 0.0
+    ChorusAt f64 = 0.0
+    LineLeft array.Array<f64>
+    LineRight array.Array<f64>
+    Write usize = 0
+    /// The turning speaker: the places and speeds of its horn and its drum.
+    Turning f64 = 0.0
+    HornAt f64 = 0.0
+    HornSpeed f64 = 0.8
+    DrumAt f64 = 0.0
+    DrumSpeed f64 = 0.7
+    Cross f64 = 0.0
+    CrossTwo f64 = 0.0
+    LowLeft f64 = 0.0
+    LowRight f64 = 0.0
+    BeforeLeft f64 = 0.0
+    BeforeRight f64 = 0.0
+    /// The loudest sample of the last moments.
+    Peak f64 = 0.0
+}
+
+fn newBus() Bus {
+    Bus { Left = array.Dense<f64>(block, 0.0) Right = array.Dense<f64>(block, 0.0) LineLeft = array.Dense<f64>(line, 0.0) LineRight = array.Dense<f64>(line, 0.0) }
+}
+
+/// Reads a delay line some samples back, on a curve through four of them.
+fn back(values [f64], write usize, size f64, late f64) f64 {
+    var place = count(write) - late
+    if place < 0.0 { place += size }
+    const whole = math.Floor(place)
+    const t = place - whole
+    const length = len(values)
+    const one = index(whole) % length
+    const a = values[(one + length - 1) % length]
+    const b = values[one]
+    const c = values[(one + 1) % length]
+    const d = values[(one + 2) % length]
+    b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+}
+
+/// A soft limit whose corner between two samples is worked out exactly, so that hard drive adds no wrong tones.
+fn press(before f64, now f64) f64 { (before + now) / (math.Root(1.0 + now * now) + math.Root(1.0 + before * before)) }
+
+fn glide(&value f64, target f64, share f64) void { value += (target - value) * share }
+
+methods Bus {
+    /// Runs the effects over one block and adds the result to the sums.
+    fn Run(&self, waves Tables, rate f64, samples usize, effects [6]f64, level f64, organ bool, wheel f64, &left [f64], &right [f64], &echo [f64], &roomLeft [f64], &roomRight [f64]) void {
+        if self.Ring <= 0.0 {
+            self.Level = level
+            self.Tremolo = effects[0]
+            self.Chorus = effects[1]
+            self.Drive = effects[2]
+            self.Tone = effects[3]
+            self.Echo = effects[4]
+            self.Room = effects[5]
+            self.Turning = 1.0 if organ else 0.0
+            self.Peak *= 0.9
+            return
+        }
+        self.Ring -= count(samples)
+        const share = 160.0 / rate
+        const slow = count(samples) / rate
+        const horn = 0.8 + 5.9 * wheel
+        const drum = 0.7 + 5.1 * wheel
+        self.HornSpeed += (horn - self.HornSpeed) * math.Least(1.0, slow * 1.6)
+        self.DrumSpeed += (drum - self.DrumSpeed) * math.Least(1.0, slow * 0.5)
+        // The tone knob tilts the sound around its middle, up to nine decibels at the ends.
+        glide(&self.Tone, effects[3], math.Least(1.0, slow * 40.0))
+        const tilt = (self.Tone - 0.5) * 2.0
+        const highs = math.Exponential(tilt * 1.036)
+        const lows = math.Exponential(-tilt * 0.55)
+        const split = 1.0 - math.Exponential(-Turn * 800.0 / rate)
+        const cross = 1.0 - math.Exponential(-Turn * 800.0 / rate)
+        glide(&self.Drive, effects[2], math.Least(1.0, slow * 40.0))
+        const push = 1.0 + 15.0 * self.Drive * self.Drive + 3.0 * self.Drive
+        const calm = 1.0 / math.Exponential(0.62 * logarithm(push))
+        const dirty = math.Least(1.0, self.Drive * 12.0)
+        const size = count(line)
+        var most = self.Peak * 0.94
+        for place in 0..samples {
+            var l = self.Left[place]
+            var r = self.Right[place]
+            self.Left[place] = 0.0
+            self.Right[place] = 0.0
+            glide(&self.Turning, 1.0 if organ else 0.0, share)
+            if self.Drive > 0.0005 {
+                const a = l * push * 1.6
+                const b = r * push * 1.6
+                l += (press(self.BeforeLeft, a) * calm * 0.8 - l) * dirty
+                r += (press(self.BeforeRight, b) * calm * 0.8 - r) * dirty
+                self.BeforeLeft = a
+                self.BeforeRight = b
+            }
+            self.LowLeft += (l - self.LowLeft) * split
+            self.LowRight += (r - self.LowRight) * split
+            l = self.LowLeft * lows + (l - self.LowLeft) * highs
+            r = self.LowRight * lows + (r - self.LowRight) * highs
+            const write = (self.Write + 1) % line
+            self.Write = write
+            if self.Turning > 0.0001 {
+                const mono = (l + r) * 0.5
+                self.Cross += (mono - self.Cross) * cross
+                self.CrossTwo += (self.Cross - self.CrossTwo) * cross
+                const low = self.CrossTwo
+                self.LineLeft[write] = mono - low
+                self.HornAt += self.HornSpeed / rate
+                if self.HornAt >= 1.0 { self.HornAt -= 1.0 }
+                self.DrumAt += self.DrumSpeed / rate
+                if self.DrumAt >= 1.0 { self.DrumAt -= 1.0 }
+                const one = read(waves.Sine, 0, self.HornAt)
+                var side = self.HornAt + 0.25
+                if side >= 1.0 { side -= 1.0 }
+                const two = read(waves.Sine, 0, side)
+                const beat = read(waves.Sine, 0, self.DrumAt)
+                const deep = rate * 0.00033
+                const hornLeft = back(self.LineLeft, write, size, 4.0 + deep * (1.0 + one)) * (0.78 + 0.3 * two)
+                const hornRight = back(self.LineLeft, write, size, 4.0 + deep * (1.0 - one)) * (0.78 - 0.3 * two)
+                l += (hornLeft + low * (0.9 + 0.16 * beat) - l) * self.Turning
+                r += (hornRight + low * (0.9 - 0.16 * beat) - r) * self.Turning
+            }
+            glide(&self.Tremolo, effects[0], share)
+            if self.Tremolo > 0.0005 {
+                self.TremoloAt += 5.2 / rate
+                if self.TremoloAt >= 1.0 { self.TremoloAt -= 1.0 }
+                const swing = read(waves.Sine, 0, self.TremoloAt) * 0.5 * self.Tremolo
+                const even = 1.0 - 0.3 * self.Tremolo
+                l *= even + swing
+                r *= even - swing
+            }
+            glide(&self.Chorus, effects[1], share)
+            if self.Chorus > 0.0005 && self.Turning < 0.5 {
+                self.LineLeft[write] = l
+                self.LineRight[write] = r
+                self.ChorusAt += 0.6 / rate
+                if self.ChorusAt >= 1.0 { self.ChorusAt -= 1.0 }
+                var side = self.ChorusAt + 0.25
+                if side >= 1.0 { side -= 1.0 }
+                const wetLeft = back(self.LineLeft, write, size, rate * (0.008 + 0.0024 * read(waves.Sine, 0, self.ChorusAt)))
+                const wetRight = back(self.LineRight, write, size, rate * (0.008 + 0.0024 * read(waves.Sine, 0, side)))
+                l = l * (1.0 - 0.3 * self.Chorus) + wetLeft * self.Chorus * 0.7
+                r = r * (1.0 - 0.3 * self.Chorus) + wetRight * self.Chorus * 0.7
+            }
+            glide(&self.Level, level, share)
+            l *= self.Level
+            r *= self.Level
+            left[place] += l
+            right[place] += r
+            glide(&self.Echo, effects[4], share)
+            glide(&self.Room, effects[5], share)
+            echo[place] += (l + r) * 0.5 * self.Echo
+            roomLeft[place] += l * self.Room
+            roomRight[place] += r * self.Room
+            most = math.Most(most, math.Magnitude(l + r) * 0.5)
+        }
+        self.Peak = most
+    }
+}

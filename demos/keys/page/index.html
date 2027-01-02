@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="A stage piano with a looper. Record a part, play over it, and keep the song.">
+<title>Keys</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b090c; color: #cfc6cd; overflow: hidden; overscroll-behavior: none; touch-action: none; font: 14px/1.5 system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none }
+  #note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  #help { position: fixed; left: 0; right: 0; bottom: 14px; margin: 0; text-align: center; color: #9b909a; pointer-events: none }
+  #help b { color: #e9e2e8; font-weight: 600 }
+  #error { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font-size: 18px }
+  #help:empty, #error:empty { display: none }
+  @media (max-height: 560px) { #help { display: none } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" role="application" aria-label="Stage piano with a looper. Tab goes through the panel. Enter records, Space holds the notes."></canvas>
+<p id="help"></p>
+<p id="note" role="status"></p>
+<p id="error" role="alert"></p>
+<script type="module">
+import shaders from './shaders.js'
+import { browser } from './strata.js'
+import { coarse, gate, wide, size, point } from './touch.js'
+
+const view = document.getElementById('view'), note = document.getElementById('note'), help = document.getElementById('help')
+const fail = words => { document.getElementById('error').textContent = words; view.remove(); help.remove(); throw new Error(words) }
+const gl = view.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' })
+if (!gl) fail('This page needs WebGL 2, which this browser does not offer.')
+if (!window.AudioContext || !window.AudioWorkletNode) fail('This page needs Web Audio with worklets, which this browser does not offer.')
+
+const fingers = coarse()
+const Down = 0, Up = 1, Pedal = 2, Press = 3, Undo = 5, Clear = 7, Tempo = 9, Bend = 20, Wheel = 21, Rest = 23, Example = 24, Lag = 25
+const Tap = 50, Midi = 51, File = 52, Place = 53, Letters = 54, Octave = 55, Hold = 56, Pad = 57
+
+let game, bytes, context, desk, ring = false, asked = -1000, waiting = [], late
+const say = words => { note.textContent = words }
+
+/* The songs in the browser: three places, each as the text that the looper writes. */
+const Shelf = 'strata.keys.1'
+const pack = song => { let out = ''; for (const byte of song) out += String.fromCharCode(byte); return btoa(out) }
+const unpack = words => { try { return Uint8Array.from(atob(words), letter => letter.charCodeAt(0)) } catch { return null } }
+const shelf = { place: 0, songs: [null, null, null] }
+try {
+  const kept = JSON.parse(localStorage.getItem(Shelf))
+  if (kept && [0, 1, 2].includes(kept.place)) shelf.place = kept.place
+  for (let i = 0; i < 3; i++) if (typeof kept?.songs?.[i] === 'string') shelf.songs[i] = unpack(kept.songs[i])
+} catch { /* A damaged entry counts as an empty one. */ }
+const store = () => { try { localStorage.setItem(Shelf, JSON.stringify({ place: shelf.place, songs: shelf.songs.map(song => song && pack(song)) })) } catch { /* The browser keeps nothing. */ } }
+
+/* Shows a song on the panel. */
+function mirror(song) {
+  if (song.length > 1 << 19) return false
+  new Uint8Array(game.memory.buffer, game.words(), song.length).set(song)
+  return game.song(song.length) === 1
+}
+
+/* The sound starts with the first touch or key, as browsers want it. */
+let starting
+function wake() {
+  if (context) { if (context.state !== 'running') context.resume(); return starting }
+  context = new AudioContext({ latencyHint: 'interactive' })
+  context.resume()
+  starting = (async () => {
+    await context.audioWorklet.addModule('./desk.js')
+    desk = new AudioWorkletNode(context, 'desk', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, song: shelf.songs[shelf.place] } })
+    desk.port.onmessage = hear
+    desk.onprocessorerror = () => say('The sound stopped. Please load the page again.')
+    desk.connect(context.destination)
+    for (const message of waiting) desk.port.postMessage(message)
+    waiting = []
+  })()
+  return starting
+}
+
+function send(...wish) {
+  while (wish.length < 4) wish.push(0)
+  if (desk) desk.port.postMessage(wish); else { waiting.push(wish); wake() }
+}
+
+/* Reports from the sound. */
+let strikes = []
+const delays = window.delays = []
+function hear({ data }) {
+  if (data.sounds !== undefined) {
+    const from = strikes.shift()
+    const now = context.getOutputTimestamp?.()
+    if (from === undefined) return
+    const heard = now?.performanceTime ? now.performanceTime + (data.sounds - now.contextTime) * 1000 : performance.now() + (context.baseLatency + (context.outputLatency || 0)) * 1000
+    delays.push({ block: performance.now() - from, heard: heard - from })
+    if (delays.length > 400) delays.shift()
+    return
+  }
+  new Float32Array(game.memory.buffer, game.facts(), 200).set(data.facts)
+  const ended = window.facts?.[15] > 0.5 && data.facts[15] < 0.5
+  window.facts = data.facts
+  if (ended && full) {
+    full = false
+    late = undefined
+    const song = shelf.songs[shelf.place]
+    if (mirror(song)) desk.port.postMessage({ song })
+    return
+  }
+  const settled = performance.now() - asked > 300
+  if (data.song) late = data.song
+  game.heed(settled ? 1 : 0)
+  if (late && settled) {
+    mirror(late)
+    /* A loop that is still open is not a song yet. */
+    if (data.facts[15] < 0.5 && !open()) { shelf.songs[shelf.place] = late; store() }
+    late = undefined
+  }
+}
+
+/* A key may be held from several sides. It ends when the last one lets go. */
+const held = new Map()
+function strike(from, key, hard, stamp) {
+  release(from)
+  held.set(from, key)
+  strikes.push(stamp ?? performance.now())
+  send(Down, key, hard)
+}
+function release(from) {
+  const key = held.get(from)
+  if (key === undefined) return
+  held.delete(from)
+  if (![...held.values()].includes(key)) send(Up, key)
+}
+function rest() { held.clear(); send(Rest); pedal(false) }
+let hold = false, spaced = false
+function pedal(on) { if (on !== hold) { hold = on; send(Pedal, on ? 1 : 0) } }
+
+let taps = []
+function tap(at) {
+  if (taps.length && at - taps.at(-1) > 1500) taps = []
+  taps.push(at)
+  taps = taps.slice(-5)
+  if (taps.length > 1) wish(Tempo, Math.max(50, Math.min(200, 60000 * (taps.length - 1) / (at - taps[0]))), 0, 0)
+}
+
+/* The keys of the computer, by their place. */
+const rows = [['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash'],
+  ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP', 'BracketLeft', 'Equal', 'BracketRight']]
+const signs = { Comma: ',', Period: '.', Semicolon: ';', Slash: '/', BracketLeft: '[', BracketRight: ']', Equal: '=' }
+const places = new Map(rows.flatMap((row, r) => row.map((code, i) => [code, r * 12 + i])))
+let octave = 0, letters = !fingers, layout
+const keyAt = code => 48 + octave * 12 + places.get(code)
+function label() {
+  const names = new Map()
+  for (const [code, place] of places) {
+    const key = 48 + octave * 12 + place
+    if (!names.has(key) || place >= 12 && code.length < 7) names.set(key, (layout?.get(code) ?? signs[code] ?? code.at(-1)).toUpperCase())
+  }
+  for (let key = 36; key < 97; key++) { for (const letter of names.get(key) ?? '') game.letter(letter.codePointAt(0)); game.name(key) }
+  game.set(Octave, octave)
+  game.set(Letters, letters ? 1 : 0)
+}
+function shift(by) {
+  octave = Math.max(-1, Math.min(2, octave + by))
+  if (small) game.slide(by * 7, 0)
+  label()
+}
+
+/* MIDI starts only when the player asks for it. */
+let midi
+const drumOf = { 35: 0, 36: 0, 37: 1, 38: 1, 40: 1, 39: 2, 42: 3, 44: 3, 46: 4, 41: 5, 43: 5, 45: 5, 47: 6, 48: 6, 50: 6, 51: 7, 53: 7, 59: 7 }
+function played({ data: [kind, a, b], timeStamp }) {
+  const from = `midi ${kind & 15} ${a}`, drum = (kind & 15) === 9
+  const key = drum ? drumOf[a] === undefined ? -1 : 200 + drumOf[a] : a
+  if ((kind & 240) === 144 && b > 0) { if (key >= 0) strike(from, key, b / 127, timeStamp) }
+  else if ((kind & 240) === 128 || (kind & 240) === 144) release(from)
+  else if ((kind & 240) === 176 && a === 64) pedal(b > 63)
+  else if ((kind & 240) === 176 && a === 1) send(Wheel, b / 127)
+  else if ((kind & 240) === 224) send(Bend, Math.max(-1, (a + b * 128 - 8192) / 8191))
+}
+async function plug() {
+  if (!navigator.requestMIDIAccess) { game.set(Midi, 0); say('This browser has no MIDI.'); return }
+  try {
+    midi = await navigator.requestMIDIAccess()
+    const list = () => {
+      let many = 0
+      for (const input of midi.inputs.values()) { input.onmidimessage = played; if (input.state === 'connected') many++ }
+      game.set(Midi, many ? 2 : 1)
+      say(many ? `${many} MIDI ${many === 1 ? 'keyboard' : 'keyboards'} ready` : 'No MIDI keyboard found. It will work as soon as it is plugged in.')
+    }
+    midi.onstatechange = list
+    list()
+  } catch { game.set(Midi, 0); say('The browser did not allow MIDI.') }
+}
+
+/* Writes the song into a file, on a thread of its own. */
+let writing = false
+const open = () => window.facts?.[0] === 1 || window.facts?.[0] === 2
+function write() {
+  const song = late ?? shelf.songs[shelf.place]
+  const playing = window.facts?.[15] > 0.5
+  if (writing || !playing && !song) { say('There is nothing to write yet.'); return }
+  if (!playing && open()) { say('Close the loop first.'); return }
+  writing = true
+  game.set(File, 0)
+  const worker = new Worker('./export.js')
+  const end = () => { writing = false; game.set(File, -1); worker.terminate() }
+  worker.onerror = () => { end(); say('The file could not be written.') }
+  worker.onmessage = ({ data }) => {
+    if (data.share !== undefined) { game.set(File, data.share); return }
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([data.file], { type: 'audio/wav' }))
+    link.download = 'keys.wav'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+    end()
+    say('The song is written.')
+  }
+  worker.postMessage({ bytes, song: playing ? null : song, rate: context?.sampleRate ?? 48000 })
+}
+
+/* What the panel wants. */
+let full = false
+function wish(kind, a, b, c) {
+  if (kind === Example && a) {
+    /* The example goes to a place that is free, so that it takes no song away. */
+    const free = [shelf.place, 0, 1, 2].find(i => !shelf.songs[i])
+    if (late && !open() && window.facts?.[15] < 0.5) shelf.songs[shelf.place] = late
+    late = undefined
+    if (free !== undefined && free !== shelf.place) { shelf.place = free; store(); queueMicrotask(() => game.set(Place, free)) }
+    full = free === undefined
+  }
+  if (kind < 50) { asked = performance.now(); send(kind, a, b, c); return }
+  if (kind === Tap) tap(performance.now())
+  if (kind === Midi) plug()
+  if (kind === File) write()
+  if (kind === Letters) { letters = !letters; queueMicrotask(label) }
+  if (kind === Octave) queueMicrotask(() => shift(a))
+  if (kind === Hold) pedal(!hold)
+  if (kind === Pad) { strike('pad', 200 + a, 0.85); setTimeout(() => release('pad'), 120) }
+  if (kind === Place) queueMicrotask(() => {
+    if (late && !open()) shelf.songs[shelf.place] = late
+    late = undefined
+    shelf.place = a
+    store()
+    const song = shelf.songs[a]
+    send(28)
+    if (song && mirror(song)) { if (desk) desk.port.postMessage({ song }); else waiting.push({ song }) } else send(Clear)
+    game.set(Place, a)
+  })
+}
+
+const env = {
+  ...browser(gl, shaders, () => game.memory, [], ['500 FONT system-ui, sans-serif', '700 FONT system-ui, sans-serif', '500 FONT ui-monospace, monospace']),
+  keys_wish: wish, sin: Math.sin, cos: Math.cos, tan: Math.tan, exp: Math.exp, log: Math.log, pow: Math.pow, atan2: Math.atan2, tanh: Math.tanh
+}
+bytes = await (await fetch('./game.wasm')).arrayBuffer()
+game = (await WebAssembly.instantiate(bytes, { env })).instance.exports
+game.start()
+while (!game.ready()) await new Promise(done => setTimeout(done))
+window.game = game
+
+const less = matchMedia('(prefers-reduced-motion: reduce)')
+let w = 0, h = 0, small = false, shares = [1, 0.8, 0.65, 0.5], share = fingers ? 1 : 0
+function fit() {
+  const [wideNow, high] = size()
+  small = high < 500 || wideNow < 900
+  w = Math.round(wideNow * devicePixelRatio)
+  h = Math.round(high * devicePixelRatio)
+  view.width = w
+  view.height = h
+  game.size(wideNow, high, small ? 1 : 0, less.matches ? 1 : 0)
+  game.fit(w, h, shares[share])
+}
+less.addEventListener('change', fit)
+addEventListener('resize', fit)
+if (fingers) wide(fit)
+fit()
+if (shelf.songs[shelf.place] && !mirror(shelf.songs[shelf.place])) shelf.songs[shelf.place] = null
+game.set(Place, shelf.place)
+label()
+navigator.keyboard?.getLayoutMap?.().then(map => { layout = map; label() }, () => {})
+
+/* Hands. A finger on the keys plays, and never waits for the panel. */
+const hands = new Map(), cursors = ['default', 'pointer', 'text', 'ns-resize']
+let panel = null
+view.addEventListener('pointerdown', event => {
+  event.preventDefault()
+  view.focus({ preventScroll: true })
+  const [x, y] = point(event), at = game.find(x, y)
+  const hand = { kind: 'none', x, y }
+  hands.set(event.pointerId, hand)
+  try { view.setPointerCapture(event.pointerId) } catch { /* The pointer has gone. */ }
+  if (at >= 36 && at < 97) { hand.kind = 'key'; hand.key = at; strike(event.pointerId, at, game.hard(), event.timeStamp) }
+  else if (at >= 200 && at < 208) { hand.kind = 'quick'; strike(event.pointerId, at, 0.85, event.timeStamp); game.hold(at) }
+  else if (at === 300) { hand.kind = 'quick'; asked = performance.now(); send(Press); game.hold(at) }
+  else if (at === 301) { hand.kind = 'quick'; tap(event.timeStamp); game.hold(at) }
+  else if (at === 302) { hand.kind = 'quick'; pedal(!hold); game.hold(at) }
+  else if (at === 1000) { hand.kind = 'strip'; game.slide(0, 1) }
+  else if (at === -2) { if (panel === null) { hand.kind = 'panel'; panel = event.pointerId; ring = false; game.hand(0, x, y); game.hand(1, x, y) } }
+  else if (!small) hand.kind = 'room'
+  wake()
+})
+view.addEventListener('pointermove', event => {
+  const [x, y] = point(event), hand = hands.get(event.pointerId)
+  if (!hand) { if (event.pointerType === 'mouse') { const at = game.find(x, y); view.style.cursor = at >= 0 ? 'pointer' : cursors[game.hand(0, x, y)] } return }
+  if (hand.kind === 'key') {
+    const at = game.find(x, y)
+    if (at === hand.key) return
+    hand.key = at
+    if (at >= 36 && at < 97) strike(event.pointerId, at, game.hard(), event.timeStamp); else release(event.pointerId)
+  } else if (hand.kind === 'panel') view.style.cursor = cursors[game.hand(0, x, y)]
+  else if (hand.kind === 'strip') { if (game.find(x, y) === 1000) game.slide(0, 1) }
+  else if (hand.kind === 'room') game.lean((hand.x - x) / 900, (y - hand.y) / 900)
+})
+const lift = event => {
+  const hand = hands.get(event.pointerId)
+  if (!hand) return
+  hands.delete(event.pointerId)
+  const [x, y] = point(event)
+  if (hand.kind === 'quick') game.hold(-1)
+  if (hand.kind === 'panel') { panel = null; game.hand(2, x, y); if (event.pointerType !== 'mouse') game.hand(3, 0, 0) }
+  if (hand.kind === 'room') game.lean(0, 0)
+  release(event.pointerId)
+  wake()
+}
+for (const name of ['pointerup', 'pointercancel']) view.addEventListener(name, lift)
+view.addEventListener('pointerleave', () => { if (panel === null) game.hand(3, 0, 0) })
+for (const name of ['touchstart', 'touchmove']) view.addEventListener(name, event => event.preventDefault(), { passive: false })
+for (const name of ['gesturestart', 'gesturechange', 'dblclick', 'wheel']) addEventListener(name, event => event.preventDefault(), { passive: false })
+addEventListener('contextmenu', event => event.preventDefault())
+
+/* Words from the page to the panel and back. */
+let named = ''
+function take(words, kind) {
+  for (const letter of words) game.letter(letter.codePointAt(0))
+  const used = game.take(kind)
+  let told = ''
+  for (let at = 0, code; (code = game.spell(at)) > 0; at += Math.floor(code / 2097152)) told += String.fromCodePoint(code % 2097152)
+  if (told && told !== named) say(named = told)
+  return used
+}
+
+addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const code = event.code
+  if (places.has(code)) { event.preventDefault(); if (!event.repeat) { strike(code, Math.min(96, keyAt(code)), 0.72, event.timeStamp); wake() } return }
+  if (event.key === 'Tab') { ring = true; if (take(event.shiftKey ? 'Shift+Tab' : 'Tab', 0)) event.preventDefault(); return }
+  if (event.key === 'Escape') { ring = false; take('Escape', 0); return }
+  wake()
+  if (ring && ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) { event.preventDefault(); take(event.key, 0); return }
+  const own = { Space: () => { spaced = true; pedal(true) }, Enter: () => { asked = performance.now(); send(Press) }, NumpadEnter: () => send(Press), ArrowUp: () => shift(1), ArrowDown: () => shift(-1), ArrowLeft: () => game.slide(-1, 0), ArrowRight: () => game.slide(1, 0), Backspace: () => send(Undo) }[code]
+  if (own) { event.preventDefault(); if (!event.repeat || code === 'ArrowLeft' || code === 'ArrowRight') own() }
+})
+addEventListener('keyup', event => {
+  if (places.has(event.code)) release(event.code)
+  else if (event.code === 'Space' && spaced) { spaced = false; pedal(false) }
+  else if (ring) take(event.key, 1)
+})
+addEventListener('blur', rest)
+document.addEventListener('visibilitychange', () => { if (document.hidden) rest() })
+
+if (!fingers) help.innerHTML = '<b>Play</b> with the mouse, the letters on the keys or MIDI. <b>Enter</b> records and closes the loop. <b>Space</b> holds the notes. <b>↑ ↓</b> change the octave.'
+
+/* The picture. It gets coarser when the computer is slow. */
+let last = performance.now(), slow = 0, seen = 0
+const spent = window.spent = []
+function draw(now) {
+  const passed = (now - last) / 1000
+  last = now
+  spent.push(passed * 1000)
+  if (spent.length > 600) spent.shift()
+  slow += passed
+  if (++seen === 60) {
+    if (slow / 60 > 0.0195 && slow / 60 < 0.2 && share < shares.length - 1) { share++; fit() }
+    slow = seen = 0
+  }
+  if (context && desk && seen === 30) {
+    const lag = Math.min(0.3, (context.baseLatency || 0) + (context.outputLatency || 0))
+    if (Math.abs(lag - (draw.lag ?? 0)) > 0.002) { draw.lag = lag; send(Lag, lag) }
+  }
+  game.frame(Math.min(0.1, passed), w, h)
+  requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+if (fingers) { await gate('Keys', '#ff397e'); fit(); wake() }
+</script>
+</body>
+</html>

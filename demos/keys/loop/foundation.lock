@@ -1,0 +1,5 @@
+format foundation.lock/v1
+root strata.keys.loop 0.8.0
+target linux
+package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../../math
+edge strata.keys.loop strata.math

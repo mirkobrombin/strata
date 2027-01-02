@@ -20,7 +20,21 @@ vec3 hue(float h) { return clamp(abs(fract(h + vec3(0, 2.0 / 3.0, 1.0 / 3.0)) * 
 
 vec3 square3(vec3 v) { return v * v; }
 
-float covers(float gap) { return clamp(0.5 - gap, 0.0, 1.0); }
+/* How much of the sheet one pixel of the screen shows. It is one unless the sheet lies in the picture. */
+float pixel = 1.0;
+
+float covers(float gap) { return clamp(0.5 - gap / pixel, 0.0, 1.0); }
+
+/* A letter between its pixels. */
+float letter(vec2 p) {
+    vec2 low = floor(p), f = p - low, last = box_.zw - 1.0;
+    float s[4];
+    for (int i = 0; i < 4; i++) {
+        vec2 q = low + vec2(i & 1, i >> 1);
+        s[i] = q == clamp(q, vec2(0), last) ? texelFetch(paperMap, ivec2(extra_.xy + q), 0).r : 0.0;
+    }
+    return mix(mix(s[0], s[1], f.x), mix(s[2], s[3], f.x), f.y);
+}
 
 float edge(vec2 p, vec2 a, vec2 b) { vec2 d = normalize(b - a), q = p - a; return q.x * d.y - q.y * d.x; }
 
@@ -128,6 +142,7 @@ float plateGap(vec2 p, vec2 middle, float corner) {
 }
 
 void main() {
+    if (pushP.z > 0.5) pixel = max(length(dFdx(at)), length(dFdy(at)));
     if (at.x < clip_.x || at.y < clip_.y || at.x > clip_.z || at.y > clip_.w) discard;
     int k = int(kind_.x);
     vec2 middle = box_.xy + box_.zw * 0.5, part = (at - box_.xy) / max(box_.zw, vec2(1e-3));
@@ -139,7 +154,7 @@ void main() {
         if (kind_.z > 0.0) cover -= covers(d + kind_.z);
     } else if (k == 1) {
         c = ink_;
-        cover = texelFetch(paperMap, ivec2(extra_.xy + clamp(floor(at - box_.xy), vec2(0), box_.zw - 1.0)), 0).r;
+        cover = pushP.z > 0.5 ? letter(at - box_.xy - 0.5) : texelFetch(paperMap, ivec2(extra_.xy + clamp(floor(at - box_.xy), vec2(0), box_.zw - 1.0)), 0).r;
     } else if (k == 2) {
         c = ink_;
         cover = covers(lineGap(at, box_.xy, box_.zw) - kind_.y);

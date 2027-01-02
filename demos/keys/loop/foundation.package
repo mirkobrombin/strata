@@ -1,0 +1,7 @@
+format foundation.package/v1
+name strata.keys.loop
+version 0.8.0
+language 1
+source src
+test_source tests
+dependency strata.math 0.8.0 path ../../../math

@@ -1,0 +1,13 @@
+format foundation.package/v1
+name strata.keys
+version 0.8.0
+language 1
+native_library c
+native_name keys
+source src
+dependency strata.keys.loop 0.8.0 path loop
+dependency strata.keys.sound 0.8.0 path sound
+dependency strata.math 0.8.0 path ../../math
+dependency strata.ui 0.8.0 path ../../ui
+dependency strata.ui.web 0.8.0 path ../../ui/web
+dependency strata.web 0.8.0 path ../../web

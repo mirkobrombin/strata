@@ -1,0 +1,562 @@
+package strata.keys.loop
+
+import std.array
+import strata.math
+
+/// Tracks that a song has room for.
+const Tracks usize = 8
+
+/// Notes that a song has room for.
+const Most usize = 6000
+
+/// Beats of a bar.
+const Bar = 4.0
+
+/// Keys from here on are the pads of the drums.
+const Drums usize = 200
+
+/// What the looper does.
+enum State { Empty Count Recording Playing Overdub Stopped }
+
+/// One note of a track. Times are beats from the start of the loop.
+struct Note {
+    At f64
+    /// Negative while somebody holds the key.
+    Long f64
+    Key usize
+    /// Strength from 0 to 1.
+    Hard f64
+    Track usize
+    /// The round of recording that it belongs to, counted from 1.
+    Layer i32
+    /// The round of the loop in which it was played. It sounds by itself from the next one on.
+    Round f64
+}
+
+/// A track: its sound and how it is heard. The notes of all tracks lie in one list.
+struct Track {
+    Sound i32
+    Level f64
+    Mute bool
+    Solo bool
+    /// Tremolo, chorus, drive, tone, echo and room, from 0 to 1.
+    Effects [6]f64
+}
+
+/// A note that starts or ends in the block of sound that is being made.
+struct Event {
+    /// Samples from the start of the block.
+    At i32
+    Kind i32
+    Key usize
+    Hard f64
+    Track usize
+    /// The sample at which the note ends, or a negative number while it is held.
+    Until f64
+}
+
+const Off = 0
+const On = 1
+const Click = 2
+
+/// A key that somebody holds.
+struct Held {
+    Key usize
+    Hard f64
+    Track usize
+    /// The sample at which it went down.
+    At f64
+    Down bool
+    /// Whether only the pedal holds it.
+    Pedal bool
+}
+
+/// A looper of notes. Its only clock is the number of samples made so far.
+struct Looper {
+    Rate f64
+    /// Samples made so far.
+    Now f64 = 0.0
+    State State = .Empty
+    Tempo f64 = 96.0
+    /// The sample and the beat from which the clock counts.
+    Origin f64 = 0.0
+    Base f64 = 0.0
+    /// Whether the beat runs.
+    Runs bool = false
+    /// Beats of the loop, or zero while it has no length.
+    Length f64 = 0.0
+    /// The beat at which an open recording ends, or zero.
+    Close f64 = 0.0
+    /// Whether the looper records on top as soon as the first round is over.
+    Again bool = false
+    Selected usize = 0
+    Layers i32 = 0
+    /// Layers that exist, with those that are undone.
+    Made i32 = 0
+    LayerRound f64 = -1.0
+    LayerTrack usize = 0
+    /// Bars of the first round, or zero for a free length.
+    Bars i32 = 0
+    /// Beats to which notes are rounded, or zero.
+    Grid f64 = 0.0
+    Metronome bool = false
+    /// A pattern of drums from 0, or -1.
+    Pattern i32 = -1
+    /// Seconds between the sound that is made and the sound that is heard.
+    Lag f64 = 0.0
+    Pedal bool = false
+    /// Counts every change of the notes or of the tracks.
+    Version i32 = 0
+    Notes array.Array<Note>
+    Events array.Array<Event>
+    Table [8]Track
+    Keys [32]Held
+    Next usize = 0
+}
+
+fn newTrack(sound i32) Track { Track { Sound = sound Level = 0.8 Mute = false Solo = false Effects = [0.0, 0.0, 0.0, 0.5, 0.0, 0.25] } }
+
+fn New(rate f64) Looper {
+    const nobody = Held { Key = 0 Hard = 0.0 Track = 0 At = -1000000.0 Down = false Pedal = false }
+    Looper {
+        Rate = rate
+        Table = [newTrack(0), newTrack(1), newTrack(2), newTrack(3), newTrack(4), newTrack(5), newTrack(6), newTrack(7)]
+        Notes = array.New<Note>()
+        Events = array.New<Event>()
+        Keys = [nobody; 32]
+    }
+}
+
+methods Looper {
+    fn Many(self) usize { self.Notes.Len() }
+
+    /// The beat at a sample.
+    fn Beat(self, sample f64) f64 { self.Base + (sample - self.Origin) * self.Tempo / (60.0 * self.Rate) }
+
+    /// The sample nearest to a beat.
+    fn Sample(self, beat f64) f64 { math.Floor(self.Origin + (beat - self.Base) * 60.0 * self.Rate / self.Tempo + 0.5) }
+
+    /// Where the loop is, in beats from its start. Negative in a count.
+    fn Place(self) f64 {
+        if !self.Runs return 0.0
+        const beat = self.Beat(self.Now)
+        if self.Length <= 0.0 || beat < 0.0 { return beat }
+        beat - math.Floor(beat / self.Length) * self.Length
+    }
+
+    /// Whether the notes of the loop are heard.
+    fn Sounds(self) bool { self.State == .Playing || self.State == .Overdub }
+
+    /// Whether notes are kept now.
+    fn Keeps(self) bool { self.State == .Recording || self.State == .Overdub }
+
+    fn Anchor(&self, sample f64, beat f64) void {
+        self.Origin = sample
+        self.Base = beat
+        self.Runs = true
+    }
+
+    /// Changes the tempo from now on. The place in the loop stays.
+    fn SetTempo(&self, tempo f64) void {
+        const beat = self.Beat(self.Now)
+        self.Tempo = math.Clamp(tempo, 50.0, 200.0)
+        if self.Runs { self.Anchor(self.Now, beat) }
+        self.Version += 1
+    }
+
+    fn SetPattern(&self, pattern i32) void {
+        self.Pattern = pattern if pattern >= 0 && pattern < 8 else -1
+        if self.Pattern >= 0 && !self.Runs { self.Anchor(self.Now, 0.0) }
+        if self.Pattern < 0 && (self.State == .Empty || self.State == .Stopped) { self.Runs = false }
+        self.Version += 1
+    }
+
+    fn Select(&self, track usize) void {
+        if track >= Tracks return
+        self.Selected = track
+    }
+
+    /// The large button: record, close the loop, play, record on top, play.
+    fn Press(&self) void {
+        match self.State {
+            Empty: self.begin()
+            Count: self.stopCount()
+            Recording: self.finish()
+            Playing: { self.State = .Overdub }
+            Overdub: { self.State = .Playing }
+            Stopped: self.Play()
+        }
+        self.Version += 1
+    }
+
+    fn stopCount(&self) void {
+        self.State = .Empty
+        self.Runs = self.Pattern >= 0
+    }
+
+    fn begin(&self) void {
+        self.Length = 0.0
+        self.Close = 0.0
+        self.forget()
+        if self.Runs && self.Pattern >= 0 {
+            // The beat already runs, so the first round starts with the next whole bar.
+            const beat = self.Beat(self.Now)
+            const wait = Bar if self.Metronome else 1.0
+            const start = math.Floor((beat + wait) / Bar + 0.999999) * Bar
+            self.Anchor(self.Now, beat - start)
+            self.State = .Count
+            return
+        }
+        if self.Metronome {
+            self.Anchor(self.Now, -Bar)
+            self.State = .Count
+            return
+        }
+        self.Anchor(self.Now, 0.0)
+        self.open(0.12 * self.Rate)
+    }
+
+    /// Starts the first round. Notes played just before belong to its first beat.
+    fn open(&self, early f64) void {
+        self.State = .Recording
+        if self.Bars > 0 { self.Close = f64.From(self.Bars) * Bar }
+        const start = self.Sample(0.0)
+        for index in 0..len(self.Keys) {
+            const held = self.Keys[index]
+            if held.At >= start - early && held.At < start {
+                self.add(0.0, held.Key, held.Hard, held.Track, 0.0, -1.0 if held.Down || held.Pedal else 0.25)
+            }
+        }
+    }
+
+    /// Ends the first round, now or at the end of its bar.
+    fn finish(&self) void {
+        const beat = self.Beat(self.Now)
+        if self.Bars == 0 && !self.Metronome && self.Pattern < 0 {
+            if self.Now - self.Origin < self.Rate * 0.25 { return }
+            self.measure(self.Now - self.Origin)
+            return
+        }
+        const bars = math.Most(1.0, math.Floor(beat / Bar + 0.5))
+        self.Close = bars * Bar
+        if beat >= self.Close { self.shut() }
+    }
+
+    /// Gives a free loop its length in beats and its tempo. The length in samples stays exactly as it was played.
+    fn measure(&self, samples f64) void {
+        const seconds = samples / self.Rate
+        var best = 4.0
+        var least = 1000000.0
+        const choices = [1.0, 2.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 40.0, 48.0, 56.0, 64.0, 80.0, 96.0, 112.0, 128.0, 160.0, 192.0, 224.0, 256.0]
+        for beats in choices {
+            const tempo = beats * 60.0 / seconds
+            if tempo >= 62.0 && tempo <= 168.0 {
+                var worst = 0.0
+                var many = 0.0
+                for note in self.Notes {
+                    const at = note.At * tempo / self.Tempo * 2.0
+                    const off = at - math.Floor(at + 0.5)
+                    worst += off * off
+                    many += 1.0
+                }
+                if many > 0.0 { worst = worst / many }
+                const middle = tempo / 104.0 - 1.0
+                worst += middle * middle * 0.02
+                const fours = beats / 4.0
+                if fours != 1.0 && fours != 2.0 && fours != 4.0 && fours != 8.0 && fours != 16.0 { worst += 0.02 }
+                if worst < least {
+                    least = worst
+                    best = beats
+                }
+            }
+        }
+        const tempo = math.Clamp(best * 60.0 / seconds, 1.0, 1000.0)
+        const ratio = tempo / self.Tempo
+        for index in 0..self.Many() {
+            self.Notes[index].At = self.Notes[index].At * ratio
+            if self.Notes[index].Long > 0.0 { self.Notes[index].Long = self.Notes[index].Long * ratio }
+        }
+        self.Tempo = tempo
+        self.Close = best
+        self.shut()
+    }
+
+    fn shut(&self) void {
+        self.Length = self.Close
+        self.Close = 0.0
+        // A note just before the end was meant for the first beat.
+        const near = math.Least(0.07 * self.Tempo / 60.0, 0.12)
+        for index in 0..self.Many() {
+            var note = self.Notes[index]
+            if note.At >= self.Length - near {
+                note.Round = math.Floor((note.At + near) / self.Length)
+                note.At = math.Most(0.0, note.At - note.Round * self.Length)
+            }
+            note.Long = math.Least(note.Long, self.Length)
+            self.Notes[index] = note
+        }
+        self.single()
+        self.State = .Overdub if self.Again else .Playing
+        self.Again = false
+        self.Version += 1
+    }
+
+    /// Takes away a note that lies on the same place as an older one of the same key.
+    fn single(&self) void {
+        var index = self.Many()
+        while index > 1 {
+            index -= 1
+            const note = self.Notes[index]
+            var twice = false
+            if note.Round > 0.0 && note.Long >= 0.0 {
+                for other in 0..index {
+                    const first = self.Notes[other]
+                    if first.Key == note.Key && first.Track == note.Track && math.Magnitude(first.At - note.At) < 0.15 { twice = true }
+                }
+            }
+            if twice { self.take(index) }
+        }
+    }
+
+    fn take(&self, index usize) void {
+        discard self.Notes.Remove(index)
+    }
+
+    /// Plays the loop from its start, or stops it.
+    fn Play(&self) void {
+        if self.State == .Stopped {
+            for index in 0..self.Many() { self.Notes[index].Round = -1.0 }
+            self.LayerRound = -1.0
+            self.Anchor(self.Now, 0.0)
+            self.State = .Playing
+        } else if self.Sounds() {
+            self.Stop()
+        }
+        self.Version += 1
+    }
+
+    /// Stops. Notes that sound get their release.
+    fn Stop(&self) void {
+        if self.State == .Count || self.State == .Empty {
+            self.stopCount()
+            return
+        }
+        if self.State == .Recording {
+            self.Close = math.Most(1.0, math.Floor(self.Beat(self.Now) / Bar + 0.999)) * Bar
+            self.shut()
+        }
+        self.State = .Stopped
+        self.Runs = false
+        self.Again = false
+        self.Version += 1
+    }
+
+    /// Takes the last layer away. Redo brings it back until something new is recorded.
+    fn Undo(&self) void {
+        if self.Layers > 0 && self.State != .Recording {
+            self.Layers -= 1
+            self.LayerRound = -1.0
+            self.Version += 1
+        }
+    }
+
+    fn Redo(&self) void {
+        if self.Layers < self.Made {
+            self.Layers += 1
+            self.LayerRound = -1.0
+            self.Version += 1
+        }
+    }
+
+    /// Takes all notes away, and the length of the loop.
+    fn Clear(&self) void {
+        self.Notes.Clear()
+        self.Layers = 0
+        self.Made = 0
+        self.LayerRound = -1.0
+        self.Length = 0.0
+        self.Close = 0.0
+        self.Again = false
+        self.State = .Empty
+        self.Runs = self.Pattern >= 0
+        if self.Runs { self.Anchor(self.Now, 0.0) }
+        self.Version += 1
+    }
+
+    /// Takes the notes of one track away. Layers that are empty afterwards go too.
+    fn Delete(&self, track usize) void {
+        var index = self.Many()
+        while index > 0 {
+            index -= 1
+            if self.Notes[index].Track == track { self.take(index) }
+        }
+        var layer = self.Made
+        while layer > 0 {
+            var found = false
+            for note in self.Notes { if note.Layer == layer { found = true } }
+            if !found {
+                for other in 0..self.Many() { if self.Notes[other].Layer > layer { self.Notes[other].Layer -= 1 } }
+                self.Made -= 1
+                if self.Layers >= layer { self.Layers -= 1 }
+            }
+            layer -= 1
+        }
+        self.LayerRound = -1.0
+        if len(self.Notes) == 0 && self.State != .Recording { self.Clear() }
+        self.Version += 1
+    }
+
+    /// Drops the layers that are undone.
+    fn forget(&self) void {
+        var index = self.Many()
+        while index > 0 {
+            index -= 1
+            if self.Notes[index].Layer > self.Layers { self.take(index) }
+        }
+        self.Made = self.Layers
+    }
+
+    fn add(&self, at f64, key usize, hard f64, track usize, round f64, long f64) void {
+        if self.Many() >= Most return
+        if self.LayerRound != round || self.LayerTrack != track || self.Layers == 0 {
+            self.forget()
+            self.Layers += 1
+            self.Made = self.Layers
+            self.LayerRound = round
+            self.LayerTrack = track
+        }
+        self.Notes.Push(Note { At = at Long = long Key = key Hard = hard Track = track Layer = self.Layers Round = round })
+        self.Version += 1
+    }
+
+    /// A key goes down, at a sample of the block that comes next.
+    fn Down(&self, key usize, hard f64, offset i32 = 0) void {
+        const sample = self.Now + f64.From(offset)
+        for index in 0..len(self.Keys) { if self.Keys[index].Key == key && (self.Keys[index].Down || self.Keys[index].Pedal) { self.release(index, sample, offset) } }
+        self.Events.Push(Event { At = offset Kind = On Key = key Hard = hard Track = self.Selected Until = -1.0 })
+        var place = self.Next
+        for step in 0..len(self.Keys) {
+            const index = (self.Next + step) % 32
+            if !self.Keys[index].Down && !self.Keys[index].Pedal {
+                place = index
+                break
+            }
+        }
+        self.Next = (place + 1) % 32
+        self.Keys[place] = Held { Key = key Hard = hard Track = self.Selected At = sample Down = true Pedal = false }
+        if self.Keeps() && self.Many() < Most {
+            var beat = self.Beat(sample)
+            if self.Length > 0.0 || self.Metronome || self.Pattern >= 0 { beat -= self.Lag * self.Tempo / 60.0 }
+            if self.Grid > 0.0 { beat = math.Floor(beat / self.Grid + 0.5) * self.Grid }
+            beat = math.Most(0.0, beat)
+            var round = 0.0
+            if self.Length > 0.0 {
+                round = math.Floor(beat / self.Length)
+                beat -= round * self.Length
+            }
+            self.add(beat, key, hard, self.Selected, round, -1.0)
+        }
+    }
+
+    /// A key comes up. The pedal may still hold its note.
+    fn Up(&self, key usize, offset i32 = 0) void {
+        for index in 0..len(self.Keys) {
+            if self.Keys[index].Key == key && self.Keys[index].Down {
+                self.Keys[index].Down = false
+                if self.Pedal && key < Drums { self.Keys[index].Pedal = true } else { self.release(index, self.Now + f64.From(offset), offset) }
+            }
+        }
+    }
+
+    fn SetPedal(&self, down bool) void {
+        self.Pedal = down
+        if down return
+        for index in 0..len(self.Keys) { if self.Keys[index].Pedal { self.release(index, self.Now, 0) } }
+    }
+
+    /// Lets go of every key, for a page that somebody leaves.
+    fn Rest(&self) void {
+        self.Pedal = false
+        for index in 0..len(self.Keys) { if self.Keys[index].Down || self.Keys[index].Pedal { self.release(index, self.Now, 0) } }
+    }
+
+    fn release(&self, index usize, sample f64, offset i32) void {
+        const held = self.Keys[index]
+        self.Keys[index].Down = false
+        self.Keys[index].Pedal = false
+        self.Events.Push(Event { At = offset Kind = Off Key = held.Key Hard = held.Hard Track = held.Track Until = -1.0 })
+        var place = self.Many()
+        while place > 0 {
+            place -= 1
+            const note = self.Notes[place]
+            if note.Long < 0.0 && note.Key == held.Key && note.Track == held.Track {
+                const long = math.Most(0.02, (sample - held.At) * self.Tempo / (60.0 * self.Rate))
+                self.Notes[place].Long = math.Least(long, self.Length) if self.Length > 0.0 else long
+                self.Version += 1
+                return
+            }
+        }
+    }
+
+    /// Whether a track is heard.
+    fn Heard(self, track usize) bool {
+        for other in self.Table { if other.Solo { return self.Table[track].Solo } }
+        !self.Table[track].Mute
+    }
+
+    /// Finds what starts in the next samples and moves the clock. The events stay until the next call of Done.
+    fn Advance(&self, samples i32) void {
+        const from = self.Now
+        const to = from + f64.From(samples)
+        if self.Runs {
+            if self.State == .Count && self.Sample(0.0) < to { self.open(0.25 * 60.0 * self.Rate / self.Tempo) }
+            var start = from
+            if self.State == .Recording && self.Close > 0.0 {
+                const end = self.Sample(self.Close)
+                if end < to {
+                    // A late press still starts the notes of the first beat.
+                    start = math.Most(end, from - 0.2 * self.Rate)
+                    self.shut()
+                }
+            }
+            if self.Sounds() { self.follow(math.Least(start, from), from, to) }
+            if self.Metronome && self.State != .Stopped && self.State != .Empty { self.tick(from, to) }
+        }
+        self.Now = to
+    }
+
+    fn follow(&self, start f64, from f64, to f64) void {
+        const first = self.Beat(start - 1.0)
+        for index in 0..self.Many() {
+            const note = self.Notes[index]
+            if note.Layer <= self.Layers && note.Long >= 0.0 {
+                var round = math.Most(0.0, math.Floor((first - note.At) / self.Length))
+                var sample = self.Sample(round * self.Length + note.At)
+                while sample < to {
+                    if sample >= start && round > note.Round {
+                        const until = math.Most(self.Sample(round * self.Length + note.At + note.Long), sample + 1.0)
+                        const at = math.Most(0.0, sample - from)
+                        self.Events.Push(Event { At = math.Whole(at) Kind = On Key = note.Key Hard = note.Hard Track = note.Track Until = until })
+                    }
+                    round += 1.0
+                    sample = self.Sample(round * self.Length + note.At)
+                }
+            }
+        }
+    }
+
+    fn tick(&self, from f64, to f64) void {
+        var beat = math.Floor(self.Beat(from - 1.0))
+        var sample = self.Sample(beat)
+        while sample < to {
+            if sample >= from {
+                const strong = beat - math.Floor(beat / Bar) * Bar == 0.0
+                self.Events.Push(Event { At = math.Whole(sample - from) Kind = Click Key = 1 if strong else 0 Hard = 1.0 Track = 0 Until = -1.0 })
+            }
+            beat += 1.0
+            sample = self.Sample(beat)
+        }
+    }
+
+    fn Done(&self) void { self.Events.Clear() }
+}

@@ -1,0 +1,105 @@
+package strata.keys.sound
+
+import std.array
+import strata.math
+
+const Turn = 6.283185307179586
+
+/// Steps of a table. One more follows, equal to the first.
+const steps usize = 4096
+
+/// Waves that are worked out once.
+struct Tables {
+    /// One turn of a sine.
+    Sine array.Array<f64>
+    /// Saws for every half octave, each with no partial that the rate cannot hold.
+    Saw array.Array<f64>
+    /// Noise, always the same.
+    Noise array.Array<f64>
+}
+
+fn newTables(rate f64) Tables {
+    var sine = array.Dense<f64>(steps + 1, 0.0)
+    for index in 0..steps + 1 { sine[index] = math.Sine(count(index) / 4096.0 * Turn) }
+    var saw = array.Dense<f64>((steps + 1) * 20, 0.0)
+    for table in 0..saws {
+        const top = 27.5 * power(2.0, (count(table) + 1.0) * 0.5)
+        const many = math.Whole(math.Least(rate * 0.46 / top, 900.0))
+        for partial in 1..many + 1 {
+            const n = f64.From(partial)
+            // The highest partials fade, so that the steps of the wave do not ring.
+            const part = n / f64.From(many + 1)
+            const size = 2.0 / (n * 3.141592653589793) * math.Cosine(part * 1.35)
+            var at usize = 0
+            const jump = usize.From(partial) else { 1 }
+            for index in 0..steps + 1 {
+                saw[table * (steps + 1) + index] += sine[at] * size
+                at = (at + jump) % steps
+            }
+        }
+    }
+    var noise = array.Dense<f64>(65536, 0.0)
+    var seed = 0.5772156649
+    for index in 0..len(noise) {
+        seed = seed * 16807.0 + 0.1234567
+        seed -= math.Floor(seed)
+        noise[index] = seed * 2.0 - 1.0
+    }
+    Tables { Sine = $sine Saw = $saw Noise = $noise }
+}
+
+const saws usize = 20
+
+fn count(value usize) f64 {
+    const small = u32.From(value) else { 0 }
+    f64.From(small)
+}
+
+fn index(value f64) usize {
+    const found = usize.From(math.Whole(value)) else { 0 }
+    found
+}
+
+fn power(base f64, high f64) f64 { math.Exponential(high * logarithm(base)) }
+
+/// The natural logarithm of a positive number.
+fn logarithm(value f64) f64 {
+    var rest = value
+    var twos = 0.0
+    while rest > 1.5 {
+        rest *= 0.5
+        twos += 1.0
+    }
+    while rest < 0.75 {
+        rest *= 2.0
+        twos -= 1.0
+    }
+    const t = (rest - 1.0) / (rest + 1.0)
+    const s = t * t
+    var sum = 0.0
+    var n = 21.0
+    while n > 0.0 {
+        sum = sum * s + 1.0 / n
+        n -= 2.0
+    }
+    2.0 * t * sum + twos * 0.6931471805599453
+}
+
+/// The pitch of a key in turns a second. Key 69 is the A of 440.
+fn Pitch(key f64) f64 { 440.0 * math.Exponential((key - 69.0) * 0.05776226504666211) }
+
+/// Reads a wave between two of its steps. The place is from 0 to below 1.
+fn read(table [f64], from usize, at f64) f64 {
+    const place = at * 4096.0
+    const first = index(place)
+    const a = table[from + first]
+    a + (table[from + first + 1] - a) * (place - f64.From(math.Whole(place)))
+}
+
+/// The table whose partials end below half the rate at a pitch.
+fn sawFor(pitch f64) usize {
+    const place = math.Clamp(math.Floor(logarithm(math.Most(pitch, 1.0) / 27.5) / 0.34657359027997264), 0.0, 19.0)
+    index(place) * (steps + 1)
+}
+
+fn bend(x f64) f64 { x / math.Root(1.0 + x * x) }

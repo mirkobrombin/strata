@@ -1,0 +1,120 @@
+package strata.keys
+
+import std.array
+import strata.keys.loop
+import strata.keys.sound
+import strata.math
+import strata.web
+
+/// Keys of the piano, and the first of them.
+const Keys = 61
+const First = 36
+
+/// Prepares the looper and the sound. The page calls this where the sound is made, and only there.
+extern c fn DeskStart(rate f64) *void as keys_desk_start {
+    // SAFETY: The desk is kept for the whole program.
+    unsafe { return pointerCast<*void>(lasting(sound.NewDesk(rate))) }
+}
+
+/// Tells the looper what somebody did.
+extern c fn DeskDo(room *void, wish i32, a f64, b f64, c f64) void as keys_desk_do {
+    // SAFETY: The host gives back what DeskStart gave to it.
+    unsafe { (*pointerCast<*sound.Desk>(room)).Do(wish, a, b, c) }
+}
+
+/// Makes some samples, at most 128. Returns how many voices sound.
+extern c fn DeskMake(room *void, samples i32, left *f32, right *f32) i32 as keys_desk_make {
+    const many = usize.From(samples) else { return 0 }
+    // SAFETY: Both tables have room for 128 samples.
+    unsafe {
+        const desk = pointerCast<*sound.Desk>(room)
+        (*desk).Make(many)
+        for place in 0..many {
+            *(left + place) = web.Narrow((*desk).Left[place])
+            *(right + place) = web.Narrow((*desk).Right[place])
+        }
+        return (*desk).Busy
+    }
+}
+
+/// Writes what the page has to know for its picture into 200 numbers.
+extern c fn DeskReport(room *void, out *f32) void as keys_desk_report {
+    // SAFETY: The table has room for 200 numbers, and the host gives back what DeskStart gave to it.
+    unsafe {
+        const facts = report(*pointerCast<*sound.Desk>(room))
+        for place in 0..len(facts) { *(out + place) = web.Narrow(facts[place]) }
+    }
+}
+
+fn report(desk sound.Desk) [200]f64 {
+    var out = [0.0; 200]
+    const now = desk.Song.Now
+    const state = match desk.Song.State {
+        Empty: 0
+        Count: 1
+        Recording: 2
+        Playing: 3
+        Overdub: 4
+        Stopped: 5
+    }
+    const beat = desk.Song.Beat(now) if desk.Song.Runs else 0.0
+    const facts = [
+        f64.From(state), desk.Song.Place(), desk.Song.Length, desk.Song.Tempo, f64.From(desk.Song.Layers), f64.From(desk.Song.Made),
+        web.Count(desk.Song.Selected), f64.From(desk.Song.Pattern), 1.0 if desk.Song.Metronome else 0.0, desk.Song.Grid, f64.From(desk.Song.Bars),
+        f64.From(desk.Song.Version), 1.0 if desk.Song.Runs else 0.0, desk.Peak, f64.From(desk.Busy), 1.0 if desk.Shown else 0.0, beat,
+        1.0 if desk.Song.Pedal else 0.0, desk.Volume, desk.Song.Close
+    ]
+    for place in 0..len(facts) { out[place] = facts[place] }
+    for bus in 0..len(desk.Buses) { out[20 + bus] = desk.Buses[bus].Peak }
+    for note in 0..desk.Song.Many() { out[32 + desk.Song.Notes[note].Track] += 1.0 }
+    for place in 0..len(desk.Voices) {
+        const live = desk.Voices[place].Live && !desk.Voices[place].Gone && desk.Voices[place].From < now
+        const until = desk.Voices[place].Until
+        const key = desk.Voices[place].Key
+        const hard = desk.Voices[place].Hard
+        if live && desk.Voices[place].Sound < sound.Drum && (until < 0.0 || until > now) && key >= 36 && key < 97 {
+            out[40 + key - 36] = hard
+            out[101 + key - 36] = web.Count(desk.Voices[place].Bus)
+        }
+        if live && desk.Voices[place].Sound == sound.Drum && key < 8 && now - desk.Voices[place].From < desk.Rate * 0.1 { out[162 + key] = hard }
+    }
+    out
+}
+
+/// Writes the song as text, at most `most` bytes. Returns its length.
+extern c fn DeskKeep(room *void, out *u8, most i32) i32 as keys_desk_keep {
+    // SAFETY: The host gives back what DeskStart gave to it, and the table has room for that many bytes.
+    unsafe { return keep((*pointerCast<*sound.Desk>(room)).Song, out, most) }
+}
+
+fn keep(song loop.Looper, out *u8, most i32) i32 {
+    const words = loop.Keep(song)
+    const room = usize.From(most) else { return 0 }
+    if words.Len() > room return 0
+    // SAFETY: The text is not longer than the table.
+    unsafe { for place in 0..words.Len() { *(out + place) = words[place] } }
+    math.Whole(web.Count(words.Len()))
+}
+
+/// Reads a song. Returns zero and changes nothing when it is damaged.
+extern c fn DeskLoad(room *void, words *u8, many i32) i32 as keys_desk_load {
+    // SAFETY: The host gives back what DeskStart gave to it, and the table holds that many bytes.
+    unsafe {
+        const copy = copied(words, many)
+        return 1 if (*pointerCast<*sound.Desk>(room)).Load(copy) else 0
+    }
+}
+
+fn copied(words *u8, many i32) array.Array<u8> {
+    var copy = array.New<u8>()
+    const size = usize.From(many) else { return copy }
+    // SAFETY: The table holds that many bytes.
+    unsafe { for place in 0..size { copy.Push(*(words + place)) } }
+    copy
+}
+
+/// The sample at which a song that is written to a file ends.
+extern c fn DeskEnd(room *void) f64 as keys_desk_end {
+    // SAFETY: The host gives back what DeskStart gave to it.
+    unsafe { return (*pointerCast<*sound.Desk>(room)).End }
+}

@@ -7,6 +7,8 @@ layout(location = 2) in vec4 under;
 layout(location = 3) in vec4 kind;
 layout(location = 4) in vec4 extra;
 layout(location = 5) in vec4 clip;
+/* Where a sheet that lies in the picture is on the screen. */
+uniform vec4 planeX, planeY, planeW;
 out vec2 at;
 flat out vec4 box_, ink_, under_, kind_, extra_, clip_;
 
@@ -25,4 +27,5 @@ void main() {
     box_ = box; ink_ = ink; under_ = under; kind_ = kind; extra_ = extra; clip_ = clip;
     gl_Position = vec4(at * pushP.xy * 2.0 - 1.0, 0, 1);
     gl_Position.y = -gl_Position.y;
+    if (pushP.z > 0.5) { vec3 p = vec3(at, 1); gl_Position = vec4(dot(planeX.xyz, p), dot(planeY.xyz, p), 0, dot(planeW.xyz, p)); }
 }

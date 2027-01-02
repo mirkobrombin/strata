@@ -1,0 +1,166 @@
+package strata.keys.sound
+
+import std.array
+import strata.math
+
+/// An echo that goes from side to side.
+struct Echo {
+    Left array.Array<f64>
+    Right array.Array<f64>
+    Write usize = 0
+    Late f64 = 0.0
+    LowLeft f64 = 0.0
+    LowRight f64 = 0.0
+    Quiet f64 = 1000000000.0
+}
+
+const echoes usize = 131072
+
+fn newEcho() Echo { Echo { Left = array.Filled<f64>(echoes, 0.0) Right = array.Filled<f64>(echoes, 0.0) } }
+
+fn late(values [f64], write usize, samples f64) f64 {
+    const whole = math.Floor(samples)
+    const t = samples - whole
+    const one = (write + echoes - index(whole)) % echoes
+    const a = values[one]
+    a + (values[(one + echoes - 1) % echoes] - a) * t
+}
+
+methods Echo {
+    fn Run(&self, rate f64, samples usize, seconds f64, echo [f64], &left [f64], &right [f64], &roomLeft [f64], &roomRight [f64]) void {
+        var loud = 0.0
+        for place in 0..samples { loud = math.Most(loud, math.Magnitude(echo[place])) }
+        if loud > 0.0000001 { self.Quiet = 0.0 }
+        const wanted = math.Clamp(seconds * rate, 64.0, 130000.0)
+        if self.Quiet > rate * 14.0 {
+            self.Late = wanted
+            return
+        }
+        self.Quiet += count(samples)
+        const soft = 1.0 - math.Exponential(-Turn * 3200.0 / rate)
+        for place in 0..samples {
+            self.Late += (wanted - self.Late) * 0.00012
+            self.Write = (self.Write + 1) % echoes
+            const a = late(self.Left, self.Write, self.Late)
+            const b = late(self.Right, self.Write, self.Late)
+            self.LowLeft += (b * 0.46 + echo[place] - self.LowLeft) * soft
+            self.LowRight += (a - self.LowRight) * soft
+            self.Left[self.Write] = self.LowLeft
+            self.Right[self.Write] = self.LowRight
+            left[place] += a * 0.7
+            right[place] += b * 0.7
+            roomLeft[place] += a * 0.12
+            roomRight[place] += b * 0.12
+        }
+    }
+}
+
+const loop usize = 8192
+
+/// A room: eight delays that feed each other, each losing its highs a little.
+struct Room {
+    Lines array.Array<f64>
+    Write usize = 0
+    Long [8]usize
+    Back [8]f64
+    Low [8]f64
+    /// Four short delays that spread every stroke before it enters.
+    Spread array.Array<f64>
+    Wide [4]usize
+    Quiet f64 = 1000000000.0
+    Soft f64 = 0.3
+}
+
+fn newRoom(rate f64) Room {
+    const seconds = [0.02531, 0.02947, 0.03373, 0.03719, 0.04159, 0.04547, 0.05003, 0.05471]
+    const short = [0.00471, 0.00361, 0.01273, 0.00933]
+    var long [8]usize = [1; 8]
+    var wide [4]usize = [1; 4]
+    var back = [0.0; 8]
+    for place in 0..len(long) {
+        long[place] = index(math.Least(seconds[place] * rate, 8000.0))
+        back[place] = math.Exponential(-6.907755 * seconds[place] / 1.9)
+    }
+    for place in 0..len(wide) { wide[place] = index(math.Least(short[place] * rate, 2000.0)) }
+    Room { Lines = array.Filled<f64>(loop * 8, 0.0) Spread = array.Filled<f64>(2048 * 4, 0.0) Long = long Back = back Low = [0.0; 8] Wide = wide Soft = 1.0 - math.Exponential(-Turn * 5200.0 / rate) }
+}
+
+methods Room {
+    fn spread(&self, which usize, x f64) f64 {
+        const base = which * 2048
+        const old = self.Spread[base + (self.Write + 2048 - self.Wide[which]) % 2048]
+        const fed = x + old * 0.62
+        self.Spread[base + self.Write % 2048] = fed
+        old - fed * 0.62
+    }
+
+    fn Run(&self, rate f64, samples usize, inLeft [f64], inRight [f64], &left [f64], &right [f64]) void {
+        var loud = 0.0
+        for place in 0..samples { loud = math.Most(loud, math.Magnitude(inLeft[place]) + math.Magnitude(inRight[place])) }
+        if loud > 0.0000001 { self.Quiet = 0.0 }
+        if self.Quiet > rate * 5.0 { return }
+        self.Quiet += count(samples)
+        for place in 0..samples {
+            self.Write = (self.Write + 1) % loop
+            const a = self.spread(2, self.spread(0, inLeft[place]))
+            const b = self.spread(3, self.spread(1, inRight[place]))
+            var heard = [0.0; 8]
+            var sum = 0.0
+            for one in 0..len(heard) {
+                const old = self.Lines[one * loop + (self.Write + loop - self.Long[one]) % loop]
+                self.Low[one] += (old - self.Low[one]) * self.Soft
+                heard[one] = self.Low[one] * self.Back[one]
+                sum += heard[one]
+            }
+            sum *= 0.25
+            for one in 0..len(heard) {
+                const fed = a if one % 2 == 0 else b
+                self.Lines[one * loop + self.Write] = heard[one] - sum + fed
+            }
+            left[place] += (heard[0] - heard[2] + heard[4] - heard[6] + 0.4 * (heard[1] - heard[5])) * 0.34
+            right[place] += (heard[1] - heard[3] + heard[5] - heard[7] + 0.4 * (heard[2] - heard[6])) * 0.34
+        }
+    }
+}
+
+const ahead usize = 48
+
+/// Holds the sum below the limit. It sees a peak before the peak is heard, so nothing is cut.
+struct Limiter {
+    Left [48]f64
+    Right [48]f64
+    Need [48]f64
+    Held [48]f64
+    At usize = 0
+    Free f64 = 1.0
+    Sum f64 = 48.0
+}
+
+fn newLimiter() Limiter { Limiter { Left = [0.0; 48] Right = [0.0; 48] Need = [1.0; 48] Held = [1.0; 48] } }
+
+const Top = 0.94
+
+methods Limiter {
+    fn Run(&self, rate f64, samples usize, volume f64, &left [f64], &right [f64]) void {
+        const open = 1.0 - math.Exponential(-1.0 / (0.16 * rate))
+        for place in 0..samples {
+            const a = left[place] * volume
+            const b = right[place] * volume
+            const at = self.At
+            const size = math.Most(math.Magnitude(a), math.Magnitude(b))
+            self.Need[at] = Top / size if size > Top else 1.0
+            var least = 1.0
+            for need in self.Need { least = math.Least(least, need) }
+            self.Free = math.Least(least, self.Free + (1.0 - self.Free) * open)
+            self.Sum += self.Free - self.Held[at]
+            self.Held[at] = self.Free
+            const next = (at + 1) % ahead
+            const gain = math.Least(self.Sum / count(ahead), 1.0)
+            self.Left[at] = a
+            self.Right[at] = b
+            left[place] = math.Clamp(self.Left[next] * gain, -0.999, 0.999)
+            right[place] = math.Clamp(self.Right[next] * gain, -0.999, 0.999)
+            self.At = next
+        }
+    }
+}

@@ -1,0 +1,187 @@
+package strata.keys
+
+import foundation.ui
+import strata.math
+import strata.ui as kit
+import strata.ui.web as sheet
+import strata.web
+
+fn white() ui.Color { ui.Rgb(0xf4f0f3) }
+
+fn soft() ui.Color { ui.Rgb(0xa9a1aa) }
+
+fn words(&paper web.Paper, x f64, foot f64, font i32, size f64, text String, color ui.Color) void {
+    discard web.Write(&paper, x, foot, font, size, text, sheet.Tone(color))
+}
+
+/// Prints everything that is flat on the panel.
+fn paintPanel(&paper web.Paper, p Panel) void {
+    if p.Compact { paintSmall(&paper, p) } else { paintLarge(&paper, p) }
+    const tokens = kit.DarkTokens(pink())
+    for part in p.Rack.Parts { paintPart(&paper, p, part, tokens) }
+}
+
+fn heading(&paper web.Paper, x f64, y f64, text String) void { words(&paper, x, y, 1, 11.5, text, soft()) }
+
+fn paintLarge(&paper web.Paper, p Panel) void {
+    heading(&paper, 20.0, 32.0, "Sound of the track")
+    heading(&paper, 846.0, 32.0, "Drums")
+    heading(&paper, 846.0, 166.0, "Patterns")
+    heading(&paper, 326.0, 340.0, "Length in bars")
+    heading(&paper, 518.0, 340.0, "Rounding")
+    heading(&paper, 822.0, 321.0, "Tempo")
+    heading(&paper, 957.0, 321.0, "Songs")
+    status(&paper, p, 240.0, 38.0)
+}
+
+fn paintSmall(&paper web.Paper, p Panel) void {
+    status(&paper, p, 404.0, 26.0)
+    small(&paper, p)
+    if p.Tab == 4 {
+        heading(&paper, 10.0, 118.0, "Length in bars")
+        heading(&paper, 286.0, 118.0, "Rounding")
+        heading(&paper, 482.0, 118.0, "Songs")
+    }
+}
+
+/// The line with the state, the beat and the tempo.
+fn status(&paper web.Paper, p Panel, x f64, foot f64) void {
+    const state = p.State()
+    const hot = state == 1 || state == 2 || state == 4
+    const place = p.Facts[1]
+    const runs = p.Facts[12] > 0.5
+    const beat = math.Floor(place + 400.0) - 400.0
+    const inBar = beat - math.Floor(beat / 4.0) * 4.0
+    const bar = math.Whole(math.Floor(beat / 4.0)) + 1
+    words(&paper, x, foot, 1, 14.0, stateName(state), pink() if hot else white())
+    const dots = x + (84.0 if p.Compact else 92.0)
+    for light in 0..4 {
+        const on = runs && inBar == f64.From(light)
+        web.Disc(&paper, dots + f64.From(light) * 15.0, foot - 5.0, 4.5, sheet.Tone(pink() if on else ui.Rgb(0x3a343f)))
+    }
+    const tempo = f"${math.Whole(p.Song.Tempo)}"
+    if p.Compact {
+        words(&paper, x + 148.0, foot, 2, 13.0, tempo + " bpm", white())
+        return
+    }
+    if runs && place >= 0.0 {
+        const many = math.Whole(math.Floor(p.Facts[2] / 4.0 + 0.99))
+        words(&paper, x + 164.0, foot, 2, 13.0, f"bar ${bar}" + (f" of ${many}" if many > 0 else ""), white())
+    }
+    words(&paper, x + 268.0, foot, 2, 13.0, tempo + " bpm", white())
+    const layers = math.Whole(p.Facts[4])
+    words(&paper, x + 352.0, foot, 2, 13.0, f"${layers} " + ("layer" if layers == 1 else "layers"), white())
+    var notes = 0
+    const first usize = 32
+    for track in first..40 { notes += math.Whole(p.Facts[track]) }
+    words(&paper, x + 452.0, foot, 2, 13.0, f"${notes} " + ("note" if notes == 1 else "notes"), soft())
+}
+
+fn paintPart(&paper web.Paper, p Panel, part kit.Part, tokens kit.Tokens) void {
+    const x = web.Widen(part.Area.X)
+    const y = web.Widen(part.Area.Y)
+    const wide = web.Widen(part.Area.Width)
+    const high = web.Widen(part.Area.Height)
+    if part.Mark >= 100 && part.Mark < 108 {
+        paintRow(&paper, p, part, part.Mark - 100)
+        return
+    }
+    match part.Shape {
+        Knob: {
+            const middle = y + 27.0
+            sheet.Ring(&paper, x + wide * 0.5, middle, 24.0, tokens.Ring, part.Share, part.Light, tokens.Idle)
+            const held = part.Touch.Held || part.Touch.Over || part.Touch.Keyboard
+            const text = f"${math.Whole(part.Share * 100.0)}" if held else "" + part.Label
+            sheet.Middle(&paper, area(x, y + 56.0, wide, 18.0), 0, 12.0, text, white())
+        }
+        Wheel: { sheet.Middle(&paper, area(x - 5.0, y + high + 5.0, wide + 10.0, 16.0), 0, 11.5, part.Label, soft()) }
+        Fader: {
+            const line = area(x, y + high * 0.5 - 3.0, wide, 6.0)
+            sheet.Level(&paper, line, part.Share, part.Light, tokens.Idle)
+            web.Disc(&paper, x + 4.0 + (wide - 8.0) * part.Share, y + high * 0.5, 5.5, sheet.Tone(white()))
+            const loud = p.Facts[20 + slot(part.Mark - 110)]
+            if loud > 0.01 { sheet.Level(&paper, area(x, y + high - 3.5, wide, 2.0), loud * 1.4, white(), tokens.Idle) }
+        }
+        Round: {
+            const state = p.State()
+            const radius = wide * 0.5 if wide < high else high * 0.5
+            const length = p.Facts[2]
+            const share = p.Facts[1] / length if length > 0.0 && p.Facts[1] > 0.0 else 0.0
+            around(&paper, x + wide * 0.5, y + high * 0.5, radius - 3.0, 5.0, share if state >= 3 else 0.0, part.Light, tokens.Idle)
+            sheet.Middle(&paper, area(x + 12.0, y, wide - 24.0, high), 1, 16.0, part.Label, tokens.OnLight if part.On else white())
+        }
+        Flat: {
+            web.Fill(&paper, x, y, wide, high, 3.0, sheet.Tone(part.Light if part.On else ui.Rgb(0x2c2732)))
+            sheet.Middle(&paper, part.Area, 1, 11.0, part.Label, tokens.OnLight if part.On else white())
+        }
+        Pad: {
+            sheet.Middle(&paper, part.Area, 1, tokens.Letters if high > 21.0 else 11.0, part.Label, tokens.OnLight if part.On else white())
+        }
+        Meter: { sheet.Level(&paper, part.Area, part.Share, part.Light, tokens.Idle) }
+    }
+    if part.Touch.Keyboard { web.Frame(&paper, x - 2.0, y - 2.0, wide + 4.0, high + 4.0, 6.0, 2.0, sheet.Tone(white())) }
+}
+
+/// A closed ring that fills from the top, for the way through the loop.
+fn around(&paper web.Paper, x f64, y f64, radius f64, thick f64, share f64, light ui.Color, idle ui.Color) void {
+    web.Frame(&paper, x - radius, y - radius, radius * 2.0, radius * 2.0, radius, thick, sheet.Tone(idle))
+    var at = 0.0
+    while at < share {
+        const next = at + 0.0125 if at + 0.0125 < share else share
+        const a = at * 6.283185307179586
+        const b = next * 6.283185307179586
+        const inner = radius - thick * 0.5
+        web.Line(&paper, x + inner * math.Sine(a), y - inner * math.Cosine(a), x + inner * math.Sine(b), y - inner * math.Cosine(b), thick, sheet.Tone(light))
+        at += 0.0125
+    }
+}
+
+/// A track with its name and its notes.
+fn paintRow(&paper web.Paper, p Panel, part kit.Part, track i32) void {
+    const x = web.Widen(part.Area.X)
+    const y = web.Widen(part.Area.Y)
+    const wide = web.Widen(part.Area.Width)
+    const high = web.Widen(part.Area.Height)
+    const mine = slot(track)
+    const color = lightOf(track)
+    const light = sheet.Tone(color)
+    if part.On { web.Fill(&paper, x, y + 0.5, wide, high - 1.0, 3.0, sheet.Tone(ui.Rgb(0x352f3c))) }
+    if part.Touch.Over && !part.On { web.Fill(&paper, x, y + 0.5, wide, high - 1.0, 3.0, sheet.Tone(ui.Rgb(0x27222c))) }
+    const quiet = !p.Song.Heard(mine)
+    web.Fill(&paper, x + 3.0, y + 4.0, 3.0, high - 8.0, 1.5, light)
+    const size = 12.0 if high > 17.0 else 11.0
+    words(&paper, x + 11.0, y + high * 0.5 + size * 0.36, 1, size, f"${track + 1}  " + soundName(p.Song.Table[mine].Sound), white() if part.On else soft())
+    const left = x + 92.0
+    const room = wide - 98.0
+    web.Fill(&paper, left, y + 2.0, room, high - 4.0, 2.0, sheet.Tone(ui.Rgb(0x17141b)))
+    const place = p.Facts[1]
+    var length = p.Facts[2]
+    if length <= 0.0 && p.Facts[10] > 0.0 { length = p.Facts[10] * 4.0 }
+    if length <= 0.0 { length = math.Most(8.0, math.Floor(place / 4.0 + 1.0) * 4.0) }
+    const layers = math.Whole(p.Facts[4])
+    for note in p.Song.Notes {
+        if note.Track != mine || note.Layer > layers continue
+        const from = note.At / length * room
+        if from >= room || from < 0.0 continue
+        const long = math.Most(1.6, math.Least(note.Long / length * room if note.Long >= 0.0 else 3.0, room - from))
+        const pad = note.Key >= 200
+        const level = web.Count(note.Key - 200) / 7.0 if pad else math.Clamp((web.Count(note.Key) - 36.0) / 60.0, 0.0, 1.0)
+        const top = y + 3.5 + (1.0 - level) * (high - 9.0)
+        web.Fill(&paper, left + from, top, 1.8 if pad else long, 2.2, 0.8, web.Faint(light, 0.3 if quiet else 0.45 + 0.55 * note.Hard))
+    }
+    if p.Facts[12] > 0.5 && place >= 0.0 { web.Fill(&paper, left + math.Least(place / length, 1.0) * room - 0.6, y + 1.0, 1.2, high - 2.0, 0.0, sheet.Tone(white())) }
+    if part.Touch.Keyboard { web.Frame(&paper, x, y, wide, high, 3.0, 1.5, sheet.Tone(white())) }
+}
+
+/// All five octaves in small, and a frame around those that the phone shows.
+fn small(&paper web.Paper, p Panel) void {
+    const wide = 804.0 / 36.0
+    for white_ in 0..36 {
+        web.Fill(&paper, 8.0 + wide * f64.From(white_), 179.0, wide - 1.0, 19.0, 1.5, web.Hex(0xcfc6cd, 0.8))
+    }
+    for key in 0..Board {
+        if isBlack(key) { web.Fill(&paper, 8.0 + wide * whiteOf(key) - 6.5, 179.0, 12.0, 11.0, 1.5, web.Hex(0x17141b, 1.0)) }
+        if p.Facts[40 + key] > 0.0 { web.Disc(&paper, 8.0 + wide * (whiteOf(key) + (0.0 if isBlack(key) else 0.5)), 190.0, 4.0, sheet.Tone(pink())) }
+    }
+    web.Frame(&paper, 7.0 + wide * p.Scroll, 177.5, wide * 15.0 + 1.0, 22.0, 4.0, 2.5, sheet.Tone(pink()))
+}

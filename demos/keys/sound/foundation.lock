@@ -1,0 +1,8 @@
+format foundation.lock/v1
+root strata.keys.sound 0.8.0
+target linux
+package strata.keys.loop 0.8.0 sha256:5f4097e160038f161bee601fdf666859c1f1828b60b739f7c8404214fd271050 path ../loop
+package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../../math
+edge strata.keys.loop strata.math
+edge strata.keys.sound strata.keys.loop
+edge strata.keys.sound strata.math

@@ -1,0 +1,487 @@
+package strata.keys
+
+import foundation.ui
+import strata.keys.loop
+import strata.math
+import strata.ui as kit
+import strata.web
+
+// What the player can ask for. The looper knows the numbers up to 28, and the page does the others.
+const AskPress = 3
+const AskPlay = 4
+const AskUndo = 5
+const AskRedo = 6
+const AskClear = 7
+const AskTrack = 8
+const AskTempo = 9
+const AskPattern = 10
+const AskMetronome = 11
+const AskBars = 12
+const AskGrid = 13
+const AskSound = 14
+const AskLevel = 15
+const AskMute = 16
+const AskSolo = 17
+const AskEffect = 18
+const AskDelete = 19
+const AskBend = 20
+const AskWheel = 21
+const AskVolume = 22
+const AskExample = 24
+const AskStop = 28
+const AskTap = 50
+const AskMidi = 51
+const AskFile = 52
+const AskSong = 53
+const AskLetters = 54
+const AskOctave = 55
+const AskPedal = 56
+const AskPad = 57
+
+/// Parts that act when the pointer goes down and not when it goes up again.
+const MarkPad = 200
+const MarkPlay = 300
+const MarkTap = 301
+const MarkPedal = 302
+
+/// Sends a wish to the page, which gives it to the looper.
+extern c fn tell(kind i32, a f64, b f64, c f64) void as keys_wish
+
+/// What the panel shows.
+struct Panel {
+    /// A copy of the song that plays.
+    Song loop.Looper
+    /// The last report of the looper.
+    Facts [200]f64
+    Rack kit.Rack
+    /// For a phone: fewer parts at once, in tabs.
+    Compact bool = false
+    Tab i32 = 0
+    Octave i32 = 0
+    Letters bool = true
+    /// 0 is off, 1 waits, and 2 has a keyboard.
+    Midi i32 = 0
+    /// How much of the file is written, from 0 to 1, or a negative number.
+    File f64 = -1.0
+    Place i32 = 0
+    /// The track that is deleted when its button is pressed again, or -1.
+    Sure i32 = -1
+    /// Whether New was pressed once.
+    Fresh bool = false
+    Bend f64 = 0.5
+    Wheel f64 = 0.0
+    Volume f64 = 0.8
+    /// The first white key that a phone shows.
+    Scroll f64 = 7.0
+}
+
+fn NewPanel() Panel { Panel { Song = loop.New(48000.0) Facts = [0.0; 200] Rack = kit.NewRack() } }
+
+fn pink() ui.Color { ui.Rgb(0xff397e) }
+
+/// The color of a track.
+fn lightOf(track i32) ui.Color {
+    const color = match track {
+        0: 0xff397e
+        1: 0xffab8a
+        2: 0xb48cff
+        3: 0xff8a3d
+        4: 0x86a8ff
+        5: 0xffd3e2
+        6: 0xe052d6
+        _: 0xff6a5f
+    }
+    ui.Rgb(color)
+}
+
+fn soundName(sound i32) String {
+    "" + (match sound {
+        0: "Tines"
+        1: "Reeds"
+        2: "Clavinet"
+        3: "Organ"
+        4: "Warm pad"
+        5: "Lead"
+        6: "Bass"
+        _: "Mallet"
+    })
+}
+
+fn patternName(pattern i32) String {
+    "" + (match pattern {
+        0: "Soul"
+        1: "Straight"
+        2: "Rock"
+        3: "House"
+        4: "Break"
+        5: "Bossa"
+        6: "Half"
+        _: "Slow"
+    })
+}
+
+fn drumName(pad i32) String {
+    "" + (match pad {
+        0: "Kick"
+        1: "Snare"
+        2: "Clap"
+        3: "Hat"
+        4: "Open hat"
+        5: "Low tom"
+        6: "High tom"
+        _: "Ride"
+    })
+}
+
+fn effectName(effect i32) String {
+    "" + (match effect {
+        0: "Tremolo"
+        1: "Chorus"
+        2: "Drive"
+        3: "Tone"
+        4: "Echo"
+        _: "Room"
+    })
+}
+
+/// What the next press of the large button does.
+fn nextName(state i32) String {
+    "" + (match state {
+        0: "Record"
+        1: "Cancel"
+        2: "Close loop"
+        3: "Overdub"
+        4: "Keep"
+        _: "Play"
+    })
+}
+
+fn stateName(state i32) String {
+    "" + (match state {
+        0: "Ready"
+        1: "Count"
+        2: "Recording"
+        3: "Playing"
+        4: "Overdub"
+        _: "Stopped"
+    })
+}
+
+fn flag(on bool) f64 { 1.0 if on else 0.0 }
+
+fn slot(number i32) usize { web.Place(f64.From(number)) }
+
+fn area(x f64, y f64, wide f64, high f64) ui.Area {
+    ui.Area { X = web.Narrow(x) Y = web.Narrow(y) Width = web.Narrow(wide) Height = web.Narrow(high) }
+}
+
+methods Panel {
+    /// A kept song waits stopped, also before the sound has started.
+    fn State(self) i32 {
+        const now = math.Whole(self.Facts[0])
+        if now == 0 && self.Song.Length > 0.0 return 5
+        now
+    }
+
+    fn Selected(self) i32 { math.Whole(web.Count(self.Song.Selected)) }
+
+    /// Sends a wish, and does at once what the copy of the song can show.
+    fn Ask(&self, kind i32, a f64, b f64, c f64) void {
+        tell(kind, a, b, c)
+        const track = web.Place(a) if kind >= AskTrack && kind <= AskDelete && kind != AskPattern else 0
+        if kind != AskDelete { self.Sure = -1 }
+        if kind != AskClear { self.Fresh = false }
+        if kind == AskTempo { self.Song.Tempo = math.Clamp(a, 50.0, 200.0) }
+        if kind == AskPattern { self.Song.Pattern = math.Whole(a) }
+        if kind == AskMetronome { self.Song.Metronome = a > 0.5 }
+        if kind == AskBars { self.Song.Bars = math.Whole(a) }
+        if kind == AskGrid { self.Song.Grid = a }
+        if kind == AskVolume { self.Volume = a }
+        if track >= 8 return
+        if kind == AskTrack { self.Song.Selected = track }
+        if kind == AskSound { self.Song.Table[track].Sound = math.Whole(b) }
+        if kind == AskLevel { self.Song.Table[track].Level = b }
+        if kind == AskMute { self.Song.Table[track].Mute = b > 0.5 }
+        if kind == AskSolo { self.Song.Table[track].Solo = b > 0.5 }
+        if kind == AskEffect { self.Song.Table[track].Effects[web.Place(b)] = c }
+    }
+
+    fn Cap(&self, &screen ui.Screen, place ui.Area, label String, name String, shape kit.Shape, on bool, mark i32) bool {
+        const cap = kit.Cap { Label = "" + label Name = "" + name Shape = shape On = on Light = pink() Mark = mark }
+        cap.Draw(&screen, &self.Rack, place)
+    }
+
+    /// The eight sounds, in columns.
+    fn Sounds(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64, columns i32) void {
+        const track = self.Selected()
+        const now = self.Song.Table[self.Song.Selected].Sound
+        for sound in 0..8 {
+            const left = x + f64.From(sound % columns) * (wide + gap)
+            const top = y + f64.From(sound / columns) * (high + gap)
+            const name = soundName(sound)
+            if self.Cap(&screen, area(left, top, wide, high), name, "Sound " + name, .Pad, now == sound, -1) {
+                self.Ask(AskSound, f64.From(track), f64.From(sound), 0.0)
+            }
+        }
+    }
+
+    fn Pads(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        for pad in 0..8 {
+            const left = x + f64.From(pad % 4) * (wide + gap)
+            const top = y + f64.From(pad / 4) * (high + gap)
+            const name = drumName(pad)
+            const lit = self.Facts[162 + slot(pad)] > 0.0
+            if self.Cap(&screen, area(left, top, wide, high), name, "Drum " + name, .Pad, lit, MarkPad + pad) { self.Ask(AskPad, f64.From(pad), 0.0, 0.0) }
+        }
+    }
+
+    fn Patterns(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64, columns i32) void {
+        for pattern in 0..8 {
+            const left = x + f64.From(pattern % columns) * (wide + gap)
+            const top = y + f64.From(pattern / columns) * (high + gap)
+            const name = patternName(pattern)
+            const on = self.Song.Pattern == pattern
+            if self.Cap(&screen, area(left, top, wide, high), name, "Pattern " + name, .Pad, on, -1) {
+                self.Ask(AskPattern, -1.0 if on else f64.From(pattern), 0.0, 0.0)
+            }
+        }
+    }
+
+    /// Six effects of the track, and the volume of all.
+    fn Knobs(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64) void {
+        const track = self.Song.Selected
+        for effect in 0..6 {
+            var value = self.Song.Table[track].Effects[slot(effect)]
+            const dial = kit.Dial { Label = effectName(effect) Light = lightOf(self.Selected()) }
+            if dial.Draw(&screen, &self.Rack, area(x + wide * f64.From(effect), y, wide, high), &value) {
+                self.Ask(AskEffect, web.Count(track), f64.From(effect), value)
+            }
+        }
+        var volume = self.Volume
+        const dial = kit.Dial { Label = "Volume" Light = ui.Rgb(0xf4f0f3) }
+        if dial.Draw(&screen, &self.Rack, area(x + wide * 6.0, y, wide, high), &volume) { self.Ask(AskVolume, volume, 0.0, 0.0) }
+    }
+
+    fn Wheels(&self, &screen ui.Screen, x f64, y f64, high f64) void {
+        var bend = self.Bend
+        const first = kit.Dial { Label = "Bend" Shape = .Wheel Light = pink() Mark = 1 }
+        if first.Draw(&screen, &self.Rack, area(x, y, 32.0, high), &bend) {
+            self.Bend = bend
+            self.Ask(AskBend, bend * 2.0 - 1.0, 0.0, 0.0)
+        }
+        var wheel = self.Wheel
+        const second = kit.Dial { Label = "Mod" Shape = .Wheel Light = pink() Mark = 2 }
+        if second.Draw(&screen, &self.Rack, area(x + 44.0, y, 32.0, high), &wheel) {
+            self.Wheel = wheel
+            self.Ask(AskWheel, wheel, 0.0, 0.0)
+        }
+    }
+
+    /// The tracks on the display: each row chooses its track.
+    fn Rows(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, small bool) void {
+        const chosen = self.Selected()
+        for track in 0..8 {
+            const top = y + high * f64.From(track)
+            const mine = slot(track)
+            const now = f64.From(track)
+            const name = f"Track ${track + 1}, " + soundName(self.Song.Table[mine].Sound)
+            const mute = self.Song.Table[mine].Mute
+            const solo = self.Song.Table[mine].Solo
+            const row = wide if small else wide - 186.0
+            if self.Cap(&screen, area(x, top, row, high), "", name, .Flat, track == chosen, 100 + track) { self.Ask(AskTrack, now, 0.0, 0.0) }
+            if small continue
+            const right = x + wide - 178.0
+            var level = self.Song.Table[mine].Level
+            const dial = kit.Dial { Label = f"Level of track ${track + 1}" Shape = .Fader Light = lightOf(track) Mark = 110 + track }
+            if dial.Draw(&screen, &self.Rack, area(right, top, 74.0, high), &level) { self.Ask(AskLevel, now, level, 0.0) }
+            const edge = high - 4.0
+            if self.Cap(&screen, area(right + 84.0, top + 2.0, 22.0, edge), "M", f"Mute track ${track + 1}", .Flat, mute, -1) { self.Ask(AskMute, now, flag(!mute), 0.0) }
+            if self.Cap(&screen, area(right + 109.0, top + 2.0, 22.0, edge), "S", f"Solo track ${track + 1}", .Flat, solo, -1) { self.Ask(AskSolo, now, flag(!solo), 0.0) }
+            self.Delete(&screen, area(right + 134.0, top + 2.0, 44.0, edge), track, .Flat)
+        }
+    }
+
+    /// Deletes a track at the second press.
+    fn Delete(&self, &screen ui.Screen, place ui.Area, track i32, shape kit.Shape) void {
+        const sure = self.Sure == track
+        if self.Cap(&screen, place, "Sure?" if sure else "Delete", f"Delete track ${track + 1}", shape, sure, -1) {
+            if sure {
+                self.Ask(AskDelete, f64.From(track), 0.0, 0.0)
+                self.Sure = -1
+            } else { self.Sure = track }
+        }
+    }
+
+    fn Tempo(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        const tempo = math.Floor(self.Song.Tempo + 0.5)
+        if self.Cap(&screen, area(x, y, wide, high), "−", "Slower", .Pad, false, -1) { self.Ask(AskTempo, tempo - 1.0, 0.0, 0.0) }
+        if self.Cap(&screen, area(x + wide + gap, y, wide, high), "+", "Faster", .Pad, false, -1) { self.Ask(AskTempo, tempo + 1.0, 0.0, 0.0) }
+        if self.Cap(&screen, area(x + (wide + gap) * 2.0, y, wide, high), "Tap", "Tap the tempo", .Pad, false, MarkTap) { self.Ask(AskTap, 0.0, 0.0, 0.0) }
+    }
+
+    fn Lengths(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        const bars = self.Song.Bars
+        for place in 0..5 {
+            const many = 0 if place == 0 else (1 if place == 1 else (2 if place == 2 else (4 if place == 3 else 8)))
+            const label = "Free" if many == 0 else f"${many}"
+            const name = "Length free" if many == 0 else f"Length in bars: ${many}"
+            if self.Cap(&screen, area(x + f64.From(place) * (wide + gap), y, wide, high), label, name, .Pad, bars == many, -1) { self.Ask(AskBars, f64.From(many), 0.0, 0.0) }
+        }
+    }
+
+    fn Grids(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        const grid = self.Song.Grid
+        for place in 0..3 {
+            const size = 0.0 if place == 0 else (0.5 if place == 1 else 0.25)
+            const label = "Off" if place == 0 else ("1/8" if place == 1 else "1/16")
+            if self.Cap(&screen, area(x + f64.From(place) * (wide + gap), y, wide, high), label, "Rounding " + label, .Pad, grid == size, -1) { self.Ask(AskGrid, size, 0.0, 0.0) }
+        }
+    }
+
+    fn Songs(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        for place in 0..3 {
+            const on = self.Place == place
+            if self.Cap(&screen, area(x + f64.From(place) * (wide + gap), y, wide, high), f"${place + 1}", f"Song ${place + 1}", .Pad, on, -1) {
+                self.Place = place
+                self.Ask(AskSong, f64.From(place), 0.0, 0.0)
+            }
+        }
+    }
+
+    fn Main(&self, &screen ui.Screen, place ui.Area) void {
+        const state = self.State()
+        if self.Cap(&screen, place, nextName(state), nextName(state), .Round, state == 2 || state == 4, MarkPlay) { self.Ask(AskPress, 0.0, 0.0, 0.0) }
+    }
+
+    fn Halt(&self, &screen ui.Screen, place ui.Area) void {
+        const runs = self.State() >= 1 && self.State() <= 4
+        const still = self.State() == 0
+        if self.Cap(&screen, place, "Stop" if runs else "Play", "", .Pad, runs, -1) {
+            if runs { self.Ask(AskStop, 0.0, 0.0, 0.0) } else { self.Ask(AskExample if still else AskPlay, 1.0, 0.0, 0.0) }
+        }
+    }
+
+    fn New(&self, &screen ui.Screen, place ui.Area) void {
+        const sure = self.Fresh
+        if self.Cap(&screen, place, "Sure?" if sure else "New", "New song", .Pad, sure, -1) {
+            if sure {
+                self.Ask(AskClear, 0.0, 0.0, 0.0)
+                self.Fresh = false
+            } else { self.Fresh = true }
+        }
+    }
+
+    fn Example(&self, &screen ui.Screen, place ui.Area) void {
+        const on = self.Facts[15] > 0.5
+        if self.Cap(&screen, place, "Stop example" if on else "Play example", "", .Pad, on, -1) { self.Ask(AskExample, flag(!on), 0.0, 0.0) }
+    }
+
+    fn File(&self, &screen ui.Screen, place ui.Area) void {
+        const busy = self.File >= 0.0
+        const label = f"${math.Whole(self.File * 100.0)} %" if busy else "Save WAV"
+        if self.Cap(&screen, place, label, "Save the song as a WAV file", .Pad, busy, -1) { self.Ask(AskFile, 0.0, 0.0, 0.0) }
+    }
+
+    fn Octaves(&self, &screen ui.Screen, x f64, y f64, wide f64, high f64, gap f64) void {
+        if self.Cap(&screen, area(x, y, wide, high), "Oct −", "Octave down", .Pad, self.Octave < 0, -1) { self.Ask(AskOctave, -1.0, 0.0, 0.0) }
+        if self.Cap(&screen, area(x + wide + gap, y, wide, high), "Oct +", "Octave up", .Pad, self.Octave > 0, -1) { self.Ask(AskOctave, 1.0, 0.0, 0.0) }
+    }
+
+    fn Sustain(&self, &screen ui.Screen, place ui.Area) void {
+        if self.Cap(&screen, place, "Sustain", "Sustain pedal", .Pad, self.Facts[17] > 0.5, MarkPedal) { self.Ask(AskPedal, 0.0, 0.0, 0.0) }
+    }
+
+    fn Click(&self, &screen ui.Screen, place ui.Area) void {
+        const on = self.Song.Metronome
+        if self.Cap(&screen, place, "Metronome", "", .Pad, on, -1) { self.Ask(AskMetronome, flag(!on), 0.0, 0.0) }
+    }
+}
+
+/// Puts all parts at their places.
+fn drawPanel(&p Panel, &screen ui.Screen) void {
+    p.Rack.Parts.Clear()
+    if p.Compact {
+        drawSmall(&p, &screen)
+        return
+    }
+    p.Sounds(&screen, 18.0, 42.0, 91.0, 38.0, 8.0, 2)
+    p.Rows(&screen, 236.0, 50.0, 580.0, 21.0, false)
+    p.Pads(&screen, 844.0, 42.0, 82.0, 50.0, 8.0)
+    p.Patterns(&screen, 844.0, 174.0, 82.0, 24.0, 6.0, 4)
+    p.Wheels(&screen, 24.0, 250.0, 100.0)
+    p.Octaves(&screen, 112.0, 244.0, 46.0, 28.0, 6.0)
+    p.Sustain(&screen, area(112.0, 278.0, 98.0, 28.0))
+    if p.Cap(&screen, area(112.0, 312.0, 98.0, 28.0), "Letters", "Letters on the keys", .Pad, p.Letters, -1) {
+        p.Letters = !p.Letters
+        p.Ask(AskLetters, flag(p.Letters), 0.0, 0.0)
+    }
+    const piano = "MIDI on" if p.Midi == 2 else ("No MIDI yet" if p.Midi == 1 else "Use MIDI")
+    if p.Cap(&screen, area(112.0, 346.0, 98.0, 28.0), piano, "Use a MIDI keyboard", .Pad, p.Midi == 2, -1) { p.Ask(AskMidi, 0.0, 0.0, 0.0) }
+    p.Knobs(&screen, 226.0, 244.0, 60.0, 78.0)
+    p.Click(&screen, area(230.0, 348.0, 84.0, 26.0))
+    p.Lengths(&screen, 326.0, 348.0, 32.0, 26.0, 4.0)
+    p.Grids(&screen, 516.0, 348.0, 40.0, 26.0, 4.0)
+    p.Main(&screen, area(668.0, 244.0, 130.0, 130.0))
+    p.Halt(&screen, area(820.0, 250.0, 89.0, 50.0))
+    if p.Cap(&screen, area(917.0, 250.0, 89.0, 50.0), "Undo", "", .Pad, false, -1) { p.Ask(AskUndo, 0.0, 0.0, 0.0) }
+    if p.Cap(&screen, area(1015.0, 250.0, 89.0, 50.0), "Redo", "", .Pad, false, -1) { p.Ask(AskRedo, 0.0, 0.0, 0.0) }
+    p.New(&screen, area(1112.0, 250.0, 89.0, 50.0))
+    p.Tempo(&screen, 820.0, 330.0, 36.0, 44.0, 5.0)
+    p.Songs(&screen, 955.0, 330.0, 28.0, 44.0, 5.0)
+    p.File(&screen, area(1062.0, 330.0, 139.0, 20.0))
+    p.Example(&screen, area(1062.0, 354.0, 139.0, 20.0))
+}
+
+fn tabName(tab i32) String {
+    "" + (match tab {
+        0: "Sounds"
+        1: "Effects"
+        2: "Drums"
+        3: "Tracks"
+        _: "Song"
+    })
+}
+
+/// The same parts for a phone: one tab at a time, and the looper always at the right.
+fn drawSmall(&p Panel, &screen ui.Screen) void {
+    for tab in 0..5 {
+        const on = p.Tab == tab
+        if p.Cap(&screen, area(8.0 + 78.0 * f64.From(tab), 6.0, 74.0, 32.0), tabName(tab), "", .Pad, on, -1) { p.Tab = tab }
+    }
+    const top = 48.0
+    if p.Tab == 0 { p.Sounds(&screen, 8.0, top, 150.0, 58.0, 8.0, 4) }
+    if p.Tab == 1 { p.Knobs(&screen, 8.0, top + 12.0, 89.0, 100.0) }
+    if p.Tab == 2 {
+        p.Pads(&screen, 8.0, top, 84.0, 58.0, 8.0)
+        p.Patterns(&screen, 388.0, top, 117.0, 25.0, 8.0, 2)
+    }
+    if p.Tab == 3 {
+        const track = p.Selected()
+        const mine = p.Song.Selected
+        const now = f64.From(track)
+        p.Rows(&screen, 14.0, top + 2.0, 400.0, 15.0, true)
+        var level = p.Song.Table[mine].Level
+        const dial = kit.Dial { Label = "Level" Light = lightOf(track) }
+        if dial.Draw(&screen, &p.Rack, area(424.0, top + 8.0, 78.0, 104.0), &level) { p.Ask(AskLevel, now, level, 0.0) }
+        const mute = p.Song.Table[mine].Mute
+        const solo = p.Song.Table[mine].Solo
+        if p.Cap(&screen, area(512.0, top, 126.0, 36.0), "Mute", "", .Pad, mute, -1) { p.Ask(AskMute, now, flag(!mute), 0.0) }
+        if p.Cap(&screen, area(512.0, top + 44.0, 126.0, 36.0), "Solo", "", .Pad, solo, -1) { p.Ask(AskSolo, now, flag(!solo), 0.0) }
+        p.Delete(&screen, area(512.0, top + 88.0, 126.0, 36.0), track, .Pad)
+    }
+    if p.Tab == 4 {
+        p.Tempo(&screen, 8.0, top, 48.0, 36.0, 6.0)
+        p.Click(&screen, area(178.0, top, 96.0, 36.0))
+        p.Example(&screen, area(284.0, top, 130.0, 36.0))
+        p.File(&screen, area(424.0, top, 100.0, 36.0))
+        p.New(&screen, area(534.0, top, 104.0, 36.0))
+        p.Lengths(&screen, 8.0, top + 80.0, 44.0, 36.0, 4.0)
+        p.Grids(&screen, 284.0, top + 80.0, 50.0, 36.0, 4.0)
+        p.Songs(&screen, 480.0, top + 80.0, 48.0, 36.0, 7.0)
+    }
+    p.Halt(&screen, area(650.0, 6.0, 54.0, 34.0))
+    if p.Cap(&screen, area(650.0, 45.0, 54.0, 34.0), "Undo", "", .Pad, false, -1) { p.Ask(AskUndo, 0.0, 0.0, 0.0) }
+    if p.Cap(&screen, area(650.0, 84.0, 54.0, 34.0), "Redo", "", .Pad, false, -1) { p.Ask(AskRedo, 0.0, 0.0, 0.0) }
+    p.Main(&screen, area(711.0, 6.0, 101.0, 112.0))
+    p.Sustain(&screen, area(650.0, 126.0, 162.0, 46.0))
+}

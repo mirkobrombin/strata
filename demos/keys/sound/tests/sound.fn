@@ -1,0 +1,44 @@
+package strata.keys.sound
+
+import std.array
+
+fn most(values [f64]) f64 {
+    var size = 0.0
+    for value in values { size = value if value > size else -value if -value > size else size }
+    size
+}
+
+test "a sine" { expect(most(newTables(48000.0).Sine) > 0.99) }
+
+test "a voice reaches its bus" {
+    const waves = newTables(48000.0)
+    var voice = newVoice()
+    voice.Start(0, 60, 0.8, 0, 0.0, -1.0, 48000.0)
+    expect(voice.Many > 1)
+    expect(voice.Drive > 0.1)
+    expect(voice.Partials[0].C > 0.1)
+    var left = array.Dense<f64>(128, 0.0)
+    var right = array.Dense<f64>(128, 0.0)
+    Sound(&voice, waves, 48000.0, 0.0, 128, 1.0, &left, &right)
+    expect(voice.Age > 0.001)
+    expect(most(left) > 0.01)
+}
+
+test "a voice reaches a bus in a list" {
+    const waves = newTables(48000.0)
+    var voice = newVoice()
+    voice.Start(0, 60, 0.8, 0, 0.0, -1.0, 48000.0)
+    var buses = array.New<Bus>()
+    buses.Push(newBus())
+    pour(&voice, waves, 48000.0, 0.0, 128, 1.0, &buses[0])
+    expect(most(buses[0].Left) > 0.01)
+}
+
+test "a key is heard" {
+    var desk = NewDesk(48000.0)
+    desk.Do(WishDown, 60.0, 0.8, 0.0)
+    for _ in 0..4 { desk.Make(128) }
+    expect(desk.Busy == 1)
+    expect(desk.Buses[0].Peak > 0.01)
+    expect(most(desk.Left) > 0.01)
+}

@@ -1,0 +1,169 @@
+package strata.keys.loop
+
+import std.array
+import strata.math
+
+/// The version of the kept form.
+const version = 1.0
+
+/// Parts of a beat that are kept: fine enough that every note comes back to its own sample.
+const fine = 16777216.0
+
+fn put(&to array.Array<u8>, value f64) void {
+    var rest = math.Floor(value + 0.5)
+    if rest < 0.0 { rest = 0.0 }
+    var digits [20]u8 = [0; 20]
+    var many usize = 0
+    while many == 0 || rest > 0.0 && many < 19 {
+        const next = math.Floor(rest / 10.0)
+        const digit = u8.From(math.Whole(rest - next * 10.0)) else { 0 }
+        digits[many] = digit
+        rest = next
+        many += 1
+    }
+    while many > 0 {
+        many -= 1
+        to.Push(digits[many] + 48)
+    }
+    to.Push(32)
+}
+
+fn count(value usize) f64 {
+    const small = u32.From(value) else { 0 }
+    f64.From(small)
+}
+
+/// A sum over the text that tells a damaged one.
+fn sum(words [u8], many usize) f64 {
+    var a = 1
+    var b = 0
+    for index in 0..many {
+        a = (a + i32.From(words[index])) % 65521
+        b = (b + a) % 65521
+    }
+    f64.From(b) * 65536.0 + f64.From(a)
+}
+
+/// Writes the song as numbers with spaces between them: what is undone is left out.
+fn Keep(song Looper) array.Array<u8> {
+    var made = array.New<u8>()
+    put(&made, version)
+    put(&made, song.Tempo * 1000000000.0)
+    put(&made, song.Length * fine)
+    put(&made, f64.From(song.Pattern + 1))
+    put(&made, count(song.Selected))
+    put(&made, f64.From(song.Layers))
+    for track in song.Table {
+        put(&made, f64.From(track.Sound))
+        put(&made, track.Level * 1000.0)
+        put(&made, 1.0 if track.Mute else 0.0)
+        put(&made, 1.0 if track.Solo else 0.0)
+        for effect in track.Effects { put(&made, effect * 1000.0) }
+    }
+    var many = 0
+    for note in song.Notes { if note.Layer <= song.Layers { many += 1 } }
+    put(&made, f64.From(many))
+    for note in song.Notes {
+        if note.Layer <= song.Layers {
+            put(&made, note.At * fine)
+            // A note that is still held has no end yet.
+            put(&made, math.Most(note.Long, 0.1) * fine)
+            put(&made, count(note.Key))
+            put(&made, note.Hard * 10000.0)
+            put(&made, count(note.Track))
+            put(&made, f64.From(note.Layer))
+        }
+    }
+    const check = sum(made, made.Len())
+    put(&made, check)
+    made
+}
+
+/// Reads one number after the other. A wrong letter or a number out of its range spoils the rest.
+struct Reader {
+    At usize = 0
+    Good bool = true
+}
+
+fn next(&reader Reader, words [u8], low f64, high f64) f64 {
+    var value = 0.0
+    var many = 0
+    while reader.At < len(words) && words[reader.At] != 32 {
+        const letter = words[reader.At]
+        if letter < 48 || letter > 57 || many > 18 {
+            reader.Good = false
+            return low
+        }
+        value = value * 10.0 + f64.From(letter - 48)
+        reader.At += 1
+        many += 1
+    }
+    reader.At += 1
+    if many == 0 || value < low || value > high {
+        reader.Good = false
+        return low
+    }
+    value
+}
+
+fn place(&reader Reader, words [u8], high f64) usize {
+    const found = usize.From(math.Whole(next(&reader, words, 0.0, high))) else { 0 }
+    found
+}
+
+fn whole(&reader Reader, words [u8], low i32, high i32) i32 { math.Whole(next(&reader, words, f64.From(low), f64.From(high))) }
+
+/// Puts a kept song in place of this one. A damaged text changes nothing and gives false.
+fn Load(&song Looper, words [u8], open bool = false) bool {
+    // The last number is the sum of everything before it.
+    if len(words) < 3 || words[len(words) - 1] != 32 return false
+    var end = len(words) - 2
+    while end > 0 && words[end] != 32 { end -= 1 }
+    if end == 0 return false
+    var last = Reader { At = end + 1 }
+    const check = next(&last, words, 0.0, 9000000000000.0)
+    if !last.Good || check != sum(words, end + 1) return false
+    var reader = Reader {}
+    discard next(&reader, words, version, version)
+    const tempo = next(&reader, words, 1000000000.0, 1000000000000.0) / 1000000000.0
+    const length = next(&reader, words, 0.0, 256.0 * fine) / fine
+    const pattern = whole(&reader, words, 0, 8) - 1
+    const selected = place(&reader, words, 7.0)
+    const layers = whole(&reader, words, 0, 6000)
+    var table = song.Table
+    for index in 0..Tracks {
+        table[index].Sound = whole(&reader, words, 0, 7)
+        table[index].Level = next(&reader, words, 0.0, 1000.0) / 1000.0
+        table[index].Mute = whole(&reader, words, 0, 1) == 1
+        table[index].Solo = whole(&reader, words, 0, 1) == 1
+        var effects = [0.0; 6]
+        for effect in 0..len(effects) { effects[effect] = next(&reader, words, 0.0, 1000.0) / 1000.0 }
+        table[index].Effects = effects
+    }
+    const many = place(&reader, words, 6000.0)
+    if !reader.Good || many > 0 && length <= 0.0 && !open return false
+    var notes = array.New<Note>()
+    for index in 0..many {
+        const at = next(&reader, words, 0.0, 256.0 * fine) / fine
+        const long = next(&reader, words, 0.0, 256.0 * fine) / fine
+        const key = place(&reader, words, 207.0)
+        const hard = next(&reader, words, 0.0, 10000.0) / 10000.0
+        const track = place(&reader, words, 7.0)
+        const layer = whole(&reader, words, 1, math.Whole(math.Most(1.0, f64.From(layers))))
+        if !reader.Good || at > length && length > 0.0 || key > 127 && key < Drums return false
+        notes.Push(Note { At = at Long = long Key = key Hard = hard Track = track Layer = layer Round = -1.0 })
+    }
+    song.Clear()
+    song.Runs = false
+    song.Tempo = tempo
+    song.Length = length
+    song.Table = table
+    song.Selected = selected
+    song.Layers = layers
+    song.Made = layers
+    song.Notes = $notes
+    song.State = .Stopped if many > 0 else .Empty
+    song.Pattern = pattern if many > 0 else -1
+    song.Version += 1
+    true
+}

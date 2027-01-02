@@ -1,0 +1,88 @@
+package strata.keys.sound
+
+import std.array
+import std.text
+
+/// One drum of a pattern: two bars of sixteen steps. The higher the number, the harder the stroke.
+struct Row {
+    Pattern i32
+    Pad usize
+    Steps String
+}
+
+/// The eight patterns: soul, straight, rock, house, break, bossa, trap, slow.
+fn rows() [32]Row {
+    [
+        Row { Pattern = 0 Pad = 0 Steps = "8..3..5...7.....8..3..5..27....." },
+        Row { Pattern = 0 Pad = 1 Steps = "....7..1.1..7.......7..1.1..7.12" },
+        Row { Pattern = 0 Pad = 3 Steps = "6.4.6.416.4.6.4.6.4.6.416.4.6..." },
+        Row { Pattern = 0 Pad = 4 Steps = "..............................4." },
+        Row { Pattern = 1 Pad = 0 Steps = "8.......8.......8.......8.5....." },
+        Row { Pattern = 1 Pad = 1 Steps = "....7.......7.......7.......7..." },
+        Row { Pattern = 1 Pad = 3 Steps = "6.4.6.4.6.4.6.4.6.4.6.4.6.4.6.44" },
+        Row { Pattern = 1 Pad = 7 Steps = "................................" },
+        Row { Pattern = 2 Pad = 0 Steps = "9.....6.9.......9.....6.9.6....." },
+        Row { Pattern = 2 Pad = 1 Steps = "....9.......9.......9.......9..5" },
+        Row { Pattern = 2 Pad = 7 Steps = "7...5...7...5...7...5...7...5..." },
+        Row { Pattern = 2 Pad = 3 Steps = "..3...3...3...3...3...3...3...3." },
+        Row { Pattern = 3 Pad = 0 Steps = "9...9...9...9...9...9...9...9..." },
+        Row { Pattern = 3 Pad = 2 Steps = "....7.......7.......7.......7..3" },
+        Row { Pattern = 3 Pad = 4 Steps = "..6...6...6...6...6...6...6...6." },
+        Row { Pattern = 3 Pad = 3 Steps = "4..34..34..34..34..34..34..34.34" },
+        Row { Pattern = 4 Pad = 0 Steps = "9.8.......76....9.8.......6....." },
+        Row { Pattern = 4 Pad = 1 Steps = "....9..3.3..9..3....9..3.3....9." },
+        Row { Pattern = 4 Pad = 7 Steps = "6.5.6.5.6.5.6.5.6.5.6.5.6.5.6.5." },
+        Row { Pattern = 4 Pad = 4 Steps = "..........................4....." },
+        Row { Pattern = 5 Pad = 0 Steps = "7..47...7..47...7..47...7..47..." },
+        Row { Pattern = 5 Pad = 6 Steps = "5.....5.....5.......5.....5....." },
+        Row { Pattern = 5 Pad = 3 Steps = "54455445544554455445544554455445" },
+        Row { Pattern = 5 Pad = 5 Steps = "..............3...............33" },
+        Row { Pattern = 6 Pad = 0 Steps = "9.....7...8.....9..6......8..5.." },
+        Row { Pattern = 6 Pad = 2 Steps = "........8...............8......." },
+        Row { Pattern = 6 Pad = 3 Steps = "6.6.6.6.6.4446.66.6.66446.6.6464" },
+        Row { Pattern = 6 Pad = 4 Steps = "..............4................." },
+        Row { Pattern = 7 Pad = 0 Steps = "8.........5.....8......4..5....." },
+        Row { Pattern = 7 Pad = 1 Steps = "........7...............7......2" },
+        Row { Pattern = 7 Pad = 7 Steps = "6...4.3.6...4...6...4.3.6...4.3." },
+        Row { Pattern = 7 Pad = 3 Steps = "....3.......3.......3.......3..." }
+    ]
+}
+
+/// The names of the patterns, in their order.
+const PatternNames = "Soul Straight Rock House Break Bossa Half Slow"
+
+/// How late every second sixteenth comes, in beats.
+fn swing(which i32) f64 {
+    match which {
+        0: 0.045
+        3: 0.012
+        4: 0.02
+        7: 0.03
+        _: 0.0
+    }
+}
+
+struct Stroke {
+    Pattern i32
+    Pad usize
+    At f64
+    Hard f64
+}
+
+fn strokes() array.Array<Stroke> {
+    var made = array.New<Stroke>()
+    for row in rows() {
+        for step in 0..steps16 {
+            const letter = text.ByteAt(row.Steps, step) else { 46 }
+            if letter > 48 {
+                const hard = f64.From(letter - 48) else { 0.0 }
+                const at = f64.From(step) else { 0.0 }
+                const late = swing(row.Pattern) if step % 2 == 1 else 0.0
+                made.Push(Stroke { Pattern = row.Pattern Pad = row.Pad At = at * 0.25 + late Hard = hard / 9.0 })
+            }
+        }
+    }
+    made
+}
+
+const steps16 u64 = 32

@@ -49,6 +49,9 @@ struct Paper {
     /// What Eclipse puts before the Sun: the places and the radii of the Sun and the Moon, in radii of the equator.
     SunAt [4]f64
     MoonAt [4]f64
+    /// Where the plane of LayOn lies on the screen: the rows for across, up and away. The last number says whether there is one.
+    Plane [12]f64
+    Laid f64
 }
 
 /// A color from the six digits that a page uses, such as 0xf47a20.
@@ -66,7 +69,25 @@ fn Blank(&p Paper, w i32, h i32, scale f64) void {
     p.W = w
     p.H = h
     p.Scale = scale
+    p.Laid = 0.0
     Unclip(&p)
+}
+
+/// Lays the sheet on a plane of the picture until the next Blank. It needs the place of the upper left corner, and the ways that lead
+/// one unit to the right and one down. Call it when the camera of this frame is set.
+fn LayOn(&p Paper, &s Scene, corner math.Vec3, right math.Vec3, down math.Vec3) void {
+    const from = math.Subtract(corner, s.Eye)
+    const wide = s.Lens * f64.From(p.H) / f64.From(p.W)
+    row(&p, 0, s.Frame.Side, from, right, down, wide)
+    row(&p, 4, s.Frame.Up, from, right, down, s.Lens)
+    row(&p, 8, s.Frame.Ahead, from, right, down, 1.0)
+    p.Laid = 1.0
+}
+
+fn row(&p Paper, at usize, way math.Vec3, from math.Vec3, right math.Vec3, down math.Vec3, size f64) void {
+    p.Plane[at] = math.Dot(right, way) * size / p.Scale
+    p.Plane[at + 1] = math.Dot(down, way) * size / p.Scale
+    p.Plane[at + 2] = math.Dot(from, way) * size
 }
 
 /// Shows only what lies in a box, until the next call.
@@ -418,7 +439,10 @@ fn Print(&t Stage, &p Paper) void {
         list(&t, cString("heightHow"), p.HeightHow[0], p.HeightHow[1], p.HeightHow[2], p.HeightHow[3])
         list(&t, cString("sunAt"), p.SunAt[0], p.SunAt[1], p.SunAt[2], p.SunAt[3])
         list(&t, cString("moonAt"), p.MoonAt[0], p.MoonAt[1], p.MoonAt[2], p.MoonAt[3])
-        list(&t, cString("pushP"), 1.0 / f64.From(p.W), 1.0 / f64.From(p.H), 0.0, 0.0)
+        list(&t, cString("pushP"), 1.0 / f64.From(p.W), 1.0 / f64.From(p.H), p.Laid, 0.0)
+        list(&t, cString("planeX"), p.Plane[0], p.Plane[1], p.Plane[2], 0.0)
+        list(&t, cString("planeY"), p.Plane[4], p.Plane[5], p.Plane[6], 0.0)
+        list(&t, cString("planeW"), p.Plane[8], p.Plane[9], p.Plane[10], 0.0)
         jsPaper(p.Items, math.Whole(Count(p.Count)), p.W, p.H)
     }
 }

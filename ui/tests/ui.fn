@@ -25,9 +25,9 @@ fn wide(words String, style ui.TextStyle) f32 {
     style.Size * 4.0
 }
 
-fn step(&menu ui.Session<options>, way Way) void {
+fn step<S>(&menu ui.Session<S>, way Way) void {
     const frame = menu.Arrange(400.0, 600.0, wide)
-    discard Walk<options>(&menu, frame, way)
+    discard Walk<S>(&menu, frame, way)
 }
 
 fn focused(menu ui.Session<options>) String {
@@ -77,4 +77,53 @@ test "a gamepad goes through a menu and an open list" {
     expect(focused(menu) == "Drive")
     step(&menu, .Choose)
     expect(menu.State.gone)
+}
+
+struct desk {
+    level f64 = 0.5
+    lit bool = false
+    rack Rack
+}
+
+fn bench(&now desk, &screen ui.Screen) void {
+    screen.Look = Looks().Dark
+    now.rack.Parts.Clear()
+    const light = ui.Rgb(0xff397e)
+    const knob = Dial { Label = "Level" Light = light Mark = 7 }
+    discard knob.Draw(&screen, &now.rack, ui.Area { X = 20.0 Y = 20.0 Width = 60.0 Height = 80.0 }, &now.level)
+    const cap = Cap { Label = "Solo" On = now.lit Light = light }
+    if cap.Draw(&screen, &now.rack, ui.Area { X = 120.0 Y = 20.0 Width = 60.0 Height = 40.0 }) { now.lit = !now.lit }
+    const meter = Meter { Light = light }
+    meter.Draw(&now.rack, ui.Area { X = 200.0 Y = 20.0 Width = 10.0 Height = 80.0 }, 0.25)
+}
+
+fn newBench() ui.Session<desk> { ui.NewSession<desk>(desk { rack = NewRack() }, true, bench) }
+
+test "a knob turns with the pointer and stops at its ends" {
+    var session = newBench()
+    const frame = session.Arrange(400.0, 300.0, wide)
+    var grip = Grip {}
+    expect(!Grasp<desk>(&grip, &session, frame, 150.0, 40.0))
+    expect(Grasp<desk>(&grip, &session, frame, 50.0, 60.0))
+    expect(Twist<desk>(grip, &session, 50.0, 44.0) && session.State.level == 0.6)
+    expect(Twist<desk>(grip, &session, 50.0, -400.0) && session.State.level == 1.0)
+    expect(Twist<desk>(grip, &session, 50.0, 600.0) && session.State.level == 0.0)
+}
+
+test "a knob and a cap work with the keys" {
+    var session = newBench()
+    step(&session, .Down)
+    step(&session, .Right)
+    expect(session.State.level == 0.51)
+    step(&session, .Down)
+    step(&session, .Choose)
+    expect(session.State.lit)
+}
+
+test "a rack keeps what the program draws" {
+    var session = newBench()
+    discard session.Arrange(400.0, 300.0, wide)
+    expect(len(session.State.rack.Parts) == 3)
+    expect(session.State.rack.Parts[0].Mark == 7 && session.State.rack.Parts[0].Share == 0.5)
+    expect(session.State.rack.Parts[2].Shape == .Meter && session.State.rack.Parts[2].Share == 0.25)
 }

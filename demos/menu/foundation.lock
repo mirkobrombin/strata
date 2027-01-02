@@ -3,9 +3,9 @@ root strata.menu 0.8.0
 target linux
 native c menu - sha256:8e302aed1971757dfe2ef7c3ae89a4f6d6f5ed8355667b7956fe042d3d4b9fc9
 package strata.math 0.8.0 sha256:f7fe70019455cd5250f64a2d75f00d73cdef2fe60c6a418e49010a6eb2873ecb path ../../math
-package strata.ui 0.8.0 sha256:2ccfeec47d2b2fc09a77d434136b2c29d3788c5625d773b7e6051108e4e89b55 path ../../ui
-package strata.ui.web 0.8.0 sha256:ae969f3d4257c71987c0773e451addff965de3ddfc70cf00a1ef7b990d4825d1 path ../../ui/web
-package strata.web 0.8.0 sha256:8eae573ed5ded0b4204010ea838112e19dd77aed1bca664bccab3292a0255191 path ../../web
+package strata.ui 0.8.0 sha256:6a348a52793ac41d1484a37c49ba2d01623e337fd2c142d6e108a8242cb88fc2 path ../../ui
+package strata.ui.web 0.8.0 sha256:8134c1a2fbae89578a543406642ac49eb7580da15e54863520c631e0ea4c37e4 path ../../ui/web
+package strata.web 0.8.0 sha256:8605f426de51219bbf75bc4ee35fd463483a2a81200e07bb57d20c36d3685cdf path ../../web
 edge strata.menu strata.math
 edge strata.menu strata.ui
 edge strata.menu strata.ui.web

@@ -1,0 +1,56 @@
+package strata.ui.web
+
+import foundation.ui
+import strata.web
+
+/// A color of a component as one of the sheet.
+fn Tone(color ui.Color) web.Tone { toneOf(color) }
+
+/// A ring that is open below and shows a value from 0 to 1, around a place.
+fn Ring(&p web.Paper, x f64, y f64, radius f64, thick f64, share f64, light ui.Color, idle ui.Color) void {
+    arc(&p, x, y, radius, thick, 0.0, 1.0, toneOf(idle))
+    if share > 0.005 { arc(&p, x, y, radius, thick, 0.0, share, toneOf(light)) }
+}
+
+/// The ring goes from seven to five o'clock in thirty pieces. Each step turns by nine degrees.
+fn arc(&p web.Paper, x f64, y f64, radius f64, thick f64, low f64, high f64, color web.Tone) void {
+    var pen = [-0.70710678 * radius, 0.70710678 * radius]
+    const from = low * 30.0
+    const until = high * 30.0
+    var step = 0.0
+    while step < until {
+        const next = [pen[0] * 0.98768834 - pen[1] * 0.15643447, pen[1] * 0.98768834 + pen[0] * 0.15643447]
+        const part = until - step if until - step < 1.0 else 1.0
+        if step >= from {
+            web.Line(&p, x + pen[0], y + pen[1], x + pen[0] + (next[0] - pen[0]) * part, y + pen[1] + (next[1] - pen[1]) * part, thick, color)
+        }
+        pen = next
+        step += 1.0
+    }
+}
+
+/// A level from 0 to 1 in an area, along its longer side.
+fn Level(&p web.Paper, area ui.Area, share f64, light ui.Color, idle ui.Color) void {
+    const x = web.Widen(area.X)
+    const y = web.Widen(area.Y)
+    const wide = web.Widen(area.Width)
+    const high = web.Widen(area.Height)
+    const round = (wide if wide < high else high) * 0.5
+    web.Fill(&p, x, y, wide, high, round, toneOf(idle))
+    const held = 1.0 if share > 1.0 else share
+    if held < 0.01 return
+    if wide >= high { web.Fill(&p, x, y, wide * held if wide * held > high else high, high, round, toneOf(light)) } else {
+        const tall = high * held if high * held > wide else wide
+        web.Fill(&p, x, y + high - tall, wide, tall, round, toneOf(light))
+    }
+}
+
+/// Words in the middle of an area. They become smaller when they do not fit.
+fn Middle(&p web.Paper, area ui.Area, font i32, size f64, words String, color ui.Color) void {
+    var held = size
+    const room = web.Widen(area.Width) - 4.0
+    const long = web.Measure(&p, font, size, words)
+    if long > room { held = size * room / long }
+    const left = web.Widen(area.X) + (web.Widen(area.Width) - web.Measure(&p, font, held, words)) * 0.5
+    discard web.Write(&p, left, web.Widen(area.Y) + web.Widen(area.Height) * 0.5 + held * 0.36, font, held, words, toneOf(color))
+}

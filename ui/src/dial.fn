@@ -1,0 +1,170 @@
+package strata.ui
+
+import foundation.ui
+import std.array
+
+/// The colors and sizes of knobs, pads and meters.
+struct Tokens {
+    /// The color of what shows a value and of what is on.
+    Light ui.Color
+    /// The part of a ring or a meter that is not reached.
+    Idle ui.Color
+    /// A cap that is off.
+    Face ui.Color
+    Ink ui.Color
+    /// Letters that matter less.
+    Soft ui.Color
+    /// Letters on the light.
+    OnLight ui.Color
+    /// How thick the ring of a knob is, and how far it is from the edge of the knob.
+    Ring f64 = 3.0
+    Gap f64 = 5.0
+    /// The corners of a pad, and the size of its letters.
+    Round f64 = 5.0
+    Letters f64 = 12.0
+}
+
+/// Knobs and pads for a dark panel, with a light of any color.
+fn DarkTokens(light ui.Color) Tokens {
+    Tokens {
+        Light = light
+        Idle = ui.Rgb(0x34303a)
+        Face = ui.Rgb(0x2a272f)
+        Ink = ui.Rgb(0xf4f0f3)
+        Soft = ui.Rgb(0xa9a1aa)
+        OnLight = ui.Rgb(0x1a060d)
+    }
+}
+
+/// What a part looks like.
+enum Shape {
+    /// Turns. Its ring shows the value.
+    Knob
+    /// A wheel or a slider that goes up and down.
+    Wheel
+    /// A slider that goes from left to right.
+    Fader
+    /// A cap to press.
+    Pad
+    /// A round cap to press.
+    Round
+    /// A button without a cap, as on a display.
+    Flat
+    /// Shows a level and cannot be used.
+    Meter
+}
+
+/// A part that the program draws by itself.
+struct Part {
+    Shape Shape
+    Area ui.Area
+    Label String
+    /// A number of the program, to find the part again.
+    Mark i32
+    /// The value from 0 to 1.
+    Share f64
+    On bool
+    Touch ui.Touch
+    Light ui.Color
+}
+
+/// The parts of a picture, in the order in which they were added.
+struct Rack { Parts array.Array<Part> }
+
+fn NewRack() Rack { Rack { Parts = array.New<Part>() } }
+
+/// A number on a knob, a wheel or a fader, from 0 to 1. A screen reader says it as a slider of a hundred steps.
+struct Dial {
+    Label String
+    Shape Shape = .Knob
+    Light ui.Color
+    Mark i32 = -1
+
+    /// Returns true when somebody changed it.
+    fn Draw(self, &screen ui.Screen, &rack Rack, area ui.Area, &value f64) bool {
+        var at = whole(value * 100.0)
+        screen.Own(area)
+        const slider = ui.Slider { Label = "" + self.Label Low = 0 High = 100 }
+        const moved = slider.Draw(&screen, &at)
+        if moved { value = f64.From(at) / 100.0 }
+        const share = f64.From(at) / 100.0
+        rack.Parts.Push(
+            Part { Shape = self.Shape Area = area Label = "" + self.Label Mark = self.Mark Share = share On = false Touch = screen.Touched() Light = self.Light }
+        )
+        moved
+    }
+}
+
+/// A cap to press, which has a light.
+struct Cap {
+    Label String
+    /// What a screen reader says in place of the label.
+    Name String = ""
+    Shape Shape = .Pad
+    On bool = false
+    Light ui.Color
+    Mark i32 = -1
+
+    /// Returns true when somebody pressed it.
+    fn Draw(self, &screen ui.Screen, &rack Rack, area ui.Area) bool {
+        const name = "" + self.Name if self.Name != "" else "" + self.Label
+        const block = Block { Label = "" + self.Label }
+        screen.Own(area)
+        const pressed = screen.Pressable(self.Label, name + ", on" if self.On else name, block.Paint(screen.LookNow()))
+        rack.Parts.Push(
+            Part {
+            Shape = self.Shape Area = area Label = "" + self.Label Mark = self.Mark Share = 1.0 if self.On else 0.0
+            On = self.On Touch = screen.Touched() Light = self.Light
+        }
+        )
+        pressed
+    }
+}
+
+/// A level that the program measures, from 0 to 1.
+struct Meter {
+    Light ui.Color
+    Mark i32 = -1
+
+    fn Draw(self, &rack Rack, area ui.Area, level f64) void {
+        rack.Parts.Push(
+            Part { Shape = .Meter Area = area Label = "" Mark = self.Mark Share = level On = false Touch = ui.Touch {} Light = self.Light }
+        )
+    }
+}
+
+/// What a pointer has in its hand while it turns a knob or a wheel. Up and right make the value larger.
+struct Grip {
+    /// The component, or zero.
+    Element i32 = 0
+    X f32 = 0.0
+    Y f32 = 0.0
+    From f64 = 0.0
+    /// The way from the lowest to the highest value.
+    Reach f64 = 160.0
+}
+
+/// Takes the knob or wheel at a place. Returns false when there is none, and the pointer then belongs to the session.
+fn Grasp<S>(&grip Grip, &session ui.Session<S>, frame ui.Frame, x f32, y f32) bool {
+    grip.Element = 0
+    for one in session.Read(frame) {
+        const inside = x >= one.X && y >= one.Y && x < one.X + one.Width && y < one.Y + one.Height
+        if one.Reads == .Slider && inside && one.Height >= one.Width {
+            grip.Element = one.Element
+            grip.X = x
+            grip.Y = y
+            grip.From = f64.From(one.Now)
+            grip.Reach = f64.From(one.Height) if one.Height > one.Width * 2.0 else 160.0
+        }
+    }
+    grip.Element != 0
+}
+
+/// Turns what the pointer took. Returns true when it has a new value.
+fn Twist<S>(grip Grip, &session ui.Session<S>, x f32, y f32) bool {
+    if grip.Element == 0 return false
+    const way = f64.From(grip.Y) - f64.From(y) + (f64.From(x) - f64.From(grip.X)) * 0.5
+    const wanted = grip.From + way * 100.0 / grip.Reach
+    const held = 0.0 if wanted < 0.0 else (100.0 if wanted > 100.0 else wanted)
+    session.SetElement(grip.Element, f"${whole(held)}")
+}

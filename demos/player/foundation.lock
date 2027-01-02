@@ -11,7 +11,7 @@ package strata.play 0.8.0 sha256:192f4b6e362e5a9328bca75055dfad153e5770d3cb5b728
 package strata.render 0.8.0 sha256:0054c81a0fdbac4a9f66d0d2d7d1db4bdff0a2389b6d14501a98b2f56b6e45dd path ../../render
 package strata.runtime 0.8.0 sha256:ad28c04c0e744aedfe35667e5fca62f94908873f8d9f0c7321b576b4c110eef3 path ../../runtime
 package strata.screen 0.8.0 sha256:62ccad856449d95c71e0fc4c0d4f1006fc65b2eb810c7f431649e8f25c95dc12 path ../../screen
-package strata.ui 0.8.0 sha256:2ccfeec47d2b2fc09a77d434136b2c29d3788c5625d773b7e6051108e4e89b55 path ../../ui
+package strata.ui 0.8.0 sha256:6a348a52793ac41d1484a37c49ba2d01623e337fd2c142d6e108a8242cb88fc2 path ../../ui
 edge strata.game sinty.collections
 edge strata.game strata.gpu
 edge strata.game strata.math

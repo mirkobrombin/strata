@@ -1,0 +1,153 @@
+package strata.keys.sound
+
+import std.array
+
+/// Something that the player of the example does, at a beat.
+struct Cue {
+    At f64
+    Kind i32
+    Key usize = 0
+    Hard f64 = 0.0
+}
+
+const CueUp = 0
+const CueDown = 1
+const CuePress = 2
+const CueTrack = 3
+const CueStop = 4
+
+/// Beats of the loop of the example.
+const exampleLong = 32.0
+
+const exampleTempo = 108.0
+
+fn strokeAt(&cues array.Array<Cue>, round f64, at f64, long f64, hard f64, keys [usize]) void {
+    var late = 0.0
+    for key in keys {
+        cues.Push(Cue { At = round * exampleLong + at + late Kind = CueDown Key = key Hard = hard + late })
+        cues.Push(Cue { At = round * exampleLong + at + long Kind = CueUp Key = key })
+        late += 0.006
+    }
+}
+
+fn track(&cues array.Array<Cue>, round f64, which usize) void { cues.Push(Cue { At = round * exampleLong - 0.3 Kind = CueTrack Key = which }) }
+
+struct Tone {
+    At f64
+    Key usize
+    Long f64
+    Hard f64
+}
+
+/// The example: one player, six rounds, one sound after the other.
+fn example() array.Array<Cue> {
+    var cues = array.New<Cue>()
+    const chords [16] [4]usize = [
+        [57, 60, 64, 67], [57, 60, 64, 67],
+        [55, 59, 62, 66], [55, 58, 61, 65],
+        [53, 57, 60, 64], [53, 57, 60, 64],
+        [51, 55, 58, 62], [51, 57, 62, 67],
+        [50, 53, 57, 60], [50, 53, 57, 60],
+        [52, 55, 60, 67], [54, 60, 64, 69],
+        [53, 58, 62, 69], [53, 58, 62, 69],
+        [53, 58, 62, 67], [52, 58, 61, 67]
+    ]
+    const roots [16]usize = [41, 41, 40, 45, 38, 38, 48, 41, 46, 46, 45, 50, 43, 43, 48, 48]
+    // First the electric piano.
+    cues.Push(Cue { At = 0.0 Kind = CuePress })
+    for half in 0..len(chords) {
+        const at = count(half) * 2.0
+        const chord = chords[half]
+        const low = [roots[half]]
+        if half % 2 == 0 {
+            strokeAt(&cues, 0.0, at + 0.004, 1.3, 0.56, low)
+            strokeAt(&cues, 0.0, at + 0.01, 1.2, 0.54, chord)
+            strokeAt(&cues, 0.0, at + 1.5, 0.3, 0.44, chord)
+        } else {
+            strokeAt(&cues, 0.0, at + 0.5, 1.2, 0.62, chord)
+            if half % 4 == 3 { strokeAt(&cues, 0.0, at + 0.5, 1.2, 0.5, low) }
+        }
+    }
+    // Then the bass.
+    track(&cues, 1.0, 6)
+    for bar in 0..bars {
+        const at = count(bar) * 4.0
+        const one = roots[bar * 2] - (12 if roots[bar * 2] > 47 else 0)
+        const two = roots[bar * 2 + 1] - (12 if roots[bar * 2 + 1] > 49 else 0)
+        const after = roots[(bar * 2 + 2) % 16]
+        strokeAt(&cues, 1.0, at + 0.005, 0.9, 0.8, [one])
+        strokeAt(&cues, 1.0, at + 1.5, 0.2, 0.5, [one + 12])
+        strokeAt(&cues, 1.0, at + 1.75, 0.5, 0.66, [one + 7 if bar % 2 == 0 else one])
+        strokeAt(&cues, 1.0, at + 2.5, 0.7, 0.76, [two])
+        strokeAt(&cues, 1.0, at + 3.5, 0.4, 0.62, [after + 1 if after < 46 else after - 1])
+    }
+    // Short strokes between the beats.
+    track(&cues, 2.0, 2)
+    for bar in 0..bars {
+        const at = count(bar) * 4.0
+        const one = chords[bar * 2]
+        const two = chords[bar * 2 + 1]
+        strokeAt(&cues, 2.0, at + 0.75, 0.12, 0.45, [one[1], one[2]])
+        strokeAt(&cues, 2.0, at + 1.0, 0.16, 0.7, [one[2], one[3]])
+        strokeAt(&cues, 2.0, at + 1.75, 0.12, 0.5, [one[1], one[2]])
+        strokeAt(&cues, 2.0, at + 2.25, 0.12, 0.42, [two[1], two[2]])
+        strokeAt(&cues, 2.0, at + 3.0, 0.3, 0.72, [two[2], two[3]])
+        if bar % 2 == 1 { strokeAt(&cues, 2.0, at + 3.75, 0.1, 0.5, [two[1], two[2]]) }
+    }
+    // A wide chord under everything.
+    track(&cues, 3.0, 4)
+    for half in 0..len(chords) {
+        const at = count(half) * 2.0
+        const same = half % 2 == 1 && chords[half][0] == chords[half - 1][0] && chords[half][3] == chords[half - 1][3]
+        const whole = half % 2 == 0 && chords[half][0] == chords[half + 1][0] && chords[half][3] == chords[half + 1][3]
+        if !same { strokeAt(&cues, 3.0, at + 0.003, 3.85 if whole else 1.85, 0.5, chords[half]) }
+    }
+    // Drops of the mallet.
+    track(&cues, 4.0, 7)
+    for bar in 0..bars {
+        const at = count(bar) * 4.0
+        const two = chords[bar * 2 + 1]
+        if bar % 2 == 0 {
+            strokeAt(&cues, 4.0, at + 2.5, 0.2, 0.5, [two[1] + 24])
+            strokeAt(&cues, 4.0, at + 2.75, 0.2, 0.42, [two[2] + 24])
+            strokeAt(&cues, 4.0, at + 3.0, 0.5, 0.62, [two[3] + 24])
+        } else {
+            strokeAt(&cues, 4.0, at + 1.75, 0.2, 0.42, [two[3] + 12])
+            strokeAt(&cues, 4.0, at + 2.0, 0.4, 0.6, [two[2] + 24])
+            strokeAt(&cues, 4.0, at + 3.25, 0.2, 0.4, [two[1] + 24])
+            strokeAt(&cues, 4.0, at + 3.5, 0.4, 0.55, [two[0] + 24])
+        }
+    }
+    // The tune comes last.
+    track(&cues, 5.0, 5)
+    const tune = [
+        Tone { At = 0.5 Key = 72 Long = 0.4 Hard = 0.55 }, Tone { At = 1.0 Key = 76 Long = 0.4 Hard = 0.6 }, Tone { At = 1.5 Key = 79 Long = 1.3 Hard = 0.72 },
+        Tone { At = 3.0 Key = 76 Long = 0.4 Hard = 0.55 }, Tone { At = 3.5 Key = 74 Long = 0.9 Hard = 0.66 },
+        Tone { At = 4.5 Key = 71 Long = 0.4 Hard = 0.5 }, Tone { At = 5.0 Key = 74 Long = 0.9 Hard = 0.66 }, Tone { At = 6.0 Key = 73 Long = 0.8 Hard = 0.66 },
+        Tone { At = 7.0 Key = 70 Long = 0.4 Hard = 0.55 }, Tone { At = 7.5 Key = 69 Long = 1.3 Hard = 0.66 },
+        Tone { At = 9.0 Key = 65 Long = 0.4 Hard = 0.5 }, Tone { At = 9.5 Key = 69 Long = 0.4 Hard = 0.55 }, Tone { At = 10.0 Key = 72 Long = 0.9 Hard = 0.66 },
+        Tone { At = 11.0 Key = 76 Long = 0.4 Hard = 0.6 }, Tone { At = 11.5 Key = 74 Long = 1.3 Hard = 0.7 },
+        Tone { At = 13.0 Key = 70 Long = 0.4 Hard = 0.5 }, Tone { At = 13.5 Key = 74 Long = 0.4 Hard = 0.58 }, Tone { At = 14.0 Key = 75 Long = 0.8 Hard = 0.7 },
+        Tone { At = 15.0 Key = 74 Long = 0.4 Hard = 0.58 }, Tone { At = 15.5 Key = 72 Long = 1.3 Hard = 0.62 },
+        Tone { At = 17.0 Key = 74 Long = 0.4 Hard = 0.6 }, Tone { At = 17.5 Key = 77 Long = 0.4 Hard = 0.66 }, Tone { At = 18.0 Key = 81 Long = 1.4 Hard = 0.82 },
+        Tone { At = 19.5 Key = 79 Long = 0.9 Hard = 0.7 }, Tone { At = 20.5 Key = 76 Long = 0.4 Hard = 0.6 }, Tone { At = 21.0 Key = 79 Long = 0.9 Hard = 0.72 },
+        Tone { At = 22.0 Key = 78 Long = 0.8 Hard = 0.7 }, Tone { At = 23.0 Key = 76 Long = 0.4 Hard = 0.6 }, Tone { At = 23.5 Key = 74 Long = 1.3 Hard = 0.66 },
+        Tone { At = 25.0 Key = 70 Long = 0.4 Hard = 0.55 }, Tone { At = 25.5 Key = 74 Long = 0.4 Hard = 0.6 }, Tone { At = 26.0 Key = 77 Long = 0.4 Hard = 0.66 },
+        Tone { At = 26.5 Key = 81 Long = 1.3 Hard = 0.8 }, Tone { At = 28.0 Key = 79 Long = 1.3 Hard = 0.7 }, Tone { At = 29.5 Key = 77 Long = 0.4 Hard = 0.6 },
+        Tone { At = 30.0 Key = 76 Long = 0.9 Hard = 0.64 }, Tone { At = 31.0 Key = 73 Long = 0.7 Hard = 0.6 }
+    ]
+    for tone in tune { strokeAt(&cues, 5.0, tone.At, tone.Long, tone.Hard, [tone.Key]) }
+    // All of it once more, without a hand on the keys.
+    cues.Push(Cue { At = 6.0 * exampleLong + 0.5 Kind = CuePress })
+    cues.Push(Cue { At = 7.0 * exampleLong Kind = CueStop })
+    array.Sort<Cue>(&cues, sooner)
+    cues
+}
+
+const bars usize = 8
+
+fn sooner(a Cue, b Cue) i32 {
+    if a.At < b.At return -1
+    if a.At > b.At return 1
+    a.Kind - b.Kind
+}
